@@ -22,7 +22,7 @@ export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
-const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
+export const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
 // The same shapes can be strict (aspectRatios) or selectable without
 // restricting requests (selectableAspectRatios). Keep adapter snapping order intact.

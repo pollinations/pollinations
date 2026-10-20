@@ -4,7 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { remapUpstreamStatus } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import {
     calculateCost,
     calculatePrice,

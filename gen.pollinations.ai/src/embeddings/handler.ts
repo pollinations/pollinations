@@ -1,5 +1,5 @@
 import { UPSTREAM_REQUEST_ID_HEADER, UpstreamError } from "@shared/error.ts";
-import type { EmbeddingServiceId } from "@shared/registry/embeddings.ts";
+import type { EmbeddingServiceId } from "@shared/registry/embeddings/index.ts";
 import type { ModelDefinition, Usage } from "@shared/registry/registry.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
 import {

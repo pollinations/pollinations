@@ -1,8 +1,5 @@
-import {
-    HOTSHOT_XL_MODEL,
-    HOTSHOT_XL_SIDE_LENGTH,
-    type ImageModelName,
-} from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL, HOTSHOT_XL_SIDE_LENGTH } from "@shared/registry/image.ts";
+import type { ImageModelName } from "@shared/registry/image/index.ts";
 
 const DEFAULT_IMAGE_SIDE_LENGTH = 1024;
 

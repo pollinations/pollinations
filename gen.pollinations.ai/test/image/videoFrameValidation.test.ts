@@ -1,8 +1,8 @@
+import { getVideoModelIds } from "@shared/registry/image.ts";
 import {
-    getVideoModelIds,
     IMAGE_SERVICES,
     type ImageModelName,
-} from "@shared/registry/image.ts";
+} from "@shared/registry/image/index.ts";
 import {
     ASPECT_RATIOS,
     type ModelDefinition,

@@ -1,8 +1,8 @@
+import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
 import {
-    HOTSHOT_XL_MODEL,
     IMAGE_SERVICES,
     type ImageModelName,
-} from "@shared/registry/image.ts";
+} from "@shared/registry/image/index.ts";
 import {
     ASPECT_RATIOS,
     durationError,

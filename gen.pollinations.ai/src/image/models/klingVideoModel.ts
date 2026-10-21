@@ -2,7 +2,7 @@ import { UpstreamError } from "@shared/error.ts";
 import {
     KLING_ASPECT_RATIOS,
     KLING_FLASH_ASPECT_RATIOS,
-} from "@shared/registry/image.ts";
+} from "@shared/registry/image/constants.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image/index.ts";
 import debug from "debug";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";

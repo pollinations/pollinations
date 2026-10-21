@@ -15,7 +15,7 @@ import {
     GEMINI_TTS_VOICES,
     MAI_VOICE_21_VOICES,
     resolveElevenLabsVoiceId,
-} from "@shared/registry/audio.ts";
+} from "@shared/registry/audio/constants.ts";
 import {
     durationError,
     type ModelDefinition,

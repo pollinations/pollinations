@@ -17,44 +17,47 @@ export {
 
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
+import type {
+    Category,
+    ModelInputModality,
+    ModelOutputModality,
+    PRICE_UNITS,
+    VideoCapability,
+} from "./model-constants";
 import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
+import {
+    derivePrice,
+    durationError,
+    getCostSheetsForModel,
+    hasAdditionalBilling,
+    isFallbackPricingAllowed,
+    isFlatRateModel,
+    isFreeModel,
+    isVisibleModelDefinition,
+    sharesFreeModelLimits,
+    withImageInputRate,
+} from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
 import { TEXT_SERVICES, type TextModelName } from "./text";
 
-export const MODEL_CATEGORIES = [
-    "text",
-    "image",
-    "audio",
-    "video",
-    "3d",
-    "embedding",
-    "realtime",
-    "decision",
-] as const;
-
-export type Category = (typeof MODEL_CATEGORIES)[number];
-
-export const MODEL_INPUT_MODALITIES = [
-    "text",
-    "image",
-    "audio",
-    "video",
-] as const;
-
-export type ModelInputModality = (typeof MODEL_INPUT_MODALITIES)[number];
-
-export const MODEL_OUTPUT_MODALITIES = [
-    "text",
-    "image",
-    "audio",
-    "video",
-    "embedding",
-    "3d",
-] as const;
-
-export type ModelOutputModality = (typeof MODEL_OUTPUT_MODALITIES)[number];
+export type {
+    Category,
+    ModelInputModality,
+    ModelOutputModality,
+    VideoCapability,
+} from "./model-constants";
+// The shared model vocabulary lives in a glob-free module so schema consumers
+// (and the code-agent bundle) can validate against it without loading the
+// catalogs. Re-exported here to keep the registry entry point complete.
+export {
+    MODEL_CATEGORIES,
+    MODEL_INPUT_MODALITIES,
+    MODEL_OUTPUT_MODALITIES,
+    PRICE_UNITS,
+    VIDEO_CAPABILITIES,
+} from "./model-constants";
 
 export type UsageType =
     | "promptTextTokens"
@@ -75,8 +78,6 @@ export type UsageType =
 
 // Usage represents raw usage metrics (tokens, seconds, etc.)
 export type Usage = { [K in UsageType]?: number };
-
-export const PRICE_UNITS = ["megapixel", "token", "byte"] as const;
 
 // Billed unit for a usage field whose name or category default misdescribes
 // it. `quantity` usage units make one billed unit. Display-only.
@@ -112,18 +113,6 @@ export type ModelName =
     | EmbeddingServiceId
     | RealtimeModelName
     | Model3dName;
-
-export const VIDEO_CAPABILITIES = [
-    "start_frame",
-    "end_frame",
-    "keyframes",
-    "reference_images",
-    "reference_videos",
-    "reference_audios",
-    "audio_output",
-] as const;
-
-export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
 /** Values the media `aspectRatio` parameter accepts. */
 export const ASPECT_RATIOS = [
@@ -331,29 +320,6 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
-}
-
-// Image tokens without their own rate bill at the text input rate: the usage
-// parser carves them out of the provider's prompt tokens, which it charges as
-// input. An explicit image rate, including 0, wins.
-export function withImageInputRate(rates: CostDefinition): CostDefinition {
-    return rates.promptImageTokens === undefined &&
-        rates.promptTextTokens !== undefined
-        ? { ...rates, promptImageTokens: rates.promptTextTokens }
-        : rates;
-}
-
-export function derivePrice(
-    costDefinition: CostDefinition,
-    priceMultiplier: number,
-): PriceDefinition {
-    if (priceMultiplier === 1) return costDefinition;
-    return Object.fromEntries(
-        Object.entries(costDefinition).map(([k, v]) => [
-            k,
-            (v as number) * priceMultiplier,
-        ]),
-    ) as PriceDefinition;
 }
 
 // Resolve the variant name for one request. Never throws: a throwing or
@@ -699,55 +665,6 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
-/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
-export function hasAdditionalBilling(definition: ModelDefinition): boolean {
-    const billing = definition.billing;
-    return Boolean(
-        billing && (!billing.priceFromUsage || billing.adjustments?.length),
-    );
-}
-
-/** The catalog's flat-rate rule: an explicit `flatRate`, or an image model with no prompt-token rate. */
-export const isFlatRateModel = (definition: ModelDefinition): boolean =>
-    definition.flatRate ??
-    (definition.category === "image" &&
-        definition.cost.promptTextTokens === undefined);
-
-/** No request can bill: every rate sheet is zero and no billing rule adds a charge. */
-export const isFreeModel = (definition: ModelDefinition): boolean =>
-    !definition.billing &&
-    getCostSheetsForModel(definition).every((sheet) =>
-        Object.values(sheet).every((rate) => rate === 0),
-    );
-
-// Agents can bill the caller for delegated work even when their own price is zero.
-export function sharesFreeModelLimits(
-    definition: ModelDefinition,
-    agent = false,
-): boolean {
-    return !agent && isFreeModel(definition);
-}
-
-/** Why the registry refuses this duration for the model, or undefined when it accepts it. */
-export function durationError(
-    model: string,
-    { minDuration, maxDuration, allowedDurations }: ModelDefinition,
-    duration: number,
-): string | undefined {
-    const accepted = allowedDurations
-        ? allowedDurations.includes(duration)
-        : duration >= (minDuration ?? duration) &&
-          duration <= (maxDuration ?? duration);
-    if (accepted) return undefined;
-    const range =
-        allowedDurations?.join(", ") ?? `${minDuration}-${maxDuration}`;
-    return `Unsupported duration for ${model}: ${duration}. It accepts ${range} seconds.`;
-}
-
-export const isVisibleModelDefinition = (
-    definition: ModelDefinition,
-): boolean => definition.hidden !== true && definition.fallbackOnly !== true;
-
 export const getVisibleTextModels = () => filterVisible(getTextModels());
 export const getVisibleImageModels = () => filterVisible(getImageModels());
 export const getVisibleAudioModels = () => filterVisible(getAudioModels());
@@ -788,32 +705,6 @@ function getPriceMultiplier(svc: ModelDefinition, variant?: string): number {
     return (
         (variant ? svc.priceMultiplierVariants?.[variant] : undefined) ??
         svc.priceMultiplier
-    );
-}
-
-/** Every cost sheet a model can bill at: its base cost and each variant over it. */
-export function getCostSheetsForModel(svc: ModelDefinition): CostDefinition[] {
-    return [
-        svc.cost,
-        ...Object.values(svc.costVariants ?? {}).map((variant) => ({
-            ...svc.cost,
-            ...variant,
-        })),
-    ];
-}
-
-/**
- * True when `target` costs no more than `primary` for every usage type. A
- * usage type the primary does not price counts as free, so a target that
- * charges for it is rejected.
- */
-export function isFallbackPricingAllowed(
-    primary: PriceDefinition,
-    target: PriceDefinition,
-): boolean {
-    return Object.entries(target).every(
-        ([usageType, price]) =>
-            (price ?? 0) <= (primary[usageType as UsageType] ?? 0),
     );
 }
 
@@ -888,3 +779,18 @@ export function calculatePriceForModelDefinition(
     return calculateUsageBilling({ model, usage, servedBy: svc, output, input })
         .price;
 }
+
+// Priced/visibility predicates live in public-pricing.ts (glob-free) so the
+// enter code-agent bundle can import them without pulling the catalog loaders.
+export {
+    derivePrice,
+    durationError,
+    getCostSheetsForModel,
+    hasAdditionalBilling,
+    isFallbackPricingAllowed,
+    isFlatRateModel,
+    isFreeModel,
+    isVisibleModelDefinition,
+    sharesFreeModelLimits,
+    withImageInputRate,
+};

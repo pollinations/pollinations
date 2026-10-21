@@ -1,4 +1,4 @@
-import { getVideoModelIds } from "@shared/registry/image.ts";
+import { getVideoModelIds } from "@shared/registry/image/index.ts";
 import {
     IMAGE_SERVICES,
     type ImageModelName,

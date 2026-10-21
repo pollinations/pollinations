@@ -3,7 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { MAI_VOICE_21_VOICES } from "@shared/registry/audio.ts";
+import { MAI_VOICE_21_VOICES } from "@shared/registry/audio/constants.ts";
 import { AUDIO_SERVICES } from "@shared/registry/audio/index.ts";
 import {
     type ModelDefinition,

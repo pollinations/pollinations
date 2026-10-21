@@ -4,22 +4,29 @@ import {
     AGENT_MCP_SERVER_IDS,
     getMcpServerDefinition,
 } from "./registry/mcp.ts";
-import type { ModelCapability } from "./registry/model-info.ts";
 import {
-    type Category,
+    MODEL_INPUT_MODALITIES,
+    MODEL_OUTPUT_MODALITIES,
+} from "./registry/model-constants.ts";
+import type { ModelCapability } from "./registry/model-info.ts";
+// Priced from public-pricing, not registry.ts: registry.ts serves the catalog
+// loaders (`import.meta.glob`), which the enter code-agent bundle cannot build
+// without Vite. Only types may come from registry.ts here.
+import {
     derivePrice,
     getCostSheetsForModel,
     hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
-    MODEL_INPUT_MODALITIES,
-    MODEL_OUTPUT_MODALITIES,
-    type ModelDefinition,
-    type ModelInputModality,
-    type ModelOutputModality,
-    type PriceDefinition,
     withImageInputRate,
+} from "./registry/public-pricing.ts";
+import type {
+    Category,
+    ModelDefinition,
+    ModelInputModality,
+    ModelOutputModality,
+    PriceDefinition,
 } from "./registry/registry.ts";
 import {
     OPENAI_CHAT_USAGE_PATHS,

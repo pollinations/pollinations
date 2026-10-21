@@ -108,6 +108,11 @@ export default defineConfig(async ({ mode }) => {
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,
+            // The pool runs every file in one worker, so the registry graph and
+            // every fixture share one runtime: multi-step auth tests that fit in
+            // under a second in isolation blow past the 5s default once the
+            // whole suite has loaded the runner.
+            testTimeout: 30000,
             projects: [
                 {
                     extends: true,
@@ -124,10 +129,6 @@ export default defineConfig(async ({ mode }) => {
                     test: {
                         name: "workers",
                         setupFiles: ["./test/setup/apply-migrations.ts"],
-                        // Each test boots a runtime and makes several requests;
-                        // the 5 s default timed out a passing test under
-                        // merge-queue load.
-                        testTimeout: 15000,
                         exclude: [
                             ...configDefaults.exclude,
                             unitFiles,

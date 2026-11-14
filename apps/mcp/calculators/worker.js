@@ -6,6 +6,7 @@ import { contrastTools } from "./tools/contrast.js";
 import { currencyTools } from "./tools/currency.js";
 import { diffTools } from "./tools/diff.js";
 import { fractionTools } from "./tools/fraction.js";
+import { geoTools } from "./tools/geo.js";
 import { hashTools } from "./tools/hash.js";
 import { integerTools } from "./tools/integer.js";
 import { loanTools } from "./tools/loan.js";
@@ -34,6 +35,7 @@ const handler = createMcpHandler(
             ...diffTools,
             ...fractionTools,
             ...versionTools,
+            ...geoTools,
         ]) {
             server.registerTool(
                 name,

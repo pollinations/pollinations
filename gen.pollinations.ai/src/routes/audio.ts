@@ -4090,8 +4090,7 @@ export const speechAudioCache = every(
 export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const log = c.get("log").getChild("generate");
 
-    const text = c.req.param("text");
-
+    const { text } = c.req.valid("param" as never) as { text: string };
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,

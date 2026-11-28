@@ -2,6 +2,23 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.40] - 2026-11-28
+
+### Changed
+- Clarify what to check when a realtime connection fails before opening.
+
+## [5.1.0-alpha.37] - 2026-11-26
+
+### Added
+- `connectRealtime()` opens a realtime voice or transcription session on
+  `wss://gen.pollinations.ai/v1/realtime` and passes OpenAI Realtime events
+  through. `pcm16ToBase64()` and `base64ToPcm16()` convert the 24 kHz mono
+  PCM16 the models use. The key comes from `POLLINATIONS_API_KEY` when it is
+  not passed.
+- `useRealtime()` opens the same session on the signed-in user's key.
+- `examples/realtime-voice.html`, a voice chat page that signs in with
+  Pollinations and talks with `openai/gpt-realtime-2.1`.
+
 ## [5.1.0-alpha.36] - 2026-11-24
 
 ### Changed

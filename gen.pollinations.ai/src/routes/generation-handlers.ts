@@ -242,10 +242,13 @@ export async function generateSimpleText(c: Context<Env>): Promise<Response> {
     const query = c.req.valid(
         "query" as never,
     ) as GenerateTextRequestQueryParams;
+    const { prompt: rawPrompt } = c.req.valid("param" as never) as {
+        prompt: string;
+    };
     const textInputs =
         typeof query.system === "string"
-            ? [c.req.param("prompt"), query.system]
-            : [c.req.param("prompt")];
+            ? [rawPrompt, query.system]
+            : [rawPrompt];
     const [prompt, system] = await applySafetyToInput(
         c,
         textInputs,

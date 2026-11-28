@@ -289,8 +289,43 @@ export default defineConfig(async ({ mode }) => {
                                 { headers },
                             );
                         },
-                        // Repo billing is the same receipt path the Exa test covers.
-                        REPO_MCP: async () => Response.json({}),
+                        REPO_MCP: async (request: Request) => {
+                            const url = new URL(request.url);
+                            if (
+                                request.headers.has("authorization") ||
+                                request.headers.has("x-api-key") ||
+                                request.headers.has("cookie") ||
+                                url.searchParams.has("key")
+                            ) {
+                                return new Response(
+                                    "Caller credentials reached MCP",
+                                    { status: 500 },
+                                );
+                            }
+                            const payload = (await request.json()) as {
+                                params?: { name?: string };
+                            };
+                            const headers = new Headers({
+                                "Content-Type": "application/json",
+                            });
+                            if (payload.params?.name === "search_code") {
+                                headers.set("x-pollinations-mcp-cost", "0.001");
+                                headers.set(
+                                    "x-pollinations-mcp-tool",
+                                    "search_code",
+                                );
+                                headers.set("x-pollinations-mcp-status", "200");
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-id",
+                                    "repo.search.v1",
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-units",
+                                    "1",
+                                );
+                            }
+                            return new Response("{}", { headers });
+                        },
                         EXA_MCP: async (request: Request) => {
                             if (
                                 request.headers.has("authorization") ||

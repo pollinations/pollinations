@@ -9,15 +9,16 @@ import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import type { QuestLeaderboardData } from "../../pollinations.ai/src/data/community";
 import { QuestLeaderboard } from "../../pollinations.ai/src/ui/components/QuestLeaderboard";
 import { QuestStandings } from "../frontend/src/components/quests/quest-standings.tsx";
 import worker from "../src/index.ts";
 import {
-    buildQuestLeaderboard,
-    buildQuestStandings,
+    buildQuestBoards,
+    getQuestStandings,
     type QuestStandingsResponse,
+    refreshQuestBoards,
 } from "../src/routes/quest-leaderboard.ts";
 import { test } from "./fixtures.ts";
 
@@ -137,6 +138,7 @@ test("leaderboard limits rows without truncating aggregate totals", async () => 
         balanceBucket: "tier",
     });
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/leaderboard",
     );
@@ -165,10 +167,12 @@ test("leaderboard limits rows without truncating aggregate totals", async () => 
 
     // The cron reads rewards in rowid slices; one-row slices split the alias,
     // the bonus and every exclusion apart and must give the same board.
-    expect(await buildQuestLeaderboard(env, 0, 1)).toEqual(payload);
+    expect((await buildQuestBoards(env, 0, new Date(), 1)).leaderboard).toEqual(
+        payload,
+    );
 });
 
-test("visitors read the scheduled leaderboard copy until the next run", async () => {
+test("visitors read both scheduled quest snapshots until the next run", async () => {
     const db = drizzle(env.DB, { schema });
     await db.insert(schema.user).values({
         id: "scheduled-builder",
@@ -204,13 +208,18 @@ test("visitors read the scheduled leaderboard copy until the next run", async ()
 
     await addReward(60_001);
     await runSchedule();
+    const standingPollen = async () =>
+        (await getQuestStandings(env, "scheduled-builder")).you?.totalPollen;
     expect(await pollen()).toBe(1);
+    expect(await standingPollen()).toBe(1);
 
     await addReward(60_002);
     expect(await pollen()).toBe(1);
+    expect(await standingPollen()).toBe(1);
 
     await runSchedule();
     expect(await pollen()).toBe(2);
+    expect(await standingPollen()).toBe(2);
 });
 
 test("rendered leaderboard shows its heading and CTA while loading", () => {
@@ -263,6 +272,7 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
         })),
     );
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/leaderboard",
     );
@@ -276,8 +286,7 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
         totalPollen: 3,
     });
 
-    const standings = await buildQuestStandings(env, null);
-    expect(standings.participants).toBe(1);
+    const standings = await getQuestStandings(env, null);
     expect(standings.rows.map((row) => row.githubLogin)).toEqual([
         "community-builder",
     ]);
@@ -333,6 +342,14 @@ test("monthly standings show the podium and the rows around the viewer", async (
             5,
         ),
         reward("standings-viewer", viewer.id, "merged_pr", 25),
+        // Prior-month top-ups still confer supporter status.
+        reward(
+            "standings-old-top-up",
+            "standings-user-5",
+            "top_up_since_launch",
+            5,
+            new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+        ),
         // Last month's rewards do not count this month.
         reward(
             "standings-old",
@@ -343,6 +360,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         ),
     ]);
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/standings",
         { headers: { cookie: `better-auth.session_token=${sessionToken}` } },
@@ -357,7 +375,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         totalPollen: 25,
     });
     // Podium (1-3) plus two above and one below the viewer (3-6); rival-6
-    // in 7th is out of view. Only the top-up earner is marked a supporter.
+    // in 7th is out of view. Both top-up earners are supporters.
     const login = viewer.githubUsername.toLowerCase();
     expect(
         payload.rows.map((row) => [
@@ -372,7 +390,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         [3, "rival-3", 40, false],
         [4, "rival-4", 35, true],
         [5, login, 25, false],
-        [6, "rival-5", 20, false],
+        [6, "rival-5", 20, true],
     ]);
 
     const anonymous = await SELF.fetch(
@@ -383,59 +401,14 @@ test("monthly standings show the podium and the rows around the viewer", async (
     expect(publicView.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
 });
 
-test("standings still answer when the shared cache write is rejected", async ({
-    sessionToken,
-}) => {
-    const db = drizzle(env.DB, { schema });
-    const viewer = await db.query.user.findFirst();
-    if (!viewer?.githubUsername) throw new Error("Viewer has no GitHub login");
-    await db.insert(schema.user).values({
-        id: "cache-rival",
-        name: "Cache Rival",
-        email: "cache-rival@example.com",
-        githubId: 9_000_000,
-        githubUsername: "cache-rival",
-    });
-    const reward = (id: string, userId: string, pollenAmount: number) => ({
-        id,
-        idempotencyKey: id,
-        userId,
-        questId: "merged_pr",
-        title: id,
-        pollenAmount,
-        balanceBucket: "tier",
-        earnedAt: new Date(),
-    });
-    await db
-        .insert(schema.rewards)
-        .values([
-            reward("cache-rival-reward", "cache-rival", 30),
-            reward("cache-viewer-reward", viewer.id, 10),
-        ]);
-    // A second viewer rebuilding in the same second gets this from KV.
-    const put = vi
-        .spyOn(env.KV, "put")
-        .mockRejectedValueOnce(
-            new Error("KV PUT failed: 429 Too Many Requests"),
-        );
-
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/quests/standings",
-        { headers: { cookie: `better-auth.session_token=${sessionToken}` } },
+test("visitors cannot rebuild either quest board when the snapshot is missing", async () => {
+    const responses = await Promise.all(
+        ["standings", "standings", "leaderboard"].map((board) =>
+            SELF.fetch(`http://localhost:3000/api/quests/${board}`),
+        ),
     );
-
-    expect(put).toHaveBeenCalledOnce();
-    expect(response.status).toBe(200);
-    const payload = (await response.json()) as QuestStandingsResponse;
-    const login = viewer.githubUsername.toLowerCase();
-    expect(payload.you).toEqual({
-        githubLogin: login,
-        rank: 2,
-        totalPollen: 10,
-    });
-    expect(payload.rows.map((row) => [row.rank, row.githubLogin])).toEqual([
-        [1, "cache-rival"],
-        [2, login],
+    expect(responses.map((response) => response.status)).toEqual([
+        503, 503, 503,
     ]);
 });
 
@@ -563,7 +536,10 @@ test("monthly standings show movement since the start of today from the ledger",
         reward("dave-1", "dave", 3, day("2030-03-15")),
     ]);
 
-    const standings = await buildQuestStandings(env, "Movement-Dave", now);
+    const whole = await buildQuestBoards(env, 0, now);
+    expect(await buildQuestBoards(env, 0, now, 1)).toEqual(whole);
+    await refreshQuestBoards(env, 0, now);
+    const standings = await getQuestStandings(env, "Movement-Dave", now);
     expect(
         standings.rows.map((row) => [row.rank, row.githubLogin, row.movement]),
     ).toEqual([
@@ -572,6 +548,17 @@ test("monthly standings show movement since the start of today from the ledger",
         [3, "movement-bob", -1],
         [4, "movement-dave", null],
     ]);
+    const stale = await getQuestStandings(
+        env,
+        "Movement-Dave",
+        day("2030-03-16"),
+    );
+    expect(stale.rows).toEqual(
+        standings.rows.map((row) => ({ ...row, movement: null })),
+    );
+    await expect(
+        getQuestStandings(env, null, day("2030-04-01")),
+    ).rejects.toThrow("Quest standings are refreshing.");
     // The board still exposes only logins and Quest Pollen totals.
     expect(Object.keys(standings.rows[0]).sort()).toEqual([
         "githubLogin",

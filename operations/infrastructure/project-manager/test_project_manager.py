@@ -30,14 +30,9 @@ class ClassificationTest(unittest.TestCase):
              patch.object(manager, "closing_issues", return_value=linked):
             self.assertEqual(manager.item_source(set()), "Quests")
 
-    def test_pr_type_has_no_issue_priority(self):
-        for work_type in ("Bug", "Feature", "Task"):
-            self.assertEqual(classification_answer({"area": "Models · Repair", "type": work_type, "priority": "High"}, ["Models · Repair"], True),
-                             {"area": "Models · Repair", "type": work_type, "priority": None})
-        with self.assertRaises(ValueError):
-            classification_answer({"area": "Models", "type": "Question"}, ["Models"], True)
-        with self.assertRaises(ValueError):
-            classification_answer({"area": "Models", "type": None}, ["Models"], True)
+    def test_pr_has_no_issue_priority(self):
+        self.assertEqual(classification_answer({"area": "Models · Repair", "priority": "High"}, ["Models · Repair"], True),
+                         {"area": "Models · Repair", "priority": None})
 
     def test_models_areas_come_from_the_policy(self):
         areas = manager.area_names(manager.read_brief())
@@ -45,53 +40,49 @@ class ClassificationTest(unittest.TestCase):
                          ["Models · Add", "Models · Repair", "Models · Update", "Models · Retire"])
         self.assertNotIn("Models", areas)
         with self.assertRaises(ValueError):
-            classification_answer({"area": "Models", "type": "Task", "priority": "Low"}, areas, False)
+            classification_answer({"area": "Models", "priority": "Low"}, areas, False)
 
-    def test_native_issue_question_and_priority_remain_supported(self):
-        answer = {"area": "Docs & support", "type": "Question", "priority": "Low"}
+    def test_issues_need_a_priority(self):
+        answer = {"area": "Docs & support", "priority": "Low"}
         self.assertEqual(classification_answer(answer, ["Docs & support"], False), answer)
         with self.assertRaises(ValueError):
             classification_answer({**answer, "priority": None}, ["Docs & support"], False)
 
-    def test_unclassified_work_does_not_get_type_or_priority(self):
-        self.assertEqual(classification_answer({"area": None, "type": "Task", "priority": "High"}, ["Models"], True),
-                         {"area": None, "type": None, "priority": None})
+    def test_unclassified_work_does_not_get_a_priority(self):
+        self.assertEqual(classification_answer({"area": None, "priority": "High"}, ["Models"], True),
+                         {"area": None, "priority": None})
         with self.assertRaises(ValueError):
-            classification_answer({"area": "Unknown", "type": "Task"}, ["Models"], True)
+            classification_answer({"area": "Unknown"}, ["Models"], True)
 
 
-    def test_linked_issue_type_reaches_classifier_prompt(self):
-        linked = [{"number": 42, "issueType": {"name": "Bug"}, "labels": {"nodes": []}}]
+    def test_linked_issues_reach_classifier_prompt(self):
+        linked = [{"number": 42, "title": "Model fails", "state": "OPEN", "labels": {"nodes": []}}]
         with patch.object(manager, "IS_PULL_REQUEST", True), \
              patch.object(manager, "fetch_pr_files", return_value=["shared/registry/text.ts"]), \
              patch.object(manager, "closing_issues", return_value=linked), \
-             patch.object(manager, "ask_ai", return_value={"area": "Models · Repair", "type": "Bug"}) as ask:
+             patch.object(manager, "ask_ai", return_value={"area": "Models · Repair"}) as ask:
             answer = manager.classify("brief", ["Models · Repair"])
-        self.assertEqual(answer["type"], "Bug")
+        self.assertEqual(answer["area"], "Models · Repair")
         prompt = ask.call_args.args[1]
         self.assertIn('"number": 42', prompt)
-        self.assertIn('"type": "Bug"', prompt)
+        self.assertIn('"title": "Model fails"', prompt)
         self.assertIn("shared/registry/text.ts", prompt)
         self.assertIn("hints, verify against PR scope", prompt)
 
-    def test_promotion_pr_gets_no_area_and_no_work_type_through_main(self):
+    def test_promotion_pr_gets_no_area_through_main(self):
         fields = {name: {"id": name} for name in ("Area", "Source")}
         context = {"IS_PULL_REQUEST": True, "ISSUE_NUMBER": 1, "ISSUE_NODE_ID": "pr-node",
                    "GITHUB_TOKEN": "test", "POLLINATIONS_TOKEN": "test", "GITHUB_EVENT": {},
                    "ITEM_DATA": {"labels": []}, "DRY_RUN": False}
-        with tempfile.TemporaryDirectory() as directory, \
-             patch.dict(os.environ, {"CLASSIFICATION_OUTPUT": str(Path(directory) / "classification.json")}), \
-             patch.multiple(manager, **context), \
+        with patch.multiple(manager, **context), \
              patch.object(manager, "dev_fields", return_value=fields), \
              patch.object(manager, "fetch_pr_files", return_value=[]), \
              patch.object(manager, "closing_issues", return_value=[]), \
              patch.object(manager, "ask_ai", return_value={"area": None}), \
              patch.object(manager, "add_to_dev", return_value="item"), \
              patch.object(manager, "set_field") as write, \
-             patch.object(manager, "set_issue_type") as native_type:
+             patch.object(manager.requests, "patch") as native_type:
             manager.main()
-            result = json.loads((Path(directory) / "classification.json").read_text())
-            self.assertEqual(result, {"area": None, "type": None, "source": "Community"})
         write.assert_any_call("item", fields["Area"], None)
         self.assertEqual({entry.args[1]["id"] for entry in write.call_args_list}, {"Area", "Source"})
         native_type.assert_not_called()
@@ -179,12 +170,12 @@ class WeaverTest(unittest.TestCase):
             self.assertEqual(payload["model"], "weaver")
             self.assertNotIn("response_format", payload)
             response.json.return_value["choices"][0]["message"]["content"] = json.dumps({
-                "area": "Models · Update", "type": "Task", "priority": "Low", "reasoning": "Planned provider switch."
+                "area": "Models · Update", "priority": "Low", "reasoning": "Planned provider switch."
             })
             brief = manager.read_brief()
             with patch.dict(os.environ, clear=True), patch.object(manager, "IS_PULL_REQUEST", False):
                 answer = manager.classify(brief, manager.area_names(brief))
-            self.assertEqual(answer, {"area": "Models · Update", "type": "Task", "priority": "Low"})
+            self.assertEqual(answer, {"area": "Models · Update", "priority": "Low"})
             direct = post.call_args.kwargs["json"]
             self.assertEqual(direct["model"], manager.AI_MODEL)
             self.assertEqual(direct["messages"][0], {"role": "system", "content": brief})
@@ -210,16 +201,16 @@ class WeaverTest(unittest.TestCase):
                  patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="node",
                                 POLLINATIONS_TOKEN="test", GITHUB_TOKEN="test", GITHUB_EVENT={}, ITEM_DATA={}), \
                  patch.object(manager, "dev_fields", return_value=fields), \
-                 patch.object(manager, "classify", return_value={"area": "Models", "type": "Bug", "priority": "High"}), \
+                 patch.object(manager, "classify", return_value={"area": "Models", "priority": "High"}), \
                  patch.object(manager, "current_dev_fields", return_value={"priority": {"name": existing}}), \
-                 patch.object(manager, "add_to_dev", return_value="item"), patch.object(manager, "set_issue_type"), \
+                 patch.object(manager, "add_to_dev", return_value="item"), \
                  patch.object(manager, "set_field") as write:
                 manager.main()
             writes = [c for c in write.call_args_list if c.args[1] is priority]
             self.assertEqual(writes, [] if existing else [call("item", priority, "High")])
 
     def test_configured_weaver_handles_openings_and_backfills_and_rejects_invalid_fields(self):
-        good = {"area": "Models · Repair", "type": "Bug", "priority": "Medium", "reasoning": "One model fails."}
+        good = {"area": "Models · Repair", "priority": "Medium", "reasoning": "One model fails."}
         with patch.dict(os.environ, {"WEAVER_MODEL": "weaver"}), patch.object(manager, "IS_PULL_REQUEST", False):
             for action, expected in (("opened", "weaver"), (None, "weaver")):
                 with patch.object(manager, "GITHUB_EVENT", {"action": action}), patch.object(manager, "ask_ai", return_value=good) as ask:
@@ -246,7 +237,7 @@ class WeaverTest(unittest.TestCase):
             add.assert_not_called()
             reward.assert_not_called()
             self.assertIn("::warning::", out.getvalue())
-            for expected in ("#42", "Skipped project and type writes", "Missed opening reward", "/actions/runs/123"):
+            for expected in ("#42", "Skipped project writes", "Missed opening reward", "/actions/runs/123"):
                 self.assertIn(expected, summary.read_text())
 
 
@@ -299,7 +290,7 @@ class RewardCommentTest(unittest.TestCase):
                  patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="issue", GITHUB_TOKEN="test", ISSUE_TITLE=title,
                                 POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item, DRY_RUN=True), \
                  patch.object(manager, "dev_fields", return_value=fields), \
-                 patch.object(manager, "classify", return_value={"area": "Community models", "type": None, "priority": None}), \
+                 patch.object(manager, "classify", return_value={"area": "Community models", "priority": None}), \
                  patch.object(manager.requests, "post") as create:
                 manager.main()
             create.assert_not_called()

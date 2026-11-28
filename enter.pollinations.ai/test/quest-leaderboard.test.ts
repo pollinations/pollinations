@@ -206,10 +206,14 @@ test("visitors read both scheduled quest snapshots until the next run", async ()
         )?.totalPollen;
     };
 
-    await addReward(60_001);
-    await runSchedule();
     const standingPollen = async () =>
         (await getQuestStandings(env, "scheduled-builder")).you?.totalPollen;
+
+    await addReward(60_001);
+    expect(await pollen()).toBeUndefined();
+    expect(await standingPollen()).toBe(0);
+
+    await runSchedule();
     expect(await pollen()).toBe(1);
     expect(await standingPollen()).toBe(1);
 
@@ -287,6 +291,7 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
     });
 
     const standings = await getQuestStandings(env, null);
+    expect(standings.participants).toBe(1);
     expect(standings.rows.map((row) => row.githubLogin)).toEqual([
         "community-builder",
     ]);
@@ -401,15 +406,24 @@ test("monthly standings show the podium and the rows around the viewer", async (
     expect(publicView.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
 });
 
-test("visitors cannot rebuild either quest board when the snapshot is missing", async () => {
+test("concurrent visitors get empty quest boards before the first snapshot", async () => {
     const responses = await Promise.all(
         ["standings", "standings", "leaderboard"].map((board) =>
             SELF.fetch(`http://localhost:3000/api/quests/${board}`),
         ),
     );
     expect(responses.map((response) => response.status)).toEqual([
-        503, 503, 503,
+        200, 200, 200,
     ]);
+    const [standings, secondStandings, leaderboard] = await Promise.all(
+        responses.map((response) => response.json()),
+    );
+    expect(standings).toMatchObject({ participants: 0, rows: [], you: null });
+    expect(secondStandings).toEqual(standings);
+    expect(leaderboard).toEqual({
+        leaderboard: [],
+        totals: { contributors: 0, completedQuests: 0, totalPollen: 0 },
+    });
 });
 
 test("rendered standings point the viewer at the quest that passes the next row", () => {
@@ -556,9 +570,15 @@ test("monthly standings show movement since the start of today from the ledger",
     expect(stale.rows).toEqual(
         standings.rows.map((row) => ({ ...row, movement: null })),
     );
-    await expect(
-        getQuestStandings(env, null, day("2030-04-01")),
-    ).rejects.toThrow("Quest standings are refreshing.");
+    expect(
+        await getQuestStandings(env, "Movement-Dave", day("2030-04-01")),
+    ).toEqual({
+        month: "2030-04",
+        endsAt: "2030-05-01T00:00:00.000Z",
+        participants: 0,
+        rows: [],
+        you: { githubLogin: "movement-dave", rank: null, totalPollen: 0 },
+    });
     // The board still exposes only logins and Quest Pollen totals.
     expect(Object.keys(standings.rows[0]).sort()).toEqual([
         "githubLogin",

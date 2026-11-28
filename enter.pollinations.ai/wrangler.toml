@@ -71,6 +71,7 @@ name = "pollinations-enter"
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
+# To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
 

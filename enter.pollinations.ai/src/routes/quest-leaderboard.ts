@@ -4,7 +4,6 @@ import { rewards as rewardsTable } from "@shared/db/better-auth.ts";
 import { and, eq, gt, isNotNull, lte, notInArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import { ADMIN_USER_IDS } from "../auth.ts";
@@ -74,7 +73,6 @@ export const questLeaderboardRoutes = new Hono<Env>().get(
                     },
                 },
             },
-            503: { description: "Waiting for a published quest snapshot" },
         },
     }),
     async (c) => {
@@ -82,12 +80,12 @@ export const questLeaderboardRoutes = new Hono<Env>().get(
             LEADERBOARD_CACHE_KEY,
             "json",
         );
-        if (!cached) {
-            throw new HTTPException(503, {
-                message: "Quest leaderboard is refreshing.",
-            });
-        }
-        return c.json(cached);
+        return c.json(
+            cached ?? {
+                leaderboard: [],
+                totals: { contributors: 0, completedQuests: 0, totalPollen: 0 },
+            },
+        );
     },
 );
 
@@ -117,13 +115,9 @@ export async function buildQuestBoards(
     leaderboard: QuestLeaderboardResponse;
     standings: QuestStandingsRace;
 }> {
-    const day = now.toISOString().slice(0, 10);
-    const month = day.slice(0, 7);
+    const { day, month, endsAt } = questStandingsPeriod(now);
     const monthStart = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    );
-    const monthEnd = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
     );
     const todayStart = new Date(day);
     const db = drizzle(env.DB);
@@ -246,7 +240,7 @@ export async function buildQuestBoards(
         standings: {
             day,
             month,
-            endsAt: monthEnd.toISOString(),
+            endsAt,
             ranking: rankBy("totalPollen").map((row) => ({
                 ...row,
                 supporter: supporters.has(row.githubLogin),
@@ -301,22 +295,32 @@ type QuestStandingsRace = {
     }[];
 };
 
+function questStandingsPeriod(now: Date) {
+    const day = now.toISOString().slice(0, 10);
+    return {
+        day,
+        month: day.slice(0, 7),
+        endsAt: new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+        ).toISOString(),
+    };
+}
+
 export async function getQuestStandings(
     env: CloudflareBindings,
     viewerGithubLogin: string | null,
     now = new Date(),
 ): Promise<QuestStandingsResponse> {
-    const day = now.toISOString().slice(0, 10);
+    const period = questStandingsPeriod(now);
     const snapshot = await env.KV.get<QuestStandingsRace>(
         STANDINGS_CACHE_KEY,
         "json",
     );
-    if (!snapshot || snapshot.month !== day.slice(0, 7)) {
-        throw new HTTPException(503, {
-            message: "Quest standings are refreshing.",
-        });
-    }
-    return sliceQuestStandings(snapshot, viewerGithubLogin, day);
+    const race =
+        snapshot?.month === period.month
+            ? snapshot
+            : { ...period, ranking: [] };
+    return sliceQuestStandings(race, viewerGithubLogin, period.day);
 }
 
 function sliceQuestStandings(

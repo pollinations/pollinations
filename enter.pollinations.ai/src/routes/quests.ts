@@ -93,9 +93,6 @@ export const questsRoutes = new Hono<Env>()
                         },
                     },
                 },
-                503: {
-                    description: "Waiting for a published quest snapshot",
-                },
             },
         }),
         auth({ allowApiKey: false, allowSessionCookie: true }),

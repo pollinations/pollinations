@@ -200,10 +200,13 @@ async function main() {
         if (text !== null && indexable(path, text))
             wanted.set(path, { blob, text });
     }
-    // New, changed, or indexed without searchable content.
+    // New, changed, or indexed without searchable content. Items still waiting
+    // to be indexed have no metadata yet; a later run checks them once indexed.
     const uploads = [...wanted].filter(([path, { blob }]) => {
         const item = indexed.get(path);
-        return item?.blob !== blob || item.status === "error";
+        if (!item) return true;
+        if (item.status === "queued" || item.status === "running") return false;
+        return item.blob !== blob || item.status === "error";
     });
     const stale = [...indexed]
         .filter(([path]) => !wanted.has(path))

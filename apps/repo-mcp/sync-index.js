@@ -126,11 +126,14 @@ async function upload(path, text, metadata) {
     );
 }
 
-const remove = async ({ path, id }) =>
-    check(
-        await api(`/${INSTANCE.id}/items/${id}`, { method: "DELETE" }),
-        `Deleting ${path}`,
-    );
+async function remove({ path, id }) {
+    const result = await api(`/${INSTANCE.id}/items/${id}`, {
+        method: "DELETE",
+    });
+    // Already gone, e.g. removed by an earlier run that stopped midway.
+    if (result.status === 404) return;
+    check(result, `Deleting ${path}`);
+}
 
 // Indexed path -> its item id, the Git blob it was indexed from, and its status.
 async function indexedItems() {

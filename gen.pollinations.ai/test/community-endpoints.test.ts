@@ -6883,7 +6883,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");

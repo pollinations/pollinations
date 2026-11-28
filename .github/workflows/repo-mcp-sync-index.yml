@@ -1,21 +1,17 @@
 name: Repo MCP / Sync search index
 
-# Keeps the Cloudflare AI Search instance behind gen.pollinations.ai/mcp/repo in
-# step with main. apps/repo-mcp/sync-index.js decides which files are indexed.
+# Once a day, makes the Cloudflare AI Search instance behind
+# gen.pollinations.ai/mcp/repo match main. Each run compares the whole index,
+# so a failed or skipped run is caught up by the next one.
+# apps/repo-mcp/sync-index.js decides which files are indexed.
 
 permissions:
   contents: read
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
-    inputs:
-      mode:
-        description: "full = re-upload every file and drop stale ones. changed = only this push's diff."
-        type: choice
-        options: [full, changed]
-        default: full
 
 concurrency:
   group: repo-mcp-sync-index
@@ -23,11 +19,11 @@ concurrency:
 
 jobs:
   sync:
+    # Staging and production share the index, so only main may write it.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -37,7 +33,4 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
           CLOUDFLARE_AI_SEARCH_TOKEN: ${{ secrets.CLOUDFLARE_AI_SEARCH_TOKEN }}
-          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'changed' }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: node apps/repo-mcp/sync-index.js "$MODE" "$BEFORE" "$AFTER"
+        run: node apps/repo-mcp/sync-index.js

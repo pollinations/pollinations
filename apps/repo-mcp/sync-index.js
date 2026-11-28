@@ -1,11 +1,11 @@
-// Keeps the AI Search instance that the Repo MCP server reads in step with main.
+// Makes the AI Search instance that the Repo MCP server reads match the checked-out
+// commit: uploads files that are new, changed or failed to index, and deletes the rest.
+// Unchanged files are skipped by Git blob hash, so a run that stops can simply be rerun.
 //
-//   node apps/repo-mcp/sync-index.js full               upload every indexable file, drop the rest
-//   node apps/repo-mcp/sync-index.js changed BASE HEAD  upload and drop only what changed
+//   node apps/repo-mcp/sync-index.js
 //
-// Run from the repository root with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_SEARCH_TOKEN
-// (AI Search Edit + Run). Creates the instance on first run. Re-uploading a path replaces it,
-// and a full run skips files whose content is already indexed, so it is safe to rerun.
+// Run from a checkout of main with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_SEARCH_TOKEN
+// (AI Search Edit + Run). Creates the instance on first run.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
@@ -79,9 +79,14 @@ async function api(path, init = {}) {
         });
         if (
             (response.status === 429 || response.status >= 500) &&
-            attempt < 5
+            attempt < 10
         ) {
-            await new Promise((done) => setTimeout(done, 2 ** attempt * 1000));
+            // Uploads hit AI Search's rate limit; wait as long as it asks.
+            const seconds =
+                Number(response.headers.get("retry-after")) ||
+                Math.min(60, 2 ** attempt);
+            await response.body?.cancel();
+            await new Promise((done) => setTimeout(done, seconds * 1000));
             continue;
         }
         const body = await response.json().catch(() => ({}));
@@ -97,10 +102,9 @@ const check = (result, action) => {
     return result.result;
 };
 
-// Returns true when it had to create the instance, which then needs a full sync.
 async function ensureInstance() {
     const found = await api(`/${INSTANCE.id}`);
-    if (found.success) return false;
+    if (found.success) return;
     if (found.status !== 404) check(found, "Reading the instance");
     check(
         await api("", {
@@ -110,7 +114,6 @@ async function ensureInstance() {
         }),
         "Creating the instance",
     );
-    return true;
 }
 
 async function upload(path, text, metadata) {
@@ -123,43 +126,38 @@ async function upload(path, text, metadata) {
     );
 }
 
-async function remove(path) {
-    const query = new URLSearchParams({
-        key: keyForPath(path),
-        source: "builtin",
-    });
-    const items = check(
-        await api(`/${INSTANCE.id}/items?${query}`),
-        `Finding ${path}`,
+const remove = async ({ path, id }) =>
+    check(
+        await api(`/${INSTANCE.id}/items/${id}`, { method: "DELETE" }),
+        `Deleting ${path}`,
     );
-    for (const { id } of items)
-        check(
-            await api(`/${INSTANCE.id}/items/${id}`, { method: "DELETE" }),
-            `Deleting ${path}`,
-        );
-}
 
-// Indexed path -> the Git blob it was indexed from.
-async function indexedBlobs() {
-    const blobs = new Map();
+// Indexed path -> its item id, the Git blob it was indexed from, and its status.
+async function indexedItems() {
+    const items = new Map();
     for (let page = 1; ; page++) {
         const result = await api(
             `/${INSTANCE.id}/items?source=builtin&per_page=50&page=${page}`,
         );
-        const items = check(result, "Listing items");
-        for (const { key, metadata } of items)
-            blobs.set(pathForKey(key), metadata?.blob_sha);
-        if (blobs.size >= result.result_info.total_count || !items.length)
-            return blobs;
+        const listed = check(result, "Listing items");
+        for (const { id, key, metadata, status } of listed)
+            items.set(pathForKey(key), {
+                id,
+                blob: metadata?.blob_sha,
+                status,
+            });
+        if (items.size >= result.result_info.total_count || !listed.length)
+            return items;
     }
 }
 
-// Tracked path -> its Git blob hash at HEAD.
+// Tracked regular files -> their Git blob hash at HEAD. Symlinks (mode 120000)
+// are skipped: their target is indexed under its own path.
 const headBlobs = () =>
     new Map(
         git("ls-files", "-s")
             .split("\n")
-            .filter(Boolean)
+            .filter((line) => line && !line.startsWith("120000 "))
             .map((line) => {
                 const [info, path] = line.split("\t");
                 return [path, info.split(" ")[1]];
@@ -170,65 +168,55 @@ const readText = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        return null; // deleted or renamed away
+        return null;
     }
 };
 
-// Uploads the indexable paths and removes the rest, eight requests at a time.
-async function apply(upserts, removals, commit, blobs) {
-    const tasks = [
-        ...upserts.map(
-            ([path, text]) =>
-                () =>
-                    upload(path, text, {
-                        commit_sha: commit,
-                        blob_sha: blobs.get(path),
-                    }),
-        ),
-        ...removals.map((path) => () => remove(path)),
-    ];
+// Runs the tasks four at a time.
+async function inParallel(tasks) {
     const run = async () => {
         for (let task = tasks.shift(); task; task = tasks.shift()) await task();
     };
-    await Promise.all(Array.from({ length: 8 }, run));
-    console.log(`Uploaded ${upserts.length}, removed ${removals.length}.`);
+    await Promise.all(Array.from({ length: 4 }, run));
 }
 
-const split = (paths) => {
-    const upserts = [];
-    const removals = [];
-    for (const path of paths) {
-        const text = readText(path);
-        if (text !== null && indexable(path, text)) upserts.push([path, text]);
-        else removals.push(path);
-    }
-    return { upserts, removals };
-};
-
-async function main([mode, from, to]) {
+async function main() {
     const commit = git("rev-parse", "HEAD").trim();
     const blobs = headBlobs();
-    const created = await ensureInstance();
-    if (mode === "changed" && !created && from && !/^0+$/.test(from)) {
-        // A changed path that is gone or no longer indexable is removed.
-        const { upserts, removals } = split(
-            git("diff", "--name-only", "--no-renames", from, to)
-                .split("\n")
-                .filter(Boolean),
-        );
-        return apply(upserts, removals, commit, blobs);
+    await ensureInstance();
+    const indexed = await indexedItems();
+    const wanted = new Map();
+    for (const [path, blob] of blobs) {
+        const text = readText(path);
+        if (text !== null && indexable(path, text))
+            wanted.set(path, { blob, text });
     }
-    const { upserts } = split([...blobs.keys()]);
-    const wanted = new Set(upserts.map(([path]) => path));
-    const indexed = await indexedBlobs();
-    const stale = [...indexed.keys()].filter((path) => !wanted.has(path));
-    await apply(
-        upserts.filter(([path]) => indexed.get(path) !== blobs.get(path)),
-        stale,
-        commit,
-        blobs,
+    // New, changed, or indexed without searchable content.
+    const uploads = [...wanted].filter(([path, { blob }]) => {
+        const item = indexed.get(path);
+        return item?.blob !== blob || item.status === "error";
+    });
+    const stale = [...indexed]
+        .filter(([path]) => !wanted.has(path))
+        .map(([path, { id }]) => ({ path, id }));
+    const failed = [...indexed]
+        .filter(([path, { status }]) => wanted.has(path) && status === "error")
+        .map(([path]) => path);
+    if (failed.length)
+        console.log(
+            `Retrying ${failed.length} failed items: ${failed.join(", ")}`,
+        );
+    await inParallel([
+        ...uploads.map(
+            ([path, { blob, text }]) =>
+                () =>
+                    upload(path, text, { commit_sha: commit, blob_sha: blob }),
+        ),
+        ...stale.map((item) => () => remove(item)),
+    ]);
+    console.log(
+        `${commit}: uploaded ${uploads.length}, deleted ${stale.length}, unchanged ${wanted.size - uploads.length}.`,
     );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`)
-    await main(process.argv.slice(2));
+if (import.meta.url === `file://${process.argv[1]}`) await main();

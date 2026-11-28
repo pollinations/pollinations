@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { keyForPath, pathForKey } from "./keys.js";
 import { indexable } from "./sync-index.js";
 
 test("indexes source, docs and config that AI Search accepts", () => {
@@ -9,6 +10,11 @@ test("indexes source, docs and config that AI Search accepts", () => {
         "AGENTS.md",
         "shared/registry/text.ts",
         ".github/workflows/deploy-polli.yml",
+        ".github/scripts/askpolli-run.mjs",
+        "pollinations.ai/src/App.jsx",
+        "apps/polli/Dockerfile",
+        "enter.pollinations.ai/observability/pipes/usage.pipe",
+        "gen.pollinations.ai/wrangler.jsonc",
     ])
         assert.equal(indexable(path, "const a = 1;\n"), true, path);
 });
@@ -16,7 +22,8 @@ test("indexes source, docs and config that AI Search accepts", () => {
 test("skips files AI Search rejects or that bury real code", () => {
     const code = "const a = 1;\n";
     for (const [path, text] of [
-        ["apps/polli/Dockerfile", "FROM node:24\n"],
+        ["apps/web/logo.svg", "<svg/>\n"],
+        ["apps/web/photo.jpg", "\uFFFD\uFFFDJFIF\n"],
         ["logo.png", code],
         ["package-lock.json", "{}\n"],
         ["enter.pollinations.ai/test/snapshots/run.json", "{}\n"],
@@ -26,4 +33,16 @@ test("skips files AI Search rejects or that bury real code", () => {
         ["empty.ts", "  \n"],
     ])
         assert.equal(indexable(path, text), false, path);
+});
+
+test("stores code types AI Search rejects as text and maps them back", () => {
+    assert.equal(keyForPath("a/run.mjs"), "a/run.mjs.repo.txt");
+    assert.equal(
+        keyForPath("apps/polli/Dockerfile"),
+        "apps/polli/Dockerfile.repo.txt",
+    );
+    assert.equal(keyForPath("a/index.ts"), "a/index.ts");
+    assert.equal(pathForKey("a/run.mjs.repo.txt"), "a/run.mjs");
+    assert.equal(keyForPath("x/usage.pipe"), "x/usage.pipe.repo.txt");
+    assert.equal(pathForKey("notes.txt"), "notes.txt");
 });

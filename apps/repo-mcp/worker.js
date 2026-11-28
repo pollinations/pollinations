@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
@@ -25,12 +26,15 @@ async function searchCode({ query, limit }, env) {
     });
     return {
         results: chunks.map(({ score, text, item }) => ({
-            path: item.key,
+            path: pathForKey(item.key),
             score: Math.round(score * 1000) / 1000,
             // The commit the file was indexed from, so the link shows this exact
             // text even after the file changed or was deleted on main.
             revision: item.metadata?.commit_sha,
-            url: fileUrl(item.key, item.metadata?.commit_sha ?? "main"),
+            url: fileUrl(
+                pathForKey(item.key),
+                item.metadata?.commit_sha ?? "main",
+            ),
             content: text,
         })),
     };

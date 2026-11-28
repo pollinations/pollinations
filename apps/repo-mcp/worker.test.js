@@ -40,7 +40,7 @@ test("search_code runs a reranked hybrid search and links each passage to its in
                             score: 0.81234,
                             text: "export function bill() {}",
                             item: {
-                                key: "enter.pollinations.ai/src/my billing.ts",
+                                key: "enter.pollinations.ai/src/my billing.mjs.repo.txt",
                                 metadata: { commit_sha: "abc123" },
                             },
                         },
@@ -66,10 +66,10 @@ test("search_code runs a reranked hybrid search and links each passage to its in
     ]);
     assert.deepEqual(results, [
         {
-            path: "enter.pollinations.ai/src/my billing.ts",
+            path: "enter.pollinations.ai/src/my billing.mjs",
             score: 0.812,
             revision: "abc123",
-            url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/my%20billing.ts",
+            url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/my%20billing.mjs",
             content: "export function bill() {}",
         },
     ]);

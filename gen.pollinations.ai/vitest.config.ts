@@ -241,11 +241,10 @@ export default defineConfig(async ({ mode }) => {
                             }),
                         REPO_MCP: async (request: Request) =>
                             Response.json({
-                                pathname: new URL(request.url).pathname,
+                                url: request.url,
                                 authorization:
                                     request.headers.get("authorization"),
-                                cookie: request.headers.get("cookie"),
-                                payload: await request.json(),
+                                apiKeyHeader: request.headers.get("x-api-key"),
                             }),
 
                         FFMPEG_MCP: async (request: Request) => {

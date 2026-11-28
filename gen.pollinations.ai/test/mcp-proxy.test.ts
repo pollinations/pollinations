@@ -348,6 +348,30 @@ test("routes Machines with caller authorization without an extra MCP debit", asy
     });
 });
 
+test.for(["header", "query"])(
+    "forwards a key sent in the %s to Repo as a Bearer token only",
+    async (via) => {
+        const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/repo${via === "query" ? `?key=${key}` : ""}`,
+            {
+                method: "POST",
+                headers: {
+                    ...(via === "header" && { "X-API-Key": key }),
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(MCP_REQUEST),
+            },
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            url: "https://mcp.internal/",
+            authorization: `Bearer ${key}`,
+            apiKeyHeader: null,
+        });
+    },
+);
+
 test.for(MCP_SERVERS.map(({ id }) => id))(
     "requires a Pollinations credential before invoking %s",
     async (serverId) => {

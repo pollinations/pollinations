@@ -62,6 +62,7 @@ test("search_code embeds the query with the caller's key and returns indexed chu
                                 start_line: 10,
                                 end_line: 59,
                                 language: "typescript",
+                                git_sha: "abc123",
                                 content: "export function bill() {}",
                             },
                         },
@@ -92,7 +93,8 @@ test("search_code embeds the query with the caller's key and returns indexed chu
             endLine: 59,
             language: "typescript",
             score: 0.812,
-            url: "https://github.com/pollinations/pollinations/blob/main/enter.pollinations.ai/src/billing.ts#L10-L59",
+            revision: "abc123",
+            url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/billing.ts#L10-L59",
             content: "export function bill() {}",
         },
     ]);
@@ -156,5 +158,21 @@ test("read_file rejects paths outside the repository", async (t) => {
             arguments: { path },
         });
         assert.equal(result.isError, true, path);
+    }
+});
+
+test("read_file rejects a start past the end and an end before the start", async (t) => {
+    mock.method(globalThis, "fetch", async () => new Response("one\ntwo"));
+    const c = await client(t, {});
+    for (const [args, message] of [
+        [{ startLine: 3 }, /past the end of a.js \(2 lines\)/],
+        [{ startLine: 2, endLine: 1 }, /endLine must not be before startLine/],
+    ]) {
+        const result = await c.callTool({
+            name: "read_file",
+            arguments: { path: "a.js", ...args },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, message);
     }
 });

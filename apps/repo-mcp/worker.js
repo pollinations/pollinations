@@ -15,8 +15,8 @@ const json = (value) => ({
 });
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-const lineUrl = (path, start, end) =>
-    `https://github.com/${REPO}/blob/main/${encodePath(path)}#L${start}-L${end}`;
+const lineUrl = (path, start, end, ref = "main") =>
+    `https://github.com/${REPO}/blob/${ref}/${encodePath(path)}#L${start}-L${end}`;
 
 async function embed(query, env, authorization) {
     const base = (
@@ -56,7 +56,10 @@ async function searchCode({ query, limit }, env, authorization) {
                 endLine: m.end_line,
                 language: m.language,
                 score: Math.round(score * 1000) / 1000,
-                url: lineUrl(m.file_path, m.start_line, m.end_line),
+                // The commit the chunk was indexed from, so the link shows these
+                // exact lines even after the file changed or was deleted on main.
+                revision: m.git_sha,
+                url: lineUrl(m.file_path, m.start_line, m.end_line, m.git_sha),
                 content: m.content,
             })),
     };
@@ -74,19 +77,24 @@ async function readFile({ path, startLine, endLine }) {
     if (text.length > MAX_FILE_BYTES)
         throw new Error(`${path} is larger than 512 KiB.`);
     const lines = text.split("\n");
-    const start = Math.min(startLine, lines.length);
+    if (startLine > lines.length)
+        throw new Error(
+            `startLine ${startLine} is past the end of ${path} (${lines.length} lines).`,
+        );
+    if (endLine !== undefined && endLine < startLine)
+        throw new Error("endLine must not be before startLine.");
     const end = Math.min(
-        endLine ?? start + MAX_LINES - 1,
-        start + MAX_LINES - 1,
+        endLine ?? Number.POSITIVE_INFINITY,
+        startLine + MAX_LINES - 1,
         lines.length,
     );
     return {
         path,
-        startLine: start,
+        startLine,
         endLine: end,
         totalLines: lines.length,
-        url: lineUrl(path, start, end),
-        content: lines.slice(start - 1, end).join("\n"),
+        url: lineUrl(path, startLine, end),
+        content: lines.slice(startLine - 1, end).join("\n"),
     };
 }
 

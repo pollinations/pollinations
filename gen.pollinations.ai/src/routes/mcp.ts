@@ -187,7 +187,10 @@ export const mcpRoutes = new Hono<Env>()
             c.req.method === "POST"
                 ? await c.req.raw
                       .clone()
-                      .json<{ method?: unknown } | null>()
+                      .json<{
+                          method?: unknown;
+                          params?: { name?: unknown };
+                      } | null>()
                       .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
@@ -205,13 +208,20 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
-        // A tool's cost is known only from its receipt, so a tool call needs a
-        // spendable balance up front. Initialization and discovery stay free.
+        // A tool call needs its fixed price up front, or a positive balance
+        // when its cost is known only from the receipt. Free tools,
+        // initialization and discovery need no balance.
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
         ) {
-            await requireAccountFunds(c, 0);
+            const tool = message.params?.name;
+            const prices = server.toolCallPrices ?? {};
+            const price =
+                typeof tool === "string" && Object.hasOwn(prices, tool)
+                    ? prices[tool]
+                    : undefined;
+            if (price !== 0) await requireAccountFunds(c, price ?? 0);
         }
         const binding = c.env[server.binding] as Fetcher;
 

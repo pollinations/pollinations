@@ -230,7 +230,6 @@ test("lists the MCP servers exposed through Gen", async () => {
                     "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
                 url: "https://gen.pollinations.ai/mcp/repo",
                 pricing: {
-                    description: "Reading files is free.",
                     rates: [
                         {
                             name: "repo.search.v1",
@@ -241,6 +240,15 @@ test("lists the MCP servers exposed through Gen", async () => {
                             quantity: 1,
                             unit: "request",
                             suffix: "up to 10 results",
+                        },
+                        {
+                            name: "repo.read_file.v1",
+                            label: "Read file",
+                            kind: "tool_call",
+                            price: "0",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "call",
                         },
                     ],
                 },
@@ -661,6 +669,34 @@ test("refuses receipt-billed tool calls from an empty wallet but keeps initializ
         params: {},
     });
     expect(initialized.status).toBe(200);
+});
+
+test("checks a Repo search's fixed price up front and keeps read_file free", async () => {
+    const callRepo = async (tierBalance: number, name: string) => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance, packBalance: 0 },
+        });
+        return SELF.fetch("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name, arguments: {} },
+            }),
+        });
+    };
+
+    expect((await callRepo(0, "read_file")).status).toBe(200);
+    const short = await callRepo(0.0005, "search_code");
+    expect(short.status).toBe(402);
+    expect(await short.json()).toMatchObject({
+        error: { code: "INSUFFICIENT_BALANCE" },
+    });
+    // Quest Pollen pays for searches.
+    expect((await callRepo(0.01, "search_code")).status).toBe(200);
 });
 
 test("refuses receipt-billed tool calls from a key with no budget left", async () => {

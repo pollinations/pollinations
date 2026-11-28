@@ -39,8 +39,11 @@ export async function getText(value, signal = AbortSignal.timeout(10_000)) {
         }
         if (!response.ok) {
             await response.body?.cancel();
-            throw new Error(
-                `${url.hostname} returned HTTP ${response.status}${response.status === 429 ? "; rate limited, try later" : ""}.`,
+            throw Object.assign(
+                new Error(
+                    `${url.hostname} returned HTTP ${response.status}${response.status === 429 ? "; rate limited, try later" : ""}.`,
+                ),
+                { status: response.status },
             );
         }
         try {

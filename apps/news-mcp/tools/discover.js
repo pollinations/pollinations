@@ -103,19 +103,20 @@ function describeFeed(text, url) {
     return { url, type, title };
 }
 
-async function readFeed(url) {
-    try {
-        const result = await getText(url);
-        return describeFeed(result.text, result.url);
-    } catch {
-        return null;
-    }
+function isTemporaryFailure(error) {
+    return (
+        error instanceof TypeError ||
+        error?.name === "TimeoutError" ||
+        error?.status === 408 ||
+        error?.status === 429 ||
+        error?.status >= 500
+    );
 }
 
 export const discoverTools = [
     [
         "feed_discover",
-        'Find the RSS or Atom feed of a website. Checks the <link rel="alternate"> tags the page declares, then the conventional paths, and reads each candidate before reporting it, so every URL returned is one that answered with a feed. Each feed is reported with its root element and its title when the title could be read; a feed that carries a document type declaration has no title here, because reading it is refused by the entity-expansion guard in feed_read. Returns an empty list when the site publishes no feed, which is a different answer from an error. Use the returned URL with feed_read. No page text is returned, only the feeds.',
+        'Find the RSS or Atom feed of a website. Checks the <link rel="alternate"> tags the page declares, then the conventional paths, and reads each candidate before reporting it, so every URL returned is one that answered with a feed. Each feed is reported with its root element and its title when the title could be read; a feed that carries a document type declaration has no title here, because reading it is refused by the entity-expansion guard in feed_read. Returns an empty list when no candidate is a feed. If no feed could be verified and a candidate failed temporarily, retry after the error. Use the returned URL with feed_read. No page text is returned, only the feeds.',
         {
             url: z
                 .string()
@@ -143,12 +144,24 @@ export const discoverTools = [
 
             const feeds = [];
             const seen = new Set();
+            let incomplete = false;
             for (const candidate of candidates) {
-                const feed = await readFeed(candidate);
+                let result;
+                try {
+                    result = await getText(candidate);
+                } catch (error) {
+                    incomplete ||= isTemporaryFailure(error);
+                    continue;
+                }
+                const feed = describeFeed(result.text, result.url);
                 if (!feed || seen.has(canonical(feed.url))) continue;
                 seen.add(canonical(feed.url));
                 feeds.push(feed);
             }
+            if (!feeds.length && incomplete)
+                throw new Error(
+                    "Feed discovery is incomplete because a candidate could not be read. Try again later.",
+                );
             return { url: page.url, feeds };
         },
     ],

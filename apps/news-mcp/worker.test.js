@@ -402,6 +402,41 @@ test("feed_discover reports a feed it cannot read the title of, and no feed at a
     await c.close();
 });
 
+test("feed_discover reports an incomplete search if no feed could be verified", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/") return new Response("<html></html>");
+        if (url.pathname === "/feed") {
+            if (url.hostname === "slow.example")
+                throw new DOMException("Timed out", "TimeoutError");
+            return new Response("Rate limited", { status: 429 });
+        }
+        if (url.hostname === "fallback.example" && url.pathname === "/rss")
+            return new Response(
+                '<rss version="2.0"><channel><title>Fallback</title></channel></rss>',
+            );
+        return new Response("Not found", { status: 404 });
+    });
+    const c = await client();
+    for (const host of ["slow.example", "limited.example"]) {
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: `https://${host}` },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /discovery is incomplete/i);
+    }
+    const fallback = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://fallback.example" },
+    });
+    assert.notEqual(fallback.isError, true);
+    assert.deepEqual(JSON.parse(fallback.content[0].text).feeds, [
+        { url: "https://fallback.example/rss", type: "rss", title: "Fallback" },
+    ]);
+    await c.close();
+});
+
 test("feed_discover returns a URL that is already a feed without scanning it", async (t) => {
     const stub = t.mock.method(
         globalThis,

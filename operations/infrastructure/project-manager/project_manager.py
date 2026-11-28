@@ -183,8 +183,6 @@ def dev_fields(areas: list) -> dict:
         if n.get("options")
     }
     expected = [("Area", areas), ("Priority", PRIORITIES), ("Source", SOURCES)]
-    if IS_PULL_REQUEST:
-        expected.append(("Work type", PR_TYPES))
     for name, values in expected:
         missing = [v for v in values if v not in fields.get(name, {}).get("options", {})]
         if missing:
@@ -211,7 +209,7 @@ def closing_issues() -> list:
     """Linked issues provide Source labels and work-type hints."""
     data = graphql_request(
         """query($id: ID!) { node(id: $id) { ... on PullRequest { closingIssuesReferences(first: 30) { nodes {
-            number issueType { name } labels(first: 20) { nodes { name } }
+            number title state issueType { name } labels(first: 20) { nodes { name } }
         } } } } }""",
         {"id": ISSUE_NODE_ID},
     )
@@ -219,6 +217,33 @@ def closing_issues() -> list:
     if node is None:
         fail(f"Failed to fetch linked issues for PR #{ISSUE_NUMBER}")
     return node["closingIssuesReferences"]["nodes"]
+
+
+DISCUSSION_FIELDS = """labels(first: 20) { nodes { name } }
+    reactions(content: THUMBS_UP) { totalCount }
+    comments(last: 10) { nodes { author { login __typename } body } }"""
+
+
+def discussion() -> dict:
+    """What happened after the opening post: labels, +1s, recent human comments and, for issues, the PRs that fix them."""
+    data = graphql_request(
+        f"""query($id: ID!) {{ node(id: $id) {{
+            ... on Issue {{ {DISCUSSION_FIELDS}
+                closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {{ nodes {{ number title state }} }} }}
+            ... on PullRequest {{ {DISCUSSION_FIELDS} }} }} }}""",
+        {"id": ISSUE_NODE_ID},
+    )
+    node = data.get("node")
+    if node is None:
+        fail(f"Failed to fetch the discussion of #{ISSUE_NUMBER}")
+    # Bots (including this organizer's reward comment) add no evidence.
+    comments = [{"author": c["author"]["login"], "text": c["body"][:600]} for c in node["comments"]["nodes"]
+                if c.get("author") and c["author"]["__typename"] != "Bot" and not c["author"]["login"].endswith("[bot]")]
+    fixes = (node.get("closedByPullRequestsReferences") or {}).get("nodes", [])
+    return {"labels": [label["name"] for label in node["labels"]["nodes"]],
+            "thumbs_up": node["reactions"]["totalCount"],
+            "linked": [{"number": f["number"], "title": f["title"], "state": f["state"]} for f in fixes],
+            "comments": comments}
 
 
 def item_source(labels: set) -> str:
@@ -346,24 +371,31 @@ def fetch_pr_files() -> list:
         page += 1
 
 
-def item_prompt(kind, author, author_type, title, body, files, linked):
+def item_prompt(kind, author, author_type, title, body, files, linked, context=None, opened=""):
     facts = ""
     if kind == "pull request":
         facts = f"Changed files ({len(files)}):\n" + "\n".join(files[:300])
         if len(files) > 300:
             facts += f"\n... and {len(files) - 300} more"
         facts += "\nLinked issue types (hints, verify against PR scope):\n" + json.dumps(linked)
+    if context:
+        facts += f"\nLabels: {', '.join(context['labels']) or 'none'}\n+1 reactions: {context['thumbs_up']}"
+        if context["linked"]:
+            facts += "\nPRs linked to fix it:\n" + json.dumps(context["linked"], ensure_ascii=False)
+        if context["comments"]:
+            facts += "\nRecent comments, oldest first:\n" + json.dumps(context["comments"], ensure_ascii=False)
     item = "a pull request" if kind == "pull request" else "an issue"
-    return f"This is {item}.\nAuthor: {author} ({author_type})\nTitle: {title}\nBody: {body[:2000]}\n{facts}\n"
+    return f"This is {item}.\nOpened: {opened[:10]}\nAuthor: {author} ({author_type})\nTitle: {title}\nBody: {body[:6000]}\n{facts}\n"
 
 
 def classify(brief: str, areas: list) -> Optional[dict]:
     """Use the repository policy directly unless the workflow selects a hosted agent."""
-    linked = [{"number": i["number"], "type": (i.get("issueType") or {}).get("name")}
-              for i in closing_issues()] if IS_PULL_REQUEST else []
+    linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state"),
+               "type": (i.get("issueType") or {}).get("name")} for i in closing_issues()] if IS_PULL_REQUEST else []
     prompt = item_prompt("pull request" if IS_PULL_REQUEST else "issue", ISSUE_AUTHOR,
                          "a person, relayed from Discord" if is_relayed() else ITEM_DATA.get("user", {}).get("type", "User"),
-                         ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked)
+                         ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
+                         discussion(), ITEM_DATA.get("created_at", ""))
     hosted = os.getenv("WEAVER_MODEL")
     raw = ask_ai(brief, prompt, hosted_model=hosted)
     if raw is None:
@@ -487,9 +519,8 @@ def main():
     set_field(item_id, fields["Source"], source)
     if answer["priority"] and not existing_priority:
         set_field(item_id, fields["Priority"], answer["priority"])
-    if IS_PULL_REQUEST:
-        set_field(item_id, fields["Work type"], answer["type"])
-    elif answer["type"]:
+    # PRs have no native type; their kind only reaches the news gist below.
+    if not IS_PULL_REQUEST and answer["type"]:
         set_issue_type(answer["type"])
 
     # The gist pipeline consumes the same classification after the project update.

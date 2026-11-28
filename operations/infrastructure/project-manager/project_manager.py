@@ -1,6 +1,6 @@
 """GitHub project manager: puts every new issue and pull request on the Dev project.
 
-Weaver's system-prompt.md is the one definition of areas, types and priorities.
+Weaver's system-prompt.md is the one definition of areas and priorities.
 """
 
 import sys
@@ -59,13 +59,11 @@ DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 TEAM_IDS = {5099901, 36901823, 74301576, 158852059, 34513273}
 # The Discord relay ends each relayed issue with "**Author:** `name` (UID: `123`)".
 RELAY_AUTHOR_LINE = re.compile(r"^\*\*Author:\*\* .*\(UID:\s*`?\d+`?\)\s*$", re.MULTILINE)
-TYPES = ["Bug", "Feature", "Question", "Task"]
-PR_TYPES = ["Bug", "Feature", "Task"]
 PRIORITIES = ["High", "Medium", "Low"]
 SOURCES = ["Team", "Community", "Agent", "Apps", "Quests"]
 # Workflow sources, in order: an issue with the label, or a PR that closes one.
 LABEL_SOURCES = [("Apps", "APP-SUBMISSION"), ("Quests", "QUEST")]
-# Census responses and community polls are not work: no Area, type, priority or reward.
+# Census responses and community polls are not work: no Area, priority or reward.
 NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
@@ -207,10 +205,10 @@ def author_source() -> str:
 
 @cache
 def closing_issues() -> list:
-    """Linked issues provide Source labels and work-type hints."""
+    """Linked issues provide Source labels and context."""
     data = graphql_request(
         """query($id: ID!) { node(id: $id) { ... on PullRequest { closingIssuesReferences(first: 30) { nodes {
-            number title state issueType { name } labels(first: 20) { nodes { name } }
+            number title state labels(first: 20) { nodes { name } }
         } } } } }""",
         {"id": ISSUE_NODE_ID},
     )
@@ -334,22 +332,6 @@ def set_field(item_id: str, field: dict, value: Optional[str]):
         fail(f"Failed to set field {field['id']} to {value!r} on #{ISSUE_NUMBER}")
 
 
-def set_issue_type(issue_type: str):
-    if DRY_RUN:
-        return
-    try:
-        r = requests.patch(
-            f"{GITHUB_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{ISSUE_NUMBER}",
-            headers=GITHUB_HEADERS,
-            json={"type": issue_type},
-            timeout=10,
-        )
-    except requests.RequestException as e:
-        fail(f"Exception setting issue type on #{ISSUE_NUMBER}: {e}")
-    if r.status_code != 200:
-        fail(f"Failed to set issue type {issue_type} on #{ISSUE_NUMBER}: {r.status_code} - {r.text[:200]}")
-
-
 def fetch_pr_files() -> list:
     files = []
     page = 1
@@ -378,7 +360,7 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
         facts = f"Changed files ({len(files)}):\n" + "\n".join(files[:300])
         if len(files) > 300:
             facts += f"\n... and {len(files) - 300} more"
-        facts += "\nLinked issue types (hints, verify against PR scope):\n" + json.dumps(linked)
+        facts += "\nLinked issues (hints, verify against PR scope):\n" + json.dumps(linked, ensure_ascii=False)
     if context:
         facts += f"\nLabels: {', '.join(context['labels']) or 'none'}\n+1 reactions: {context['thumbs_up']}"
         if context["linked"]:
@@ -391,8 +373,8 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
 
 def classify(brief: str, areas: list) -> Optional[dict]:
     """Use the repository policy directly unless the workflow selects a hosted agent."""
-    linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state"),
-               "type": (i.get("issueType") or {}).get("name")} for i in closing_issues()] if IS_PULL_REQUEST else []
+    linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state")}
+              for i in closing_issues()] if IS_PULL_REQUEST else []
     prompt = item_prompt("pull request" if IS_PULL_REQUEST else "issue", ISSUE_AUTHOR,
                          "a person, relayed from Discord" if is_relayed() else ITEM_DATA.get("user", {}).get("type", "User"),
                          ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
@@ -409,26 +391,23 @@ def classify(brief: str, areas: list) -> Optional[dict]:
 
 def classification_answer(raw: dict, areas: list, is_pr: bool, *, hosted=False) -> dict:
     if hosted:
-        if set(raw) != {"area", "type", "priority", "reasoning"}:
-            raise ValueError("expected precisely the four Weaver response fields")
+        if set(raw) != {"area", "priority", "reasoning"}:
+            raise ValueError("expected precisely the three Weaver response fields")
         if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
             raise ValueError("missing reasoning")
         if is_pr and raw["priority"] is not None:
             raise ValueError("a PR cannot have an issue priority")
-        if raw["area"] is None and any(raw[k] is not None for k in ("type", "priority")):
+        if raw["area"] is None and raw["priority"] is not None:
             raise ValueError("an unclassified item must have null fields")
     area = raw.get("area")
     if area is not None and area not in areas:
         raise ValueError(f"invalid area: {area!r}")
-    # Promotions and census responses have no type or priority.
+    # Promotions have no priority.
     if area is None:
-        return {"area": None, "type": None, "priority": None}
-    allowed_types = PR_TYPES if is_pr else TYPES
-    if raw.get("type") not in allowed_types:
-        raise ValueError(f"invalid type: {raw.get('type')!r}")
+        return {"area": None, "priority": None}
     if not is_pr and raw.get("priority") not in PRIORITIES:
         raise ValueError(f"invalid priority: {raw.get('priority')!r}")
-    return {"area": area, "type": raw["type"], "priority": None if is_pr else raw["priority"]}
+    return {"area": area, "priority": None if is_pr else raw["priority"]}
 
 
 def reward_eligible():
@@ -458,7 +437,7 @@ def write_reward_comment():
 
 
 def report_skipped_classification(reason):
-    message = f"{reason} for #{ISSUE_NUMBER}. Skipped project and type writes."
+    message = f"{reason} for #{ISSUE_NUMBER}. Skipped project writes."
     if reward_eligible():
         message += " Missed opening reward announcement. Rerun the original opening event to recover it."
     print(f"::warning::{message}")
@@ -491,7 +470,7 @@ def main():
         return
 
     if not IS_PULL_REQUEST and "APP-SUBMISSION" in labels:
-        answer = {"area": APP_SUBMISSION_AREA, "type": None, "priority": None}
+        answer = {"area": APP_SUBMISSION_AREA, "priority": None}
     else:
         try:
             answer = classify(brief, areas)
@@ -502,7 +481,7 @@ def main():
             report_skipped_classification("Classifier unavailable")
             return
         if not IS_PULL_REQUEST and answer["area"] is None:
-            log_debug(f"#{ISSUE_NUMBER} is not work (census response); skipping")
+            log_debug(f"#{ISSUE_NUMBER} is not work; skipping")
             return
 
     source = item_source(labels)
@@ -511,7 +490,7 @@ def main():
     existing_priority = (existing.get("priority") or {}).get("name")
     priority = existing_priority or answer["priority"]
     print(
-        f"{'DRY-RUN ' if DRY_RUN else ''}#{ISSUE_NUMBER}\t{source}\t{answer['area']}\t{answer['type']}"
+        f"{'DRY-RUN ' if DRY_RUN else ''}#{ISSUE_NUMBER}\t{source}\t{answer['area']}"
         f"\t{priority}{' (kept)' if existing_priority else ''}\t{ISSUE_TITLE}"
     )
 
@@ -520,14 +499,6 @@ def main():
     set_field(item_id, fields["Source"], source)
     if answer["priority"] and not existing_priority:
         set_field(item_id, fields["Priority"], answer["priority"])
-    # PRs have no native type; their kind only reaches the news gist below.
-    if not IS_PULL_REQUEST and answer["type"]:
-        set_issue_type(answer["type"])
-
-    # The gist pipeline consumes the same classification after the project update.
-    if output := os.getenv("CLASSIFICATION_OUTPUT"):
-        with open(output, "w") as stream:
-            json.dump({"area": answer["area"], "type": answer["type"], "source": source}, stream)
 
     # App listings have their own reward; access requests earn none. Same rules as
     # ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.

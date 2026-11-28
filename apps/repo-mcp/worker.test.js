@@ -134,3 +134,46 @@ test("read_file rejects a start past the end and an end before the start", async
         assert.match(result.content[0].text, message);
     }
 });
+
+const callTool = (name, args, env) =>
+    worker.fetch(
+        new Request("https://private.test/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json, text/event-stream",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/call",
+                params: { name, arguments: args },
+            }),
+        }),
+        env,
+    );
+
+test("bills a search that ran and nothing else", async () => {
+    mock.method(globalThis, "fetch", async () => new Response("one\n"));
+    const env = (search) => ({ REPO_SEARCH: { search } });
+    const searched = await callTool(
+        "search_code",
+        { query: "billing" },
+        env(async () => ({ chunks: [] })),
+    );
+    assert.equal(searched.headers.get("x-pollinations-mcp-cost"), "0.001");
+    assert.equal(
+        searched.headers.get("x-pollinations-mcp-adjustment-id"),
+        "repo.search.v1",
+    );
+    const failed = await callTool(
+        "search_code",
+        { query: "billing" },
+        env(async () => {
+            throw new Error("rate limited");
+        }),
+    );
+    assert.equal(failed.headers.get("x-pollinations-mcp-cost"), null);
+    const read = await callTool("read_file", { path: "a.js" }, env());
+    assert.equal(read.headers.get("x-pollinations-mcp-cost"), null);
+});

@@ -230,9 +230,19 @@ test("lists the MCP servers exposed through Gen", async () => {
                     "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
                 url: "https://gen.pollinations.ai/mcp/repo",
                 pricing: {
-                    description:
-                        "Repo lookups are free. No additional MCP fee.",
-                    rates: [],
+                    description: "Reading files is free.",
+                    rates: [
+                        {
+                            name: "repo.search.v1",
+                            label: "Search",
+                            kind: "search_request",
+                            price: "0.001",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "request",
+                            suffix: "up to 10 results",
+                        },
+                    ],
                 },
             },
         ],

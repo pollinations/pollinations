@@ -1,5 +1,10 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
+import {
+    REPO_SEARCH_PRICE,
+    REPO_SEARCH_RATE,
+} from "../../shared/registry/mcp.ts";
 import { pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
@@ -86,7 +91,7 @@ const repoPath = z
         "Use a path relative to the repository root, such as gen.pollinations.ai/src/index.ts.",
     );
 
-function buildServer(env) {
+function buildServer(env, reportUsage) {
     const server = new McpServer({ name: "repo-mcp", version: "0.1.0" });
     const annotations = {
         readOnlyHint: true,
@@ -106,7 +111,18 @@ function buildServer(env) {
             }),
             annotations,
         },
-        async (args) => json(await searchCode(args, env)),
+        async (args) => {
+            const result = await searchCode(args, env);
+            // Only a search that ran is billed; reading files is free.
+            reportUsage({
+                cost: REPO_SEARCH_PRICE,
+                tool: "search_code",
+                status: 200,
+                adjustmentId: REPO_SEARCH_RATE,
+                adjustmentUnits: 1,
+            });
+            return json(result);
+        },
     );
     server.registerTool(
         "read_file",
@@ -124,13 +140,22 @@ function buildServer(env) {
     return server;
 }
 
-// Private service binding only. Gen owns caller auth and rate limits.
+// Private service binding only. Gen owns caller auth and rate limits, and
+// debits the caller from the usage receipt headers.
 export default {
-    fetch(request, env) {
+    async fetch(request, env) {
         if (new URL(request.url).pathname !== "/")
             return new Response("Not found", { status: 404 });
-        return createMcpHandler(() => buildServer(env), {
-            legacy: "stateless",
-        }).fetch(request);
+        let usage;
+        const response = await createMcpHandler(
+            () =>
+                buildServer(env, (reported) => {
+                    usage = reported;
+                }),
+            { legacy: "stateless" },
+        ).fetch(request);
+        // The receipt is known only once the tool has finished.
+        const body = await response.arrayBuffer();
+        return withMcpUsageHeaders(new Response(body, response), usage);
     },
 };

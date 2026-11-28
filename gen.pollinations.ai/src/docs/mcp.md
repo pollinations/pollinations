@@ -55,8 +55,8 @@ credentials. Wikidata supports up to five selected claim properties per call;
 World Bank data requires an official indicator code. Large responses fail
 explicitly; narrow the query when asked.
 
-Pollinations Repo lookups are free and require a key. Search matches both
-meaning and exact names over an index of `main` that updates on every push;
+Pollinations Repo searches cost 0.001 Pollen each; reading files is free. Search matches both
+meaning and exact names over an index of `main` that updates every 6 hours;
 each result links to the commit it was indexed from. `read_file` returns at
 most 400 lines per call.
 

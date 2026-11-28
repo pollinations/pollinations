@@ -289,6 +289,8 @@ export default defineConfig(async ({ mode }) => {
                                 { headers },
                             );
                         },
+                        // Repo billing is the same receipt path the Exa test covers.
+                        REPO_MCP: async () => Response.json({}),
                         EXA_MCP: async (request: Request) => {
                             if (
                                 request.headers.has("authorization") ||

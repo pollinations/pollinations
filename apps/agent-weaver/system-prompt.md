@@ -88,7 +88,7 @@ Every issue and PR gets one. Judge harm to users today from the whole thread, no
 
 A merged linked fix or confirmed workaround lowers impact; new reports of the same failure raise it.
 
-For a PR, judge the harm it removes: a fix for an Urgent or High failure takes that level, routine work is Low. A linked issue's impact counts, and a `🕒 YYYY-MM-DD |` draft is High when its date is within a week or past.
+For a PR, judge the harm it removes: a fix for an Urgent or High failure takes that level, routine work is Low. A linked issue's impact counts.
 
 ## Answer
 

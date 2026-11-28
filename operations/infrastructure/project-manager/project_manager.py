@@ -9,6 +9,7 @@ import json
 import re
 import requests
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from functools import cache
 from typing import Optional
@@ -275,9 +276,26 @@ def paying_customers() -> Optional[set]:
         return None
 
 
+# A held PR's title starts with its planned merge date: "🕒 2026-12-28 | fix: ...".
+DATED_TITLE = re.compile(r"^🕒 (\d{4}-\d{2}-\d{2}) \|")
+
+
+def deadline_near() -> bool:
+    """A dated draft PR within a week of its date, or past it. The daily run rechecks these."""
+    match = DATED_TITLE.match(ISSUE_TITLE)
+    if not (IS_PULL_REQUEST and ITEM_DATA.get("draft") and match):
+        return False
+    return date.fromisoformat(match.group(1)) <= date.today() + timedelta(days=7)
+
+
 def with_customer_boost(priority: Optional[str], source: str) -> Optional[str]:
-    """A paying customer's community item is at least High. The reason is never published."""
-    if source != "Community" or priority not in ("Medium", "Low"):
+    """At least High for a dated draft near its date, and for a paying customer's community item.
+    The customer reason is never published."""
+    if priority not in ("Medium", "Low"):
+        return priority
+    if deadline_near():
+        return "High"
+    if source != "Community":
         return priority
     customers = paying_customers()
     if customers is None:
@@ -386,6 +404,9 @@ def classify(brief: str, areas: list) -> Optional[dict]:
 
 
 def classification_answer(raw: dict, areas: list, is_pr: bool, *, hosted=False) -> dict:
+    # An answer missing a field must not clear the board's Area or Priority.
+    if not {"area", "priority"} <= set(raw):
+        raise ValueError("expected area and priority")
     if hosted:
         if set(raw) != {"area", "priority", "reasoning"}:
             raise ValueError("expected precisely the three Weaver response fields")

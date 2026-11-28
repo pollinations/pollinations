@@ -82,7 +82,7 @@ class ClassificationTest(unittest.TestCase):
              patch.object(manager, "dev_fields", return_value=fields), \
              patch.object(manager, "fetch_pr_files", return_value=[]), \
              patch.object(manager, "closing_issues", return_value=[]), \
-             patch.object(manager, "ask_ai", return_value={"area": None}), \
+             patch.object(manager, "ask_ai", return_value={"area": None, "priority": None}), \
              patch.object(manager, "add_to_dev", return_value="item"), \
              patch.object(manager, "set_field") as write, \
              patch.object(manager.requests, "patch") as native_type:
@@ -212,6 +212,22 @@ class WeaverTest(unittest.TestCase):
                 manager.main()
             self.assertEqual([c for c in write.call_args_list if c.args[1] is priority], [call("item", priority, expected)])
         manager.paying_customers.cache_clear()
+
+    def test_dated_draft_within_a_week_of_its_date_is_at_least_high(self):
+        today = manager.date.today()
+        soon, later = today + manager.timedelta(days=6), today + manager.timedelta(days=30)
+        for title, draft, is_pr, expected in ((f"🕒 {soon} | fix: x", True, True, "High"), (f"🕒 {later} | fix: x", True, True, "Low"),
+                                              (f"🕒 {today - manager.timedelta(days=3)} | fix: x", True, True, "High"),
+                                              (f"🕒 {soon} | fix: x", False, True, "Low"), ("🕒 DATE TBD | fix: x", True, True, "Low"),
+                                              (f"🕒 {soon} | fix: x", True, False, "Low")):
+            with self.subTest(title=title, draft=draft, is_pr=is_pr), \
+                 patch.multiple(manager, ISSUE_TITLE=title, IS_PULL_REQUEST=is_pr, ITEM_DATA={"draft": draft}):
+                self.assertEqual(manager.with_customer_boost("Low", "Team"), expected)
+
+    def test_incomplete_answer_cannot_clear_area_or_priority(self):
+        for raw in ({}, {"area": None}, {"priority": "High"}):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                classification_answer(raw, ["Docs & support"], True)
 
     def test_unreadable_customer_list_warns_and_keeps_weavers_priority(self):
         manager.paying_customers.cache_clear()

@@ -16,6 +16,12 @@ classification_answer = manager.classification_answer
 
 
 class ClassificationTest(unittest.TestCase):
+    def setUp(self):
+        # The discussion lookup is GraphQL; its own test covers it.
+        patcher = patch.object(manager, "discussion", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_quest_label_classifies_issues_and_linked_prs(self):
         with patch.object(manager, "IS_PULL_REQUEST", False):
             self.assertEqual(manager.item_source({"QUEST"}), "Quests")
@@ -63,12 +69,13 @@ class ClassificationTest(unittest.TestCase):
             answer = manager.classify("brief", ["Models · Repair"])
         self.assertEqual(answer["type"], "Bug")
         prompt = ask.call_args.args[1]
-        self.assertIn('"number": 42, "type": "Bug"', prompt)
+        self.assertIn('"number": 42', prompt)
+        self.assertIn('"type": "Bug"', prompt)
         self.assertIn("shared/registry/text.ts", prompt)
         self.assertIn("hints, verify against PR scope", prompt)
 
-    def test_promotion_pr_clears_existing_work_type_through_main(self):
-        fields = {name: {"id": name} for name in ("Area", "Source", "Work type")}
+    def test_promotion_pr_gets_no_area_and_no_work_type_through_main(self):
+        fields = {name: {"id": name} for name in ("Area", "Source")}
         context = {"IS_PULL_REQUEST": True, "ISSUE_NUMBER": 1, "ISSUE_NODE_ID": "pr-node",
                    "GITHUB_TOKEN": "test", "POLLINATIONS_TOKEN": "test", "GITHUB_EVENT": {},
                    "ITEM_DATA": {"labels": []}, "DRY_RUN": False}
@@ -85,7 +92,8 @@ class ClassificationTest(unittest.TestCase):
             manager.main()
             result = json.loads((Path(directory) / "classification.json").read_text())
             self.assertEqual(result, {"area": None, "type": None, "source": "Community"})
-        write.assert_any_call("item", fields["Work type"], None)
+        write.assert_any_call("item", fields["Area"], None)
+        self.assertEqual({entry.args[1]["id"] for entry in write.call_args_list}, {"Area", "Source"})
         native_type.assert_not_called()
 
     def test_automation_labels_update_only_source(self):
@@ -138,6 +146,12 @@ class ClassificationTest(unittest.TestCase):
 
 
 class WeaverTest(unittest.TestCase):
+    def setUp(self):
+        # The discussion lookup is GraphQL; its own test covers it.
+        patcher = patch.object(manager, "discussion", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_saved_configuration_matches_markdown_and_rejects_drift(self):
         script = ["bash", str(manager.WEAVER_DIR / "config.sh")]
         config = json.loads(subprocess.check_output(script))
@@ -234,6 +248,31 @@ class WeaverTest(unittest.TestCase):
             self.assertIn("::warning::", out.getvalue())
             for expected in ("#42", "Skipped project and type writes", "Missed opening reward", "/actions/runs/123"):
                 self.assertIn(expected, summary.read_text())
+
+
+class DiscussionTest(unittest.TestCase):
+    def test_weaver_reads_labels_reactions_linked_fixes_and_human_comments(self):
+        node = {"labels": {"nodes": [{"name": "QUEST"}]}, "reactions": {"totalCount": 4},
+                "comments": {"nodes": [
+                    {"author": {"login": "reporter", "__typename": "User"}, "body": "Still broken, no workaround." + "x" * 700},
+                    {"author": {"login": "pollinations-ai", "__typename": "Bot"}, "body": "Earns 2 Pollen"},
+                    {"author": {"login": "ci[bot]", "__typename": "User"}, "body": "Checks passed"},
+                    {"author": None, "body": "deleted account"}]},
+                "closedByPullRequestsReferences": {"nodes": [{"number": 9, "title": "fix: it", "state": "MERGED"}]}}
+        with patch.object(manager, "graphql_request", return_value={"node": node}):
+            context = manager.discussion()
+        self.assertEqual(context["labels"], ["QUEST"])
+        self.assertEqual(context["thumbs_up"], 4)
+        self.assertEqual(context["linked"], [{"number": 9, "title": "fix: it", "state": "MERGED"}])
+        self.assertEqual([c["author"] for c in context["comments"]], ["reporter"])
+        self.assertEqual(len(context["comments"][0]["text"]), 600)
+        prompt = manager.item_prompt("issue", "reporter", "User", "Broken", "b" * 7000, [], [], context, "2026-11-20T10:00:00Z")
+        for fact in ("Opened: 2026-11-20", "Labels: QUEST", "+1 reactions: 4", '"state": "MERGED"', "Still broken, no workaround."):
+            self.assertIn(fact, prompt)
+        self.assertIn("b" * 6000, prompt)
+        self.assertNotIn("b" * 6001, prompt)
+        with patch.object(manager, "graphql_request", return_value={"node": None}), self.assertRaises(SystemExit):
+            manager.discussion()
 
 
 class RewardCommentTest(unittest.TestCase):

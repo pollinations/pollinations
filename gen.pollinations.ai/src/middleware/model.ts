@@ -54,7 +54,9 @@ export type ModelVariables = {
 
 /** Required checks for every provider this request may reach. */
 export function getRequiredSafetyFeatures(
-    model: ModelVariables["model"] | undefined,
+    model:
+        | Pick<ModelVariables["model"], "definition" | "fallbackEntries">
+        | undefined,
 ): SafetyFeature[] {
     const features = new Set(model?.definition.requiredSafetyFeatures ?? []);
     for (const fallback of model?.fallbackEntries ?? []) {
@@ -134,15 +136,15 @@ function resolveModelEntry(
         });
     }
 
-    // A private community endpoint is owner-only: to everyone else it doesn't
-    // exist. Reuse the same "invalid model" response as an unknown name so
+    // A private community endpoint or a reserved registry model is owner-only:
+    // to everyone else it doesn't exist. Reuse the same "invalid model" response as an unknown name so
     // private models aren't discoverable by probing.
     const community = entry.communityEndpoint;
-    if (
-        community &&
-        community.visibility !== "public" &&
-        community.ownerUserId !== callerUserId
-    ) {
+    const ownerUserId =
+        community?.visibility === "public"
+            ? undefined
+            : (community?.ownerUserId ?? entry.definition.ownerUserId);
+    if (ownerUserId !== undefined && ownerUserId !== callerUserId) {
         throw new HTTPException(400, {
             message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
@@ -224,6 +226,26 @@ export async function resolveModelDefinition(
 }
 
 /**
+ * An explicit empty model must fail instead of silently using the default;
+ * only an absent field may fall back. A value of any other type is a caller
+ * error too: passing it on used to reach string methods and surface as a 500.
+ */
+function parseRawModel(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== "string") {
+        throw new HTTPException(400, {
+            message: "model: Invalid input: expected string",
+        });
+    }
+    if (value === "") {
+        throw new HTTPException(400, {
+            message: "model: Too small: expected string to have >=1 characters",
+        });
+    }
+    return value;
+}
+
+/**
  * Middleware that extracts, defaults, and resolves the model from the request.
  * Must run after auth and before track so private endpoints can be owner-gated.
  */
@@ -238,32 +260,38 @@ export function resolveModel(
         // Extract model from request
         let rawModel: string | null = null;
 
-        if (c.req.method === "GET") {
+        // Hono dispatches HEAD to the GET handler, so the query carries the
+        // model for both; reading GET alone made HEAD generate the default.
+        if (c.req.method === "GET" || c.req.method === "HEAD") {
             rawModel = c.req.query("model") || null;
         } else if (c.req.method === "POST") {
             const contentType = c.req.header("content-type") || "";
             if (contentType.includes("multipart/form-data")) {
+                let formData: FormData | undefined;
                 try {
-                    const formData = await c.req.formData();
-                    rawModel = (formData.get("model") as string) || null;
-                    // Store formData to avoid re-parsing in route handlers
-                    c.set("formData", formData);
+                    formData = await c.req.formData();
                 } catch {
                     // Form parsing failed, use default
                 }
+                if (formData) {
+                    rawModel = parseRawModel(formData.get("model"));
+                    // Store formData to avoid re-parsing in route handlers
+                    c.set("formData", formData);
+                }
             } else if (hasJsonContentType(contentType)) {
+                let body: { model?: string } | undefined;
                 try {
-                    const body =
+                    body =
                         getValidatedJsonBody<{ model?: string }>(c.req) ||
                         ((await c.req.raw.clone().json()) as
                             | { model?: string }
                             | undefined);
-                    rawModel = body?.model || null;
                 } catch {
                     throw new HTTPException(400, {
                         message: "Invalid JSON body",
                     });
                 }
+                rawModel = parseRawModel(body?.model);
             }
         }
 

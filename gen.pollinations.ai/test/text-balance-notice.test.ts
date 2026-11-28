@@ -72,9 +72,19 @@ describe("text balance notice", () => {
                 enabled ? "QUEST_POLLEN_RESTRICTED" : null,
             );
             expect(text).toContain(
-                enabled ? "Quest pollen is locked" : "QUEST_POLLEN_RESTRICTED",
+                enabled ? "Quest balance is locked" : "QUEST_POLLEN_RESTRICTED",
             );
+            expect(text).toContain("/top-up?ref=quest_pollen_restricted");
             expect(text).toContain("hello@pollinations.ai");
+            expect(text).not.toContain("/quests?");
+            if (questPollenOnly) {
+                // This caller can use its funded paid balance by editing the key.
+                expect(text).toContain(
+                    `/edit-key?id=${caller.id}&ref=agent_quest_pollen_only`,
+                );
+            } else {
+                expect(text).not.toContain("/edit-key?");
+            }
             expect(
                 (await getUserBalance(drizzle(env.DB), caller.userId))
                     .tierBalance,
@@ -151,7 +161,7 @@ describe("text balance notice", () => {
             expect(response.status, text).toBe(enabled && textOnly ? 200 : 402);
             expect(text).toContain(
                 enabled && textOnly
-                    ? "The account behind this API key"
+                    ? "/top-up?ref=agent_low_balance_topup"
                     : "INSUFFICIENT_BALANCE",
             );
             await waitOnExecutionContext(ctx);
@@ -171,7 +181,7 @@ describe("text balance notice", () => {
         "presents $path stream=$stream without caching or billing",
         async ({ path, stream }) => {
             const caller = await createTestApiKey({
-                user: { tierBalance: 0, packBalance: 0 },
+                user: { tierBalance: 0.0003, packBalance: 0.0004 },
                 pollenBudget: 1,
             });
             const events: TinybirdEvent[] = [];
@@ -239,6 +249,7 @@ describe("text balance notice", () => {
                     );
                     expect(body).toContain("?ref=agent_low_balance_topup");
                     expect(body).toContain("?ref=agent_low_balance_quests");
+                    expect(body).not.toMatch(/\$0\.000[34]/);
                     if (stream) {
                         expect(response.headers.get("content-type")).toContain(
                             "text/event-stream",
@@ -284,8 +295,8 @@ describe("text balance notice", () => {
                 });
             const db = drizzle(env.DB);
             expect(await getUserBalance(db, caller.userId)).toMatchObject({
-                tierBalance: 0,
-                packBalance: 0,
+                tierBalance: 0.0003,
+                packBalance: 0.0004,
             });
             expect(
                 (
@@ -398,7 +409,7 @@ it.each([
     async ({ metadata, referer, redirect }) => {
         const caller = await createTestApiKey({
             user: { packBalance: 10 },
-            pollenBudget: 0,
+            pollenBudget: 0.0007,
             metadata,
         });
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -431,29 +442,52 @@ it.each([
                 `https://enter.pollinations.ai/edit-key?id=${caller.id}&ref=agent_key_budget`,
             );
             if (redirect) link.searchParams.set("redirect", redirect);
-            expect(text).toContain(`[raise the key budget](<${link}>)`);
-            expect(text).toContain("Topping up the wallet does not raise");
-            expect(text).not.toContain("complete a quest");
+            expect(text).toContain(`[Raise the key budget](<${link}>)`);
+            expect(text).not.toContain("$0.0007");
+            expect(text).toContain("$0.001");
+            expect(text).not.toContain("/quests?");
         }
         await waitOnExecutionContext(ctx);
     },
 );
 
-it("omits the quest link when only paid Pollen can cover the model", async () => {
-    const paidOnlyModel = "inception/mercury-2";
+it("refuses a key with no budget left when the model has no cost history", async () => {
+    // Without history the estimate is 0, as for an hour after a failed stats
+    // fetch: the charge is only known once the provider reports usage.
     await env.KV.put(
         "model-stats-v3",
-        JSON.stringify({
-            value: { data: [{ model: paidOnlyModel, avg_cost_usd: 0.001 }] },
-            ttl: 3600,
-        }),
+        JSON.stringify({ value: { data: [] }, ttl: 3600 }),
     );
     const caller = await createTestApiKey({
-        user: { tierBalance: 100, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 10 },
+        pollenBudget: 0,
     });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-        Response.json({ data: [] }),
-    );
+    let providerCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        if (!new URL(request.url).pathname.endsWith("/chat/completions")) {
+            return Response.json({ data: [] });
+        }
+        providerCalls++;
+        return Response.json({
+            id: "chatcmpl-no-history",
+            object: "chat.completion",
+            created: 1,
+            model,
+            choices: [
+                {
+                    index: 0,
+                    message: { role: "assistant", content: "paid result" },
+                    finish_reason: "stop",
+                },
+            ],
+            usage: {
+                prompt_tokens: 10,
+                completion_tokens: 5,
+                total_tokens: 15,
+            },
+        });
+    });
     const ctx = createExecutionContext();
     const response = await worker.fetch(
         new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -463,25 +497,87 @@ it("omits the quest link when only paid Pollen can cover the model", async () =>
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
-                model: paidOnlyModel,
-                messages: [{ role: "user", content: "hello" }],
+                model,
+                messages: [{ role: "user", content: "no cost history" }],
             }),
         }),
         env,
         ctx,
     );
     const text = await response.text();
-    if (!TEXT_BALANCE_NOTICE_ENABLED) {
-        expect(response.status, text).toBe(402);
-        expect(text).toContain("INSUFFICIENT_BALANCE");
-    } else {
-        expect(response.status, text).toBe(200);
-        expect(text).toContain("needs paid Pollen");
-        expect(text).toContain("/top-up?ref=agent_low_balance_topup");
-        expect(text).not.toContain("complete a quest");
-    }
     await waitOnExecutionContext(ctx);
+    expect(text).toContain(
+        TEXT_BALANCE_NOTICE_ENABLED ? "/edit-key?id=" : "KEY_BUDGET_EXHAUSTED",
+    );
+    expect(providerCalls).toBe(0);
+    expect(await getUserBalance(drizzle(env.DB), caller.userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 10,
+    });
 });
+
+it.each([
+    { paidOnly: true, questPollenOnly: false },
+    { paidOnly: true, questPollenOnly: true },
+    { paidOnly: false, questPollenOnly: true },
+])(
+    "links to ways to pay for the model, paidOnly=$paidOnly questPollenOnly=$questPollenOnly",
+    async ({ paidOnly, questPollenOnly }) => {
+        const requested = paidOnly ? "inception/mercury-2" : model;
+        await env.KV.put(
+            "model-stats-v3",
+            JSON.stringify({
+                value: { data: [{ model: requested, avg_cost_usd: 0.001 }] },
+                ttl: 3600,
+            }),
+        );
+        const caller = await createTestApiKey({
+            user: {
+                tierBalance: paidOnly ? 100 : 0.0003,
+                packBalance: questPollenOnly ? 5 : 0,
+            },
+            questPollenOnly,
+        });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({ data: [] }),
+        );
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(
+                `https://gen.pollinations.ai/text/hello?model=${requested}`,
+                {
+                    headers: { Authorization: `Bearer ${caller.key}` },
+                },
+            ),
+            env,
+            ctx,
+        );
+        const text = await response.text();
+        await waitOnExecutionContext(ctx);
+        if (!TEXT_BALANCE_NOTICE_ENABLED) {
+            expect(response.status, text).toBe(402);
+            expect(text).toContain(
+                questPollenOnly ? "QUEST_POLLEN_ONLY" : "INSUFFICIENT_BALANCE",
+            );
+        } else {
+            expect(response.status, text).toBe(200);
+            expect(text).toContain(
+                questPollenOnly
+                    ? `/edit-key?id=${caller.id}&ref=agent_quest_pollen_only`
+                    : "/top-up?ref=agent_low_balance_topup",
+            );
+            if (paidOnly) {
+                expect(text).toContain("paid balance");
+                expect(text).not.toContain("/quests?");
+            } else {
+                expect(text).toContain(
+                    "/quests?ref=agent_quest_pollen_only_quests",
+                );
+                expect(text).not.toContain("$0.0003");
+            }
+        }
+    },
+);
 
 it.each([
     { name: "plain chat", responseFormat: undefined },

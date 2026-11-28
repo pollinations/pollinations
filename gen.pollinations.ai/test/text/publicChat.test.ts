@@ -10,6 +10,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
+import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
     publicChatStream,
@@ -236,6 +237,280 @@ async function chatThroughHandler(
 }
 
 it.each([
+    {
+        path: "/v1/chat/completions",
+        model: "qwen/qwen3guard-gen-8b",
+        stream: false,
+    },
+    { path: "/v1/chat/completions", model: "qwen-safety", stream: true },
+    { path: "/v1/responses", model: "qwen/qwen3guard-gen-8b", stream: true },
+    { path: "/v1/messages", model: "qwen3guard-gen-8b", stream: true },
+])(
+    "preserves QwenGuard context errors without billing on $path ($model, stream=$stream)",
+    async ({ path, model, stream }) => {
+        const message =
+            "This model's maximum context length is 32768 tokens. However, your request has 70331 input tokens. Please reduce the length of the input messages.";
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                model,
+                "oai.endpoints.kepler.ai.cloud.ovh.net",
+                async (request) => {
+                    const body = (await request.json()) as { stream?: boolean };
+                    // OVH loses the context error when asked for SSE.
+                    return body.stream
+                        ? new Response("data: [DONE]\n\n", {
+                              headers: { "content-type": "text/event-stream" },
+                          })
+                        : Response.json(
+                              {
+                                  message: JSON.stringify({
+                                      error: {
+                                          message,
+                                          type: "BadRequestError",
+                                          code: 400,
+                                      },
+                                  }),
+                              },
+                              { status: 400 },
+                          );
+                },
+                stream,
+                undefined,
+                {
+                    path,
+                    body: {
+                        model,
+                        stream,
+                        ...(path === "/v1/responses"
+                            ? {
+                                  input: "Oversized input",
+                                  max_output_tokens: 10000,
+                              }
+                            : {
+                                  messages: [
+                                      {
+                                          role: "user",
+                                          content: "Oversized input",
+                                      },
+                                  ],
+                                  max_tokens: 10000,
+                              }),
+                    },
+                },
+            );
+        expect(response.status, text).toBe(400);
+        expect(JSON.parse(text).error.message).toContain(message);
+        expect(calls).toBe(1);
+        expect(balance.packBalance).toBe(100);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(0);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                responseStatus: 400,
+                isBilledUsage: false,
+            }),
+        );
+    },
+);
+
+it("rejects buffered QwenGuard classifications without usage before starting SSE", async () => {
+    const { response, text, balance, events } = await chatThroughHandler(
+        "qwen/qwen3guard-gen-8b",
+        "oai.endpoints.kepler.ai.cloud.ovh.net",
+        async () =>
+            Response.json({
+                choices: [
+                    {
+                        message: { role: "assistant", content: "Safety: Safe" },
+                        finish_reason: "stop",
+                    },
+                ],
+            }),
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("BAD_GATEWAY");
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(balance.packBalance).toBe(100);
+    expect(events.filter((event) => event.isBilledUsage)).toHaveLength(0);
+});
+
+it.each([false, true])(
+    "preserves Gemini Search source annotations in Responses (stream=%s)",
+    async (stream) => {
+        const model = "google/gemini-2.5-flash-lite:search";
+        const answer = "Source [1]";
+        const source = {
+            url: "https://example.com/article",
+            title: "An example source",
+            start_index: 7,
+            end_index: 10,
+        };
+        const annotations = [
+            {
+                type: "url_citation",
+                url_citation: { ...source, content: "Excerpt" },
+            },
+        ];
+        const prompt = `Find a source for today's news ${crypto.randomUUID()}`;
+        const { response, text, calls } = await chatThroughHandler(
+            model,
+            "openrouter.ai",
+            async (request) => {
+                expect(new URL(request.url).pathname).toBe(
+                    "/api/v1/chat/completions",
+                );
+                expect(await request.json()).toMatchObject({
+                    plugins: [{ id: "web", engine: "exa" }],
+                });
+                if (!stream) {
+                    return Response.json({
+                        choices: [
+                            {
+                                message: {
+                                    role: "assistant",
+                                    content: answer,
+                                    annotations,
+                                },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage,
+                    });
+                }
+                return new Response(
+                    [
+                        { choices: [{ delta: { annotations } }] },
+                        { choices: [{ delta: { content: answer } }] },
+                        { choices: [{ delta: {}, finish_reason: "stop" }] },
+                        { choices: [], usage },
+                        "[DONE]",
+                    ]
+                        .map((chunk) =>
+                            chunk === "[DONE]"
+                                ? "data: [DONE]\n\n"
+                                : `data: ${JSON.stringify(chunk)}\n\n`,
+                        )
+                        .join(""),
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            },
+            stream,
+            prompt,
+            { path: "/v1/responses", body: { model, input: prompt, stream } },
+        );
+        expect(response.status, text).toBe(200);
+        expect(calls).toBe(1);
+        const annotation = { type: "url_citation", ...source };
+        const expectedText = {
+            type: "output_text",
+            text: answer,
+            annotations: [annotation],
+        };
+        if (!stream) {
+            expect(JSON.parse(text).output[0].content[0]).toMatchObject(
+                expectedText,
+            );
+            return;
+        }
+        const events = text
+            .split("\n")
+            .filter((line) => line.startsWith("data: {"))
+            .map((line) => JSON.parse(line.slice(6)));
+        const completed = events.find(
+            (event) => event.type === "response.completed",
+        );
+        const message = completed.response.output[0];
+        expect(message.content[0]).toMatchObject(expectedText);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                type: "response.output_text.annotation.added",
+                annotation,
+                annotation_index: 0,
+                content_index: 0,
+                output_index: 0,
+                item_id: message.id,
+            }),
+        );
+    },
+);
+
+it.each([false, true])(
+    "classifies Gemini search errors by the provider reason, not echoed input (policy=%s)",
+    async (policy) => {
+        let attempt = 0;
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                "google/gemini-2.5-flash-lite:search",
+                ["openrouter.ai", "ai-gateway.vercel.sh"],
+                async () => {
+                    if (attempt++ === 0) {
+                        return Response.json(
+                            {
+                                error: {
+                                    code: policy ? 403 : 429,
+                                    message: policy
+                                        ? "Gemini blocked the request: PROHIBITED_CONTENT"
+                                        : "Provider returned error",
+                                },
+                                request: { prompt: "Explain the NSFW label" },
+                            },
+                            { status: policy ? 403 : 429 },
+                        );
+                    }
+                    return Response.json({
+                        choices: [
+                            {
+                                index: 0,
+                                message: {
+                                    role: "assistant",
+                                    content: "Recovered",
+                                },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage,
+                    });
+                },
+                false,
+            );
+        expect(response.status, text).toBe(policy ? 422 : 200);
+        expect(calls).toBe(policy ? 1 : 2);
+        const final = events.filter((event) => event.isFinal);
+        expect(final).toHaveLength(1);
+        if (policy) {
+            expect(JSON.parse(text).error.code).toBe("UNPROCESSABLE_ENTITY");
+            expect(balance.packBalance).toBe(100);
+            expect(final[0].isBilledUsage).toBe(false);
+        } else {
+            expect(JSON.parse(text).choices[0].message.content).toBe(
+                "Recovered",
+            );
+            expect(events).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        isFinal: false,
+                        responseStatus: 502,
+                        fallbackUsed: false,
+                    }),
+                    expect.objectContaining({
+                        isFinal: true,
+                        responseStatus: 200,
+                        fallbackUsed: true,
+                        isBilledUsage: true,
+                    }),
+                ]),
+            );
+            expect(events.filter((event) => event.isBilledUsage)).toHaveLength(
+                1,
+            );
+            expect(final[0].totalPrice).toBeCloseTo(
+                100 - balance.packBalance,
+                10,
+            );
+        }
+    },
+);
+
+it.each([
     { status: 400, details: undefined },
     {
         status: 422,
@@ -271,7 +546,7 @@ it.each([
 );
 
 it("drops OpenRouter's provider cost from client streams", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "🌼" } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
     const { response, text, calls } = await chatThroughHandler(
         model,
@@ -288,7 +563,7 @@ it("drops OpenRouter's provider cost from client streams", async () => {
 });
 
 it("drops OpenRouter's provider cost from non-streaming completions", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "gen-nonstream",
         object: "chat.completion",
@@ -316,7 +591,7 @@ it("drops OpenRouter's provider cost from non-streaming completions", async () =
 });
 
 it("returns tool-call signatures in Google's extra_content field from non-streaming completions", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "gen-signed",
         object: "chat.completion",
@@ -360,7 +635,7 @@ it("returns tool-call signatures in Google's extra_content field from non-stream
 it.each([null, "", " \n\t"])(
     "rejects empty content %j before caching while retaining provider usage",
     async (content) => {
-        const model = "inception/mercury-3";
+        const model = "cohere/command-a-plus";
         const wire = JSON.stringify({
             id: "empty-completion",
             object: "chat.completion",
@@ -395,6 +670,105 @@ it.each([null, "", " \n\t"])(
         }
     },
 );
+
+it("returns a fresh empty completion for a blank Gemini 3.8 Flash OCR image", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-3.8-flash";
+    const body = {
+        model,
+        messages: [
+            {
+                role: "user",
+                content: [
+                    { type: "text", text: "Transcribe only visible words." },
+                    {
+                        type: "image_url",
+                        image_url: {
+                            url: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAQABABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ALID/9k=",
+                        },
+                    },
+                ],
+            },
+        ],
+    };
+    const wire = JSON.stringify({
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: null },
+                finish_reason: "stop",
+            },
+        ],
+        usage,
+    });
+    for (let i = 0; i < 2; i++) {
+        const { response, text, calls, events } = await chatThroughHandler(
+            model,
+            ["portkey.test", "openrouter.ai"],
+            wire,
+            false,
+            undefined,
+            { path: "/v1/chat/completions", body },
+        );
+        expect(response.status, text).toBe(200);
+        expect(JSON.parse(text).choices[0]).toMatchObject({
+            finish_reason: "stop",
+            message: { content: "" },
+        });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(calls).toBe(1);
+        expect(events.filter((event) => event.isBilledUsage)).toMatchObject([
+            { modelUsed: model, fallbackUsed: false },
+        ]);
+    }
+});
+
+it("retries an empty Gemini answer when only an earlier user message has an image", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-3.8-flash";
+    const wire = JSON.stringify({
+        model,
+        choices: [
+            {
+                message: { role: "assistant", content: null },
+                finish_reason: "stop",
+            },
+        ],
+        usage,
+    });
+    const { response, text, calls } = await chatThroughHandler(
+        model,
+        ["portkey.test", "openrouter.ai"],
+        wire,
+        false,
+        undefined,
+        {
+            path: "/v1/chat/completions",
+            body: {
+                model,
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "image_url",
+                                image_url: {
+                                    url: "https://example.org/image.jpg",
+                                },
+                            },
+                        ],
+                    },
+                    { role: "assistant", content: "A photo." },
+                    { role: "user", content: "Explain your answer." },
+                ],
+            },
+        },
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("empty_response");
+    expect(calls).toBe(2);
+});
 
 const chatProtocolCases = [
     {
@@ -658,6 +1032,47 @@ it.each([
     },
 );
 
+it("falls back from a failed completion and only bills the successful provider", async () => {
+    const model = "openai/gpt-5-nano";
+    const { response, text, calls, events } = await chatThroughHandler(
+        model,
+        ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        async (request) => {
+            const fallback = new URL(request.url).hostname === "api.openai.com";
+            return Response.json({
+                id: "failed-primary",
+                object: "chat.completion",
+                model,
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: fallback
+                                ? "Recovered answer"
+                                : "Partial answer",
+                        },
+                        finish_reason: fallback ? "stop" : "error",
+                    },
+                ],
+                usage,
+            });
+        },
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(JSON.parse(text).choices[0].message.content).toBe(
+        "Recovered answer",
+    );
+    expect(calls).toBe(2);
+    expect(
+        events.filter((event) => event.eventType === "generate.text"),
+    ).toEqual([
+        expect.objectContaining({ responseStatus: 502, isBilledUsage: false }),
+        expect.objectContaining({ responseStatus: 200, isBilledUsage: true }),
+    ]);
+});
+
 it.each([0, 1])(
     "preserves an answered choice at index %s alongside an empty length choice",
     async (answeredIndex) => {
@@ -780,7 +1195,7 @@ it.each([
         },
     },
 ])("preserves non-text-only completion output %j", async (output) => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "non-text-completion",
         object: "chat.completion",
@@ -848,7 +1263,7 @@ it("rejects the news failure's empty Responses completion through the Chat adapt
 });
 
 it("preserves content-filter refusals without treating them as retryable empty output", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const { response, text, calls } = await chatThroughHandler(
         model,
         "openrouter.ai",
@@ -1010,3 +1425,69 @@ it.each([false, true])(
         expect(balance.packBalance).toBeCloseTo(100 - 0.0001, 10);
     },
 );
+
+it("returns 502 and skips caching when GET /text finishes with error", async () => {
+    const { key, userId } = await createTestApiKey({
+        expiresIn: 600,
+        user: { packBalance: 100 },
+    });
+    let calls = 0;
+    const wire = JSON.stringify({
+        id: "chatcmpl-text-error",
+        object: "chat.completion",
+        created: 1760000000,
+        model: "cohere/command-a-plus",
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "partial answer" },
+                finish_reason: "error",
+                error: { message: "Provider aborted mid-reply" },
+            },
+        ],
+        usage,
+    });
+    const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+            const request = new Request(input, init);
+            const target =
+                request.headers.get("x-portkey-custom-host") ?? request.url;
+            if (new URL(target).host === "openrouter.ai") {
+                calls++;
+                return new Response(wire, {
+                    headers: { "content-type": "application/json" },
+                });
+            }
+            return Response.json({ data: [] });
+        });
+    try {
+        const prompt = `text-error-${crypto.randomUUID()}`;
+        const url = `https://gen.pollinations.ai/text/${encodeURIComponent(prompt)}?model=cohere/command-a-plus`;
+        for (const expectedCalls of [1, 2]) {
+            const context = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(url, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                withInlineGenerationCoordinator(env),
+                context,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(context);
+            expect(response.status, text).toBe(502);
+            expect(JSON.parse(text)).toMatchObject({
+                status: 502,
+                error: {
+                    code: "BAD_GATEWAY",
+                    message: "Provider aborted mid-reply",
+                },
+            });
+            expect(calls).toBe(expectedCalls);
+        }
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBe(100);
+    } finally {
+        fetchSpy.mockRestore();
+    }
+});

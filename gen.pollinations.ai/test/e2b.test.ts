@@ -716,7 +716,11 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
     untouched.unshift(structuredClone(e2b.sandboxes[2]));
 
     const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController(), env, ctx);
+    await worker.scheduled(
+        createScheduledController({ cron: "*/5 * * * *" }),
+        env,
+        ctx,
+    );
     await waitOnExecutionContext(ctx);
 
     const [due, old, , ending, paused, dashboard] = e2b.sandboxes;
@@ -923,7 +927,7 @@ test("anyone can read the prices, and they match what gen charges", async () => 
 test("the pollinations templates come logged in with a key from enter's key API", async () => {
     const e2b = stubE2b();
     const owner = await createTestApiKey({
-        accountPermissions: ["machines", "keys"],
+        accountPermissions: ["profile", "usage", "machines", "keys"],
         user: { tierBalance: 10 },
     });
 
@@ -934,7 +938,9 @@ test("the pollinations templates come logged in with a key from enter's key API"
     const created = await createSandbox(owner.key, {
         templateID: "pollinations",
     });
-    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const { sandboxID, ...rest } = await created.json<{ sandboxID: string }>();
+    // An unlimited caller's login is unlimited too: nothing to fund.
+    expect(rest).not.toHaveProperty("notice");
     expect(e2b.files).toMatchObject([
         {
             sandboxID,
@@ -963,6 +969,31 @@ test("the pollinations templates come logged in with a key from enter's key API"
         sandboxID,
         largeID,
     ]);
+});
+
+test("a caller with a budget logs the box in with its own permissions and a budget of 0", async () => {
+    const e2b = stubE2b();
+    // A narrow key like Mama Barbara's old sign-ins, with a budget.
+    const owner = await createTestApiKey({
+        accountPermissions: ["machines", "keys"],
+        pollenBudget: 5,
+        user: { tierBalance: 10 },
+    });
+
+    const created = await createSandbox(owner.key, {
+        templateID: "pollinations",
+    });
+    expect(created.status).toBe(201);
+    const { notice } = await created.json<{ notice: string }>();
+    const { apiKey } = JSON.parse(e2b.files[0].content);
+    // Rent bills the caller's budget, so the caller keeps it all.
+    expect(JSON.parse(apiKey).body).toMatchObject({
+        accountPermissions: ["machines"],
+        pollenBudget: 0,
+    });
+    expect(notice).toMatch(
+        /^This sandbox's polli login has a budget of \$0, because the key that created the sandbox has a budget\. Give the login a budget at https:\/\/\S+\/edit-key\?id=enter-stub-key&ref=sandbox_key_budget\.$/,
+    );
 });
 
 const SECRET = "a-webhook-secret-of-32-characters";
@@ -1432,11 +1463,10 @@ test("ports of team sandboxes without a Pollinations owner are not forwarded", a
     expect(e2b.portRequests).toEqual([]);
 });
 
-test("an unshared port is served like E2B's own host and wakes nothing, nor do a gone sandbox or a payer who can't pay", async () => {
+test("an unshared port is served like E2B's own host and wakes nothing, nor does a gone sandbox", async () => {
     const e2b = stubE2b();
     const db = drizzle(env.DB);
     const owner = await sandboxKey();
-    const broke = await sandboxKey(0);
     const created = await createSandbox(owner.key);
     const { sandboxID } = await created.json<{ sandboxID: string }>();
     const host = `4000-${sandboxID}.pollinations.app`;
@@ -1490,26 +1520,125 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor do a
         404,
     );
     expect(await db.select().from(sandboxPort)).toEqual([]);
-
-    e2b.sandboxes.push({
-        sandboxID: "asleep",
-        startedAt: inSeconds(-600),
-        endAt: inSeconds(-300),
-        cpuCount: 2,
-        memoryMB: 512,
-        state: "paused",
-        metadata: { pollinations_user: broke.userId },
-    });
-    expect((await sharePort(broke.key, "asleep", 4002)).status).toBe(200);
-    const refused = await visit("4002-asleep.pollinations.app");
-    expect(refused.status).toBe(402);
-    expect(await refused.text()).toMatch(
-        /^This sandbox is asleep and could not be woken: Insufficient balance\..*Top up at https:\/\//,
-    );
-    expect(e2b.sandboxes.at(-1)?.state).toBe("paused");
-    expect(e2b.portRequests).toHaveLength(4);
-    expect(await questPollen(broke.userId)).toBe(0);
 });
+
+test.each(
+    [
+        {
+            reason: "INSUFFICIENT_BALANCE",
+            tierBalance: 0.0003,
+            packBalance: 0.0004,
+            budget: 1,
+            path: "/top-up",
+            ownerDetails: ["One balance must cover"],
+            accountAmounts: ["$0.0003", "$0.0004"],
+        },
+        {
+            reason: "KEY_BUDGET_EXHAUSTED",
+            tierBalance: 1,
+            packBalance: 0,
+            budget: 0.0007,
+            path: "/edit-key",
+            ownerDetails: ["$0.0007"],
+            accountAmounts: [],
+        },
+        {
+            reason: "QUEST_POLLEN_ONLY",
+            tierBalance: 0.0003,
+            packBalance: 1,
+            budget: 1,
+            path: "/edit-key",
+            ownerDetails: ["Quest balance"],
+            accountAmounts: ["$0.0003"],
+        },
+        {
+            reason: "QUEST_POLLEN_RESTRICTED",
+            tierBalance: 1,
+            packBalance: 0,
+            budget: 1,
+            path: "/top-up",
+            ownerDetails: ["Quest balance", "locked"],
+            accountAmounts: [],
+        },
+    ].flatMap((scenario) =>
+        [false, true].map((usage) => ({ ...scenario, usage })),
+    ),
+)(
+    "a refused wake protects $reason details with account:usage=$usage",
+    async ({
+        reason,
+        tierBalance,
+        packBalance,
+        budget,
+        path,
+        ownerDetails,
+        accountAmounts,
+        usage,
+    }) => {
+        const e2b = stubE2b();
+        const db = drizzle(env.DB);
+        const owner = await createTestApiKey({
+            accountPermissions: usage ? ["machines", "usage"] : ["machines"],
+            pollenBudget: budget,
+            questPollenOnly: reason === "QUEST_POLLEN_ONLY",
+            user: { tierBalance, packBalance },
+        });
+        if (reason === "QUEST_POLLEN_RESTRICTED") {
+            await db
+                .update(user)
+                .set({ questPollenRestricted: true })
+                .where(eq(user.id, owner.userId));
+        }
+        e2b.sandboxes.push({
+            sandboxID: "asleep",
+            startedAt: inSeconds(-600),
+            endAt: inSeconds(-300),
+            cpuCount: 2,
+            memoryMB: 512,
+            state: "paused",
+            metadata: { pollinations_user: owner.userId },
+        });
+        expect((await sharePort(owner.key, "asleep", 4002)).status).toBe(200);
+
+        const visitor = await visit("4002-asleep.pollinations.app");
+        expect(visitor.status).toBe(402);
+        expect(await visitor.text()).toBe(
+            "This sandbox couldn't start. Contact its owner.\n",
+        );
+
+        const retry = await post(owner.key, "/sandboxes/asleep/connect", {
+            timeout: 300,
+        });
+        expect(retry.status).toBe(402);
+        const refusal = await retry.json<{
+            code: number;
+            message: string;
+            reason: string;
+            fixUrl: string;
+        }>();
+        expect(refusal).toMatchObject({ code: 402, reason });
+        const link = new URL(refusal.fixUrl);
+        expect(link.pathname).toBe(path);
+        if (path === "/edit-key")
+            expect(link.searchParams.get("id")).toBe(owner.id);
+        for (const detail of ownerDetails)
+            expect(refusal.message).toContain(detail);
+        for (const amount of accountAmounts)
+            expect(refusal.message.includes(amount)).toBe(usage);
+        expect(e2b.sandboxes[0].state).toBe("paused");
+        expect(e2b.portRequests).toHaveLength(0);
+        expect(e2b.leases()).toHaveLength(0);
+        expect(await getUserBalance(db, owner.userId)).toMatchObject({
+            tierBalance,
+            packBalance,
+        });
+        const [key] = await db
+            .select({ remaining: apikey.pollenBalance })
+            .from(apikey)
+            .where(eq(apikey.id, owner.id));
+        expect(key.remaining).toBe(budget);
+    },
+);
 
 test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turned off", async () => {
     const e2b = stubE2b();
@@ -1525,15 +1654,6 @@ test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turne
         idleTimeout: 60,
     });
     expect(short.status).toBe(400);
-    const azure = await createSandbox(owner.key, {
-        templateID: "pollinations-azure",
-        timeout: 3600,
-        idleTimeout: 900,
-    });
-    expect(await azure.json()).toEqual({
-        code: 400,
-        message: "Azure sandboxes have no idleTimeout.",
-    });
     expect(e2b.sandboxes).toEqual([]);
 
     const created = await createSandbox(owner.key, {

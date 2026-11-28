@@ -56,6 +56,7 @@ export type GenerationJobHead = Omit<GenerationJob, "request"> & {
 };
 
 export type GenerationOutcome =
+    | { status: "uncached"; body: string; headers: [string, string][] }
     | { status: "cached" }
     | { status: "generated" }
     | { status: "failed"; error: GenerationErrorSnapshot };
@@ -109,6 +110,10 @@ async function createJob(
     }
 
     const method = c.var.generationRequestMethod ?? c.req.method;
+    // Hono dispatches HEAD as GET and the cache key normalizes HEAD to GET, so
+    // replay it as GET: the executor must read the response body so the capture
+    // stream stores it. The outer HEAD response still drops the body.
+    const replayMethod = method === "HEAD" ? "GET" : method;
     let body: Uint8Array | undefined;
     if (method !== "GET" && method !== "HEAD") {
         const captured = c.var.generationRequestBody;
@@ -131,7 +136,7 @@ async function createJob(
         cache: { storage: adapter.storage, key },
         request: {
             url: c.var.generationRequestUrl?.href ?? c.req.url,
-            method,
+            method: replayMethod,
             ...(c.var.generationRequestUrl && {
                 originalPath: getRoutePath(c),
                 originalModel: c.var.model?.requested,
@@ -250,6 +255,10 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 message: "Generation coordination is unavailable",
                 cause: error,
             });
+        }
+        if (outcome?.status === "uncached") {
+            if (c.var.track) c.var.track.detachedExecutionTracked = true;
+            return new Response(outcome.body, { headers: outcome.headers });
         }
         if (outcome?.status === "failed") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;

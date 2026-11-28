@@ -1,3 +1,4 @@
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
@@ -11,7 +12,7 @@ import type {
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
-import { nameD1Caller, withD1Calls } from "../d1-calls.ts";
+import { isTextResultHeader } from "@/utils/text-cache.ts";
 
 async function drainResponse(response: Response): Promise<void> {
     const reader = response.body?.getReader();
@@ -119,6 +120,7 @@ export async function executeGeneration(
         body: job.request.body?.slice().buffer,
     });
     const response = await withD1Calls(
+        "gen",
         env,
         executionCtx,
         // The method only: the job URL can carry the prompt.
@@ -133,6 +135,27 @@ export async function executeGeneration(
     try {
         const failed = !response.ok;
         const error = failed ? await captureError(response) : undefined;
+        if (
+            job.cache.storage === "text" &&
+            response.status === 200 &&
+            !cacheWrite &&
+            response.headers.get("cache-control") === "private, no-store" &&
+            response.headers.get("x-cache") !== "HIT"
+        ) {
+            return {
+                result: {
+                    status: "uncached",
+                    body: await response.text(),
+                    headers: [...response.headers.entries()].filter(
+                        ([name]) =>
+                            name === "cache-control" ||
+                            name === "content-type" ||
+                            isTextResultHeader(name),
+                    ),
+                },
+                settlement,
+            };
+        }
         if (!failed) await drainResponse(response);
 
         if (response.headers.get("x-cache") === "HIT") {
@@ -160,8 +183,7 @@ export const GENERATION_HANDOFF_HEADER = "x-generation-handoff";
 
 /** JSON form of an outcome; the error body travels as base64. */
 type HandoffOutcome =
-    | { status: "cached" }
-    | { status: "generated" }
+    | Exclude<GenerationOutcome, { status: "failed" }>
     | {
           status: "failed";
           error: Omit<GenerationErrorSnapshot, "body"> & { body: string };
@@ -203,6 +225,8 @@ export const generationHandoffRoutes = new Hono<Env>().post(
                 c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
             )) as GenerationJobHead | null;
         if (!job) return c.notFound();
+        // Correlate handoff errors with the verified job's billing event.
+        c.set("requestId", job.requestId);
         const body = new Uint8Array(await c.req.arrayBuffer());
         const { result, settlement } = await executeGeneration(
             {

@@ -19,7 +19,8 @@ for context and production telemetry to judge impact. The
 the Models area when a PR opens. If an existing PR is in the wrong one, change its
 Area in the Dev project.
 Each model job owns its PR through review and authorized merge. Check test
-evidence, required approvals and any merge hold in that job's chat. When a job
+evidence, required approvals and any hold (a draft PR with a `🕒 YYYY-MM-DD |` title) in that job's chat. List
+dated drafts oldest first and flag any whose date has passed. When a job
 finds work owned by another, link the evidence and existing issue or PR in its
 report. The Retirement job owns provider-announced shutdowns through the
 resulting migration or removal.

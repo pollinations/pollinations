@@ -71,6 +71,7 @@ name = "pollinations-enter"
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
+# To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
 
@@ -118,7 +119,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.production.triggers]
 crons = ["*/15 * * * *"]
 
@@ -194,7 +195,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS7
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp-staging"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.staging.triggers]
 crons = ["*/15 * * * *"]
 

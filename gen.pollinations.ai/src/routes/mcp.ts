@@ -9,6 +9,7 @@ import {
     parseMcpUsageHeaders,
 } from "@shared/mcp-usage.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { limit } from "@shared/rate-limit.ts";
 import {
     getMcpPricingInfo,
     getMcpServerDefinition,
@@ -228,6 +229,15 @@ export const mcpRoutes = new Hono<Env>()
                 typeof tool === "string" && Object.hasOwn(prices, tool)
                     ? prices[tool]
                     : undefined;
+            // Repo searches are free; this caps what one account can cost us.
+            if (server.id === "repo" && tool === "search_code") {
+                await limit(
+                    c,
+                    c.env.REPO_SEARCH_RATE_LIMITER,
+                    `user:${user.id}`,
+                    60,
+                );
+            }
             if (price !== 0)
                 await requireAccountFunds(
                     c,

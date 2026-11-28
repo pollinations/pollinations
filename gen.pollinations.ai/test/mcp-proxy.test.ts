@@ -703,6 +703,30 @@ test("Repo search and file reads work with an empty wallet and keep caller crede
     });
 });
 
+test("limits Repo searches per account and leaves file reads unlimited", async () => {
+    const { key } = await createTestApiKey();
+    const call = (name: string) =>
+        SELF.fetch("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name, arguments: {} },
+            }),
+        });
+
+    // The test environment allows 3 searches per minute.
+    for (let i = 0; i < 3; i++)
+        expect((await call("search_code")).status).toBe(200);
+    const limited = await call("search_code");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await call("read_file")).status).toBe(200);
+});
+
 test("refuses receipt-billed tool calls from a key with no budget left", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 10, packBalance: 0 },

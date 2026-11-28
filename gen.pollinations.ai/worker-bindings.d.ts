@@ -117,6 +117,7 @@ interface CloudflareBindings {
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    REPO_SEARCH_RATE_LIMITER?: RateLimit;
 }
 
 declare namespace Cloudflare {

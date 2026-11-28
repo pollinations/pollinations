@@ -231,7 +231,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                 url: "https://gen.pollinations.ai/mcp/repo",
                 pricing: {
                     description:
-                        "Each search embeds the query at the embedding model's listed rate. Reading files is free.",
+                        "Searches need Paid Pollen and embed the query at the embedding model's listed rate. Reading files is free.",
                     rates: [],
                 },
             },

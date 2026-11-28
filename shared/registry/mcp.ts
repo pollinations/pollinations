@@ -325,7 +325,7 @@ export const MCP_SERVERS = [
         billing: "downstream",
         pricing: {
             description:
-                "Each search embeds the query at the embedding model's listed rate. Reading files is free.",
+                "Searches need Paid Pollen and embed the query at the embedding model's listed rate. Reading files is free.",
             rates: [],
         },
     },

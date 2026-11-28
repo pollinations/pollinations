@@ -235,7 +235,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                             name: "repo.search.v1",
                             label: "Search",
                             kind: "search_request",
-                            price: "0.001",
+                            price: "0",
                             currency: "pollen",
                             quantity: 1,
                             unit: "request",
@@ -671,17 +671,13 @@ test("refuses receipt-billed tool calls from an empty wallet but keeps initializ
     expect(initialized.status).toBe(200);
 });
 
-test("Repo checks a search's price up front, keeps read_file free and never receives the caller's key", async () => {
+test("Repo search and file reads work with an empty wallet and keep caller credentials private", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+    });
     // The Repo test stub answers 500 if any caller credential reaches it.
-    const callRepo = async (
-        tierBalance: number,
-        name: string,
-        via: "bearer" | "header" | "query",
-    ) => {
-        const { key, userId } = await createTestApiKey({
-            user: { tierBalance, packBalance: 0 },
-        });
-        const response = await SELF.fetch(
+    const callRepo = (name: string, via: "bearer" | "header" | "query") => {
+        return SELF.fetch(
             `https://gen.pollinations.ai/mcp/repo${via === "query" ? `?key=${key}` : ""}`,
             {
                 method: "POST",
@@ -696,25 +692,15 @@ test("Repo checks a search's price up front, keeps read_file free and never rece
                 }),
             },
         );
-        return { response, userId };
     };
 
-    expect((await callRepo(0, "read_file", "header")).response.status).toBe(
-        200,
-    );
-    expect((await callRepo(0, "read_file", "query")).response.status).toBe(200);
-    const short = await callRepo(0.0005, "search_code", "bearer");
-    expect(short.response.status).toBe(402);
-    expect(await short.response.json()).toMatchObject({
-        error: { code: "INSUFFICIENT_BALANCE" },
+    expect((await callRepo("read_file", "header")).status).toBe(200);
+    expect((await callRepo("read_file", "query")).status).toBe(200);
+    expect((await callRepo("search_code", "bearer")).status).toBe(200);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 0,
     });
-
-    // Quest Pollen pays for a search.
-    const paid = await callRepo(0.01, "search_code", "bearer");
-    expect(paid.response.status).toBe(200);
-    const balance = await getUserBalance(drizzle(env.DB), paid.userId);
-    expect(balance.tierBalance).toBeCloseTo(0.009, 6);
-    expect(balance.packBalance).toBe(0);
 });
 
 test("refuses receipt-billed tool calls from a key with no budget left", async () => {

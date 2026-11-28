@@ -57,7 +57,8 @@ explicitly; narrow the query when asked.
 
 Pollinations Repo searches an index of `main` that is rebuilt on every push.
 Each search embeds the query with your key at the embedding model's listed
-rate; reading files is free. `read_file` returns at most 400 lines per call.
+rate and needs Paid Pollen; reading files is free. `read_file` returns at most
+400 lines per call.
 
 Send the key with every request:
 

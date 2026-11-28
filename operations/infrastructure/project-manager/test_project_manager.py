@@ -265,6 +265,19 @@ class RewardCommentTest(unittest.TestCase):
                 manager.main()
             create.assert_not_called()
 
+    def test_census_responses_and_polls_are_not_classified(self):
+        for label in ("HONEY-CENSUS", "VOTING"):
+            item = {"created_at": "2026-11-05T00:00:00Z", "user": {"type": "User"}, "labels": [{"name": label}]}
+            with self.subTest(label=label), \
+                 patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="issue", GITHUB_TOKEN="test",
+                                POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item), \
+                 patch.object(manager, "dev_fields") as fields, patch.object(manager, "classify") as classify, \
+                 patch.object(manager.requests, "post") as create:
+                manager.main()
+            fields.assert_not_called()
+            classify.assert_not_called()
+            create.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

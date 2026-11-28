@@ -65,7 +65,8 @@ PRIORITIES = ["High", "Medium", "Low"]
 SOURCES = ["Team", "Community", "Agent", "Apps", "Quests"]
 # Workflow sources, in order: an issue with the label, or a PR that closes one.
 LABEL_SOURCES = [("Apps", "APP-SUBMISSION"), ("Quests", "QUEST")]
-NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS"}
+# Census responses and community polls are not work: no Area, type, priority or reward.
+NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
 REWARDS_START = "2026-11-05T00:00:00Z"
@@ -443,7 +444,7 @@ def main():
         return
     labels = {l.get("name", "").upper() for l in ITEM_DATA.get("labels", []) if isinstance(l, dict)}
     if not IS_PULL_REQUEST and labels & NOT_WORK_LABELS:
-        log_debug(f"#{ISSUE_NUMBER} is a survey response; skipping")
+        log_debug(f"#{ISSUE_NUMBER} is a census response or poll; skipping")
         return
 
     brief = read_brief()

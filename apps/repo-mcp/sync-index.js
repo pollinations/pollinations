@@ -44,6 +44,9 @@ const SKIP_FILES = new Set([
 const SKIP_DIRS = ["snapshots/", "__snapshots__/", "fixtures/"];
 const MAX_KEY_CHARS = 128;
 const MAX_BYTES = 10 * 1024 * 1024;
+// Larger JSON is data (the app catalog, schema snapshots, dashboard exports),
+// rewritten by bots and searched by nobody; small JSON is config.
+const MAX_JSON_BYTES = 16_000;
 // Minified bundles pack thousands of characters onto one line.
 const MAX_AVG_LINE_CHARS = 400;
 const GENERATED =
@@ -55,6 +58,9 @@ export function indexable(path, text) {
     if (keyForPath(path).length > MAX_KEY_CHARS) return false;
     if (SKIP_DIRS.some((dir) => `/${path}`.includes(`/${dir}`))) return false;
     if (!text.trim() || Buffer.byteLength(text) > MAX_BYTES) return false;
+    if (extname(path) === ".json" && text.length > MAX_JSON_BYTES) return false;
+    // SOPS-encrypted secrets are ciphertext, not searchable text.
+    if (text.includes("ENC[AES256_GCM,")) return false;
     // Binary data: NUL bytes, or bytes that are not UTF-8 text.
     if (/[\0�]/.test(text)) return false;
     const lines = text.split("\n");

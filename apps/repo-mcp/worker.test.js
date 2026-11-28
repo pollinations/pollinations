@@ -177,3 +177,30 @@ test("returns a zero-cost usage receipt for a completed search", async () => {
     const read = await callTool("read_file", { path: "a.js" }, env());
     assert.equal(read.headers.get("x-pollinations-mcp-cost"), null);
 });
+
+test("search_code limits results to a folder and its subfolders", async (t) => {
+    const searches = [];
+    const c = await client(t, {
+        REPO_SEARCH: {
+            async search(request) {
+                searches.push(request);
+                return { chunks: [] };
+            },
+        },
+    });
+    value(
+        await c.callTool({
+            name: "search_code",
+            arguments: {
+                query: "billing",
+                path: "/enter.pollinations.ai/src/",
+            },
+        }),
+    );
+    assert.deepEqual(searches[0].ai_search_options.retrieval.filters, {
+        folder: {
+            $gte: "enter.pollinations.ai/src/",
+            $lt: "enter.pollinations.ai/src0",
+        },
+    });
+});

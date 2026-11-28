@@ -21,11 +21,22 @@ const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const fileUrl = (path, ref) =>
     `https://github.com/${REPO}/blob/${ref}/${encodePath(path)}`;
 
-async function searchCode({ query, limit }, env) {
+// Files under `folder` and its subfolders. AI Search stores each file's folder
+// with a trailing slash, and "0" is the character after "/".
+const inFolder = (folder) => ({
+    folder: { $gte: `${folder}/`, $lt: `${folder}0` },
+});
+
+async function searchCode({ query, limit, path }, env) {
+    const folder = path?.replace(/^\/+|\/+$/g, "");
     const { chunks } = await env.REPO_SEARCH.search({
         query,
         ai_search_options: {
-            retrieval: { retrieval_type: "hybrid", max_num_results: limit },
+            retrieval: {
+                retrieval_type: "hybrid",
+                max_num_results: limit,
+                ...(folder && { filters: inFolder(folder) }),
+            },
             reranking: { enabled: true },
         },
     });
@@ -108,6 +119,14 @@ function buildServer(env, reportUsage) {
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),
                 limit: z.number().int().min(1).max(10).default(5),
+                // AI Search filters on the first 64 bytes of a folder name.
+                path: z
+                    .string()
+                    .max(64)
+                    .optional()
+                    .describe(
+                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/polli.",
+                    ),
             }),
             annotations,
         },

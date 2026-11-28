@@ -669,7 +669,9 @@ export function providerModelHelper(
     return "Sent as the OpenAI model value. Fetch models or type any model id.";
 }
 
-export async function readError(response: Response): Promise<string> {
+export async function readError(
+    response: Pick<Response, "statusText" | "text">,
+): Promise<string> {
     const fallback = response.statusText || "Request failed";
     try {
         const text = await response.text();

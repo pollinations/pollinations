@@ -346,7 +346,11 @@ test("feed_discover probes conventional paths at the site root, not under the pa
         { url: "https://example.net/feed", type: "atom", title: "Net" },
     ]);
     assert.equal(
-        requests.includes("https://example.net/blog/post/feed"),
+        requests.some(
+            (url) =>
+                new URL(String(url)).href ===
+                "https://example.net/blog/post/feed",
+        ),
         false,
     );
     await c.close();

@@ -55,13 +55,27 @@ function declaredFeeds(html, base) {
     return [...new Set(feeds)];
 }
 
+// A comment can contain its own opening marker, so remove them by scanning for
+// each pair instead of trusting one regex pass.
+function withoutComments(text) {
+    let out = "";
+    let index = 0;
+    for (;;) {
+        const start = text.indexOf("<!--", index);
+        if (start < 0) return out + text.slice(index);
+        const end = text.indexOf("-->", start + 4);
+        if (end < 0) return out + text.slice(index);
+        out += text.slice(index, start);
+        index = end + 3;
+    }
+}
+
 // The root element, with the XML declaration, comments, whitespace and a possible
 // document type declaration removed first.
 function rootElement(xml) {
-    const body = xml
+    const body = withoutComments(xml)
         .replace(/^\uFEFF/, "")
         .replace(/<\?xml[\s\S]*?\?>/g, "")
-        .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?[^>]*>/gi, "")
         .trimStart();
     if (/^<rss\b/i.test(body)) return "rss";

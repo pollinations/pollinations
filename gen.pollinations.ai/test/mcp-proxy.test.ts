@@ -227,11 +227,11 @@ test("lists the MCP servers exposed through Gen", async () => {
                 alpha: true,
                 name: "Pollinations Repo",
                 description:
-                    "Semantic search and file reading over the pollinations/pollinations repository on main.",
+                    "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
                 url: "https://gen.pollinations.ai/mcp/repo",
                 pricing: {
                     description:
-                        "Searches need Paid Pollen and embed the query at the embedding model's listed rate. Reading files is free.",
+                        "Repo lookups are free. No additional MCP fee.",
                     rates: [],
                 },
             },
@@ -349,11 +349,11 @@ test("routes Machines with caller authorization without an extra MCP debit", asy
 });
 
 test.for(["header", "query"])(
-    "forwards a key sent in the %s to Repo as a Bearer token only",
+    "forwards a key sent in the %s to Ask Jev as a Bearer token only",
     async (via) => {
         const { key } = await createTestApiKey({ user: { tierBalance: 1 } });
         const response = await SELF.fetch(
-            `https://gen.pollinations.ai/mcp/repo${via === "query" ? `?key=${key}` : ""}`,
+            `https://gen.pollinations.ai/mcp/ask-jev${via === "query" ? `?key=${key}` : ""}`,
             {
                 method: "POST",
                 headers: {
@@ -365,9 +365,10 @@ test.for(["header", "query"])(
         );
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({
-            url: "https://mcp.internal/",
+            pathname: "/",
             authorization: `Bearer ${key}`,
-            apiKeyHeader: null,
+            cookie: null,
+            payload: MCP_REQUEST,
         });
     },
 );

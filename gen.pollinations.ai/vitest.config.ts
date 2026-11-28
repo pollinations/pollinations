@@ -239,14 +239,6 @@ export default defineConfig(async ({ mode }) => {
                                 cookie: request.headers.get("cookie"),
                                 payload: await request.json(),
                             }),
-                        REPO_MCP: async (request: Request) =>
-                            Response.json({
-                                url: request.url,
-                                authorization:
-                                    request.headers.get("authorization"),
-                                apiKeyHeader: request.headers.get("x-api-key"),
-                            }),
-
                         FFMPEG_MCP: async (request: Request) => {
                             if (
                                 request.headers.has("authorization") ||

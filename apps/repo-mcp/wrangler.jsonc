@@ -7,17 +7,16 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true },
-  // Written by .github/workflows/vectorize-code-embeddings.yml; this Worker only reads it.
-  "vectorize": [{ "binding": "CODE_INDEX", "index_name": "polli-code-embeddings" }],
+  // Written by sync-index.js; this Worker only searches it.
+  "ai_search": [{ "binding": "REPO_SEARCH", "instance_name": "pollinations-repo" }],
   "env": {
     "staging": {
       "name": "pollinations-repo-mcp-staging",
       "workers_dev": false,
       "preview_urls": false,
       "observability": { "enabled": true },
-      // Staging keys only work on staging Gen. The index is shared and read-only.
-      "vars": { "POLLINATIONS_BASE_URL": "https://staging.gen.pollinations.ai" },
-      "vectorize": [{ "binding": "CODE_INDEX", "index_name": "polli-code-embeddings" }]
+      // One index of main serves both environments.
+      "ai_search": [{ "binding": "REPO_SEARCH", "instance_name": "pollinations-repo" }]
     }
   }
 }

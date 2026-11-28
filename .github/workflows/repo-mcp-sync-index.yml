@@ -1,0 +1,43 @@
+name: Repo MCP / Sync search index
+
+# Keeps the Cloudflare AI Search instance behind gen.pollinations.ai/mcp/repo in
+# step with main. apps/repo-mcp/sync-index.js decides which files are indexed.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = re-upload every file and drop stale ones. changed = only this push's diff."
+        type: choice
+        options: [full, changed]
+        default: full
+
+concurrency:
+  group: repo-mcp-sync-index
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Sync
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_AI_SEARCH_TOKEN: ${{ secrets.CLOUDFLARE_AI_SEARCH_TOKEN }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'changed' }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node apps/repo-mcp/sync-index.js "$MODE" "$BEFORE" "$AFTER"

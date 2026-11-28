@@ -26,7 +26,7 @@ then choose a server:
 | Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems versions and npm download counts, OSV vulnerabilities and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/packages-mcp) |
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/news-mcp) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank indicators. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/research-mcp) |
-| Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Semantic search and file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/repo-mcp) |
+| Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/repo-mcp) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -55,10 +55,10 @@ credentials. Wikidata supports up to five selected claim properties per call;
 World Bank data requires an official indicator code. Large responses fail
 explicitly; narrow the query when asked.
 
-Pollinations Repo searches an index of `main` that is rebuilt on every push.
-Each search embeds the query with your key at the embedding model's listed
-rate and needs Paid Pollen; reading files is free. `read_file` returns at most
-400 lines per call.
+Pollinations Repo lookups are free and require a key. Search matches both
+meaning and exact names over an index of `main` that updates on every push;
+each result links to the commit it was indexed from. `read_file` returns at
+most 400 lines per call.
 
 Send the key with every request:
 

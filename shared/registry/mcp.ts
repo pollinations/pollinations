@@ -317,15 +317,13 @@ export const MCP_SERVERS = [
     {
         id: "repo",
         alpha: true,
-        forwardAuthorization: true,
         name: "Pollinations Repo",
         description:
-            "Semantic search and file reading over the pollinations/pollinations repository on main.",
+            "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
         binding: "REPO_MCP",
         billing: "downstream",
         pricing: {
-            description:
-                "Searches need Paid Pollen and embed the query at the embedding model's listed rate. Reading files is free.",
+            description: "Repo lookups are free. No additional MCP fee.",
             rates: [],
         },
     },

@@ -1,11 +1,8 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-// The index is written on every push to main by
-// .github/workflows/vectorize-code-embeddings.yml (apps/polli/scripts/embed_code.py).
-// The query must use the same embedding model and size.
-const EMBED_MODEL = "qwen3-embedding-8b";
-const EMBED_DIMENSIONS = 1536;
+// REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
+// sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
 const REPO = "pollinations/pollinations";
 const MAX_LINES = 400;
 const MAX_FILE_BYTES = 512 * 1024;
@@ -15,53 +12,27 @@ const json = (value) => ({
 });
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-const lineUrl = (path, start, end, ref = "main") =>
-    `https://github.com/${REPO}/blob/${ref}/${encodePath(path)}#L${start}-L${end}`;
+const fileUrl = (path, ref) =>
+    `https://github.com/${REPO}/blob/${ref}/${encodePath(path)}`;
 
-async function embed(query, env, authorization) {
-    const base = (
-        env.POLLINATIONS_BASE_URL || "https://gen.pollinations.ai"
-    ).replace(/\/+$/, "");
-    const response = await fetch(`${base}/v1/embeddings`, {
-        method: "POST",
-        headers: {
-            Authorization: authorization,
-            "Content-Type": "application/json",
+async function searchCode({ query, limit }, env) {
+    const { chunks } = await env.REPO_SEARCH.search({
+        query,
+        ai_search_options: {
+            retrieval: { retrieval_type: "hybrid", max_num_results: limit },
+            reranking: { enabled: true },
         },
-        body: JSON.stringify({
-            model: EMBED_MODEL,
-            input: query,
-            dimensions: EMBED_DIMENSIONS,
-        }),
     });
-    if (!response.ok)
-        throw new Error(
-            `Embedding the query failed with HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
-        );
-    return (await response.json()).data[0].embedding;
-}
-
-async function searchCode({ query, limit }, env, authorization) {
-    const { matches } = await env.CODE_INDEX.query(
-        await embed(query, env, authorization),
-        { topK: limit, returnMetadata: "all" },
-    );
     return {
-        results: matches
-            // The indexer stores no text for the rare chunk over Vectorize's metadata cap.
-            .filter(({ metadata }) => metadata?.content)
-            .map(({ score, metadata: m }) => ({
-                path: m.file_path,
-                startLine: m.start_line,
-                endLine: m.end_line,
-                language: m.language,
-                score: Math.round(score * 1000) / 1000,
-                // The commit the chunk was indexed from, so the link shows these
-                // exact lines even after the file changed or was deleted on main.
-                revision: m.git_sha,
-                url: lineUrl(m.file_path, m.start_line, m.end_line, m.git_sha),
-                content: m.content,
-            })),
+        results: chunks.map(({ score, text, item }) => ({
+            path: item.key,
+            score: Math.round(score * 1000) / 1000,
+            // The commit the file was indexed from, so the link shows this exact
+            // text even after the file changed or was deleted on main.
+            revision: item.metadata?.commit_sha,
+            url: fileUrl(item.key, item.metadata?.commit_sha ?? "main"),
+            content: text,
+        })),
     };
 }
 
@@ -93,7 +64,7 @@ async function readFile({ path, startLine, endLine }) {
         startLine,
         endLine: end,
         totalLines: lines.length,
-        url: lineUrl(path, startLine, end),
+        url: `${fileUrl(path, "main")}#L${startLine}-L${end}`,
         content: lines.slice(startLine - 1, end).join("\n"),
     };
 }
@@ -111,7 +82,7 @@ const repoPath = z
         "Use a path relative to the repository root, such as gen.pollinations.ai/src/index.ts.",
     );
 
-function buildServer(env, authorization) {
+function buildServer(env) {
     const server = new McpServer({ name: "repo-mcp", version: "0.1.0" });
     const annotations = {
         readOnlyHint: true,
@@ -122,16 +93,16 @@ function buildServer(env, authorization) {
         "search_code",
         {
             description:
-                "Semantic search over the pollinations/pollinations repository on main: code, docs, configs and agent guidance. " +
-                'Ask in plain language ("where is image billing calculated"). Returns up to `limit` chunks of up to 50 lines with path, line range and a GitHub link. ' +
-                "Use read_file to see more of a file.",
+                "Search the pollinations/pollinations repository on main: code, docs, configs and agent guidance. " +
+                'Matches both meaning ("where is image billing calculated") and exact names ("atomicDeductUserBalance"). ' +
+                "Returns up to `limit` matching passages with their file path and a GitHub link. Use read_file to see more of a file.",
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),
                 limit: z.number().int().min(1).max(10).default(5),
             }),
             annotations,
         },
-        async (args) => json(await searchCode(args, env, authorization)),
+        async (args) => json(await searchCode(args, env)),
     );
     server.registerTool(
         "read_file",
@@ -149,14 +120,12 @@ function buildServer(env, authorization) {
     return server;
 }
 
-// Private service binding only. Gen owns caller auth and rate limits, and
-// forwards the caller's key, which pays for the query embedding.
+// Private service binding only. Gen owns caller auth and rate limits.
 export default {
     fetch(request, env) {
         if (new URL(request.url).pathname !== "/")
             return new Response("Not found", { status: 404 });
-        const authorization = request.headers.get("authorization");
-        return createMcpHandler(() => buildServer(env, authorization), {
+        return createMcpHandler(() => buildServer(env), {
             legacy: "stateless",
         }).fetch(request);
     },

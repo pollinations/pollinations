@@ -12,7 +12,6 @@ async function client(t, env) {
     const client = new Client({ name: "repo-test", version: "1" });
     await client.connect(
         new StreamableHTTPClientTransport(new URL("https://private.test/"), {
-            requestInit: { headers: { Authorization: "Bearer sk_caller" } },
             fetch: (input, init) =>
                 worker.fetch(
                     input instanceof Request ? input : new Request(input, init),
@@ -29,95 +28,54 @@ const value = (result) => {
     return JSON.parse(result.content[0].text);
 };
 
-test("search_code embeds the query with the caller's key and returns indexed chunks", async (t) => {
-    mock.method(globalThis, "fetch", async (input, init) => {
-        assert.equal(
-            input,
-            "https://staging.gen.pollinations.ai/v1/embeddings",
-        );
-        assert.equal(
-            new Headers(init.headers).get("authorization"),
-            "Bearer sk_caller",
-        );
-        assert.deepEqual(JSON.parse(init.body), {
-            model: "qwen3-embedding-8b",
-            input: "where is billing",
-            dimensions: 1536,
-        });
-        return Response.json({ data: [{ embedding: [0.1, 0.2] }] });
-    });
-    const queries = [];
-    const env = {
-        POLLINATIONS_BASE_URL: "https://staging.gen.pollinations.ai/",
-        CODE_INDEX: {
-            async query(vector, options) {
-                queries.push([vector, options]);
+test("search_code runs a reranked hybrid search and links each passage to its indexed commit", async (t) => {
+    const searches = [];
+    const c = await client(t, {
+        REPO_SEARCH: {
+            async search(request) {
+                searches.push(request);
                 return {
-                    matches: [
+                    chunks: [
                         {
                             score: 0.81234,
-                            metadata: {
-                                file_path:
-                                    "enter.pollinations.ai/src/billing.ts",
-                                start_line: 10,
-                                end_line: 59,
-                                language: "typescript",
-                                git_sha: "abc123",
-                                content: "export function bill() {}",
+                            text: "export function bill() {}",
+                            item: {
+                                key: "enter.pollinations.ai/src/my billing.ts",
+                                metadata: { commit_sha: "abc123" },
                             },
-                        },
-                        // Chunks too large for the metadata cap carry no text.
-                        {
-                            score: 0.7,
-                            metadata: { file_path: "big.json", content: "" },
                         },
                     ],
                 };
             },
         },
-    };
-    const c = await client(t, env);
+    });
     const { results } = value(
         await c.callTool({
             name: "search_code",
             arguments: { query: "where is billing", limit: 3 },
         }),
     );
-    assert.deepEqual(queries, [
-        [[0.1, 0.2], { topK: 3, returnMetadata: "all" }],
+    assert.deepEqual(searches, [
+        {
+            query: "where is billing",
+            ai_search_options: {
+                retrieval: { retrieval_type: "hybrid", max_num_results: 3 },
+                reranking: { enabled: true },
+            },
+        },
     ]);
     assert.deepEqual(results, [
         {
-            path: "enter.pollinations.ai/src/billing.ts",
-            startLine: 10,
-            endLine: 59,
-            language: "typescript",
+            path: "enter.pollinations.ai/src/my billing.ts",
             score: 0.812,
             revision: "abc123",
-            url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/billing.ts#L10-L59",
+            url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/my%20billing.ts",
             content: "export function bill() {}",
         },
     ]);
 });
 
-test("search_code reports a failed embedding instead of searching", async (t) => {
-    mock.method(
-        globalThis,
-        "fetch",
-        async () => new Response("no pollen", { status: 402 }),
-    );
-    const c = await client(t, {
-        CODE_INDEX: { query: () => assert.fail("must not query") },
-    });
-    const result = await c.callTool({
-        name: "search_code",
-        arguments: { query: "x" },
-    });
-    assert.equal(result.isError, true);
-    assert.match(result.content[0].text, /HTTP 402: no pollen/);
-});
-
-test("read_file returns a line range from main without the caller's key", async (t) => {
+test("read_file returns a line range from main", async (t) => {
     mock.method(globalThis, "fetch", async (input, init) => {
         assert.equal(
             input,

@@ -361,3 +361,20 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
         ).rejects.toThrow("Invalid agent run token claims");
     }
 });
+
+test("rejects non-finite agent run token lifetimes", async () => {
+    for (const expiresIn of [
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+    ]) {
+        await expect(
+            signAgentRunToken({
+                secret: env.BETTER_AUTH_SECRET,
+                parentApiKeyId: "parent-key-id",
+                parentRequestId: "parent-request-id",
+                expiresIn,
+            }),
+        ).rejects.toThrow("Invalid agent run token lifetime");
+    }
+});

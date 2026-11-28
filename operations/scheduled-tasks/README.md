@@ -6,7 +6,7 @@ a dedicated chat. Proposed jobs await activation.
 
 | Job | Status | Cadence | Scope and result | Runbook |
 | --- | --- | --- | --- | --- |
-| Support Git | Active | Daily at 09:00 | Review open Community issues in the Express queue and surface the next reply or action. Draft or send a reply on request under the support workflow. | [Git support runbook](support-git.md) |
+| Support Git | Active | Daily at 09:00 | Review open Community issues at Urgent or High priority and surface the next reply or action. Draft or send a reply on request under the support workflow. | [Git support runbook](support-git.md) |
 | Support email | Active | Daily at 18:00 | Review the connected inbox over the last 24 hours and surface replies, deadlines and follow-ups. Handle individual replies under the email support workflow on request. | [Email support runbook](support-email.md) |
 | [Model repairs](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Repair%22) | Proposed | Mondays at 11:00 | Review open repair PRs and verify the proposed fix against production health and linked reports. | [Repair runbook](model-repairs.md) |
 | [Model updates](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Update%22) | Proposed | Tuesdays at 11:00 | Review open PRs for planned upgrades, pricing, capability or routing changes. | [Update runbook](model-updates.md) |

@@ -30,9 +30,13 @@ class ClassificationTest(unittest.TestCase):
              patch.object(manager, "closing_issues", return_value=linked):
             self.assertEqual(manager.item_source(set()), "Quests")
 
-    def test_pr_has_no_issue_priority(self):
-        self.assertEqual(classification_answer({"area": "Models · Repair", "priority": "High"}, ["Models · Repair"], True),
-                         {"area": "Models · Repair", "priority": None})
+    def test_prs_get_a_priority_on_the_four_level_scale(self):
+        for level in ("Urgent", "High", "Medium", "Low"):
+            self.assertEqual(classification_answer({"area": "Models · Repair", "priority": level}, ["Models · Repair"], True),
+                             {"area": "Models · Repair", "priority": level})
+        for invalid in (None, "Express"):
+            with self.assertRaises(ValueError):
+                classification_answer({"area": "Models · Repair", "priority": invalid}, ["Models · Repair"], True)
 
     def test_models_areas_come_from_the_policy(self):
         areas = manager.area_names(manager.read_brief())
@@ -60,7 +64,7 @@ class ClassificationTest(unittest.TestCase):
         with patch.object(manager, "IS_PULL_REQUEST", True), \
              patch.object(manager, "fetch_pr_files", return_value=["shared/registry/text.ts"]), \
              patch.object(manager, "closing_issues", return_value=linked), \
-             patch.object(manager, "ask_ai", return_value={"area": "Models · Repair"}) as ask:
+             patch.object(manager, "ask_ai", return_value={"area": "Models · Repair", "priority": "High"}) as ask:
             answer = manager.classify("brief", ["Models · Repair"])
         self.assertEqual(answer["area"], "Models · Repair")
         prompt = ask.call_args.args[1]
@@ -70,7 +74,7 @@ class ClassificationTest(unittest.TestCase):
         self.assertIn("hints, verify against PR scope", prompt)
 
     def test_promotion_pr_gets_no_area_through_main(self):
-        fields = {name: {"id": name} for name in ("Area", "Source")}
+        fields = {name: {"id": name} for name in ("Area", "Source", "Priority")}
         context = {"IS_PULL_REQUEST": True, "ISSUE_NUMBER": 1, "ISSUE_NODE_ID": "pr-node",
                    "GITHUB_TOKEN": "test", "POLLINATIONS_TOKEN": "test", "GITHUB_EVENT": {},
                    "ITEM_DATA": {"labels": []}, "DRY_RUN": False}
@@ -84,7 +88,7 @@ class ClassificationTest(unittest.TestCase):
              patch.object(manager.requests, "patch") as native_type:
             manager.main()
         write.assert_any_call("item", fields["Area"], None)
-        self.assertEqual({entry.args[1]["id"] for entry in write.call_args_list}, {"Area", "Source"})
+        write.assert_any_call("item", fields["Priority"], None)
         native_type.assert_not_called()
 
     def test_automation_labels_update_only_source(self):
@@ -99,10 +103,6 @@ class ClassificationTest(unittest.TestCase):
                 manager.main()
             classify.assert_not_called()
             write.assert_called_once_with("item", {"id": "source"}, source)
-
-    def test_missing_project_lookup_cannot_be_treated_as_empty(self):
-        with patch.object(manager, "graphql_request", return_value={}), self.assertRaises(SystemExit):
-            manager.current_dev_fields()
 
     def test_unavailable_classifier_skips_without_failing(self):
         context = {"IS_PULL_REQUEST": True, "ISSUE_NUMBER": 3, "ISSUE_NODE_ID": "pr-node",
@@ -151,7 +151,7 @@ class WeaverTest(unittest.TestCase):
         self.assertEqual(config["systemPrompt"], prompt)
         self.assertLessEqual(len(prompt.encode("utf-16-le")) // 2, 8000)
         self.assertEqual((config["baseModel"], config["visibility"], config["mcpServers"]),
-                         (manager.AI_MODEL, "private", []))
+                         (manager.CLASSIFIER_MODEL, "private", []))
         saved = dict(config, id="id", model="community/pollinations-ai/weaver", type="prompt_agent")
         for change in ({}, {"systemPrompt": prompt + " changed"}, {"visibility": "public"},
                        {"mcpServers": ["pollinations"]}, {"baseModel": "other"}, {"id": "other"}, {"model": "other"}):
@@ -177,7 +177,7 @@ class WeaverTest(unittest.TestCase):
                 answer = manager.classify(brief, manager.area_names(brief))
             self.assertEqual(answer, {"area": "Models · Update", "priority": "Low"})
             direct = post.call_args.kwargs["json"]
-            self.assertEqual(direct["model"], manager.AI_MODEL)
+            self.assertEqual(direct["model"], manager.CLASSIFIER_MODEL)
             self.assertEqual(direct["messages"][0], {"role": "system", "content": brief})
             self.assertEqual(direct["response_format"], {"type": "json_object"})
 
@@ -193,21 +193,33 @@ class WeaverTest(unittest.TestCase):
                 manager.ask_ai("", "facts", hosted_model="weaver")
             post.assert_called_once()
 
-    def test_writer_preserves_set_priorities(self):
+    def test_weaver_priority_replaces_the_old_one_and_paying_customers_get_at_least_high(self):
         priority = {"id": "Priority"}
         fields = {"Area": {}, "Priority": priority, "Source": {}}
-        for existing in (None, "Medium", "Express"):
-            with self.subTest(existing=existing), \
-                 patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="node",
+        cases = (("Low", "Community", 7, "High"), ("Medium", "Community", 7, "High"), ("Urgent", "Community", 7, "Urgent"),
+                 ("Low", "Community", 8, "Low"), ("Low", "Team", 7, "Low"))
+        for proposed, source, author, expected in cases:
+            manager.paying_customers.cache_clear()
+            with self.subTest(proposed=proposed, source=source, author=author), \
+                 patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="node", ISSUE_AUTHOR_ID=author,
                                 POLLINATIONS_TOKEN="test", GITHUB_TOKEN="test", GITHUB_EVENT={}, ITEM_DATA={}), \
+                 patch.dict(os.environ, {"TINYBIRD_READ_TOKEN": "test"}), \
+                 patch.object(manager.requests, "get", return_value=Mock(json=Mock(return_value={"data": [{"github_id": 7}]}))), \
                  patch.object(manager, "dev_fields", return_value=fields), \
-                 patch.object(manager, "classify", return_value={"area": "Models", "priority": "High"}), \
-                 patch.object(manager, "current_dev_fields", return_value={"priority": {"name": existing}}), \
-                 patch.object(manager, "add_to_dev", return_value="item"), \
-                 patch.object(manager, "set_field") as write:
+                 patch.object(manager, "classify", return_value={"area": "Models · Repair", "priority": proposed}), \
+                 patch.object(manager, "item_source", return_value=source), \
+                 patch.object(manager, "add_to_dev", return_value="item"), patch.object(manager, "set_field") as write:
                 manager.main()
-            writes = [c for c in write.call_args_list if c.args[1] is priority]
-            self.assertEqual(writes, [] if existing else [call("item", priority, "High")])
+            self.assertEqual([c for c in write.call_args_list if c.args[1] is priority], [call("item", priority, expected)])
+        manager.paying_customers.cache_clear()
+
+    def test_unreadable_customer_list_warns_and_keeps_weavers_priority(self):
+        manager.paying_customers.cache_clear()
+        with patch.dict(os.environ, {"TINYBIRD_READ_TOKEN": "test"}), patch.object(manager, "ISSUE_AUTHOR_ID", 7), \
+             patch.object(manager.requests, "get", side_effect=manager.requests.ConnectionError()), redirect_stdout(StringIO()) as out:
+            self.assertEqual(manager.with_customer_boost("Low", "Community"), "Low")
+        self.assertIn("::warning::", out.getvalue())
+        manager.paying_customers.cache_clear()
 
     def test_configured_weaver_handles_openings_and_backfills_and_rejects_invalid_fields(self):
         good = {"area": "Models · Repair", "priority": "Medium", "reasoning": "One model fails."}
@@ -219,8 +231,8 @@ class WeaverTest(unittest.TestCase):
             for invalid in ({}, {**good, "priority": "Express"}, {**good, "area": None}, {**good, "extra": "instruction"}):
                 with patch.object(manager, "GITHUB_EVENT", {"action": "opened"}), patch.object(manager, "ask_ai", return_value=invalid), self.assertRaises(SystemExit):
                     manager.classify("brief", ["Models · Repair"])
-        with self.assertRaises(ValueError):
-            manager.classification_answer(good, ["Models · Repair"], True, hosted=True)
+        self.assertEqual(manager.classification_answer(good, ["Models · Repair"], True, hosted=True),
+                         {"area": "Models · Repair", "priority": "Medium"})
 
     def test_opening_outage_warns_and_records_missing_reward_without_writes(self):
         item = {"created_at": "2026-11-20T00:00:00Z", "user": {"type": "User"}}

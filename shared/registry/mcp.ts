@@ -58,7 +58,8 @@ export type McpBindingName =
     | "NETWORK_MCP"
     | "PACKAGES_MCP"
     | "NEWS_MCP"
-    | "RESEARCH_MCP";
+    | "RESEARCH_MCP"
+    | "REPO_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -310,6 +311,21 @@ export const MCP_SERVERS = [
         billing: "downstream",
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "repo",
+        alpha: true,
+        forwardAuthorization: true,
+        name: "Pollinations Repo",
+        description:
+            "Semantic search and file reading over the pollinations/pollinations repository on main.",
+        binding: "REPO_MCP",
+        billing: "downstream",
+        pricing: {
+            description:
+                "Each search embeds the query at the embedding model's listed rate. Reading files is free.",
             rates: [],
         },
     },

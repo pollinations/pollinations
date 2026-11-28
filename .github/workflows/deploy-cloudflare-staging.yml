@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [mcp, calculators-mcp, network-mcp, packages-mcp, news-mcp, research-mcp]
+        app: [mcp, calculators-mcp, network-mcp, packages-mcp, news-mcp, research-mcp, repo-mcp]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:

@@ -222,6 +222,19 @@ test("lists the MCP servers exposed through Gen", async () => {
                     rates: [],
                 },
             },
+            {
+                id: "repo",
+                alpha: true,
+                name: "Pollinations Repo",
+                description:
+                    "Semantic search and file reading over the pollinations/pollinations repository on main.",
+                url: "https://gen.pollinations.ai/mcp/repo",
+                pricing: {
+                    description:
+                        "Each search embeds the query at the embedding model's listed rate. Reading files is free.",
+                    rates: [],
+                },
+            },
         ],
     });
 });

@@ -1,6 +1,6 @@
 name: Repo MCP / Sync search index
 
-# Once a day, makes the Cloudflare AI Search instance behind
+# Every 6 hours, makes the Cloudflare AI Search instance behind
 # gen.pollinations.ai/mcp/repo match main. Each run compares the whole index,
 # so a failed or skipped run is caught up by the next one.
 # apps/repo-mcp/sync-index.js decides which files are indexed.
@@ -10,7 +10,7 @@ permissions:
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 concurrency:

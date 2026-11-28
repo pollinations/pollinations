@@ -64,24 +64,25 @@ function App() {
     const fileInputRef = useRef(null);
 
     useEffect(() => {
+        try {
+            // Clear keys saved by earlier versions of the app.
+            sessionStorage.removeItem("pollinations_api_key");
+        } catch {
+            // Sign-in works even when browser storage is unavailable.
+        }
+
         const fragmentParams = new URLSearchParams(
             window.location.hash.slice(1),
         );
         const keyFromUrl = fragmentParams.get("api_key");
 
         if (keyFromUrl) {
-            sessionStorage.setItem("pollinations_api_key", keyFromUrl);
             setApiKey(keyFromUrl);
             window.history.replaceState(
                 {},
                 document.title,
                 window.location.pathname,
             );
-        } else {
-            const savedKey = sessionStorage.getItem("pollinations_api_key");
-            if (savedKey) {
-                setApiKey(savedKey);
-            }
         }
     }, []);
 
@@ -94,7 +95,6 @@ function App() {
     };
 
     const handleLogout = () => {
-        sessionStorage.removeItem("pollinations_api_key");
         setApiKey(null);
     };
 

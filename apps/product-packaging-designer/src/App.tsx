@@ -134,13 +134,18 @@ function App() {
     const isAuthenticated = Boolean(apiKey);
 
     useEffect(() => {
-        // Load theme
-        const savedTheme = localStorage.getItem("theme") as
-            | "light"
-            | "dark"
-            | null;
-        if (savedTheme) {
-            setTheme(savedTheme);
+        try {
+            // Clear keys saved by earlier versions of the app.
+            sessionStorage.removeItem("pollinations_api_key");
+            const savedTheme = localStorage.getItem("theme") as
+                | "light"
+                | "dark"
+                | null;
+            if (savedTheme) {
+                setTheme(savedTheme);
+            }
+        } catch {
+            // Sign-in works even when browser storage is unavailable.
         }
 
         const fragmentParams = new URLSearchParams(
@@ -149,7 +154,6 @@ function App() {
         const keyFromUrl = fragmentParams.get("api_key");
 
         if (keyFromUrl) {
-            sessionStorage.setItem("pollinations_api_key", keyFromUrl);
             setApiKey(keyFromUrl);
             // Clean up URL
             window.history.replaceState(
@@ -157,11 +161,6 @@ function App() {
                 document.title,
                 window.location.pathname,
             );
-        } else {
-            const savedKey = sessionStorage.getItem("pollinations_api_key");
-            if (savedKey) {
-                setApiKey(savedKey);
-            }
         }
     }, []);
 
@@ -174,7 +173,6 @@ function App() {
     };
 
     const handleLogout = () => {
-        sessionStorage.removeItem("pollinations_api_key");
         setApiKey(null);
     };
 

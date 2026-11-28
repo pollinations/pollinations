@@ -12,7 +12,7 @@ from project_manager import ask_ai
 
 REPO = "pollinations/pollinations"
 API = f"https://api.github.com/repos/{REPO}"
-SKIP_LABELS = {"POLLI", "APP-SUBMISSION", "BEE-CENSUS", "HONEY-CENSUS"}
+SKIP_LABELS = {"POLLI", "APP-SUBMISSION", "BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 # A longer report is left to a maintainer: its impact may sit past what the model reads.
 MAX_BODY = 12000
 # Markdown and the routes that serve the API reference and its static examples.

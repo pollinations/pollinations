@@ -94,7 +94,7 @@ class TriageTest(unittest.TestCase):
     def test_existing_workflow_exclusions(self):
         issue = {"user": {"type": "User", "login": "reporter"}, "labels": []}
         self.assertTrue(eligible(issue))
-        for label in ("APP-SUBMISSION", "POLLI", "BEE-CENSUS", "HONEY-CENSUS"):
+        for label in ("APP-SUBMISSION", "POLLI", "BEE-CENSUS", "HONEY-CENSUS", "VOTING"):
             self.assertFalse(eligible({**issue, "labels": [{"name": label}]}))
         self.assertFalse(eligible({**issue, "user": {"login": "release[bot]", "type": "Bot"}}))
         self.assertFalse(eligible({**issue, "pull_request": {}}))

@@ -21,14 +21,20 @@ const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const fileUrl = (path, ref) =>
     `https://github.com/${REPO}/blob/${ref}/${encodePath(path)}`;
 
+const toFolder = (path) => path.replace(/^\/+|\/+$/g, "");
+
 // Files under `folder` and its subfolders. AI Search stores each file's folder
 // with a trailing slash, and "0" is the character after "/".
 const inFolder = (folder) => ({
     folder: { $gte: `${folder}/`, $lt: `${folder}0` },
 });
 
+// AI Search filters on the first 64 UTF-8 bytes of a folder, slash included.
+const fitsFilter = (path) =>
+    new TextEncoder().encode(`${toFolder(path)}/`).length <= 64;
+
 async function searchCode({ query, limit, path }, env) {
-    const folder = path?.replace(/^\/+|\/+$/g, "");
+    const folder = path && toFolder(path);
     const { chunks } = await env.REPO_SEARCH.search({
         query,
         ai_search_options: {
@@ -119,10 +125,12 @@ function buildServer(env, reportUsage) {
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),
                 limit: z.number().int().min(1).max(10).default(5),
-                // AI Search filters on the first 64 bytes of a folder name.
                 path: z
                     .string()
-                    .max(64)
+                    .refine(
+                        fitsFilter,
+                        "Use a folder of at most 63 bytes, such as enter.pollinations.ai/src.",
+                    )
                     .optional()
                     .describe(
                         "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/polli.",

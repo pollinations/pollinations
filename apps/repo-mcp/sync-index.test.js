@@ -3,6 +3,9 @@ import test from "node:test";
 import { keyForPath, pathForKey } from "./keys.js";
 import { indexable } from "./sync-index.js";
 
+// Built from pieces so this file is not itself mistaken for a SOPS document.
+const ENC = ["ENC", "[AES256_GCM,"].join("");
+
 test("indexes source, docs and config that AI Search accepts", () => {
     for (const path of [
         "gen.pollinations.ai/src/index.ts",
@@ -37,12 +40,20 @@ test("skips files AI Search rejects or that bury real code", () => {
         ],
         [
             "gen.pollinations.ai/secrets/dev.vars.json",
-            '{\n  "KEY": "ENC[AES256_GCM,data:abc,type:str]"\n}\n',
+            `{\n  "KEY": "${ENC}data:abc]",\n  "sops": {\n    "mac": "${ENC}data:def]"\n  }\n}\n`,
+        ],
+        [
+            "apps/x/secrets/env.yaml",
+            `KEY: ${ENC}data:abc]\nsops:\n    mac: ${ENC}x]\n`,
         ],
     ])
         assert.equal(indexable(path, text), false, path);
-    // Small JSON is config and stays.
+    // Small JSON is config, and code that only mentions SOPS is code.
     assert.equal(indexable("apps/agent-weaver/agent.json", '{"a": 1}\n'), true);
+    assert.equal(
+        indexable("apps/repo-mcp/example.js", `const marker = "${ENC}";\n`),
+        true,
+    );
 });
 
 test("stores code types AI Search rejects as text and maps them back", () => {

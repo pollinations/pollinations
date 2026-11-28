@@ -703,9 +703,11 @@ test("Repo search and file reads work with an empty wallet and keep caller crede
     });
 });
 
-test("limits Repo searches per account and leaves file reads unlimited", async () => {
-    const { key } = await createTestApiKey();
-    const call = (name: string) =>
+test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {
+    const first = await createTestApiKey();
+    const second = await createTestApiKey({ userId: first.userId });
+    const other = await createTestApiKey();
+    const call = (key: string, name: string) =>
         SELF.fetch("https://gen.pollinations.ai/mcp/repo", {
             method: "POST",
             headers: {
@@ -718,13 +720,17 @@ test("limits Repo searches per account and leaves file reads unlimited", async (
             }),
         });
 
-    // The test environment allows 3 searches per minute.
-    for (let i = 0; i < 3; i++)
-        expect((await call("search_code")).status).toBe(200);
-    const limited = await call("search_code");
+    // The test environment allows 3 searches per minute per account.
+    expect((await call(first.key, "search_code")).status).toBe(200);
+    expect((await call(first.key, "search_code")).status).toBe(200);
+    expect((await call(second.key, "search_code")).status).toBe(200);
+    // A second key on the same account shares the limit.
+    const limited = await call(second.key, "search_code");
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("60");
-    expect((await call("read_file")).status).toBe(200);
+    // Another account has its own limit.
+    expect((await call(other.key, "search_code")).status).toBe(200);
+    expect((await call(first.key, "read_file")).status).toBe(200);
 });
 
 test("refuses receipt-billed tool calls from a key with no budget left", async () => {

@@ -47,6 +47,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 // Larger JSON is data (the app catalog, schema snapshots, dashboard exports),
 // rewritten by bots and searched by nobody; small JSON is config.
 const MAX_JSON_BYTES = 16_000;
+// `"mac": "ENC[...` in JSON, `mac: ENC[...` in YAML, `sops_mac=ENC[...` in dotenv.
+const SOPS_MAC = /mac["']?\s*[:=]\s*["']?ENC\[AES256_GCM,/;
 // Minified bundles pack thousands of characters onto one line.
 const MAX_AVG_LINE_CHARS = 400;
 const GENERATED =
@@ -59,10 +61,12 @@ export function indexable(path, text) {
     if (SKIP_DIRS.some((dir) => `/${path}`.includes(`/${dir}`))) return false;
     if (!text.trim() || Buffer.byteLength(text) > MAX_BYTES) return false;
     if (extname(path) === ".json" && text.length > MAX_JSON_BYTES) return false;
-    // SOPS-encrypted secrets are ciphertext, not searchable text.
-    if (text.includes("ENC[AES256_GCM,")) return false;
+    // SOPS-encrypted secrets are ciphertext, not searchable text. Every SOPS
+    // document carries an encrypted `mac`; files that only mention the format
+    // stay.
+    if (SOPS_MAC.test(text)) return false;
     // Binary data: NUL bytes, or bytes that are not UTF-8 text.
-    if (/[\0�]/.test(text)) return false;
+    if (/[\0\uFFFD]/.test(text)) return false;
     const lines = text.split("\n");
     if (text.length / lines.length > MAX_AVG_LINE_CHARS) return false;
     return !GENERATED.test(lines.slice(0, 5).join("\n"));

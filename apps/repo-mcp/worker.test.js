@@ -204,3 +204,22 @@ test("search_code limits results to a folder and its subfolders", async (t) => {
         },
     });
 });
+
+test("search_code rejects a folder longer than AI Search can filter", async (t) => {
+    const c = await client(t, {
+        REPO_SEARCH: { search: async () => ({ chunks: [] }) },
+    });
+    // 63 ASCII bytes plus the slash fit; one multi-byte character more does not.
+    const fits = "a".repeat(63);
+    const tooLong = `${"a".repeat(62)}é`;
+    for (const [path, ok] of [
+        [fits, true],
+        [tooLong, false],
+    ]) {
+        const result = await c.callTool({
+            name: "search_code",
+            arguments: { query: "x", path },
+        });
+        assert.equal(result.isError === true, !ok, path);
+    }
+});

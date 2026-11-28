@@ -56,12 +56,12 @@
         "drizzle-orm": "0.45.2",
         "eventsource-parser": "3.0.6",
         "fast-json-stable-stringify": "^2.1.0",
-        "hono": "4.10.6",
+        "hono": "4.13.23",
         "hono-openapi": "1.2.0",
         "jose": "^6.2.3",
         "music-metadata": "^11.16.1",
         "piexif-ts": "^2.1.0",
         "yaml": "^2.9.0",
-        "zod": "4.5.4"
+        "zod": "4.6.7"
     }
 }

@@ -2470,22 +2470,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "kwaivgi/kling-v3.0-pro": {
     "cost": {
-      "completionAudioSeconds": 0.056,
-      "completionVideoSeconds": 0.112,
+      "completionAudioSeconds": 0.0616,
+      "completionVideoSeconds": 0.1232,
     },
     "price": {
-      "completionAudioSeconds": 0.056,
-      "completionVideoSeconds": 0.112,
+      "completionAudioSeconds": 0.0616,
+      "completionVideoSeconds": 0.1232,
     },
   },
-  "kwaivgi/kling-v3.0-pro:azure": {
+  "kwaivgi/kling-v3.0-pro:fal": {
     "cost": {
-      "completionAudioSeconds": 0.0616,
-      "completionVideoSeconds": 0.1232,
+      "completionAudioSeconds": 0.056,
+      "completionVideoSeconds": 0.112,
     },
     "price": {
-      "completionAudioSeconds": 0.0616,
-      "completionVideoSeconds": 0.1232,
+      "completionAudioSeconds": 0.056,
+      "completionVideoSeconds": 0.112,
     },
   },
   "kwaivgi/kling-v3.0-std": {

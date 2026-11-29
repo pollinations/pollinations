@@ -2425,15 +2425,17 @@ const IMAGE_BASE_SERVICES = {
     },
     "kwaivgi/kling-v3.0-pro": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "Kuaishou",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
+        // Azure's Kling rate, kept from the previous Azure fallback. fal's rate
+        // is on the :fal fallback.
         cost: {
-            completionVideoSeconds: 0.112,
-            completionAudioSeconds: 0.056,
+            completionVideoSeconds: 0.1232,
+            completionAudioSeconds: 0.0616,
         },
         resolutions: ["1080p"],
         title: "Kling 3.0 Pro",

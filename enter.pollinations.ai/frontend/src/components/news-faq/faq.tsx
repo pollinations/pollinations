@@ -3,21 +3,18 @@ import {
     ChatIcon,
     ChevronIcon,
     CloudUploadIcon,
-    CodeIcon,
     cn,
     EarningsIcon,
     GlobeIcon,
-    Heading,
     KeyIcon,
     LayersIcon,
     MailIcon,
     PlayIcon,
     PlusIcon,
     ReceiptIcon,
-    RocketIcon,
+    Section,
     ShieldCheckIcon,
     SproutIcon,
-    WalletIcon,
     WarningIcon,
 } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
@@ -27,17 +24,6 @@ import { useEffect, useRef, useState } from "react";
 import { PollenExamples } from "../models/pollen-examples.tsx";
 import styles from "./faq.module.css";
 import { faqTopics, findFaqTopic } from "./faq-topics.ts";
-
-const topicStyles: Partial<
-    Record<
-        string,
-        { icon: ComponentType<{ className?: string }>; tone: string }
-    >
-> = {
-    "getting-started": { icon: RocketIcon, tone: styles.green },
-    "credits-billing": { icon: WalletIcon, tone: styles.amber },
-    "build-publish": { icon: CodeIcon, tone: styles.purple },
-};
 
 const questionIcons: Partial<
     Record<string, ComponentType<{ className?: string }>>
@@ -79,17 +65,12 @@ export function FAQ() {
         }
     };
 
-    // Reveal the containing topic before scrolling to a linked question.
+    // Expand the answer before scrolling to a linked question.
     useEffect(() => {
         const clickedHash = openedByClick.current;
         openedByClick.current = null;
         if (!hash || hash === clickedHash) return;
-        const topic = findFaqTopic(hash);
-        if (!topic) return;
-        const card = document.getElementById(`faq-${topic.id}`);
-        if (card instanceof HTMLDetailsElement) card.open = true;
-
-        const item = topic.questions.find((item) =>
+        const item = findFaqTopic(hash)?.questions.find((item) =>
             item.anchors.includes(hash),
         );
         if (!item) return;
@@ -112,60 +93,30 @@ export function FAQ() {
             id="faq"
             className="flex scroll-mt-16 flex-col gap-3 lg:scroll-mt-10"
         >
-            {faqTopics.map(({ id, title, questions }) => {
-                const { icon: Icon, tone } = topicStyles[id] ?? {
-                    icon: ChatIcon,
-                    tone: styles.blue,
-                };
-                return (
-                    <details
-                        key={id}
-                        id={`faq-${id}`}
-                        className={cn(
-                            "group/topic scroll-mt-20 rounded-card bg-surface-opaque",
-                            tone,
-                        )}
-                    >
-                        <summary className="polli-control cursor-pointer list-none rounded-card [&::-webkit-details-marker]:hidden">
-                            <Heading
-                                as="h2"
-                                size="section"
-                                className="flex min-h-15 items-center gap-2.5 px-4 py-3 sm:gap-3 sm:px-7"
-                            >
-                                <Icon className="size-5 shrink-0 text-(--faq-ink)" />
-                                <span className="min-w-0 flex-1">{title}</span>
-                                <span
-                                    aria-hidden="true"
-                                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 font-body text-xs font-semibold tracking-normal text-(--faq-ink)"
-                                >
-                                    <span className="group-open/topic:hidden">
-                                        Open more
-                                    </span>
-                                    <span className="hidden group-open/topic:inline">
-                                        Show less
-                                    </span>
-                                    <ChevronIcon className="size-4 group-open/topic:rotate-180 motion-reduce:transition-none!" />
-                                </span>
-                            </Heading>
-                        </summary>
-                        <div className="flex flex-col gap-2 p-2 sm:gap-2.5 sm:p-3">
-                            {questions.map((item) => {
-                                const [questionId] = item.anchors;
-                                return (
-                                    <FAQQuestion
-                                        key={questionId}
-                                        item={item}
-                                        open={expanded.get(questionId)}
-                                        onToggle={() =>
-                                            toggleQuestion(item.anchors)
-                                        }
-                                    />
-                                );
-                            })}
-                        </div>
-                    </details>
-                );
-            })}
+            {faqTopics.map(({ id, title, questions }) => (
+                <Section
+                    key={id}
+                    id={`faq-${id}`}
+                    title={title}
+                    className="polli:scroll-mt-20"
+                >
+                    <div className="flex flex-col gap-2 sm:gap-2.5">
+                        {questions.map((item) => {
+                            const [questionId] = item.anchors;
+                            return (
+                                <FAQQuestion
+                                    key={questionId}
+                                    item={item}
+                                    open={expanded.get(questionId)}
+                                    onToggle={() =>
+                                        toggleQuestion(item.anchors)
+                                    }
+                                />
+                            );
+                        })}
+                    </div>
+                </Section>
+            ))}
         </div>
     );
 }
@@ -195,11 +146,11 @@ function FAQQuestion({
                     aria-expanded={isOpen}
                     aria-controls={`${questionId}-answer`}
                     className={cn(
-                        "polli-control flex w-full cursor-pointer items-center gap-3 bg-(--faq-tint)/60 px-3 py-2.5 text-left text-base font-semibold text-theme-text-strong transition-colors hover:bg-(--faq-tint)/80 sm:px-4",
+                        "polli-control flex w-full cursor-pointer items-center gap-3 bg-surface-opaque px-3 py-2.5 text-left text-base font-semibold text-theme-text-strong transition-colors hover:bg-theme-fill-wash sm:px-4",
                         isOpen ? "rounded-t-card" : "rounded-card",
                     )}
                 >
-                    <span className="grid size-8 shrink-0 place-items-center text-(--faq-ink)">
+                    <span className="grid size-8 shrink-0 place-items-center text-theme-text-muted">
                         <Icon className="size-[18px]" />
                     </span>
                     <span className="flex-1">{question}</span>
@@ -225,9 +176,6 @@ function FAQQuestion({
                             <Markdown
                                 className={cn(
                                     styles.answer,
-                                    questionId ===
-                                        "what-are-quest-and-paid-balances" &&
-                                        styles.balances,
                                     questionId === "what-is-pollinations-pay" &&
                                         styles.earnings,
                                 )}

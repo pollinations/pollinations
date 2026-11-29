@@ -57,8 +57,8 @@ type DashboardNavItem = {
     group: DashboardNavGroup;
 };
 
-// Two parts: the platform at the top (News, FAQ, models, agents, MCP,
-// sandboxes, Docs), and everything about you as one block at the bottom:
+// Two parts: the platform (Models, Agents, MCP, Sandboxes, News, FAQ, Docs)
+// and everything about you as one block:
 // Credits and Quests with their balances, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in
 // buttons.
@@ -330,15 +330,19 @@ const DashboardRail: FC<DashboardRailProps> = ({
     const rows = (group: DashboardNavGroup) =>
         navItems
             .filter((item) => item.group === group)
-            .map((item) => (
-                <NavRow
-                    key={item.id}
-                    item={item}
-                    active={activePage === item.id}
-                    questStatus={questStatus}
-                    rowStatus={rowStatus}
-                    onNavigate={onNavigate}
-                />
+            .map((item, index, items) => (
+                <Fragment key={item.id}>
+                    {item.id === "faq" && items[index - 1]?.id === "news" && (
+                        <hr className={cn("my-1", NAV_LINE_CLASS)} />
+                    )}
+                    <NavRow
+                        item={item}
+                        active={activePage === item.id}
+                        questStatus={questStatus}
+                        rowStatus={rowStatus}
+                        onNavigate={onNavigate}
+                    />
+                </Fragment>
             ));
     const yours = rows("yours");
     return (

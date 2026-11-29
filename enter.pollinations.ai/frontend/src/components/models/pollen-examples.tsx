@@ -152,20 +152,20 @@ export const PollenExamples: FC = () => {
             <div className="grid gap-2.5 @min-[29rem]:grid-cols-3">
                 <CategorySection
                     icon={
-                        <VideoIcon className="size-4 text-intent-alpha-text" />
+                        <VideoIcon className="size-4 text-theme-text-muted" />
                     }
                     title="Video"
                     models={examples.video}
                 />
                 <CategorySection
                     icon={
-                        <ImageIcon className="size-4 text-intent-news-text" />
+                        <ImageIcon className="size-4 text-theme-text-muted" />
                     }
                     title="Image"
                     models={examples.image}
                 />
                 <CategorySection
-                    icon={<ChatIcon className="size-4 text-intent-info-text" />}
+                    icon={<ChatIcon className="size-4 text-theme-text-muted" />}
                     title="Text"
                     models={examples.text}
                 />

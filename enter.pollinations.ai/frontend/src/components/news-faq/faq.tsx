@@ -138,11 +138,11 @@ export function FAQ() {
                     key={id}
                     id={`faq-${id}`}
                     className={cn(
-                        "group/topic scroll-mt-20 rounded-card bg-(--faq-tint)/30",
+                        "group/topic scroll-mt-20 rounded-card bg-(--faq-tint)",
                         tone,
                     )}
                 >
-                    <summary className="polli-control cursor-pointer list-none rounded-card bg-(--faq-tint) text-(--faq-ink) group-open/topic:rounded-b-none [&::-webkit-details-marker]:hidden">
+                    <summary className="polli-control cursor-pointer list-none rounded-card text-(--faq-ink) [&::-webkit-details-marker]:hidden">
                         <h3 className="flex min-h-15 items-center gap-2.5 px-3 py-3 font-body text-base font-semibold sm:gap-3 sm:px-4">
                             <Icon className="size-5 shrink-0" />
                             <span className="flex-1">{title}</span>
@@ -208,20 +208,15 @@ function FAQQuestion({
                     onClick={onToggle}
                     aria-expanded={isOpen}
                     aria-controls={`${questionId}-answer`}
-                    className={cn(
-                        "polli-control flex w-full items-center gap-3 px-3 py-2.5 text-left font-semibold text-theme-text-strong transition-colors hover:bg-(--faq-tint) focus-visible:bg-(--faq-tint) sm:px-4",
-                        isOpen
-                            ? "rounded-t-card bg-(--faq-tint)"
-                            : "rounded-card",
-                    )}
+                    className="polli-control flex w-full cursor-pointer items-center gap-3 rounded-card px-3 py-2.5 text-left font-semibold text-theme-text-strong sm:px-4"
                 >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--faq-tint) text-(--faq-ink)">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-block text-theme-text-muted">
                         <Icon className="size-4" />
                     </span>
                     <span className="flex-1">{question}</span>
                     <ChevronIcon
                         expanded={isOpen}
-                        className="size-4 text-(--faq-ink) motion-reduce:transition-none!"
+                        className="size-4 text-theme-text-muted motion-reduce:transition-none!"
                     />
                 </button>
             </h4>

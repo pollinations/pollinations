@@ -18,6 +18,8 @@ export const Route = createFileRoute("/error")({
 const linkErrors: Record<string, string> = {
     account_already_linked_to_different_user:
         "That account is already connected to another Pollinations account.",
+    GITHUB_ACCOUNT_ALREADY_CONNECTED:
+        "Only one GitHub account can be connected.",
     unable_to_link_account:
         "Couldn’t connect that account. Verify its email address and try again.",
 };

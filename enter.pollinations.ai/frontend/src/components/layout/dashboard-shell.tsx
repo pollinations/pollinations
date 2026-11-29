@@ -330,19 +330,15 @@ const DashboardRail: FC<DashboardRailProps> = ({
     const rows = (group: DashboardNavGroup) =>
         navItems
             .filter((item) => item.group === group)
-            .map((item, index, items) => (
-                <Fragment key={item.id}>
-                    {item.id === "faq" && items[index - 1]?.id === "news" && (
-                        <hr className={cn("my-1", NAV_LINE_CLASS)} />
-                    )}
-                    <NavRow
-                        item={item}
-                        active={activePage === item.id}
-                        questStatus={questStatus}
-                        rowStatus={rowStatus}
-                        onNavigate={onNavigate}
-                    />
-                </Fragment>
+            .map((item) => (
+                <NavRow
+                    key={item.id}
+                    item={item}
+                    active={activePage === item.id}
+                    questStatus={questStatus}
+                    rowStatus={rowStatus}
+                    onNavigate={onNavigate}
+                />
             ));
     const yours = rows("yours");
     return (
@@ -394,11 +390,10 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     className="flex flex-col gap-0.5"
                 >
                     {rows("resources")}
-                    {/* Docs leaves the dashboard: a thin line sets it apart from
-                    the page rows above. */}
-                    <hr className={cn("my-2", NAV_LINE_CLASS)} />
-                    <DocsRow />
-                    <DocGuides />
+                    <div className="mt-2">
+                        <DocsRow />
+                        <DocGuides />
+                    </div>
                 </nav>
             </ScrollArea>
             <div className={cn("shrink-0 border-t pt-3", NAV_LINE_CLASS)}>
@@ -458,6 +453,7 @@ const NavRow: FC<{
         data-theme="accent"
         icon={item.icon}
         active={active}
+        className={item.id === "news" ? "mt-2" : undefined}
         onClick={onNavigate}
     >
         {item.label}

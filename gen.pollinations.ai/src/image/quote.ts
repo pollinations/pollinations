@@ -22,7 +22,14 @@ export function quoteMediaRequest(
     params: Omit<ImageParams, "model">,
 ): number | undefined {
     const input = pricingInputFromParams(params);
-    if (definition.billedSecondsFollowReference && input.hasReferenceVideo) {
+    // Some adapters only let the provider pick the length when the caller
+    // omits `duration`; an explicit duration is billed as requested.
+    if (
+        input.hasReferenceVideo &&
+        (definition.billedSecondsFollowReference ||
+            (definition.billedSecondsFollowReferenceWhenDurationOmitted &&
+                params.duration === undefined))
+    ) {
         return undefined;
     }
 

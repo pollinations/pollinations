@@ -252,6 +252,8 @@ export type ModelDefinition = {
     defaultDuration?: number; // Video-only: duration when caller omits the param
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
+    /** Video-only: the model-picked length applies only when the caller omits `duration`; an explicit duration is billed as requested. */
+    billedSecondsFollowReferenceWhenDurationOmitted?: boolean;
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Models with image input: effective accepted reference images

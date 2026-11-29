@@ -346,18 +346,32 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
  * durable execution, which re-checks each model it tries.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
+    setMediaRequestPrice(c, {});
+    await next();
+});
+
+/**
+ * The chat and responses protocols carry the media options in their own body
+ * (with images inside the message content), so their entry check passes the
+ * collected images here and the body's own fields through `c.req.valid`.
+ */
+export function setMediaRequestPrice(
+    c: Context<Env>,
+    extra: Record<string, unknown>,
+): void {
     c.var.balance.requestPrice = ({ resolved, definition }) => {
         try {
             const json =
                 c.req.method === "POST"
                     ? (c.req.valid("json" as never) as Record<string, unknown>)
                     : undefined;
+            const body = json ? { ...json, ...resolveParams(json) } : {};
             return quoteMediaRequest(
                 resolved,
                 definition,
                 parseImageParams(
                     c,
-                    json ? { ...json, ...resolveParams(json) } : {},
+                    { ...body, ...extra },
                     {
                         ...c.var.model,
                         resolved,
@@ -375,8 +389,7 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
-    await next();
-});
+}
 
 /** Normalize the generation body and hash the parts that shape the file. */
 export const prepareOpenAIImageGeneration = createMiddleware<Env>(

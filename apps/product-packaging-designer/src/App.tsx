@@ -13,6 +13,7 @@ import {
     Upload,
 } from "lucide-react";
 import { type ChangeEvent, useEffect, useState } from "react";
+import { beginAuthState, consumeFragmentKey } from "./authFragment";
 
 type StyleOption = {
     id: string;
@@ -143,10 +144,9 @@ function App() {
             setTheme(savedTheme);
         }
 
-        const fragmentParams = new URLSearchParams(
-            window.location.hash.slice(1),
-        );
-        const keyFromUrl = fragmentParams.get("api_key");
+        // Only a key that carries the state this tab started before leaving
+        // for the consent page is accepted; a bare #api_key= link is not.
+        const keyFromUrl = consumeFragmentKey(window.location.hash);
 
         if (keyFromUrl) {
             sessionStorage.setItem("pollinations_api_key", keyFromUrl);
@@ -169,6 +169,7 @@ function App() {
         const params = new URLSearchParams({
             redirect_url: window.location.href,
             app_key: APP_KEY,
+            state: beginAuthState(),
         });
         window.location.href = `${POLLINATIONS_AUTH_URL}?${params}`;
     };

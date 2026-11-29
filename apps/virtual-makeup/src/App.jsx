@@ -11,6 +11,7 @@ import {
     Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { beginAuthState, consumeFragmentKey } from "./authFragment.js";
 
 const APP_KEY = "pk_pollinations_virtual_makeup";
 const POLLINATIONS_AUTH_URL = "https://enter.pollinations.ai/authorize";
@@ -64,10 +65,9 @@ function App() {
     const fileInputRef = useRef(null);
 
     useEffect(() => {
-        const fragmentParams = new URLSearchParams(
-            window.location.hash.slice(1),
-        );
-        const keyFromUrl = fragmentParams.get("api_key");
+        // Only a key that carries the state this tab started before leaving
+        // for the consent page is accepted; a bare #api_key= link is not.
+        const keyFromUrl = consumeFragmentKey(window.location.hash);
 
         if (keyFromUrl) {
             sessionStorage.setItem("pollinations_api_key", keyFromUrl);
@@ -89,6 +89,7 @@ function App() {
         const params = new URLSearchParams({
             redirect_url: window.location.href,
             app_key: APP_KEY,
+            state: beginAuthState(),
         });
         window.location.href = `${POLLINATIONS_AUTH_URL}?${params}`;
     };

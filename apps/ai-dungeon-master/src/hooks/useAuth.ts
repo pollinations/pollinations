@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { beginAuthState, consumeFragmentKey } from "./authFragment";
 
 const STORAGE_KEY = "pollinations_api_key";
 const ENTER_URL = "https://enter.pollinations.ai";
@@ -26,39 +27,32 @@ export function useAuth() {
         return credentialStore.get();
     });
 
-    // On mount: parse #api_key=... from URL fragment (redirect callback)
+    // On mount: parse #api_key=... from URL fragment (redirect callback), but
+    // only when it carries the state this tab started before leaving.
     useEffect(() => {
         if (typeof window === "undefined") return;
 
-        const hash = window.location.hash.substring(1);
-        if (!hash) return;
+        const key = consumeFragmentKey(window.location.hash);
 
-        try {
-            const params = new URLSearchParams(hash);
-            const key = params.get("api_key");
-
-            if (key && isValidApiKey(key)) {
-                credentialStore.set(key);
-                setApiKey(key);
-                // Clean the fragment from the URL
-                window.history.replaceState(
-                    {},
-                    "",
-                    window.location.pathname + window.location.search,
-                );
-            } else if (key) {
-                console.error(
-                    "Invalid API key format in URL fragment. Expected an sk_ key.",
-                );
-            }
-        } catch (error) {
-            console.error("Error parsing URL fragment for API key:", error);
+        if (key && isValidApiKey(key)) {
+            credentialStore.set(key);
+            setApiKey(key);
+            // Clean the fragment from the URL
+            window.history.replaceState(
+                {},
+                "",
+                window.location.pathname + window.location.search,
+            );
+        } else if (key) {
+            console.error(
+                "Invalid API key format in URL fragment. Expected an sk_ key.",
+            );
         }
     }, []);
 
     const login = useCallback(() => {
         const currentUrl = window.location.href.split("#")[0];
-        const authUrl = `${ENTER_URL}/authorize?redirect_url=${encodeURIComponent(currentUrl)}&app_key=${APP_KEY}&permissions=profile,usage`;
+        const authUrl = `${ENTER_URL}/authorize?redirect_url=${encodeURIComponent(currentUrl)}&app_key=${APP_KEY}&permissions=profile,usage&state=${beginAuthState()}`;
         window.location.href = authUrl;
     }, []);
 

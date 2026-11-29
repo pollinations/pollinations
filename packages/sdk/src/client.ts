@@ -79,6 +79,39 @@ const DEFAULT_VIDEO_TIMEOUT = 1_200_000; // 20min for videos
 /** One item of an OpenAI-style image response */
 type ImageItem = { url?: string; b64_json?: string; media_type?: string };
 
+const MODEL_KINDS = [
+    "text",
+    "image",
+    "video",
+    "audio",
+    "3d",
+    "embeddings",
+] as const;
+const AUDIO_TRANSFORM_OPERATIONS = [
+    "voice-changer",
+    "voice-isolator",
+] as const;
+
+// A path segment is never a free-form string: `kind` and `operation` are
+// typed, but the CDN/browser build has no types, so a caller that forwards a
+// user-supplied value would otherwise send the app's Bearer key to
+// `/<user input>/models` — e.g. `/account/keys?/models` reads the account's
+// keys with the caller's response reflected back.
+function requirePathSegment(
+    value: string,
+    allowed: readonly string[],
+    label: string,
+): string {
+    if (!allowed.includes(value)) {
+        throw new PollinationsError(
+            `${label} must be one of: ${allowed.join(", ")}.`,
+            "INVALID_INPUT",
+            400,
+        );
+    }
+    return value;
+}
+
 /** Adapt simple text input to the canonical chat request without SDK defaults. */
 export function buildTextRequest(
     prompt: string,
@@ -1433,7 +1466,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/v1/audio/${options.operation}`,
+            `${this.baseUrl}/v1/audio/${requirePathSegment(options.operation, AUDIO_TRANSFORM_OPERATIONS, "Audio operation")}`,
             {
                 method: "POST",
                 headers: this.getHeaders(),
@@ -1488,7 +1521,9 @@ export class Pollinations {
      * ```
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
-        const path = kind ? `/${kind}/models` : "/models";
+        const path = kind
+            ? `/${requirePathSegment(kind, MODEL_KINDS, "Model kind")}/models`
+            : "/models";
         return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
     }
 

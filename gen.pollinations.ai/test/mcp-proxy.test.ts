@@ -825,7 +825,7 @@ test("bills a two-action Connectors call at today's price and records its estima
             isBilledUsage: true,
         }),
     ]);
-    expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.0066, 8);
+    expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.002, 8);
     expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
 });
 

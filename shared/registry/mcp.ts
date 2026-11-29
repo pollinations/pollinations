@@ -102,11 +102,14 @@ const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
 export const COMPUTER_MCP_MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
-// Estimate: Composio Pro list rates weighted by the observed app mix, 30 days
-// to 2026-11-29: 369 app actions, ~$2.43 (YouTube at $0.01 is 85%; Gmail and
-// Drive $0.002; GitHub and others $0.0005). Composio's monthly free managed-app
-// allowance (20K calls) is ignored; inside it the real cost is the plan fee.
-const COMPOSIO_TOOL_CALL_COST = 0.0066;
+// 30-day list-rate estimate per action, to 2026-11-29: 61 app actions from 3
+// users, 51 of them Gmail ($0.002 on Composio Pro), ~$0.0019 per action on
+// average. A small sample: one heavy YouTube user ($0.01 a call) moved an
+// earlier 90-day average to ~$0.0066. Inside Composio's free managed-app
+// allowance most actions cost nothing beyond the plan fee, but apps such as
+// Google Maps use credits from the first call, even on Hobby; actual spend
+// depends on the account terms.
+const COMPOSIO_TOOL_CALL_COST = 0.002;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic

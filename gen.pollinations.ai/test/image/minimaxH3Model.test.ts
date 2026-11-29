@@ -425,7 +425,7 @@ describe("callMinimaxH3MaxAPI", () => {
                 "a paper windmill turning gently",
                 {
                     ...baseParams,
-                    model: "minimax/minimax-h3-max",
+                    model: "minimax/minimax-h3-max:fal",
                     duration,
                     resolution,
                     aspectRatio: "21:9",
@@ -449,7 +449,7 @@ describe("callMinimaxH3MaxAPI", () => {
                 mimeType: "video/mp4",
                 durationSeconds: duration,
                 trackingData: {
-                    actualModel: "minimax/minimax-h3-max",
+                    actualModel: "minimax/minimax-h3-max:fal",
                     usage: { completionVideoSeconds: duration },
                 },
             });
@@ -469,7 +469,7 @@ describe("callMinimaxH3MaxAPI", () => {
 
             await callMinimaxH3MaxAPI("a seamless camera move", {
                 ...baseParams,
-                model: "minimax/minimax-h3-max",
+                model: "minimax/minimax-h3-max:fal",
                 duration: 10,
                 resolution,
                 image: [start, end],
@@ -497,7 +497,7 @@ describe("callMinimaxH3MaxAPI", () => {
         await expect(
             callMinimaxH3MaxAPI("a rejected prompt", {
                 ...baseParams,
-                model: "minimax/minimax-h3-max",
+                model: "minimax/minimax-h3-max:fal",
             }),
         ).rejects.toMatchObject({
             status: 502,
@@ -514,7 +514,7 @@ describe("callMinimaxH3MaxAPI", () => {
 
         await callMinimaxH3MaxAPI("Image 1 walks dog while Audio 1 plays", {
             ...baseParams,
-            model: "minimax/minimax-h3-max",
+            model: "minimax/minimax-h3-max:fal",
             duration: 10,
             resolution: "768p",
             aspectRatio: "16:9",
@@ -544,7 +544,7 @@ describe("callMinimaxH3MaxAPI", () => {
         await expect(
             callMinimaxH3MaxAPI("conflicting inputs", {
                 ...baseParams,
-                model: "minimax/minimax-h3-max",
+                model: "minimax/minimax-h3-max:fal",
                 image: ["https://media.pollinations.ai/start.png"],
                 reference_images: ["https://media.pollinations.ai/ref.png"],
             }),
@@ -565,7 +565,7 @@ describe("callMinimaxH3MaxAPI", () => {
             mockH3Fetch([], "COMPLETED", units, rate);
             const result = await callMinimaxH3MaxAPI("billing regression", {
                 ...baseParams,
-                model: "minimax/minimax-h3-max",
+                model: "minimax/minimax-h3-max:fal",
                 duration,
                 resolution,
                 ...(reference ? { reference_videos: [VIDEO_URL] } : {}),
@@ -579,7 +579,7 @@ describe("callMinimaxH3MaxAPI", () => {
                 unitCost: rate,
             });
             const billing = calculateUsageBilling({
-                model: "minimax/minimax-h3-max",
+                model: "minimax/minimax-h3-max:fal",
                 usage: result.trackingData.usage,
                 servedBy: IMAGE_SERVICES["minimax/minimax-h3-max"],
                 input: {
@@ -603,7 +603,7 @@ describe("callMinimaxH3MaxAPI", () => {
             await expect(
                 callMinimaxH3MaxAPI("invalid units", {
                     ...baseParams,
-                    model: "minimax/minimax-h3-max",
+                    model: "minimax/minimax-h3-max:fal",
                 }),
             ).rejects.toMatchObject({
                 status: 502,
@@ -623,7 +623,7 @@ describe("callMinimaxH3MaxAPI", () => {
             await expect(
                 callMinimaxH3MaxAPI("invalid price", {
                     ...baseParams,
-                    model: "minimax/minimax-h3-max",
+                    model: "minimax/minimax-h3-max:fal",
                 }),
             ).rejects.toMatchObject({
                 status: 502,
@@ -632,4 +632,74 @@ describe("callMinimaxH3MaxAPI", () => {
             expect(requests.some((request) => request.body)).toBe(false);
         },
     );
+});
+
+describe("callMinimaxH3MaxAPI on Azure", () => {
+    const AZURE_QUEUE =
+        "https://myceli-prod-img-2-eastus2.services.ai.azure.com/providers/falai/v1/minimax/h3-max";
+
+    it("submits to the Azure queue and bills fal's unit price", async () => {
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY: "test-azure-key",
+            } as CloudflareBindings,
+            ["AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY"],
+        );
+        const requests: { url: string; headers?: HeadersInit }[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            const href = typeof url === "string" ? url : url.toString();
+            requests.push({ url: href, headers: init?.headers });
+            if (href.startsWith("https://api.fal.ai/v1/models/pricing?")) {
+                return Response.json({
+                    prices: [
+                        {
+                            endpoint_id: "minimax/h3-max/text-to-video",
+                            unit_price: 0.025,
+                            currency: "USD",
+                            unit: "seconds",
+                        },
+                    ],
+                });
+            }
+            if (href === `${AZURE_QUEUE}/text-to-video`) {
+                return Response.json({ request_id: "test" });
+            }
+            if (href === `${AZURE_QUEUE}/requests/test/status`) {
+                return Response.json({ status: "COMPLETED" });
+            }
+            if (href === `${AZURE_QUEUE}/requests/test`) {
+                return Response.json(
+                    { video: { url: VIDEO_URL, content_type: "video/mp4" } },
+                    { headers: { "x-fal-billable-units": "5" } },
+                );
+            }
+            if (href === VIDEO_URL) {
+                return new Response(VIDEO_BYTES, {
+                    headers: { "Content-Type": "video/mp4" },
+                });
+            }
+            return new Response("unexpected URL", { status: 404 });
+        });
+
+        const result = await callMinimaxH3MaxAPI("a red kite", {
+            ...baseParams,
+            model: "minimax/minimax-h3-max",
+            duration: 5,
+        });
+
+        const submit = requests.find(
+            (request) => request.url === `${AZURE_QUEUE}/text-to-video`,
+        );
+        expect(new Headers(submit?.headers).get("api-key")).toBe(
+            "test-azure-key",
+        );
+        expect(result).toMatchObject({
+            buffer: Buffer.from(VIDEO_BYTES),
+            trackingData: {
+                actualModel: "minimax/minimax-h3-max",
+                providerBilling: { units: 5, unitCost: 0.025 },
+                usage: { completionVideoSeconds: 5 },
+            },
+        });
+    });
 });

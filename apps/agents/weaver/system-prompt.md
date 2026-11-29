@@ -28,7 +28,7 @@ A planned removal or provider shutdown, including a migration that keeps the pub
 Community listings for models, agents and MCP servers: publisher access and allowlists, individual published listings, catalog health and infra-watch posts (fallbacks, changes, leaderboards). Agent hosting and registration belong to Agents & agent tools. Publisher payouts belong to Billing & payments.
 
 ### Agents & agent tools
-The hosting platform (agent registration, invocation, readiness), agents we host and their tools: hosted and prompt agents (Floret in `apps/agent-floret/`), agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `apps/`, client tools.
+The hosting platform (agent registration, invocation, readiness), agents we host and their tools: hosted and prompt agents (Floret in `apps/agents/floret/`), agent harnesses (Claude Code, Hermes, Codex), the agent computer (shell, git, sandboxes), hosted MCP servers in `apps/`, client tools.
 Not here: the `@pollinations/mcp` package → Developer tools; bots that run our own work → Internal automation.
 
 ### Developer tools

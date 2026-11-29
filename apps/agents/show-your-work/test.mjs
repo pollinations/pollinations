@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Validation checks for apps/agent-show-your-work/agent.json
+// Validation checks for apps/agents/show-your-work/agent.json
 // Run: node test.mjs   (from this directory)   — exits 1 on any failure.
 
 import { readFileSync } from "node:fs";

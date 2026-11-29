@@ -1,0 +1,61 @@
+// How a Discord thread becomes a chat request, as the current Polli does it:
+// the thread's name, the message it started from, then its history oldest
+// first, with every person labelled "Display Name (@username)".
+
+export const HISTORY_LIMIT = 50;
+export const DISCORD_MESSAGE_LIMIT = 2000;
+
+export const identity = (author) =>
+    `${author.displayName ?? author.username} (@${author.username})`;
+
+// Drops the bot's own mention so the agent sees only the question.
+const withoutMention = (text, botId) =>
+    text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
+
+/**
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string }} thread
+ * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ */
+export function chatMessages({ threadName, starter, history, botId }) {
+    const fromPerson = (message) => ({
+        role: "user",
+        content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
+    });
+    return [
+        // The title comes from a member's message, so it stays user content.
+        { role: "user", content: `Discord thread title: ${threadName}` },
+        ...(starter ? [fromPerson(starter)] : []),
+        ...history
+            .slice(-HISTORY_LIMIT)
+            .map((message) =>
+                message.author.id === botId
+                    ? { role: "assistant", content: message.content }
+                    : fromPerson(message),
+            ),
+    ];
+}
+
+// Splits a reply into Discord-sized messages, at paragraph or line breaks
+// where possible.
+export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
+    const parts = [];
+    let rest = text.trim();
+    while (rest.length > limit) {
+        const window = rest.slice(0, limit);
+        const cut = Math.max(
+            window.lastIndexOf("\n\n"),
+            window.lastIndexOf("\n"),
+        );
+        const end = cut > limit / 2 ? cut : limit;
+        parts.push(rest.slice(0, end).trim());
+        rest = rest.slice(end).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts;
+}
+
+// A thread title from the question: its first line, at most 80 characters.
+export function threadName(text) {
+    const line = text.split("\n")[0].trim() || "Question for Polli";
+    return line.length > 80 ? `${line.slice(0, 77)}...` : line;
+}

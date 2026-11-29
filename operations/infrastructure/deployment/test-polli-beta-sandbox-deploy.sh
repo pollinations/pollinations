@@ -25,8 +25,9 @@ stub npm 'echo "npm $* in $PWD" >>"$LOG"'
 stub crontab '[[ "${1:-}" == -l ]] && { cat "$CRON" 2>/dev/null; exit 0; }; cat >"$CRON"'
 stub flock 'shift 2; exec "$@"'
 # The bot reaches Discord unless its release is the one told to fail. Like the
-# real bot.js, it exits silently when started through the `current` symlink.
-stub node 'case "${!#}" in */current/*|current/*) exit 0 ;; esac; [[ "$(readlink current)" == *"${FAIL_RELEASE:-none}"* ]] && { echo "login failed"; exit 1; }; echo "Polli Beta online as test#0 in 1 channel(s)"'
+# real bot.js, it exits silently unless started by the resolved path of
+# current/bot.js (not through the symlink, not a mistyped path).
+stub node '[[ "${!#}" == "$(cd current && pwd -P)/bot.js" ]] || exit 0; [[ "$(readlink current)" == *"${FAIL_RELEASE:-none}"* ]] && { echo "login failed"; exit 1; }; echo "Polli Beta online as test#0 in 1 channel(s)"'
 # ssh <host> <command>: run the command locally, feeding stdin through.
 stub ssh 'echo "ssh $1" >>"$LOG"; shift; bash -c "$*"'
 

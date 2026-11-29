@@ -31,9 +31,18 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
     if (manifest.verify !== undefined && !Array.isArray(manifest.verify)) {
         throw new Error(`${appPath}/deploy.json verify must be an array`);
     }
+    let name = path.basename(appPath);
+    let deploymentId = appPath;
+    if (path.dirname(appPath) === "apps/mcp") {
+        // Keep manual selectors, deployment locks, and release tracking IDs
+        // stable when the source moves under the MCP group.
+        name = name === "pollinations" ? "mcp" : `${name}-mcp`;
+        deploymentId = `apps/${name}`;
+    }
     return {
-        name: path.basename(appPath),
+        name,
         path: appPath,
+        deploymentId,
         target: manifest.target,
         credentials: manifest.credentials || "none",
         sops: manifest.sops || "none",

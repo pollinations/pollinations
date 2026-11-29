@@ -9,11 +9,13 @@ import { createWorker } from "./worker.js";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
 
-// A browser that records what the Worker asks of it. `evaluateError` makes
-// the drawing step fail the way a bad spec or Mermaid source does; `box` is
-// the drawn element's size; `launchError` and `uploadError` fail those steps.
+// A browser that records what the Worker asks of it. `evaluateError` is the
+// message the page returns for a bad spec or Mermaid source; `disconnect`
+// rejects the drawing call the way a lost browser does; `box` is the drawn
+// element's size; `launchError` and `uploadError` fail those steps.
 function createHarness({
     evaluateError,
+    disconnect,
     box = { width: 600, height: 400 },
     launchError,
     uploadError,
@@ -47,7 +49,8 @@ function createHarness({
             calls.scripts.push(content);
         },
         async evaluate() {
-            if (evaluateError) throw new Error(evaluateError);
+            if (disconnect) throw new Error("Protocol error: Target closed");
+            return evaluateError;
         },
         async $(selector) {
             assert.equal(selector, "#out");
@@ -262,4 +265,22 @@ test("a table row wider than its headers is refused before a browser starts", as
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /more cells than there are headers/);
     assert.equal(harness.calls.launches, 0);
+});
+
+test("a browser lost while drawing is a renderer failure and costs nothing", async () => {
+    const harness = createHarness({ disconnect: true });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Rendering failed: .*Target closed/);
+    assert.deepEqual(charge(harness.calls), {
+        status: "502",
+        cost: 0,
+        seconds: 0,
+    });
+    assert.equal(harness.calls.closed, 1);
 });

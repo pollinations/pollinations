@@ -12,7 +12,8 @@ const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
 const RENDER_TIMEOUT_MS = 30_000;
 const MAX_TABLE_ROWS = 60;
 const MAX_TABLE_COLUMNS = 12;
-// In CSS pixels; the PNG is twice each side.
+// In CSS pixels. At deviceScaleFactor 2 the PNG is at most 4,000 px a side
+// and 10 million px in all.
 const MAX_IMAGE_SIDE = 2_000;
 const MAX_IMAGE_AREA = 2_500_000;
 
@@ -87,22 +88,32 @@ class ToolFailure extends Error {
     }
 }
 
-// The functions below run inside the browser page, not in the Worker.
+// The functions below run inside the browser page, not in the Worker. Each
+// returns the library's message when the caller's input cannot be drawn, so
+// a rejected evaluate() always means the browser itself failed.
 async function drawChart({ spec, config }) {
-    const compiled = vegaLite.compile(spec, { config }).spec;
-    const view = new vega.View(vega.parse(compiled), { renderer: "none" });
-    document.getElementById("out").innerHTML = await view.toSVG();
+    try {
+        const compiled = vegaLite.compile(spec, { config }).spec;
+        const view = new vega.View(vega.parse(compiled), { renderer: "none" });
+        document.getElementById("out").innerHTML = await view.toSVG();
+    } catch (error) {
+        return String(error?.message ?? error);
+    }
 }
 
 async function drawDiagram({ source, palette }) {
-    mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        theme: "dark",
-        themeVariables: { background: palette.bg },
-    });
-    const { svg } = await mermaid.render("diagram", source);
-    document.getElementById("out").innerHTML = svg;
+    try {
+        mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: "dark",
+            themeVariables: { background: palette.bg },
+        });
+        const { svg } = await mermaid.render("diagram", source);
+        document.getElementById("out").innerHTML = svg;
+    } catch (error) {
+        return String(error?.message ?? error);
+    }
 }
 
 function drawTable({ title, headers, rows }) {
@@ -140,17 +151,9 @@ async function capture(browser, deps, scripts, draw, input) {
     for (const name of scripts) {
         await page.addScriptTag({ content: deps.libraries[name] });
     }
-    try {
-        await page.evaluate(draw, input);
-    } catch (error) {
-        // The library's own message names the bad field or line; the page's
-        // stack frames after it mean nothing to the caller.
-        const message = String(error.message ?? error)
-            .split("\n")
-            .filter((line) => !line.includes("(<anonymous>"))
-            .join("\n");
-        throw new ToolFailure(422, message);
-    }
+    // The library's own message names the bad field or line.
+    const inputError = await page.evaluate(draw, input);
+    if (inputError) throw new ToolFailure(422, inputError);
     // An element screenshot is not clipped to the viewport, so a wide facet
     // grid or a long table is measured before it is captured.
     const element = await page.$("#out");

@@ -48,6 +48,12 @@ type McpServerDefinitionBase = {
      * their cost is known only afterwards.
      */
     toolCallCosts?: Readonly<Record<string, number>>;
+    /**
+     * The usage receipt's cost is measured per call (provider-reported or
+     * metered). Otherwise Gen takes the cost from the registry rate the
+     * receipt names, times its units, so a cost change needs no Worker deploy.
+     */
+    costFromReceipt?: true;
 };
 
 type McpPricingDefinition = {
@@ -89,9 +95,20 @@ export const FFMPEG_MCP_PRICE_PER_SECOND =
 
 const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
 const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+// What the Connectors and Computer Workers put in their receipts; Gen bills
+// from the registry rates below instead.
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
 export const COMPUTER_MCP_MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
+// Estimate: Composio's Pro rate for most Composio-managed apps. Gmail, Slack,
+// Drive and others are $0.002 a call, Salesforce and others $0.01; the monthly
+// free allowance is ignored.
+const COMPOSIO_TOOL_CALL_COST = 0.0005;
+// Estimate: average Cloudflare cost per billed call over 30 days to
+// 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
+// Object requests, duration, SQLite rows; rows written dominate). Dynamic
+// Workers for JavaScript runs are not included.
+const COMPUTER_TOOL_CALL_COST = 0.0006;
 // Cloudflare AI Search's $0.75 per 1,000 hybrid queries. Pollinations covers
 // it: the Repo server's multiplier is 0.
 export const REPO_SEARCH_COST = 0.00075;
@@ -104,7 +121,7 @@ const COMPUTER_MCP_PRICING = {
             description: "Computer tool call",
             kind: "tool_call",
             unit: "call",
-            unitCost: COMPUTER_TOOL_CALL_PRICE,
+            unitCost: COMPUTER_TOOL_CALL_COST,
             publicPricing: {
                 label: "Tool call",
                 quantity: 1,
@@ -121,7 +138,7 @@ const COMPOSIO_MCP_PRICING = {
             description: "Connected app tool call",
             kind: "tool_call",
             unit: "call",
-            unitCost: COMPOSIO_TOOL_CALL_PRICE,
+            unitCost: COMPOSIO_TOOL_CALL_COST,
             publicPricing: {
                 label: "Tool call",
                 quantity: 1,
@@ -172,6 +189,7 @@ export const MCP_SERVERS = [
             "Trim, convert, resize, compress, and remix audio and video.",
         binding: "FFMPEG_MCP",
         priceMultiplier: 1,
+        costFromReceipt: true,
         billing: "usage_receipt",
         provider: "cloudflare",
         pricing: {
@@ -199,6 +217,7 @@ export const MCP_SERVERS = [
             "Search the live web and fetch clean content from source pages.",
         binding: "EXA_MCP",
         priceMultiplier: 1,
+        costFromReceipt: true,
         billing: "usage_receipt",
         provider: "exa",
         pricing: {
@@ -238,7 +257,8 @@ export const MCP_SERVERS = [
         description:
             "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
         binding: "COMPOSIO_MCP",
-        priceMultiplier: 1,
+        // Keeps the 0.0002 launch price, below the estimated cost.
+        priceMultiplier: 0.4,
         billing: "usage_receipt",
         provider: "composio",
         userScoped: true,
@@ -253,7 +273,8 @@ export const MCP_SERVERS = [
         description:
             "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
         binding: "COMPUTER_MCP",
-        priceMultiplier: 1,
+        // Keeps the 0.0002 preview price, below the estimated cost.
+        priceMultiplier: 1 / 3,
         billing: "usage_receipt",
         provider: "cloudflare",
         userScoped: true,

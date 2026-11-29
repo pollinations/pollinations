@@ -8,7 +8,6 @@ import { codeAgentSdk } from "../enter.pollinations.ai/scripts/code-agent-sdk.mj
 import {
     MCP_SERVERS,
     type McpServerDefinition,
-    REPO_SEARCH_COST,
 } from "../shared/registry/mcp.ts";
 
 const genSrc = fileURLToPath(new URL("./src/", import.meta.url));
@@ -310,10 +309,8 @@ export default defineConfig(async ({ mode }) => {
                                 "Content-Type": "application/json",
                             });
                             if (payload.params?.name === "search_code") {
-                                headers.set(
-                                    "x-pollinations-mcp-cost",
-                                    String(REPO_SEARCH_COST),
-                                );
+                                // The deployed Repo Worker reports 0.
+                                headers.set("x-pollinations-mcp-cost", "0");
                                 headers.set(
                                     "x-pollinations-mcp-tool",
                                     "search_code",
@@ -398,18 +395,32 @@ export default defineConfig(async ({ mode }) => {
                             const identity = request.headers.get(
                                 "x-pollinations-user-id",
                             );
-                            return Response.json({
-                                jsonrpc: payload.jsonrpc,
-                                id: payload.id,
-                                result: {
-                                    content: [
-                                        {
-                                            type: "text",
-                                            text: identity,
-                                        },
-                                    ],
-                                },
+                            // The deployed Worker's receipt for two
+                            // executed actions.
+                            const headers = new Headers({
+                                "x-pollinations-mcp-cost": "0.0004",
+                                "x-pollinations-mcp-tool":
+                                    "COMPOSIO_MULTI_EXECUTE_TOOL",
+                                "x-pollinations-mcp-status": "200",
+                                "x-pollinations-mcp-adjustment-id":
+                                    "composio.tool_call.v1",
+                                "x-pollinations-mcp-adjustment-units": "2",
                             });
+                            return Response.json(
+                                {
+                                    jsonrpc: payload.jsonrpc,
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: identity,
+                                            },
+                                        ],
+                                    },
+                                },
+                                { headers },
+                            );
                         },
                         COMPUTER_MCP: async (request: Request) => {
                             if (

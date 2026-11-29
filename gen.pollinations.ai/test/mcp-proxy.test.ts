@@ -746,7 +746,8 @@ test("records a Repo search's real cost while a funded wallet pays nothing", asy
         user: { tierBalance: 1, packBalance: 1 },
     });
     const ctx = createExecutionContext();
-    // The Repo test stub reports a search's real cost, REPO_SEARCH_COST.
+    // The Repo test stub reports 0, as the deployed Worker does; Gen takes
+    // the cost from the registry rate.
     const response = await worker.fetch(
         new Request("https://gen.pollinations.ai/mcp/repo", {
             method: "POST",
@@ -777,6 +778,44 @@ test("records a Repo search's real cost while a funded wallet pays nothing", asy
             isBilledUsage: false,
         }),
     ]);
+});
+
+test("bills a two-action Connectors call at today's price and records its estimated cost", async () => {
+    const tinybird = createMockTinybird();
+    const mocks = createFetchMock({ tinybird });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const ctx = createExecutionContext();
+    // The Connectors test stub sends the deployed Worker's receipt: two
+    // actions, 0.0004.
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp/composio", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        }),
+        env,
+        ctx,
+    );
+    expect(response.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBeCloseTo(1 - 0.0004, 8);
+    expect(tinybird.state.events).toEqual([
+        expect.objectContaining({
+            eventType: "mcp.call",
+            modelUsed: "composio",
+            totalCost: 0.001,
+            isBilledUsage: true,
+        }),
+    ]);
+    expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
 });
 
 test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {

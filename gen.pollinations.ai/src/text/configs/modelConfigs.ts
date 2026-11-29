@@ -860,6 +860,16 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "upstage/solar-mini-4-5": () =>
+        createOpenRouterModelConfig({
+            model: "upstage/solar-mini-4-5",
+            defaultOptions: {
+                provider: {
+                    only: ["upstage/zdr"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
     "thinkingmachines/inkling-2-mini": () =>
         createOpenRouterModelConfig({
             model: "thinkingmachines/inkling-2-mini",

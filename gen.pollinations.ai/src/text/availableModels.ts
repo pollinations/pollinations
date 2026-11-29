@@ -1390,6 +1390,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["tencent/hy4-preview"],
     },
     {
+        name: "upstage/solar-mini-4-5",
+        config: portkeyConfig["upstage/solar-mini-4-5"],
+    },
+    {
         name: "thinkingmachines/inkling-2-mini",
         config: portkeyConfig["thinkingmachines/inkling-2-mini"],
     },

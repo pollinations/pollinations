@@ -3299,6 +3299,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "upstage/solar-mini-4-5": {
+        supportedParameters: CHAT_PARAMETERS.solarMini45,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Upstage",
+        category: "text",
+        addedDate: new Date("2026-11-24").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // OpenRouter preview promotional pricing (90% off), plus its 5.5%
+        // credit fee. Reconcile actual charges to provider-reported cost.
+        cost: {
+            promptTextTokens: perMillion(0.01) * 1.055,
+            promptCachedTokens: perMillion(0.001) * 1.055,
+            completionTextTokens: perMillion(0.04) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Solar Mini 4.5 (Preview)",
+        description:
+            "Upstage's fast 35B-parameter mixture-of-experts language model with 3B active parameters. Built for agentic coding and tool-driven workflows, it supports long-form text, structured JSON responses and reasoning over a 524K-token context window.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 524288,
+        isSpecialized: false,
+    },
     "thinkingmachines/inkling-2-mini": {
         supportedParameters: CHAT_PARAMETERS.inkling2Mini,
         aliases: [],

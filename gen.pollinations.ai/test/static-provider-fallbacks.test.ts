@@ -84,6 +84,38 @@ describe("HeyGen Decision 1 routes", () => {
     });
 });
 
+describe("Solar Mini 4.5 Preview OpenRouter route", () => {
+    it("registers the canonical model with no aliases, tools, and receipt billing", () => {
+        const model = TEXT_SERVICES["upstage/solar-mini-4-5"];
+        expect(model).toMatchObject({
+            provider: "openrouter",
+            category: "text",
+            publisher: "Upstage",
+            paidOnly: true,
+            aliases: [],
+            inputModalities: ["text"],
+            outputModalities: ["text"],
+            contextLength: 524288,
+            tools: true,
+            reasoning: true,
+        });
+        expect(model.supportedParameters).toEqual(
+            expect.arrayContaining(["tools", "tool_choice", "response_format", "reasoning_effort"]),
+        );
+        expect(typeof model.billing?.resolveTotalCost).toBe("function");
+        expect(findModelByName("upstage/solar-mini-4-5")?.config()).toMatchObject({
+            provider: "openrouter",
+            model: "upstage/solar-mini-4-5",
+            defaultOptions: {
+                provider: {
+                    only: ["upstage/zdr"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+});
+
 describe("Inkling 2 Mini OpenRouter route", () => {
     it("registers image inputs, tools and reasoning with canonical no-alias routing", () => {
         const model = TEXT_SERVICES["thinkingmachines/inkling-2-mini"];

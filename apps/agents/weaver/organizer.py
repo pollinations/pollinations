@@ -1,6 +1,6 @@
-"""GitHub project manager: puts every new issue and pull request on the Dev project.
+"""Weaver's organizer: asks hosted Weaver to classify an issue or PR and writes the answer to the Dev project.
 
-Weaver's system-prompt.md is the one definition of areas and priorities.
+system-prompt.md is the one definition of areas and priorities.
 """
 
 import sys
@@ -20,7 +20,7 @@ POLLINATIONS_TOKEN = os.getenv("POLLINATIONS_TOKEN")
 try:
     if payload := os.getenv("GITHUB_EVENT"):
         GITHUB_EVENT = json.loads(payload)
-    elif event_path := os.getenv("PROJECT_MANAGER_EVENT_PATH"):
+    elif event_path := os.getenv("WEAVER_EVENT_PATH"):
         with open(event_path) as event_file:
             GITHUB_EVENT = json.load(event_file)
     else:
@@ -45,8 +45,7 @@ ISSUE_NODE_ID = ITEM_DATA.get("node_id", "")
 GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = "https://api.github.com/graphql"
 POLLINATIONS_API = "https://gen.pollinations.ai/v1/chat/completions"
-# Weaver's base model; the direct classifier uses it too so both judge alike.
-CLASSIFIER_MODEL = "openai/gpt-6.2-sol"
+WEAVER_MODEL = "community/pollinations-ai/weaver"
 PAID_CUSTOMERS_URL = "https://api.europe-west2.gcp.tinybird.co/v0/pipes/paid_customers.json"
 # Log what would change instead of writing to GitHub (used by the manual dispatch).
 DRY_RUN = os.getenv("DRY_RUN") == "1"
@@ -57,7 +56,7 @@ GITHUB_HEADERS = {
     "Content-Type": "application/json",
 }
 
-WEAVER_DIR = Path(__file__).resolve().parents[3] / "apps" / "agents" / "weaver"
+WEAVER_DIR = Path(__file__).resolve().parent
 DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 TEAM_IDS = {5099901, 36901823, 74301576, 158852059, 34513273}
 # The Discord relay ends each relayed issue with "**Author:** `name` (UID: `123`)".
@@ -87,28 +86,24 @@ def fail(msg: str):
     sys.exit(1)
 
 
-def read_brief() -> str:
-    return (WEAVER_DIR / "system-prompt.md").read_text().strip()
-
-
-def area_names(brief: str) -> list:
-    """The areas: the headings of the brief's Areas section."""
-    section = brief.split("\n## Areas\n", 1)[1].split("\n## ", 1)[0]
+def area_names() -> list:
+    """The areas: the headings of the prompt's Areas section."""
+    prompt = (WEAVER_DIR / "system-prompt.md").read_text()
+    section = prompt.split("\n## Areas\n", 1)[1].split("\n## ", 1)[0]
     return re.findall(r"^### (.+)$", section, re.MULTILINE)
 
 
-def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None) -> Optional[dict]:
-    """Return an object, or None when inference is temporarily unavailable."""
-    messages = [{"role": "user", "content": user_prompt}]
+def ask_ai(user_prompt: str) -> Optional[dict]:
+    """Return Weaver's object, or None when inference is temporarily unavailable.
+
+    Weaver keeps its prompt server-side and rejects JSON mode, so only the item facts are sent.
+    """
     payload = {
-        "model": hosted_model or CLASSIFIER_MODEL,
-        "messages": messages,
+        "model": WEAVER_MODEL,
+        "messages": [{"role": "user", "content": user_prompt}],
         "reasoning_effort": "low",
         "max_tokens": 2000,
     }
-    if not hosted_model:
-        messages.insert(0, {"role": "system", "content": system_prompt})
-        payload["response_format"] = {"type": "json_object"}
     invalid_output = False
     for attempt in range(3):
         try:
@@ -126,10 +121,9 @@ def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None) -> Option
                 try:
                     data = response.json()
                     content = data["choices"][0]["message"]["content"].strip()
-                    if hosted_model:
-                        # Gen writes each tool call into the answer as an escaped <details> block.
-                        content = re.sub(r'<details type="tool_calls".*?</details>', "", content, flags=re.DOTALL).strip()
-                    if hosted_model and (fence := re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.DOTALL)):
+                    # Gen writes each tool call into the answer as an escaped <details> block.
+                    content = re.sub(r'<details type="tool_calls".*?</details>', "", content, flags=re.DOTALL).strip()
+                    if (fence := re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.DOTALL)):
                         content = fence.group(1)
                     parsed = json.loads(content)
                     if not isinstance(parsed, dict):
@@ -142,7 +136,7 @@ def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None) -> Option
                 log_error(f"AI HTTP {status}")
         if attempt < 2:
             time.sleep(2**attempt)
-    if hosted_model and invalid_output:
+    if invalid_output:
         raise SystemExit("Weaver returned invalid output and retries were exhausted")
     return None
 
@@ -387,36 +381,31 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
     return f"This is {item}.\nOpened: {opened[:10]}\nAuthor: {author} ({author_type})\nTitle: {title}\nBody: {body[:6000]}\n{facts}\n"
 
 
-def classify(brief: str, areas: list) -> Optional[dict]:
-    """Use the repository policy directly unless the workflow selects a hosted agent."""
+def classify(areas: list) -> Optional[dict]:
     linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state")}
               for i in closing_issues()] if IS_PULL_REQUEST else []
     prompt = item_prompt("pull request" if IS_PULL_REQUEST else "issue", ISSUE_AUTHOR,
                          "a person, relayed from Discord" if is_relayed() else ITEM_DATA.get("user", {}).get("type", "User"),
                          ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
                          discussion(), ITEM_DATA.get("created_at", ""))
-    hosted = os.getenv("WEAVER_MODEL")
-    raw = ask_ai(brief, prompt, hosted_model=hosted)
+    raw = ask_ai(prompt)
     if raw is None:
         return None
     try:
-        return classification_answer(raw, areas, IS_PULL_REQUEST, hosted=bool(hosted))
+        return classification_answer(raw, areas)
     except ValueError as error:
         fail(f"Invalid classification for #{ISSUE_NUMBER}: {error}")
 
 
-def classification_answer(raw: dict, areas: list, is_pr: bool, *, hosted=False) -> dict:
+def classification_answer(raw: dict, areas: list) -> dict:
     # An answer missing a field must not clear the board's Area or Priority.
-    if not {"area", "priority"} <= set(raw):
-        raise ValueError("expected area and priority")
-    if hosted:
-        if set(raw) != {"area", "priority", "reasoning"}:
-            raise ValueError("expected precisely the three Weaver response fields")
-        if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
-            raise ValueError("missing reasoning")
-        if raw["area"] is None and raw["priority"] is not None:
-            raise ValueError("an unclassified item must have null fields")
-    area = raw.get("area")
+    if set(raw) != {"area", "priority", "reasoning"}:
+        raise ValueError("expected precisely the three Weaver response fields")
+    if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
+        raise ValueError("missing reasoning")
+    if raw["area"] is None and raw["priority"] is not None:
+        raise ValueError("an unclassified item must have null fields")
+    area = raw["area"]
     if area is not None and area not in areas:
         raise ValueError(f"invalid area: {area!r}")
     # Promotions have no priority.
@@ -470,13 +459,12 @@ def main():
     if not ISSUE_NUMBER or not ISSUE_NODE_ID:
         log_debug("Missing issue or PR number, skipping")
         return
-    labels = {l.get("name", "").upper() for l in ITEM_DATA.get("labels", []) if isinstance(l, dict)}
+    labels ={l.get("name", "").upper() for l in ITEM_DATA.get("labels", []) if isinstance(l, dict)}
     if not IS_PULL_REQUEST and labels & NOT_WORK_LABELS:
         log_debug(f"#{ISSUE_NUMBER} is a census response or poll; skipping")
         return
 
-    brief = read_brief()
-    areas = area_names(brief)
+    areas = area_names()
     fields = dev_fields(areas)
 
     # A workflow label added after opening only changes the Source.
@@ -490,7 +478,7 @@ def main():
         answer = {"area": APP_SUBMISSION_AREA, "priority": "Low"}
     else:
         try:
-            answer = classify(brief, areas)
+            answer = classify(areas)
         except SystemExit:
             report_skipped_classification("Classification failed")
             raise

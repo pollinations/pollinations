@@ -7,7 +7,7 @@ import {
     withWorkspace,
 } from "@cloudflare/computer";
 import type { WorkspaceLike } from "@cloudflare/computer/assets";
-import { WorkerJavaScriptBackend } from "@cloudflare/computer/backends/worker-javascript";
+import { CodemodeBackend } from "@cloudflare/computer/backends/codemode";
 import { WorkerShellBackend } from "@cloudflare/computer/backends/worker-shell";
 import curlModules from "@cloudflare/computer/shell/curl";
 import fileModules from "@cloudflare/computer/shell/file";
@@ -125,7 +125,7 @@ export class Computer extends withWorkspace(
             // Shell backend only: part of its loader id, so the loaded shell
             // isolate is reused. Change it when the shell code changes, or a
             // cached isolate keeps the old code.
-            revision: "bytes-substitution",
+            revision: "computer-0.11.4",
         };
         return {
             storage: ctx.storage as unknown as DurableObjectStorageLike,
@@ -152,7 +152,7 @@ export class Computer extends withWorkspace(
                 }),
                 // Each call runs in a fresh Dynamic Worker; node:fs reads and
                 // writes this workspace.
-                new WorkerJavaScriptBackend({
+                new CodemodeBackend({
                     id: JAVASCRIPT_BACKEND,
                     loader: env.LOADER,
                     access: "read-write",

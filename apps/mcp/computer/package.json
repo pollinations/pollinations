@@ -12,10 +12,11 @@
     "deploy:staging": "sops exec-file --no-fifo secrets.vars.json 'wrangler deploy --env staging --secrets-file {}'"
   },
   "dependencies": {
-    "@cloudflare/computer": "0.3.0",
+    "@cloudflare/computer": "0.11.4",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@platformatic/vfs": "^0.4.0",
     "ai": "^7.0.0",
+    "just-bash": "3.6.1",
     "just-git": "1.8.2",
     "zod": "^4.4.3"
   },

@@ -53,36 +53,18 @@
       "merge_sha": "cd6de8ccd40735f6f4a0e737a38c1920b9b94c65",
       "merged_at": "2026-11-28T21:21:40Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "20750": {
       "merge_sha": "bd193b871a1da4a1f44d36e56b080c8a571387a1",
       "merged_at": "2026-11-28T20:29:58Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter"
-      ]
+      "required": []
     },
     "20751": {
       "merge_sha": "6f1254655e7c6b2093aefd1f89b9b93126454079",
       "merged_at": "2026-11-29T00:21:20Z",
-      "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/ffmpeg-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/machines-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/network-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/packages-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "d328043261abc0878209c213af2bd81ba0d31711",

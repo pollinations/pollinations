@@ -226,7 +226,7 @@ function FAQQuestion({
                 id={`${questionId}-answer`}
                 inert={!isOpen}
                 className={cn(
-                    "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out",
+                    "grid rounded-b-card bg-[color-mix(in_oklab,var(--polli-color-surface-opaque),var(--polli-color-surface-block)_55%)] motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out",
                     isOpen
                         ? "grid-rows-[1fr] opacity-100"
                         : "grid-rows-[0fr] opacity-0",

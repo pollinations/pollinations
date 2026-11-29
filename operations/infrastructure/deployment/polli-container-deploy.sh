@@ -6,7 +6,6 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
 POLLI_DIR="$REPO_ROOT/apps/discord-bots/polli"
-BETA_DIR="$REPO_ROOT/apps/discord-bots/polli-beta"
 SHA=${1:-}
 MODE=${2:-deploy}
 PROJECT=polli
@@ -20,8 +19,6 @@ validate_local() {
   [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/discord-bots/polli/compose.yaml is required"
   [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/discord-bots/polli/Dockerfile is required"
   [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/discord-bots/polli/Dockerfile.visual-studio is required"
-  [[ -f "$BETA_DIR/Dockerfile" ]] || fail "apps/discord-bots/polli-beta/Dockerfile is required"
-  [[ -f "$BETA_DIR/compose.yaml" ]] || fail "apps/discord-bots/polli-beta/compose.yaml is required"
 }
 
 validate_local
@@ -136,13 +133,10 @@ if ! compose "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-t
 fi
 ln -sfn "$release" "$ROOT/current"
 
-# Every deploy loads new images; keep only the current and rollback releases,
-# plus Polli Beta's last healthy release, so the disk does not fill up. The
-# release is already live, so cleanup failures are warnings and never fail the
-# deployment.
-beta_tag=''
-[[ -L "$ROOT/beta-current" ]] && beta_tag=$(basename "$(readlink "$ROOT/beta-current")")
-keep=" $SHA $previous_tag $beta_tag "
+# Every deploy loads new images; keep only the current and rollback releases so
+# the disk does not fill up. The release is already live, so cleanup failures
+# are warnings and never fail the deployment.
+keep=" $SHA $previous_tag "
 for dir in "$ROOT"/releases/*/; do
   tag=$(basename "$dir")
   [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
@@ -155,51 +149,3 @@ while IFS=: read -r repo tag; do
     echo "polli container deployment: warning: could not remove image $repo:$tag" >&2
 done <<<"${images:-}"
 REMOTE
-
-# Polli Beta deploys only after Polli is live, so nothing in this part (build,
-# SOPS decryption, upload or startup) can hold Polli back. Its env ships inside
-# the release, so a rollback runs a release with its own env. Without all its
-# values Beta is left as it is.
-beta_env="$BETA_DIR/secrets/env.json"
-[[ -f "$beta_env" ]] || { echo "Polli Beta has no secrets file; skipped"; exit 0; }
-command -v sops >/dev/null || fail "Polli is live on $SHA; sops is required to deploy Polli Beta"
-beta_dotenv=$(sops decrypt --output-type dotenv "$beta_env") || fail "Polli is live on $SHA; Polli Beta's env did not decrypt"
-for name in DISCORD_TOKEN POLLINATIONS_API_KEY POLLI_BETA_CHANNEL_IDS; do
-  grep -q "^$name=." <<<"$beta_dotenv" || { echo "Polli Beta has no $name; skipped"; exit 0; }
-done
-docker build --tag "polli-beta:$SHA" "$BETA_DIR"
-tar -C "$BETA_DIR" -cf - compose.yaml |
-  ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA/beta' && tar -C '$remote_root/releases/$SHA/beta' -xf -"
-printf '%s\n' "$beta_dotenv" |
-  ssh "${ssh_options[@]}" "$remote" "umask 077 && cat > '$remote_root/releases/$SHA/beta/beta.env'"
-unset beta_dotenv
-docker save "polli-beta:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
-
-# beta-current points at Beta's last healthy release. It moves only after the
-# new Beta passes its healthcheck; a failure goes back to it and fails the run.
-ssh "${ssh_options[@]}" "$remote" "SHA='$SHA' PROJECT='$PROJECT' ROOT='$remote_root' bash -s" <<'REMOTE_BETA'
-set -euo pipefail
-fail() { echo "polli container deployment: $*" >&2; exit 1; }
-release="$ROOT/releases/$SHA"
-exec 9>"$ROOT/deploy.lock"
-flock -n 9 || fail "another Polli container deployment is running"
-compose_beta() {
-  local directory=$1/beta tag=$2
-  shift 2
-  sudo -n env "POLLI_BETA_IMAGE=polli-beta:$tag" \
-    docker compose --project-name "$PROJECT-beta" --project-directory "$directory" \
-    -f "$directory/compose.yaml" "$@"
-}
-if compose_beta "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-timeout 60; then
-  ln -sfn "$release" "$ROOT/beta-current"
-  exit 0
-fi
-healthy=$(readlink "$ROOT/beta-current" 2>/dev/null || true)
-if [[ -n "$healthy" && -f "$healthy/beta/beta.env" ]]; then
-  compose_beta "$healthy" "$(basename "$healthy")" up -d --no-build --remove-orphans --wait --wait-timeout 60 ||
-    echo "polli container deployment: Polli Beta rollback to $(basename "$healthy") failed" >&2
-else
-  compose_beta "$release" "$SHA" down --remove-orphans || echo "polli container deployment: could not stop Polli Beta" >&2
-fi
-fail "Polli is live on $SHA, but Polli Beta failed to start and was rolled back"
-REMOTE_BETA

@@ -34,6 +34,7 @@ fi
 : "${POLLI_AZURE_USER:?POLLI_AZURE_USER is required}"
 : "${POLLI_AZURE_SSH_KEY:?POLLI_AZURE_SSH_KEY is required}"
 command -v docker >/dev/null || fail "docker is required to build and stream images"
+command -v sops >/dev/null || fail "sops is required to decrypt Polli Beta's env"
 remote_root=${POLLI_CONTAINER_ROOT:-/home/itachi/polli-container}
 [[ "$remote_root" =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "POLLI_CONTAINER_ROOT must be an absolute safe path"
 
@@ -76,6 +77,14 @@ remote_lock_acquired=true
 docker build --tag "polli:$SHA" "$POLLI_DIR"
 docker build --tag "polli-visual-studio:$SHA" --file "$POLLI_DIR/Dockerfile.visual-studio" "$POLLI_DIR"
 docker build --tag "polli-beta:$SHA" "$BETA_DIR"
+# Polli Beta's runtime env lives in its SOPS file. Upload it only once it has
+# the bot token; without it the container would crash-loop and fail the
+# whole deploy, Polli included.
+beta_env="$BETA_DIR/secrets/env.json"
+if [[ -f "$beta_env" ]] && sops decrypt --extract '["DISCORD_TOKEN"]' "$beta_env" >/dev/null 2>&1; then
+  sops decrypt --output-type dotenv "$beta_env" |
+    ssh "${ssh_options[@]}" "$remote" "umask 077 && cat > '$remote_root/runtime/.env.beta'"
+fi
 tar -C "$POLLI_DIR" --exclude=.env --exclude=data --exclude=.git -cf - compose.yaml seccomp_profile.json |
   ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA' && tar -C '$remote_root/releases/$SHA' -xf -"
 docker save "polli:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'

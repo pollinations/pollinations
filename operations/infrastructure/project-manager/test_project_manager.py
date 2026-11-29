@@ -151,7 +151,7 @@ class WeaverTest(unittest.TestCase):
         self.assertEqual(config["systemPrompt"], prompt)
         self.assertLessEqual(len(prompt.encode("utf-16-le")) // 2, 8000)
         self.assertEqual((config["baseModel"], config["visibility"], config["mcpServers"]),
-                         (manager.CLASSIFIER_MODEL, "private", []))
+                         (manager.CLASSIFIER_MODEL, "private", ["repo"]))
         saved = dict(config, id="id", model="community/pollinations-ai/weaver", type="prompt_agent")
         for change in ({}, {"systemPrompt": prompt + " changed"}, {"visibility": "public"},
                        {"mcpServers": ["pollinations"]}, {"baseModel": "other"}, {"id": "other"}, {"model": "other"}):
@@ -169,6 +169,11 @@ class WeaverTest(unittest.TestCase):
             self.assertEqual(payload["messages"], [{"role": "user", "content": "item facts"}])
             self.assertEqual(payload["model"], "weaver")
             self.assertNotIn("response_format", payload)
+            response.json.return_value["choices"][0]["message"]["content"] = (
+                '<details type="tool_calls" done="true" id="c1" name="search_code" arguments="{&quot;query&quot;:&quot;x&quot;}">\n'
+                '<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n{"area":null}'
+            )
+            self.assertEqual(manager.ask_ai("reviewed policy", "item facts", hosted_model="weaver"), {"area": None})
             response.json.return_value["choices"][0]["message"]["content"] = json.dumps({
                 "area": "Models · Update", "priority": "Low", "reasoning": "Planned provider switch."
             })

@@ -153,7 +153,7 @@ const callTool = (name, args, env) =>
         env,
     );
 
-test("returns a usage receipt for a completed search and nothing for failures or reads", async () => {
+test("reports the real cost of a completed search and nothing for failures or reads", async () => {
     mock.method(globalThis, "fetch", async () => new Response("one\n"));
     const env = (search) => ({ REPO_SEARCH: { search } });
     const searched = await callTool(
@@ -161,7 +161,7 @@ test("returns a usage receipt for a completed search and nothing for failures or
         { query: "billing" },
         env(async () => ({ chunks: [] })),
     );
-    assert.equal(searched.headers.get("x-pollinations-mcp-cost"), "0");
+    assert.equal(searched.headers.get("x-pollinations-mcp-cost"), "0.00075");
     assert.equal(
         searched.headers.get("x-pollinations-mcp-adjustment-id"),
         "repo.search.v1",

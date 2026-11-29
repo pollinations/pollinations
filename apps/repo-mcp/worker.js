@@ -40,7 +40,10 @@ async function searchCode({ query, limit, path }, env) {
                 max_num_results: limit,
                 ...(folder && { filters: inFolder(folder) }),
             },
-            reranking: { enabled: true },
+            // The reranker orders results; its default 0.4 cutoff dropped
+            // every result for short or keyword-heavy queries about code, so
+            // the top `limit` always come back, scores included.
+            reranking: { enabled: true, match_threshold: 0 },
         },
     });
     return {

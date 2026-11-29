@@ -43,6 +43,42 @@ const questionIcons: Partial<
     "where-can-i-get-help": MailIcon,
 };
 
+function openAnswer(
+    previous: ReadonlyMap<string, boolean>,
+    questionId: string,
+) {
+    // Keep visited answers mounted so they can animate closed.
+    const next = new Map(previous);
+    for (const [id, isOpen] of previous) {
+        if (isOpen) next.set(id, false);
+    }
+    return next.set(questionId, true);
+}
+
+function keepQuestionInView(questionId: string, closingId: string) {
+    const question = document.getElementById(questionId);
+    const closingAnswer = document.getElementById(`${closingId}-answer`);
+    if (!question || !closingAnswer) return;
+
+    // A long answer above the selected question can pull it offscreen.
+    requestAnimationFrame(() => {
+        const animations = closingAnswer.getAnimations();
+        void Promise.allSettled(
+            animations.map((animation) => animation.finished),
+        ).then(() => {
+            if (
+                question.querySelector('button[aria-expanded="true"]') &&
+                question.getBoundingClientRect().top < 0
+            ) {
+                question.scrollIntoView({
+                    block: "start",
+                    behavior: "instant",
+                });
+            }
+        });
+    });
+}
+
 export function FAQ() {
     const [expanded, setExpanded] = useState(() => new Map<string, boolean>());
     const openedByClick = useRef<string>(null);
@@ -52,7 +88,15 @@ export function FAQ() {
     const toggleQuestion = (anchors: string[]) => {
         const [questionId] = anchors;
         const isOpen = expanded.get(questionId);
-        setExpanded((prev) => new Map(prev).set(questionId, !isOpen));
+        setExpanded((prev) =>
+            isOpen
+                ? new Map(prev).set(questionId, false)
+                : openAnswer(prev, questionId),
+        );
+        if (!isOpen) {
+            const closing = [...expanded].find(([, isOpen]) => isOpen);
+            if (closing) keepQuestionInView(questionId, closing[0]);
+        }
         if (!isOpen || anchors.includes(hash)) {
             const nextHash = isOpen ? "" : questionId;
             openedByClick.current = nextHash;
@@ -75,7 +119,7 @@ export function FAQ() {
         );
         if (!item) return;
         const [questionId] = item.anchors;
-        setExpanded((prev) => new Map(prev).set(questionId, true));
+        setExpanded((prev) => openAnswer(prev, questionId));
         const timeout = window.setTimeout(() => {
             document.getElementById(questionId)?.scrollIntoView({
                 behavior: window.matchMedia("(prefers-reduced-motion: reduce)")

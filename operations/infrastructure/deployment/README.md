@@ -31,6 +31,24 @@ These rules return HTTP 301, discard the old path and preserve query strings.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
 
+
+The six standalone demos deploy through
+[`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
+Their old `<app>.pollinations.ai` hostnames redirect to
+`https://<app>.pollinations.app` with the path and query intact:
+
+- `ai-dungeon-master`
+- `changelog-generator`
+- `map-to-isometric`
+- `opposite-prompt-generator`
+- `product-packaging-designer`
+- `virtual-makeup`
+
+Keep `https://ai-dungeon-master.pollinations.ai/export-save.html` on the old
+Pages project so players can download browser-local saves. The new site imports
+the file from the sign-in screen. Retain the existing Pages deployments for
+rollback.
+
 Health checks expect HTTP 200 by default. Redirect-only apps set `verify_redirect`
 to their destination URL; every checked URL must return HTTP 301 with that exact
 destination before deployment succeeds.

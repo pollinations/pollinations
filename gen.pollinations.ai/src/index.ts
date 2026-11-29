@@ -165,7 +165,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Guides
 
-- [Pollinations Pay (BYOP)](${origin}/docs/llm.txt?section=byop): Let users pay from their own balance.
+- [Pollinations Pay](${origin}/docs/llm.txt?section=pollinations-pay): Let users pay from their own balance.
 - [Publish an Agent](${origin}/docs/llm.txt?section=publish-an-agent): Publish a hosted agent.
 - [Publish a Model](${origin}/docs/llm.txt?section=publish-a-model): Connect your model endpoint.
 - [Sandboxes](${origin}/docs/llm.txt?section=sandboxes): Run code in a virtual machine.

@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@cloudflare/computer": "0.3.0",
-    "@modelcontextprotocol/sdk": "1.30.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@platformatic/vfs": "^0.4.0",
     "ai": "^7.0.0",
     "just-git": "1.8.2",
@@ -26,5 +26,11 @@
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "wrangler": "^4.130.0"
+  },
+  "overrides": {
+    "undici@7": "7.30.2",
+    "@cloudflare/vitest-plugin": {
+      "zod@4.6.5": "^4.6.7"
+    }
   }
 }

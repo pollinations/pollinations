@@ -35,11 +35,19 @@ type McpServerDefinitionBase = {
     agents?: false;
     accountPath?: string;
     /**
-     * Fixed per-call prices of receipt-billed tools, checked against the
-     * caller's balance before the call; 0 marks a free tool. Tools not listed
-     * need a positive balance because their cost is known only afterwards.
+     * Cost to customer price multiplier, as for models. Required on every
+     * server — there is no implicit default. Rates and usage receipts carry
+     * what a call costs Pollinations; 1 sells at cost, 0 makes the server
+     * free while the cost is still recorded.
      */
-    toolCallPrices?: Readonly<Record<string, number>>;
+    priceMultiplier: number;
+    /**
+     * Fixed per-call costs of receipt-billed tools, priced with the
+     * multiplier and checked against the caller's balance before the call;
+     * 0 marks a free tool. Tools not listed need a positive balance because
+     * their cost is known only afterwards.
+     */
+    toolCallCosts?: Readonly<Record<string, number>>;
 };
 
 type McpPricingDefinition = {
@@ -83,8 +91,9 @@ const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
 const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
 export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
-// Pollinations covers the cost of repository searches.
-export const REPO_SEARCH_PRICE = 0;
+// Cloudflare AI Search's $0.75 per 1,000 hybrid queries. Pollinations covers
+// it: the Repo server's multiplier is 0.
+export const REPO_SEARCH_COST = 0.00075;
 export const REPO_SEARCH_RATE = "repo.search.v1";
 const COMPUTER_MCP_PRICING = {
     description: "Preview price",
@@ -130,6 +139,7 @@ export const MCP_SERVERS = [
         description:
             "Access Pollinations models and API capabilities through agent tools.",
         binding: "POLLINATIONS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -145,6 +155,7 @@ export const MCP_SERVERS = [
         description:
             "Evaluate state with typed choice, score, and probability questions.",
         binding: "ASK_JEV_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -159,6 +170,7 @@ export const MCP_SERVERS = [
         description:
             "Trim, convert, resize, compress, and remix audio and video.",
         binding: "FFMPEG_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "cloudflare",
         pricing: {
@@ -185,6 +197,7 @@ export const MCP_SERVERS = [
         description:
             "Search the live web and fetch clean content from source pages.",
         binding: "EXA_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "exa",
         pricing: {
@@ -224,6 +237,7 @@ export const MCP_SERVERS = [
         description:
             "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
         binding: "COMPOSIO_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "composio",
         userScoped: true,
@@ -238,6 +252,7 @@ export const MCP_SERVERS = [
         description:
             "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
         binding: "COMPUTER_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "cloudflare",
         userScoped: true,
@@ -251,6 +266,7 @@ export const MCP_SERVERS = [
         description:
             "Start, pause, resume, and run commands and file operations in Linux sandboxes.",
         binding: "MACHINES_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -265,6 +281,7 @@ export const MCP_SERVERS = [
         description:
             "Time, cron schedules, Unicode, color contrast, QR codes, hashes, version ordering, and ECB rates.",
         binding: "CALCULATORS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Local utilities and public ECB rates. Free.",
@@ -278,6 +295,7 @@ export const MCP_SERVERS = [
         description:
             "Public DNS records, HTTP diagnostics, IPv4/IPv6 subnets and RDAP registration data.",
         binding: "NETWORK_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Network diagnostics. Free.",
@@ -291,6 +309,7 @@ export const MCP_SERVERS = [
         description:
             "Package versions, known vulnerabilities and public Hugging Face models and Spaces.",
         binding: "PACKAGES_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Public registry lookups. Free.",
@@ -304,6 +323,7 @@ export const MCP_SERVERS = [
         description:
             "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
         binding: "NEWS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Free public sources. Upstream limits apply.",
@@ -317,6 +337,7 @@ export const MCP_SERVERS = [
         description:
             "Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank data.",
         binding: "RESEARCH_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
@@ -332,7 +353,8 @@ export const MCP_SERVERS = [
         binding: "REPO_MCP",
         billing: "usage_receipt",
         provider: "cloudflare",
-        toolCallPrices: { search_code: REPO_SEARCH_PRICE, read_file: 0 },
+        priceMultiplier: 0,
+        toolCallCosts: { search_code: REPO_SEARCH_COST, read_file: 0 },
         pricing: {
             rates: [
                 {
@@ -340,7 +362,7 @@ export const MCP_SERVERS = [
                     description: "Repo search",
                     kind: "search_request",
                     unit: "request",
-                    unitCost: REPO_SEARCH_PRICE,
+                    unitCost: REPO_SEARCH_COST,
                     publicPricing: {
                         label: "Search",
                         quantity: 1,
@@ -381,6 +403,8 @@ export function getMcpServerDefinition(
 export function getMcpPricingInfo(server: McpServerDefinition): McpPricingInfo {
     return {
         description: server.pricing.description,
-        rates: server.pricing.rates.map((rate) => publicPriceInfo(rate)),
+        rates: server.pricing.rates.map((rate) =>
+            publicPriceInfo(rate, server.priceMultiplier),
+        ),
     };
 }

@@ -22,6 +22,8 @@ const parseFAQFromMarkdown = (markdown: string): FAQItem[] => {
     let currentAnswer: string[] = [];
 
     for (const line of lines) {
+        // GitHub heading aliases are handled separately from the web FAQ anchors.
+        if (/^<a name="[\w-]+"><\/a>$/.test(line)) continue;
         // Check if line is a H2 heading (question)
         if (line.startsWith("## ")) {
             // Save previous FAQ item if exists

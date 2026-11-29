@@ -8,7 +8,7 @@ import { codeAgentSdk } from "../enter.pollinations.ai/scripts/code-agent-sdk.mj
 import {
     MCP_SERVERS,
     type McpServerDefinition,
-    REPO_SEARCH_PRICE,
+    REPO_SEARCH_COST,
 } from "../shared/registry/mcp.ts";
 
 const genSrc = fileURLToPath(new URL("./src/", import.meta.url));
@@ -312,7 +312,7 @@ export default defineConfig(async ({ mode }) => {
                             if (payload.params?.name === "search_code") {
                                 headers.set(
                                     "x-pollinations-mcp-cost",
-                                    String(REPO_SEARCH_PRICE),
+                                    String(REPO_SEARCH_COST),
                                 );
                                 headers.set(
                                     "x-pollinations-mcp-tool",

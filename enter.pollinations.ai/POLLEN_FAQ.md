@@ -51,13 +51,15 @@ Connect works without an App Key. Register a publishable App Key (`pk_`) to show
 
 ## Who pays when someone uses my app? {#what-is-pollinations-pay}
 
-With [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) (BYOP), users authorize your app to pay for requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
+With [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay), users approve a spending limit and pay for their requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
 
 ## Can I host my app or run code here? {#is-pollinations-a-coding-tool-or-app-builder}
 
 Publish a static site for free at `<name>.pollinations.app` with [Sites](https://gen.pollinations.ai/docs#tag/sites). If you need a Linux machine to install software or run a process, open a [Sandbox](https://enter.pollinations.ai/sandboxes) over SSH or in VS Code. Runtime is prepaid. Pausing stops further runtime charges.
 
-## Can I build an agent, bring my own model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
+<a name="can-i-build-an-agent-bring-my-own-model-or-list-my-app-can-i-build-my-own-agent-can-i-bring-my-own-model"></a>
+
+## Can I build an agent, publish a model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
 
 Open [My listings](https://enter.pollinations.ai/my-models) and choose what you want to build or publish.
 

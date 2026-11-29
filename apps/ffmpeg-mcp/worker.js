@@ -1,5 +1,10 @@
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { readMcpRequestBody } from "../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
 import { validateUserMediaUrl } from "../../shared/user-media-url.ts";
 import {
@@ -245,11 +250,12 @@ function buildServer(env, dependencies, reportUsage) {
     server.registerTool(
         "runFfmpeg",
         {
-            description: `Run native FFmpeg arguments against public HTTPS media and return an unlisted hosted resource link. Sources are available as input0, input1, and so on. Reference those exact names, include each needed -i argument, and omit ffmpeg, source URLs, and the output path. Example: ["-i", "input0", "-vf", "scale=1280:-2"]. Maximum size per input/output is 100 MB and runtime is ${FFMPEG_MAX_RUN_MS / 1000} seconds. Billed at ${FFMPEG_COST_PER_SECOND.toFixed(8)} Pollen per active second.`,
+            description: `Run native FFmpeg arguments against public HTTPS media and return an unlisted hosted resource link. Sources are available as input0, input1, and so on. Reference those exact names, include each needed -i argument, and omit ffmpeg, source URLs, and the output path. Example: ["-i", "input0", "-vf", "scale=1280:-2"]. Maximum size per input/output is 100 MB and runtime is ${FFMPEG_MAX_RUN_MS / 1000} seconds. Billed at $${FFMPEG_COST_PER_SECOND.toFixed(8)} per active second.`,
             inputSchema: z.object({
                 sources: z
                     .array(sourceUrl)
                     .min(1)
+                    .max(16, "at most 16 sources per run")
                     .describe(
                         "Ordered source URLs, saved as input0, input1, and so on.",
                     ),
@@ -276,7 +282,7 @@ function buildServer(env, dependencies, reportUsage) {
     server.registerTool(
         "probeMedia",
         {
-            description: `Inspect public HTTPS media with ffprobe and return its format and stream metadata (duration, codec, resolution, bitrate, frame rate) as JSON. Use before runFfmpeg to confirm duration or dimensions instead of guessing them. Maximum input size is 100 MB. Billed at ${FFMPEG_COST_PER_SECOND.toFixed(8)} Pollen per active second.`,
+            description: `Inspect public HTTPS media with ffprobe and return its format and stream metadata (duration, codec, resolution, bitrate, frame rate) as JSON. Use before runFfmpeg to confirm duration or dimensions instead of guessing them. Maximum input size is 100 MB. Billed at $${FFMPEG_COST_PER_SECOND.toFixed(8)} per active second.`,
             inputSchema: z.object({
                 source: sourceUrl.describe(
                     "Public HTTPS URL of the media to inspect.",
@@ -304,23 +310,11 @@ export function createWorker({
             if (url.pathname !== "/") {
                 return new Response("Not found", { status: 404 });
             }
-            if (
-                request.method === "POST" &&
-                Array.isArray(
-                    await request
-                        .clone()
-                        .json()
-                        .catch(() => null),
-                )
-            ) {
-                return Response.json(
-                    {
-                        error: "invalid_request",
-                        message: "Batch requests are not supported.",
-                    },
-                    { status: 400 },
-                );
-            }
+            const requestBody = await readMcpRequestBody(
+                request,
+                readRequestBody,
+            );
+            if (requestBody instanceof Response) return requestBody;
 
             let usage;
             const handler = createMcpHandler(
@@ -332,7 +326,7 @@ export function createWorker({
                     onerror: (error) => console.error(error),
                 },
             );
-            const response = await handler.fetch(request);
+            const response = await handler.fetch(request, requestBody);
             // The stateless handler may finish a tool while its small JSON
             // response body is being read. Materialize it before attaching the
             // usage reported by that tool.

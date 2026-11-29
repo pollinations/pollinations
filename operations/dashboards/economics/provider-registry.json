@@ -1,5 +1,5 @@
 {
-  "version": 39,
+  "version": 40,
   "canonicalModelRenames": {
     "claude": [
       {
@@ -1275,6 +1275,8 @@
         "claude-sonnet-4.6": "claude",
         "USE1-Guardrail-ContentPolicyUnitsConsumed": null,
         "USE1-Guardrail-SensitiveInformationPolicyPaidUnitsConsumed": null,
+        "USE1-GuardrailChecks-ContentFilterCheckUnitsConsumed": null,
+        "USE1-GuardrailChecks-PromptAttackCheckUnitsConsumed": null,
         "USE1-Kimi-K2-Thinking-input-tokens": "kimi",
         "USE1-Kimi-K2-Thinking-output-tokens": "kimi",
         "USE1-minimax.minimax-m2.5-input-tokens": "minimax",
@@ -3415,6 +3417,7 @@
         "fal-ai/trellis-2": "trellis-2",
         "fal-ai/triposr": null,
         "fal-ai/z-image/turbo": "zimage",
+        "ideogram/vector/text-to-vector": "ideogram-ai/ideogram-vector-1",
         "krea/v2/large/text-to-image": null,
         "krea/v2/medium/text-to-image": "krea",
         "minimax/h3-max-turbo/image-to-video": "minimax/minimax-h3-max-turbo",
@@ -4937,7 +4940,11 @@
     },
     {
       "id": "inception",
-      "aliases": []
+      "aliases": [],
+      "modelLabels": {
+        "mercury-2": "inception/mercury-2",
+        "mercury-3": "inception/mercury-3"
+      }
     },
     {
       "id": "inferenceport",
@@ -5014,6 +5021,14 @@
     {
       "id": "joshua-peschke",
       "aliases": []
+    },
+    {
+      "id": "kilo",
+      "aliases": [
+        "kilo.ai",
+        "kilo-code",
+        "kilo-gateway"
+      ]
     },
     {
       "id": "lambda",
@@ -6159,6 +6174,13 @@
     {
       "id": "pruna",
       "aliases": []
+    },
+    {
+      "id": "quiverai",
+      "aliases": [],
+      "modelLabels": {
+        "arrow-2": "quiverai/arrow-2"
+      }
     },
     {
       "id": "regolo",

@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { MCP_MAX_BODY_BYTES } from "../../shared/mcp-request.ts";
 import worker from "./worker.js";
 
 const TOKEN = "sk_test_request_scoped";
@@ -147,6 +148,21 @@ test("rejects JSON-RPC batches", async () => {
     assert.equal(response.status, 400);
 });
 
+test("rejects oversized streamed bodies before parsing JSON", async () => {
+    const response = await worker.fetch(
+        new Request("https://mcp.pollinations.ai", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${TOKEN}`,
+                "Content-Type": "application/json",
+            },
+            duplex: "half",
+            body: new Blob([new Uint8Array(MCP_MAX_BODY_BYTES + 1)]).stream(),
+        }),
+    );
+    assert.equal(response.status, 413);
+});
+
 test("keeps bearer tokens scoped to each request", async (t) => {
     const originalFetch = globalThis.fetch;
     const seenAuthorizations = new Set();
@@ -239,6 +255,38 @@ test("generateText uses the non-streaming chat completion contract", async (t) =
         model: "openai",
     });
     await client.close();
+});
+
+test("generateText exposes HTTP 200 completion errors as MCP tool errors", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) =>
+        String(input).endsWith("/text/models")
+            ? Response.json([{ name: "openai" }])
+            : Response.json({
+                  choices: [
+                      {
+                          message: { content: "partial answer" },
+                          finish_reason: "error",
+                      },
+                  ],
+              });
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    t.after(() => client.close());
+    const result = await client.callTool({
+        name: "generateText",
+        arguments: {
+            model: "openai",
+            messages: [{ role: "user", content: "hi" }],
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Chat completion failed/);
+    assert.doesNotMatch(result.content[0].text, /partial answer/);
 });
 
 test("returns the image API's resource link without downloading or uploading", async (t) => {

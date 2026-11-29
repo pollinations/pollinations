@@ -322,6 +322,15 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("redirects the legacy connect.js URL to the pinned CDN build", async () => {
+        const response = await fetchWorker("/connect.js");
+
+        expect(response.status).toBe(302);
+        expect(response.headers.get("Location")).toMatch(
+            /^https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^/]+\/dist\/connect\.js$/,
+        );
+    });
+
     it("does not treat /api/docssomething as a docs alias", async () => {
         const response = await fetchWorker("/api/docssomething");
 

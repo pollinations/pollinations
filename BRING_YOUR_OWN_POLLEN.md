@@ -42,6 +42,8 @@ Use one `<polli-connect>` per page; additional elements show an error instead of
 
 This works without an App Key. To show your app's name and earn from usage, add `app-key="pk_yourkey"` and add the page URL, without query or fragment, as a Redirect URI on that App Key. Call Pollinations with `connect.apiKey` as in step 3 below.
 
+The CDN URL above is canonical. Older pages that load `https://gen.pollinations.ai/connect.js` keep working: it redirects to the current pinned build.
+
 | Attribute | What it does |
 |-----------|-------------|
 | `app-key` | Your App Key (optional; without it the consent screen shows your hostname) |

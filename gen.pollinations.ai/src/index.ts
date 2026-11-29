@@ -41,6 +41,7 @@ import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
     buildMergedOpenApiSpec,
+    CONNECT_CDN,
     createDocsRoutes,
     LLMS_FULL_TEXT,
 } from "./routes/docs.ts";
@@ -245,6 +246,9 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
         }),
     )
     .get("/manifest.webmanifest", () => manifestResponse())
+    // Older docs and community apps load the Connect drop-in from this URL.
+    // Point it at the pinned build the docs ship so those pages keep working.
+    .get("/connect.js", (c) => c.redirect(CONNECT_CDN, 302))
     .route("/.well-known", wellKnownRoutes)
     // Coordinator alarms run generations here, under the zone's timeout.
     .route(GENERATION_HANDOFF_PATH, generationHandoffRoutes)

@@ -79,7 +79,6 @@ query($owner: String!, $name: String!, $number: Int!) {
     projectItems(first: 10) { nodes {
       project { id }
       area: fieldValueByName(name: "Area") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-      type: fieldValueByName(name: "Work type") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       source: fieldValueByName(name: "Source") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
     } }
   } }
@@ -229,7 +228,7 @@ def save_state(state: dict, sha: str | None) -> str:
 
 
 def dev_project(number: int) -> dict:
-    """The PR's Area, Work type and Source, as set on the Dev project."""
+    """The PR's Area and Source, as set on the Dev project."""
     owner, name = get_env("GITHUB_REPOSITORY").split("/")
     response = github_api_request(
         "POST", f"{GITHUB_API_BASE}/graphql", headers=_github_headers(get_env("DEV_PROJECT_TOKEN")),
@@ -247,7 +246,7 @@ def links_for(app: dict) -> dict:
 
 def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     """The post: one card titled with the PR's change, the text's bullets with known links only,
-    a line of labels (Area, Work type, PR), the picture, and the author, Source and merge time."""
+    a line of labels (Area, PR), the picture, and the author, Source and merge time."""
     title, _, rest = text.strip().partition("\n")
     # A trailing slash added or dropped by the writer still matches.
     allowed = {url.rstrip("/") for url in links_for(app).values()}
@@ -255,7 +254,7 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     if app and app["app_url"].rstrip("/") not in rest:
         rest += f"\n\n🔗 [{app['app_name']}]({app['app_url']})"
     # Inline code is the only text with a background that Discord gives a card.
-    labels = " ".join(f"`{label}`" for label in (fields.get("area"), fields.get("type"), f"PR #{pr['number']}") if label)
+    labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
     footer = " · ".join(filter(None, (pr["user"]["login"], fields.get("source"))))
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),

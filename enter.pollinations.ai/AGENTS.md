@@ -587,7 +587,7 @@ https://enter.pollinations.ai/authorize?response_type=code&redirect_uri=YOUR_CAL
 | `code_challenge` | PKCE S256 challenge for code flow | `abc...` |
 | `code_challenge_method` | Must be `S256` for code flow | `S256` |
 | `models` | Comma-separated model categories and model IDs; a model ID allows only that model | `text,image` |
-| `budget` | Spending cap in US dollars | `10` |
+| `budget` | Remaining budget in US dollars | `10` |
 | `expiry` | Expiry in days (default: 7) | `7` |
 | `scope` | Account permissions; `permissions` is legacy alias | `profile usage` |
 
@@ -631,8 +631,9 @@ Users earn Quest credit by completing **Quests**. The `tier`, `tier_balance`, an
 
 ### Lookups (read-only)
 
+Follow [Production D1 Query Safety](../AGENTS.md#production-d1-query-safety-critical). From the `enter.pollinations.ai` service directory, use this lookup only for one known account when live support or an incident requires current state.
+
 ```bash
-cd enter.pollinations.ai
 npx wrangler d1 execute DB --remote --env production \
   --command "SELECT id, github_username, email, tier_balance, pack_balance FROM user WHERE id = 'USER_ID';"
 ```

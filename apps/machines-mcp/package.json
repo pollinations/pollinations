@@ -17,5 +17,8 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
     "wrangler": "^4.125.0"
+  },
+  "overrides": {
+    "undici@7": "7.30.2"
   }
 }

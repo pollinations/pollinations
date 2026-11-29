@@ -34,13 +34,14 @@ import {
     callOpenRouterFlux3API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
-    callOpenRouterGrokImagineProAPI,
     callOpenRouterMaiImageAPI,
     callOpenRouterMiniMaxH3ImageAPI,
     callOpenRouterQwenImage3API,
     callOpenRouterQwenImage21ProAPI,
     callOpenRouterRecraftFlashAPI,
+    callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
 } from "./models/openRouterImageModel.ts";
@@ -51,14 +52,17 @@ import {
 } from "./models/prunaModel.ts";
 import { callArrowSVGAPI } from "./models/quiverSvgModel.ts";
 import { callQwenImageAPI } from "./models/qwenImageModel.ts";
-import { callRecraftFlashFalAPI } from "./models/recraftFalModel.ts";
+import {
+    callRecraftFlashFalAPI,
+    callRecraftProVectorFalAPI,
+} from "./models/recraftFalModel.ts";
 import { callReplicateFallbackImage } from "./models/replicateFallbackImageModel.ts";
 import { callSeedream5API } from "./models/seedream5ReplicateModel.ts";
 import {
     callSeedream5ProAPI,
     callSeedreamAPI,
 } from "./models/seedreamReplicateModel.ts";
-import { callSeedream5ProVercelAPI } from "./models/seedreamVercelModel.ts";
+import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
 import { callVertexAIGeminiImageAPI } from "./models/vertexAIGeminiImageModel.ts";
@@ -1142,11 +1146,15 @@ const generateImage = async (
         case "bytedance/seedream-5.0-lite:fal":
             return await callFalFallbackImage(prompt, safeParams);
 
+        case "bytedance-seed/seedream-5-5:openrouter":
+            return await callOpenRouterSeedream55API(prompt, safeParams);
+
         case "bytedance/seedream-5.0-flash":
             return await callOpenRouterSeedreamFlashAPI(prompt, safeParams);
 
+        case "bytedance-seed/seedream-5-5":
         case "bytedance/seedream-5.0-pro":
-            return await callSeedream5ProVercelAPI(prompt, safeParams);
+            return await callSeedreamVercelAPI(prompt, safeParams);
         case "bytedance/seedream-5.0-pro:replicate":
             return await callSeedream5ProAPI(prompt, safeParams);
 
@@ -1192,9 +1200,6 @@ const generateImage = async (
         case "minimax/minimax-h3-image-highspeed:openrouter":
             return await callOpenRouterMiniMaxH3ImageAPI(prompt, safeParams);
 
-        case "x-ai/grok-imagine-image-quality":
-            return await callOpenRouterGrokImagineProAPI(prompt, safeParams);
-
         case "x-ai/grok-imagine-image-2.0":
             return await callXaiImageAPI(
                 prompt,
@@ -1204,6 +1209,12 @@ const generateImage = async (
 
         case "x-ai/grok-imagine-image-2.0:openrouter":
             return await callOpenRouterGrokImagineImage2API(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector":
+            return await callRecraftProVectorFalAPI(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector:openrouter":
+            return await callOpenRouterRecraftProVectorAPI(prompt, safeParams);
 
         case "recraft/recraft-v4.1-vector":
             return await callOpenRouterRecraftVectorAPI(prompt, safeParams);

@@ -221,6 +221,66 @@ test("records tool requests rejected before reaching Composio without charging",
     assert.equal(calls.length, 0);
 });
 
+test("caps the multi-execute bill at 25 actions", async () => {
+    const { worker, env } = createHarness();
+    const initialize = await worker.fetch(
+        new Request("https://composio.internal", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-1",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                    protocolVersion: "2025-06-18",
+                    capabilities: {},
+                    clientInfo: { name: "test", version: "1" },
+                },
+            }),
+        }),
+        env,
+    );
+    const sessionId = initialize.headers.get("mcp-session-id");
+    const response = await worker.fetch(
+        new Request("https://composio.internal", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-1",
+                "mcp-session-id": sessionId,
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: {
+                    name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                    arguments: {
+                        tools: Array.from({ length: 5_000 }, () => ({
+                            slug: "GITHUB_ADD_A_COMMENT",
+                            arguments: {},
+                        })),
+                    },
+                },
+            }),
+        }),
+        env,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+        response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits),
+        "25",
+    );
+    assert.equal(
+        response.headers.get(MCP_USAGE_HEADERS.cost),
+        String(25 * 0.0002),
+    );
+});
+
+
 test("creates a hosted connection link with the current session contract", async () => {
     const requests = [];
     const worker = createWorker({

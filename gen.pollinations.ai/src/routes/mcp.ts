@@ -197,6 +197,7 @@ async function settleUsage(
 
 const bodyLimitedMcpServers = new Set([
     "ask-jev",
+    "composio",
     "computer",
     "exa",
     "ffmpeg",

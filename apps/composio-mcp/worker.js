@@ -7,6 +7,10 @@ import {
 
 const COMPOSIO_API_URL = "https://backend.composio.dev/api/v3.1";
 const COMPOSIO_TOOL_CALL_RATE = "composio.tool_call.v1";
+// The most actions one multi-execute call is billed for. Composio's own UI
+// batches a few actions; everything past this cap still runs upstream but is
+// not billed to the platform or the caller beyond it.
+const MAX_MULTI_EXECUTE_TOOLS = 25;
 
 class ComposioFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -232,9 +236,12 @@ function routerUsage(payload, status) {
         payload.params.name === "COMPOSIO_MULTI_EXECUTE_TOOL" &&
         status >= 200 &&
         status < 300;
+    // One multi-execute call is a handful of actions. The units are also the
+    // bill, so without a cap one request fans a caller-chosen count of
+    // Composio actions onto the platform key.
     const units = billable
         ? Array.isArray(tools)
-            ? Math.max(1, tools.length)
+            ? Math.min(Math.max(1, tools.length), MAX_MULTI_EXECUTE_TOOLS)
             : 1
         : 0;
     return {

@@ -16,5 +16,8 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
     "zod": "^4.2.0"
+  },
+  "overrides": {
+    "undici@7": "7.30.2"
   }
 }

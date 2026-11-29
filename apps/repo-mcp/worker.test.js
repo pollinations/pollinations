@@ -81,7 +81,7 @@ test("read_file returns a line range from main", async (t) => {
             input,
             "https://raw.githubusercontent.com/pollinations/pollinations/main/apps/my%20app/a.js",
         );
-        assert.equal(init, undefined);
+        assert.ok(init?.signal instanceof AbortSignal);
         return new Response("one\ntwo\nthree\nfour");
     });
     const c = await client(t, {});
@@ -105,6 +105,31 @@ test("read_file returns a line range from main", async (t) => {
             content: "two\nthree\nfour",
         },
     );
+});
+
+test("read_file stops an oversized file at the byte cap instead of buffering it", async (t) => {
+    let pulled = 0;
+    const chunk = new Uint8Array(64 * 1024);
+    mock.method(globalThis, "fetch", async () => {
+        return new Response(
+            new ReadableStream({
+                pull(controller) {
+                    pulled += 1;
+                    if (pulled > 64) controller.close();
+                    else controller.enqueue(chunk);
+                },
+            }),
+        );
+    });
+    const c = await client(t, {});
+    const result = await c.callTool({
+        name: "read_file",
+        arguments: { path: "big.js" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /larger than 512 KiB/);
+    // 512 KiB / 64 KiB = 8 chunks, plus the one that crosses the cap.
+    assert.ok(pulled <= 10, `pulled ${pulled} 64 KiB chunks`);
 });
 
 test("read_file rejects paths outside the repository", async (t) => {

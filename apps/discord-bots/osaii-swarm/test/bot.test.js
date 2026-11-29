@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { answerEmbeds, messagesFromDiscordHistory } from "../bot.js";
+import { ownerOnlyViolations } from "../owner-only.js";
 import { TokenStore } from "../store.js";
 
-test("token store persists privately and disconnect removes only that user", async () => {
+test("token store is readable by its owner only and disconnect removes only that user", async () => {
     const dir = await mkdtemp(join(tmpdir(), "polli-discord-"));
     const path = join(dir, "tokens.json");
     const store = new TokenStore(path);
@@ -16,7 +17,12 @@ test("token store persists privately and disconnect removes only that user", asy
     assert.equal(await store.delete("user-a"), true);
     assert.equal(await store.get("user-a"), null);
     assert.equal((await store.get("user-b")).token, "sk_b");
-    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    // POSIX asks the filesystem for 0600; Windows gets no useful mode, so the
+    // DACL is checked instead: nothing inherited, nothing for other users.
+    assert.deepEqual(await ownerOnlyViolations(path), []);
+    if (process.platform !== "win32") {
+        assert.equal((await stat(path)).mode & 0o777, 0o600);
+    }
     assert.doesNotMatch(await readFile(path, "utf8"), /user-a/);
 });
 

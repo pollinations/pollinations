@@ -60,7 +60,9 @@ The bot only needs Discord's `Guilds` gateway intent. It does not request Messag
 
 ## Credential handling
 
-User authorizations are stored at `./data/tokens.json` by default (override with `TOKEN_STORE_PATH`). The directory is private, writes are serialized and atomic, the file mode is `0600`, and tokens are never included in Discord messages or logs.
+User authorizations are stored at `./data/tokens.json` by default (override with `TOKEN_STORE_PATH`). The directory is private, writes are serialized and atomic, and tokens are never included in Discord messages or logs.
+
+Owner-only access is enforced per platform: on POSIX the directory is `0700` and the file is `0600`; on Windows, where `chmod` only toggles the read-only attribute, the DACL is rewritten with `icacls` so inheritance is removed and only the current user keeps access (plus `SYSTEM` and `Administrators`, who can read any file anyway). If the ACL cannot be written the store throws rather than leaving tokens readable by other accounts.
 
 If Pollinations reports an expired or revoked authorization, the local token is removed and the user is asked to `/connect` again.
 

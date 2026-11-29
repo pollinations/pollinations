@@ -31,7 +31,7 @@ The user still sees Pollinations' consent UI and can review, change, or deny the
 Requires Node.js 18+ and a Discord application/bot.
 
 ```bash
-cd apps/discord-agent-osaii-swarm
+cd apps/discord-bots/osaii-swarm
 npm ci
 cp .env.example .env
 ```

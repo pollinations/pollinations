@@ -16,15 +16,22 @@ import { useModelStats } from "./use-model-stats.ts";
 
 type ExampleModel = {
     name: string;
+    label: string;
     perPollen: string;
     unit: string;
 };
 
 const getUnit = (model: ModelPrice): string => {
-    if (model.type === "video") return "clips";
-    if (model.type === "image") return "images";
-    return "chats";
+    if (model.type === "video") return "clip";
+    if (model.type === "image") return "image";
+    return "chat";
 };
+
+function estimateLabel({ perPollen, unit }: ExampleModel): string {
+    if (perPollen === "∞") return "Free";
+    const singular = perPollen === "1" || perPollen === "<1";
+    return `${perPollen} ${unit}${singular ? "" : "s"}`;
+}
 
 const getExamples = (
     allModels: ModelPrice[],
@@ -41,6 +48,7 @@ const getExamples = (
             .filter((m) => m.type === type)
             .map((m) => ({
                 name: m.name,
+                label: m.displayName || m.name,
                 perPollen: calculatePerPollen(m),
                 unit: getUnit(m),
             }))
@@ -80,23 +88,25 @@ const CategorySection: FC<{
     if (models.length === 0) return null;
 
     return (
-        <div className="space-y-2">
-            <div className="flex items-center gap-1.5 font-semibold text-ink-700">
+        <div className="min-w-0 rounded-xl bg-surface-block px-3 py-3">
+            <h6 className="flex items-center gap-2 text-sm font-semibold text-theme-text-strong">
                 {icon} {title}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            </h6>
+            <ul className="mt-2 divide-y divide-divider">
                 {models.map((model) => (
-                    <div key={model.name} className="py-1">
-                        <span className="font-medium text-theme-text-soft capitalize">
-                            {model.name}
-                        </span>
-                        <span className="text-theme-text-muted">
-                            {" "}
-                            ({model.perPollen} {model.unit} per $1)
-                        </span>
-                    </div>
+                    <li key={model.name} className="py-2">
+                        <div
+                            className="text-sm font-medium text-theme-text-base wrap-anywhere"
+                            title={model.name}
+                        >
+                            {model.label}
+                        </div>
+                        <div className="mt-1 text-lg leading-tight font-semibold tabular-nums text-theme-text-strong">
+                            {estimateLabel(model)}
+                        </div>
+                    </li>
                 ))}
-            </div>
+            </ul>
         </div>
     );
 };
@@ -135,31 +145,35 @@ export const PollenExamples: FC = () => {
     }
 
     return (
-        <div className="mt-4 space-y-4 border-t border-divider pt-4">
-            <div className="text-sm text-theme-text-muted mb-3">
-                <strong>What $1 gets you</strong>
+        <div className="@container space-y-3 border-t border-divider pt-4">
+            <h5 className="font-semibold text-theme-text-strong">
+                What $1 gets you
+            </h5>
+            <div className="grid gap-2.5 @min-[29rem]:grid-cols-3">
+                <CategorySection
+                    icon={
+                        <VideoIcon className="size-4 text-intent-alpha-text" />
+                    }
+                    title="Video"
+                    models={examples.video}
+                />
+                <CategorySection
+                    icon={
+                        <ImageIcon className="size-4 text-intent-news-text" />
+                    }
+                    title="Image"
+                    models={examples.image}
+                />
+                <CategorySection
+                    icon={<ChatIcon className="size-4 text-intent-info-text" />}
+                    title="Text"
+                    models={examples.text}
+                />
             </div>
-
-            <CategorySection
-                icon={<VideoIcon className="h-4 w-4" />}
-                title="Video"
-                models={examples.video}
-            />
-            <CategorySection
-                icon={<ImageIcon className="h-4 w-4" />}
-                title="Image"
-                models={examples.image}
-            />
-            <CategorySection
-                icon={<ChatIcon className="h-4 w-4" />}
-                title="Text"
-                models={examples.text}
-            />
-
-            <div className="text-xs text-theme-text-muted pt-2">
-                Estimates are based on typical usage. See current rates in{" "}
+            <p className="text-xs text-theme-text-muted">
+                Estimates reflect typical usage. See current rates in{" "}
                 <InlineLink href="/models">Models</InlineLink>.
-            </div>
+            </p>
         </div>
     );
 };

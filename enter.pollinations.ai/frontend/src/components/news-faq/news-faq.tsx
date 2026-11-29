@@ -58,7 +58,7 @@ export const NewsFaq: FC = () => {
                 {tab.panel}
             </Section>
             <Section title="FAQ" id="faq">
-                <FAQ showTitle={false} />
+                <FAQ />
             </Section>
         </>
     );

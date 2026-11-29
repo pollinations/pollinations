@@ -1,0 +1,295 @@
+{
+  "date": "2026-11-29",
+  "period_start": "2026-11-22",
+  "period_end": "2026-11-28",
+  "title": "More ways to make video and images",
+  "summary": "New ways to make video, transcribe speech, and score decisions arrived alongside better tools for building and running agents.\n\nKling 4.0 Flash added paid-only 720p video with native audio from text or a start image. LTX 2.5 Fast added paid video from text or start and end frames, with optional synchronized audio. Recraft V4.1 Pro Vector added editable SVG illustrations from text prompts. The image can leave the model as a vector now, which is useful if you intend to edit it.\n\nPaid-only Gemini 3.5 Transcribe Live accepts streamed audio and returns interim text plus a final transcript after each manually committed utterance. The SDK added `connectRealtime()`, PCM16 helpers, and a React `useRealtime()` hook for voice and transcription sessions. Paid-only Whisper Large V3 Turbo added another batch transcription option, with word timestamps and subtitle output.\n\nPaid-only HeyGen Decision 1 added typed Yes/No, Choice, and Score decisions from text, images, audio, or video. Paid-only Bison 1 added scoring for predefined questions from text, JSON, or images. Inkling 2 Mini, Gemma 4 31B Turbo, and Ling 3.2 Flash expanded the text and multimodal options. Mistral Large 4 and Hy4 Flash gained Quest balance access.\n\nHosted agents can now receive public HTTPS file links as `input_file` parts on `/v1/responses`. The link reaches the agent as text for its tools; the file is not fetched. Azure sandboxes gained opt-in Auto mode for idle suspension and request-driven resumption. Shared ports can handle signed Discord interactions without waking for verification pings. Agent listings now expose visible MCP server IDs and apply recent request health to default discovery, while Opposite Prompt joined the hosted agents.",
+  "pr_count": 71,
+  "prs": [
+    {
+      "number": 19962,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20379,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20435,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20487,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20497,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20505,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20519,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20520,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20522,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20527,
+      "date": "2026-11-23"
+    },
+    {
+      "number": 20036,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20387,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20419,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20436,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20483,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20496,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20521,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20530,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20531,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20533,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20535,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20536,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20539,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20540,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20569,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20573,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20575,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20577,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20579,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20582,
+      "date": "2026-11-24"
+    },
+    {
+      "number": 20525,
+      "date": "2026-11-25"
+    },
+    {
+      "number": 20584,
+      "date": "2026-11-25"
+    },
+    {
+      "number": 20600,
+      "date": "2026-11-25"
+    },
+    {
+      "number": 20616,
+      "date": "2026-11-25"
+    },
+    {
+      "number": 20088,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20491,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20620,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20628,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20649,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20652,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20656,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20661,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20662,
+      "date": "2026-11-26"
+    },
+    {
+      "number": 20437,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20648,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20663,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20681,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20684,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20685,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 20690,
+      "date": "2026-11-27"
+    },
+    {
+      "number": 19604,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 19670,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20416,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20574,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20597,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20676,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20692,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20693,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20694,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20715,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20718,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20720,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20721,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20724,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20728,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20729,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20730,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20735,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20742,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20749,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20750,
+      "date": "2026-11-28"
+    }
+  ],
+  "generated_at": "2026-11-29T06:08:21.421809+00:00"
+}

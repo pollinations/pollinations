@@ -1,0 +1,14 @@
+{
+  "platform": "discord",
+  "scope": "weekly",
+  "date": "2026-11-29",
+  "period_start": "2026-11-22",
+  "period_end": "2026-11-28",
+  "generated_at": "2026-11-29T06:08:21.421809+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/98505c35ef47106174a93ddf8e49154435743faa4fb5e0a0e45db5766393f11f"
+    }
+  ],
+  "text": "## Weekly Update - 2026-11-29\nHey <@&1424461167883194418>, here's what landed this week.\n\n🎬 **Video + images**\n- Paid-only `Kling 4.0 Flash` added 720p video from text or a start image, with native audio. Paid `LTX 2.5 Fast` added video from text or start and end frames, with optional synchronized audio. `Recraft V4.1 Pro Vector` added editable SVGs from prompts.\n\n🎙️ **Speech**\n- Paid-only `Gemini 3.5 Transcribe Live` returns interim text and a final transcript after each manually committed utterance. Paid-only `Whisper Large V3 Turbo` added batch transcription with word timestamps and subtitles. The SDK added `connectRealtime()`, PCM16 helpers and React `useRealtime()`.\n\n🧠 **Models + decisions**\n- Paid-only `HeyGen Decision 1` added typed Yes/No, Choice and Score decisions across text, images, audio and video. Paid-only `Bison 1` scores predefined questions from text, JSON or images.\n- `Inkling 2 Mini`, `Gemma 4 31B Turbo` and `Ling 3.2 Flash` joined the catalog. `Mistral Large 4` and `Hy4 Flash` gained Quest balance access.\n\n🤖 **Agents**\n- Hosted agents added public HTTPS `input_file` links on `/v1/responses`. The agent gets the link as text for its tools; the file isn't fetched. Listings show MCP server IDs and use recent request health for default discovery. `Opposite Prompt` joined hosted agents.\n- Azure sandboxes added opt-in Auto mode for idle suspension and request-driven resumption. Shared ports support signed Discord interactions without waking for verification pings.\n\n🛠️ **Classic + fixes**\n- Classic text moved to `GPT-6 Luna` behind existing caller model names. The reply cap rose from 800 to 1,500 tokens, excluding reasoning tokens. Azure Flex has no latency SLA and may return busy at capacity. Free Classic allows 100 replies per IP per UTC day, alongside the 45-second interval. Browser errors gained illustrations and optional JPEG cards for images in `<img>` tags.\n- `GPT-5.5` and `GPT-5.4 Mini` map `max` reasoning to `xhigh` across Chat Completions, Responses and fallbacks. Discord context now matches complete user IDs. Payment guidance clarifies key budgets, Quest eligibility and balances without exposing private amounts. Catalog, support and checkout guidance got fixes.\n\nChanges: https://github.com/pollinations/pollinations/pulls"
+}

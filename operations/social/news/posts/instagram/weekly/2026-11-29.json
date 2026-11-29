@@ -1,0 +1,23 @@
+{
+  "platform": "instagram",
+  "scope": "weekly",
+  "date": "2026-11-29",
+  "period_start": "2026-11-22",
+  "period_end": "2026-11-28",
+  "generated_at": "2026-11-29T06:08:21.421809+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/6eb930ba028149be30283631d96fcde9c1f448b60f033d2139a9434616d5f1ad"
+    },
+    {
+      "url": "https://media.pollinations.ai/ac7f78134a37cfc4e5b4a3a2be745f6046eac3550f1a5d881922542d6a81abbf"
+    },
+    {
+      "url": "https://media.pollinations.ai/9cf0c84dbad0be3e66c734b85b04d1e44a8d6809ed840ae50645d9efe43266fa"
+    }
+  ],
+  "text": "This week, Recraft V4.1 Pro Vector added editable SVG output. Video gained more audio options, and the SDK gained `connectRealtime()` plus a React `useRealtime()` hook for voice sessions. Hosted agents can now accept public HTTPS file links as `input_file` parts. The agent gets the link as text; the file is not fetched. Classic text moved to GPT-6 Luna, with a 1,500-token reply cap. More in the public repo at github.com/pollinations/pollinations.\n\n#pollinations #opensource #aitools #pixelart #creativecoding #indiedev #svg #voiceai",
+  "metadata": {
+    "post_type": "carousel"
+  }
+}

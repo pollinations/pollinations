@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "weekly",
+  "date": "2026-11-29",
+  "period_start": "2026-11-22",
+  "period_end": "2026-11-28",
+  "generated_at": "2026-11-29T06:08:21.421809+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/704ce488b6201fcd341a60c28b58f7fc24b42987dfeb6b29c51c4ddada93ad6d"
+    }
+  ],
+  "text": "This week: Kling 4.0 Flash added paid-only 720p video with native audio from text or a start image. Recraft V4.1 Pro Vector added editable SVGs. Gemini 3.5 Transcribe Live added paid-only interim text and final transcripts after manual commit."
+}

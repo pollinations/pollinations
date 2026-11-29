@@ -1,0 +1,14 @@
+{
+  "platform": "linkedin",
+  "scope": "weekly",
+  "date": "2026-11-29",
+  "period_start": "2026-11-22",
+  "period_end": "2026-11-28",
+  "generated_at": "2026-11-29T06:08:21.421809+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/ef30cd5930f9fa4e4ba3ecb88c0e344a359183cea222d4df6a1bca02d8ec5081"
+    }
+  ],
+  "text": "Video with audio, editable SVG, and live transcription landed this week.\n\n·˚✿ POLLINATIONS WEEKLY ✿˚·\n    vol.1: video, voice & agents\n\n1. Kling 4.0 Flash added paid-only 720p video with native audio. LTX 2.5 Fast added paid video with optional synchronized audio. Recraft V4.1 Pro Vector returns editable SVG, for the unusual case where you want to edit the image afterward.\n\n2. Gemini 3.5 Transcribe Live added paid-only streaming transcription. Whisper Large V3 Turbo added paid-only batch transcription with word timestamps and subtitles. The SDK gained connectRealtime(), PCM16 helpers, and a React useRealtime() hook.\n\n3. Classic text moved to GPT-6 Luna. The reply cap rose from 800 to 1,500 tokens, excluding reasoning tokens. Azure Flex has no latency SLA and may return busy at capacity.\n\n4. Hosted agents can accept public HTTPS file links as input_file parts. The link reaches the agent as text; the file is not fetched. Azure sandboxes gained opt-in Auto mode for idle suspension and request-driven resumption.\n\n5. HeyGen Decision 1 added typed decisions. Bison 1 added scoring for predefined questions.\n\nCode and contributions: https://github.com/pollinations/pollinations\n\n#OpenSource #AI #DevTools #BuildInPublic"
+}

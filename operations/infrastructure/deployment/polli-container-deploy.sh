@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
-POLLI_DIR="$REPO_ROOT/apps/polli"
+POLLI_DIR="$REPO_ROOT/apps/discord-bots/polli"
 SHA=${1:-}
 MODE=${2:-deploy}
 PROJECT=polli
@@ -16,9 +16,9 @@ fail() { echo "polli container deployment: $*" >&2; exit 1; }
 validate_local() {
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "checkout SHA must be a full lowercase Git SHA"
   [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$SHA" ]] || fail "checkout SHA does not match HEAD"
-  [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/polli/compose.yaml is required"
-  [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/polli/Dockerfile is required"
-  [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/polli/Dockerfile.visual-studio is required"
+  [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/discord-bots/polli/compose.yaml is required"
+  [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/discord-bots/polli/Dockerfile is required"
+  [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/discord-bots/polli/Dockerfile.visual-studio is required"
 }
 
 validate_local
@@ -133,8 +133,8 @@ if ! compose "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-t
 fi
 ln -sfn "$release" "$ROOT/current"
 
-# Every deploy loads two new images; keep only the current and rollback releases
-# so the disk does not fill up. The release is already live, so cleanup failures
+# Every deploy loads new images; keep only the current and rollback releases so
+# the disk does not fill up. The release is already live, so cleanup failures
 # are warnings and never fail the deployment.
 keep=" $SHA $previous_tag "
 for dir in "$ROOT"/releases/*/; do
@@ -144,7 +144,7 @@ for dir in "$ROOT"/releases/*/; do
 done
 images=$(sudo -n docker images --format '{{.Repository}}:{{.Tag}}') || echo "polli container deployment: warning: could not list images" >&2
 while IFS=: read -r repo tag; do
-  [[ "$repo" =~ ^polli(-visual-studio)?$ && "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
+  [[ "$repo" =~ ^polli(-visual-studio|-beta)?$ && "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
   [[ "$keep" == *" $tag "* ]] || sudo -n docker image rm "$repo:$tag" >/dev/null ||
     echo "polli container deployment: warning: could not remove image $repo:$tag" >&2
 done <<<"${images:-}"

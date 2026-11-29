@@ -867,7 +867,7 @@ interface ElevenLabsTranscriptionResponse {
     }[];
 }
 
-interface AzureTranscriptionResponse {
+interface GptTranscriptionResponse {
     text: string;
     usage: {
         type: "duration";
@@ -878,13 +878,14 @@ interface AzureTranscriptionResponse {
 const AZURE_GPT_TRANSCRIBE_ENDPOINT =
     "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview";
 
-export async function transcribeWithAzure(opts: {
+export async function transcribeWithGpt(opts: {
     file: File;
     language?: string;
     prompt?: string;
     responseFormat?: string;
     temperature?: number;
     apiKey: string;
+    modelId: "openai/gpt-transcribe" | "openai/gpt-transcribe:openai";
 }): Promise<Response> {
     const {
         file,
@@ -893,15 +894,16 @@ export async function transcribeWithAzure(opts: {
         responseFormat = "json",
         temperature,
         apiKey,
+        modelId,
     } = opts;
+    const direct = modelId === "openai/gpt-transcribe:openai";
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: "Azure transcription service is not configured",
+            message: `${direct ? "OpenAI" : "Azure"} transcription service is not configured`,
         });
     }
-    // OpenAI documents only json for gpt-4o-transcribe; text is the same
-    // transcript without the JSON wrapper, so callers that send it get it.
+    // Return the same transcript without the JSON wrapper for text callers.
     assertTranscriptionResponseFormat(responseFormat, "openai/gpt-transcribe", [
         "json",
         "text",
@@ -918,17 +920,22 @@ export async function transcribeWithAzure(opts: {
     }
     formData.append("file", file, file.name || "audio");
 
+    const endpoint = direct
+        ? "https://api.openai.com/v1/audio/transcriptions"
+        : AZURE_GPT_TRANSCRIBE_ENDPOINT;
     const response = await ensureUpstreamOk(
-        await fetch(AZURE_GPT_TRANSCRIBE_ENDPOINT, {
+        await fetch(endpoint, {
             method: "POST",
-            headers: { "api-key": apiKey },
+            headers: direct
+                ? { Authorization: `Bearer ${apiKey}` }
+                : { "api-key": apiKey },
             body: formData,
         }),
-        AZURE_GPT_TRANSCRIBE_ENDPOINT,
+        endpoint,
     );
     const transcript = (await response
         .json()
-        .catch(() => null)) as AzureTranscriptionResponse | null;
+        .catch(() => null)) as GptTranscriptionResponse | null;
     if (
         !transcript ||
         typeof transcript.text !== "string" ||
@@ -939,7 +946,7 @@ export async function transcribeWithAzure(opts: {
     ) {
         throw new UpstreamError(502 as ContentfulStatusCode, {
             message:
-                "Azure transcription response did not include valid input-duration metering.",
+                "GPT Transcribe response did not include valid input-duration metering.",
         });
     }
 
@@ -953,7 +960,7 @@ export async function transcribeWithAzure(opts: {
         },
         responseFormat,
         usageHeaders: buildUsageHeaders(
-            "openai/gpt-transcribe",
+            modelId,
             createAudioSecondsUsage(transcript.usage.seconds),
         ),
     });
@@ -3126,8 +3133,12 @@ export async function generateXaiSpeech(opts: {
     });
 }
 
-export async function generateAzureSpeech(opts: {
-    modelName: "openai/tts-1" | "openai/tts-1-hd";
+export async function generateOpenAISpeech(opts: {
+    modelName:
+        | "openai/tts-1"
+        | "openai/tts-1-hd"
+        | "openai/tts-1:openai"
+        | "openai/tts-1-hd:openai";
     text: string;
     voice: string;
     responseFormat: string;
@@ -3135,20 +3146,29 @@ export async function generateAzureSpeech(opts: {
     apiKey: string;
 }): Promise<Response> {
     const { modelName, text, voice, responseFormat, speed, apiKey } = opts;
+    const direct = modelName.endsWith(":openai");
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: "Azure speech service is not configured",
+            message: `${direct ? "OpenAI" : "Azure"} speech service is not configured`,
         });
     }
     const characters = [...text].length;
-    const deployment = modelName === "openai/tts-1" ? "tts" : "tts-hd";
-    const endpoint = `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
+    const upstreamModel = modelName.slice("openai/".length).split(":")[0];
+    const deployment = upstreamModel === "tts-1" ? "tts" : "tts-hd";
+    const endpoint = direct
+        ? "https://api.openai.com/v1/audio/speech"
+        : `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers: { "api-key": apiKey, "Content-Type": "application/json" },
+            headers: {
+                ...(direct
+                    ? { Authorization: `Bearer ${apiKey}` }
+                    : { "api-key": apiKey }),
+                "Content-Type": "application/json",
+            },
             body: JSON.stringify({
-                model: modelName.slice("openai/".length),
+                model: upstreamModel,
                 input: text,
                 voice,
                 response_format: responseFormat,
@@ -3791,15 +3811,19 @@ async function dispatchAudioGeneration(
             );
         case "openai/tts-1":
         case "openai/tts-1-hd":
+        case "openai/tts-1:openai":
+        case "openai/tts-1-hd:openai":
             return withSafetyHeaders(
                 c,
-                await generateAzureSpeech({
+                await generateOpenAISpeech({
                     modelName: model,
                     text,
                     voice,
                     responseFormat,
                     speed,
-                    apiKey: c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                    apiKey: model.endsWith(":openai")
+                        ? c.env.OPENAI_API_KEY
+                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
                 }),
             );
         case "zyphra/zonos3-mini":
@@ -4090,8 +4114,7 @@ export const speechAudioCache = every(
 export async function handleSimpleAudio(c: AudioContext): Promise<Response> {
     const log = c.get("log").getChild("generate");
 
-    const text = c.req.param("text");
-
+    const { text } = c.req.valid("param" as never) as { text: string };
     const query = c.req.valid("query" as never) as SimpleAudioQuery;
     return await generateAudioFromSpeechRequest(
         c,
@@ -4388,14 +4411,21 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 log,
             });
         }
-        if (candidate.id === "openai/gpt-transcribe") {
-            return transcribeWithAzure({
+        if (
+            candidate.id === "openai/gpt-transcribe" ||
+            candidate.id === "openai/gpt-transcribe:openai"
+        ) {
+            return transcribeWithGpt({
                 file,
                 language: language || undefined,
                 prompt: prompt || undefined,
                 responseFormat: responseFormat || undefined,
                 temperature,
-                apiKey: c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                modelId: candidate.id,
+                apiKey:
+                    candidate.id === "openai/gpt-transcribe:openai"
+                        ? c.env.OPENAI_API_KEY
+                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });
         }
         if (

@@ -17,6 +17,7 @@ type ModelStatusChipsProps = {
 type BalanceAccessChipProps = {
     access: BalanceAccess;
     className?: string;
+    explanation?: string;
 };
 
 const healthStyles = {
@@ -243,19 +244,19 @@ export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
 export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     access,
     className,
+    explanation,
 }) => {
     const tooltipLabel =
         access === "free"
-            ? "This model is free to use."
+            ? "Free to use."
             : access === "paid"
               ? "Uses paid balance only."
               : "Uses Quest balance first, then paid balance if needed.";
     const tooltipContent =
         access === "free" ? (
             <span>
-                This model is{" "}
                 <strong className="font-semibold text-theme-text-strong">
-                    free
+                    Free
                 </strong>{" "}
                 to use.
             </span>
@@ -302,8 +303,8 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     return (
         <Tooltip
             triggerAs="span"
-            content={tooltipContent}
-            ariaLabel={tooltipLabel}
+            content={explanation ?? tooltipContent}
+            ariaLabel={explanation ?? tooltipLabel}
             maxWidth={340}
             className="pointer-events-auto shrink-0"
             tapEnabled

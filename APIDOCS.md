@@ -16,7 +16,7 @@ Also available at [https://gen.pollinations.ai/docs](https://gen.pollinations.ai
 **1. Get an API key** at [enter.pollinations.ai](https://enter.pollinations.ai/keys). Use the key type for your environment:
 
 - `sk_*` — secret key for backend use. Never ship it in a browser, mobile app, or repository.
-- `pk_*` App Key — public OAuth client id for BYOP. Use it to obtain a scoped user `sk_*`; a `pk_*` sent as a key gets `401`.
+- `pk_*` App Key — public OAuth client ID for Pollinations Pay. Use it to obtain a scoped user `sk_*`; a `pk_*` sent as a key gets `401`.
 
 **2. Send the key** in the `Authorization` header (or as `?key=` query param for GET endpoints):
 
@@ -31,7 +31,7 @@ curl https://gen.pollinations.ai/v1/models \
 
 | Guide | Purpose |
 | --- | --- |
-| [Pollinations Pay (BYOP)](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let users pay from their own balance |
+| [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let users pay from their own balance |
 | [Publish an Agent](https://gen.pollinations.ai/docs#tag/publish-an-agent) | Publish a hosted agent |
 | [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model) | Connect your model endpoint |
 | [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes) | Run code in a virtual machine |
@@ -79,8 +79,8 @@ Pollinations recognises two prefixes. Only `sk_` keys authenticate requests; a `
 
 | Key type | Prefix | Where it goes | What it can do |
 |---|---|---|---|
-| Secret key | `sk_` | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md). | Secret keys have configurable model permissions, account permissions, and budgets. |
-| App key (BYOP) | `pk_` | OAuth `client_id` for web/mobile/CLI consent | Users authorize your app; you receive a scoped user secret key (`sk_`). Create at [enter.pollinations.ai/keys](https://enter.pollinations.ai/keys). A `pk_` sent as a key gets `401`. |
+| Secret key | `sk_` | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay). | Secret keys have configurable model permissions, account permissions, and budgets. |
+| App key | `pk_` | OAuth `client_id` for web/mobile/CLI consent | Users authorize your app; you receive a scoped user secret key (`sk_`). Create at [enter.pollinations.ai/keys](https://enter.pollinations.ai/keys). A `pk_` sent as a key gets `401`. |
 
 Authenticate generation requests with a secret key:
 
@@ -102,7 +102,7 @@ The header is preferred for everything except browser flows that can't set custo
 | `GET /models`, `GET /v1/models`, `GET /image/models`, `GET /text/models`, `GET /audio/models`, `GET /embeddings/models` | None. The model catalogue is public. Sending a bearer key returns the same data; some endpoints add per-account fields when authenticated. |
 | Everything else | Bearer key required unless the endpoint documents `?key=` support |
 
-`401 UNAUTHORIZED` always means key missing or invalid. `402 PAYMENT_REQUIRED` means the key authenticated but the account or per-key budget is exhausted. See [Error Responses](#-error-responses).
+`401` means the key is missing or invalid. For a generation `402`, check `error.code` to see which budget or balance blocked the request. See [Error Responses](#-error-responses).
 
 <a name="-pollinations-connect-oauth-21"></a>
 
@@ -116,7 +116,7 @@ Endpoints are discoverable via RFC 8414 metadata. Resolve them from there:
 GET https://enter.pollinations.ai/.well-known/oauth-authorization-server
 ```
 
-[Pollinations Pay](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) covers authorization requests, token exchange, device flow, userinfo, scopes, and revocation.
+[Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) covers authorization requests, token exchange, device flow, userinfo, scopes, and revocation.
 
 ## 🧪 Use any OpenAI SDK
 
@@ -323,7 +323,7 @@ Each upload gets its own unique id. Re-uploading the same bytes yields a new URL
 
 ## 💡 Tips
 
-- **`pk_` keys don't authenticate requests.** For client apps, register an App Key and use [BYOP](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) so users authorize a scoped `sk_`.
+- **`pk_` keys don't authenticate requests.** For client apps, use [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) so users authorize a scoped `sk_`.
 - **One key per app.** Child keys have independent budgets and permissions. You can audit and revoke them without touching production.
 - **Retry the same request after a timeout.** Keep the endpoint, body, query parameters, and seed unchanged. Your retry waits for the generation already in progress or receives the completed cached result instead of starting another generation.
 - **Watch `429` and `503`.** A `Retry-After` header tells you how long to back off. `502` indicates an upstream provider error, which is usually transient.
@@ -1545,9 +1545,11 @@ OpenAI-compatible Realtime WebSocket for voice, multimodal, and transcription se
 | `GET /realtime` | Pollinations Realtime session (`model=openai/gpt-realtime-2.1`) |
 | `GET /v1/realtime` | WebSocket Realtime session (`model=openai/gpt-realtime-2.1`) |
 
-Use a secret key with positive balance. Server clients can use `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.
+Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.
 
-The WebSocket settles one billing event when the session closes. Selecting `elevenlabs/scribe-v2-realtime`, `elevenlabs/scribe-v3-live`, or `google/gemini-3.5-transcribe-live` opens a transcription session automatically.
+The handshake checks the account balance and key budget. For token-priced models, the estimate uses the model’s seven-day median price for successful billed sessions when available, plus any applicable app markup. A budgeted key reserves the estimate until the session closes. Only actual usage is charged.
+
+Selecting `elevenlabs/scribe-v2-realtime`, `elevenlabs/scribe-v3-live`, or `google/gemini-3.5-transcribe-live` opens a transcription session automatically.
 
 With `google/gemini-3.5-transcribe-live`, append mono PCM16 audio (24 kHz by default, or configure 16 kHz before streaming) and commit each utterance. The default language is en-US. Set `session.audio.input.transcription.languages` before the first append for other languages. Read interim transcription deltas and use the completed transcript as authoritative. Wait for the completed or failed event before starting the next utterance. Disconnecting after audio reaches the provider finalizes the pending utterance and settles reported usage. Only manual turn detection is supported.
 
@@ -1583,7 +1585,7 @@ Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebS
 
 **Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `microsoft/mai-transcribe-2-streaming`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
 
-**Billing:** requires a positive balance and settles one session total when the socket closes.
+The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.
 
 ⚙️ **Parameters**
 
@@ -1614,7 +1616,7 @@ Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebS
 
 **Models:** `google/gemini-3.8-live`, `google/gemini-3.5-transcribe-live`, `microsoft/mai-transcribe-2-streaming`, `openai/gpt-realtime-2.1`, `openai/gpt-realtime-2.1-mini`, `elevenlabs/scribe-v3-live`, `elevenlabs/scribe-v2-realtime`, `openai/gpt-live-transcribe`.
 
-**Billing:** requires a positive balance and settles one session total when the socket closes.
+The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.
 
 ⚙️ **Parameters**
 
@@ -1999,7 +2001,7 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `data[].supported_endpoints` | `string`[] | — |
 | `data[].agent` | `boolean` | True for agents. An agent's charges are the model and tool calls it makes, billed to the caller under those models. |
 | `data[].base_model` | `string` | Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls. |
-| `data[].mcp_servers` | enum (11) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools. |
+| `data[].mcp_servers` | enum (13) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools. |
 | `data[].paid_only` * | `boolean` | True when the model needs the paid balance; the Quest balance can't pay for it. Same field as on `/models`. |
 | `data[].pricing` | `object` | Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API's name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes. |
 | `data[].pricing_units` | `object` | Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel. |
@@ -2120,7 +2122,7 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `supported_endpoints` | `string`[] | — |
 | `agent` | `boolean` | True for agents. An agent's charges are the model and tool calls it makes, billed to the caller under those models. |
 | `base_model` | `string` | Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls. |
-| `mcp_servers` | enum (11) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools. |
+| `mcp_servers` | enum (13) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools. |
 | `paid_only` * | `boolean` | True when the model needs the paid balance; the Quest balance can't pay for it. Same field as on `/models`. |
 | `pricing` | `object` | Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API's name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes. |
 | `pricing_units` | `object` | Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel. |
@@ -3126,7 +3128,7 @@ Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code
 |---|---|---|
 | `systemPrompt` * | `string` | length: `1…8000` |
 | `baseModel` * | `string` | length: `1…253` |
-| `mcpServers` | enum (11) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | default: `[]` |
+| `mcpServers` | enum (13) — `"pollinations"`, `"ask-jev"`, `"ffmpeg"`, …[] | default: `[]` |
 | `name` * | `string` | length: `1…120` |
 | `title` * | `string` | length: `1…42` |
 | `description` | `string` | default: `""` · max length: `1000` |
@@ -4066,7 +4068,7 @@ The directory is public, so no extra permission is required (the same as `/accou
 - Budgeted API keys always get the key's remaining budget in `balance` (no extra scope).
 - Sessions and unbudgeted keys get the account total (Quest balance + paid balance) in `balance`. That path requires `account:usage` for API keys.
 
-When the caller can view account usage (dashboard session or `account:usage`), the response also includes `accountBalance: { total, tier, paid }` so clients can see the Quest balance and the paid balance separately. Budgeted keys without `account:usage` do **not** receive `accountBalance`, which would expose the owner's wallet.
+When the caller can view account usage (dashboard session or `account:usage`), the response also includes `accountBalance: { total, tier, paid }` so clients can see the Quest balance and the paid balance separately. For budgeted keys without `account:usage`, the response contains only the key’s remaining budget.
 
 Amounts are in US dollars: a `balance` of `12.5` is $12.50. Fields and values named `pollen`, such as `currency: "pollen"` in model pricing, are US dollars too.
 
@@ -4535,8 +4537,8 @@ Returns the balance visible to the caller. API keys with a budget always see the
 | Field | Type | Description |
 |---|---|---|
 | `balance` * | `number` | Balance remaining for this caller, in US dollars. Budgeted API keys see the key's remaining budget here, not the account total. Sessions and unbudgeted keys see the account total (Quest balance + paid balance). |
-| `accountBalance` | `object` | Full account balances. Included only when the caller can view account usage (dashboard session or `account:usage`). Omitted for budgeted keys that lack that permission so the account wallet is not leaked. |
-| `accountBalance.total` * | `number` | Quest balance + paid balance the account can spend on a regular model. Paid-only models spend `paid` alone, so use that field for them rather than this total. |
+| `accountBalance` | `object` | Quest and paid balances. Visible to dashboard sessions and keys with `account:usage`. |
+| `accountBalance.total` * | `number` | Sum of the available Quest and paid balances. For a regular model, one eligible balance must cover the request estimate on its own. Paid-only models use only the paid balance. |
 | `accountBalance.tier` * | `number` | Spendable Quest balance, never below 0; zero while restricted |
 | `accountBalance.paid` * | `number` | Paid balance remaining, never below 0 |
 | `accountBalance.heldTier` | `number` | Locked Quest balance, excluded from total and tier |
@@ -4704,7 +4706,7 @@ curl "https://gen.pollinations.ai/account/earnings/transactions?limit=100&before
 
 #### `GET` `/account/earnings` — Get Developer Earnings
 
-Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups across BYOP apps and community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.
+Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups for apps using Pollinations Pay and for community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.
 
 ⚙️ **Parameters**
 
@@ -4724,7 +4726,7 @@ Returns developer earnings in one response: per-(date, entity) buckets and per-e
 |---|---|---|
 | `daily` * | `object`[] | Per-(date, earning entity) buckets for the period |
 | `daily[].date` * | `string` | Date bucket in the requested timezone: YYYY-MM-DD, or the hour YYYY-MM-DD HH:00:00 when `granularity=day`; empty string on rollup rows |
-| `daily[].entity_id` * | `string` | Earning entity id (BYOP app key or community model) |
+| `daily[].entity_id` * | `string` | Earning entity ID (App Key or community model) |
 | `daily[].entity_name` * | `string` | Earning entity display name |
 | `daily[].source` * | `"byop_markup"` \| `"community_model"` | Reward source, such as byop_markup or community_model |
 | `daily[].requests` * | `number` | Number of billed requests |
@@ -4734,11 +4736,11 @@ Returns developer earnings in one response: per-(date, entity) buckets and per-e
 | `daily[].pollen_earned` * | `number` | Developer credit earned over the bucket |
 | `daily[].paid_earned` * | `number` | Developer credit earned from paid-balance spend |
 | `daily[].tier_earned` * | `number` | Developer credit earned from Quest balance spend |
-| `daily[].cost_usd` * | `number` | Reward basis total for the bucket; BYOP rows use payer charge, community model rows use model price |
+| `daily[].cost_usd` * | `number` | Reward basis total for the bucket. App earnings use the charge to the user. Community model earnings use the model price. |
 | `daily[].reward_rate` * | `number` | Average reward or markup rate applied |
 | `perEntity` * | `object`[] | Per-earning-entity rollups for the period |
 | `perEntity[].date` * | `string` | Date bucket in the requested timezone: YYYY-MM-DD, or the hour YYYY-MM-DD HH:00:00 when `granularity=day`; empty string on rollup rows |
-| `perEntity[].entity_id` * | `string` | Earning entity id (BYOP app key or community model) |
+| `perEntity[].entity_id` * | `string` | Earning entity ID (App Key or community model) |
 | `perEntity[].entity_name` * | `string` | Earning entity display name |
 | `perEntity[].source` * | `"byop_markup"` \| `"community_model"` | Reward source, such as byop_markup or community_model |
 | `perEntity[].requests` * | `number` | Number of billed requests |
@@ -4748,7 +4750,7 @@ Returns developer earnings in one response: per-(date, entity) buckets and per-e
 | `perEntity[].pollen_earned` * | `number` | Developer credit earned over the bucket |
 | `perEntity[].paid_earned` * | `number` | Developer credit earned from paid-balance spend |
 | `perEntity[].tier_earned` * | `number` | Developer credit earned from Quest balance spend |
-| `perEntity[].cost_usd` * | `number` | Reward basis total for the bucket; BYOP rows use payer charge, community model rows use model price |
+| `perEntity[].cost_usd` * | `number` | Reward basis total for the bucket. App earnings use the charge to the user. Community model earnings use the model price. |
 | `perEntity[].reward_rate` * | `number` | Average reward or markup rate applied |
 
 <sub>`*` = required field</sub>
@@ -4810,8 +4812,8 @@ Create a new API key. To create an app key, use `type: "publishable"` with `redi
 | `type` | `"secret"` \| `"publishable"` | Key type: secret (sk_) or publishable app key (pk_). Use publishable to create an app key. · default: `"secret"` |
 | `expiresIn` | `integer` | Expiry in seconds from now |
 | `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
-| `pollenBudget` | `number` \| `null` | Budget cap in US dollars. Publishable keys accept only null, omission, or 0 and always use 0; secret keys use null for unlimited |
-| `questPollenOnly` | `boolean` | Spend only the Quest balance, never the paid balance. Requests stop when the Quest balance runs out. Keys created by a Quest-balance-only key are always Quest balance only |
+| `pollenBudget` | `number` \| `null` | Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0. |
+| `questPollenOnly` | `boolean` | Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction. |
 | `accountPermissions` | `"profile"` \| `"usage"` \| `"keys"` \| `"machines"`[] \| `null` | Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes. |
 | `redirectUris` | `string`[] | Allowed OAuth redirect URIs for publishable app keys. Required for OAuth app flows. Must be https:// except http:// loopback URIs for local apps. Matching pins scheme, host, port, and path; one trailing slash is ignored. If the registered URI has no query, incoming query params are allowed; if it has a query, the query must match exactly. Loopback ports are matched port-agnostically. |
 | `earningsEnabled` | `boolean` | Enable developer earnings for publishable app keys. Defaults to false; send true to opt in. |
@@ -4854,8 +4856,8 @@ Update an API key's name, model access, budget, account permissions, expiry, des
 | Field | Type | Description |
 |---|---|---|
 | `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
-| `pollenBudget` | `number` \| `null` | Budget cap in US dollars. Publishable keys accept only null, omission, or 0 and always use 0; secret keys use null for unlimited |
-| `questPollenOnly` | `boolean` | Spend only the Quest balance, never the paid balance. Requests stop when the Quest balance runs out. Keys created by a Quest-balance-only key are always Quest balance only |
+| `pollenBudget` | `number` \| `null` | Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0. |
+| `questPollenOnly` | `boolean` | Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction. |
 | `accountPermissions` | `"profile"` \| `"usage"` \| `"keys"` \| `"machines"`[] \| `null` | Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes. |
 | `redirectUris` | `string`[] | Allowed OAuth redirect URIs for publishable app keys. Required for OAuth app flows. Must be https:// except http:// loopback URIs for local apps. Matching pins scheme, host, port, and path; one trailing slash is ignored. If the registered URI has no query, incoming query params are allowed; if it has a query, the query must match exactly. Loopback ports are matched port-agnostically. |
 | `earningsEnabled` | `boolean` | Enable developer earnings for publishable app keys. Defaults to false; send true to opt in. |
@@ -4944,7 +4946,7 @@ Returns information about the API key used in the request: validity, type (secre
 | `pollenBudget` * | `any` | Remaining budget for this key in US dollars, null = unlimited (uses user balance) |
 | `questPollenOnly` * | `boolean` | Whether this key spends only the Quest balance, never the paid balance |
 | `userId` * | `any` | Stable id of the user that owns this key — server-attested. |
-| `byopApp` * | `object` \| `null` | BYOP app attribution for keys minted through the BYOP authorize flow. Server-attested; null for non-BYOP keys. |
+| `byopApp` * | `object` \| `null` | Server-attested app attribution for user-authorized keys. Null when the key has no associated App Key. |
 
 <sub>`*` = required field</sub>
 
@@ -5289,7 +5291,7 @@ curl -X POST "https://gen.pollinations.ai/3d/a%20low-poly%20treasure%20chest" \
 
 ## ⚠️ Error Responses
 
-All endpoints return errors in this envelope:
+Pollinations HTTP errors usually use this envelope. A refused realtime WebSocket upgrade can carry the provider's HTTP status and body.
 
 ```json
 {
@@ -5314,7 +5316,11 @@ All endpoints return errors in this envelope:
 | `400` | `unsupported_image_media_type` | A supplied image declares no media type and could not be recognized from its content. A declared media type is forwarded to the provider as-is, so whether a given format is usable is answered by the provider, not here. |
 | `400` | `content_blocked` | The input safety check blocked the request before generation — enabled via `safe` / the `Pollinations-Safe` header, or required by the model (`required_safety`). `message` names the triggered categories, e.g. `Request blocked by safety filter: sexual`. Change the input rather than retrying it. |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key. Provide via `Authorization: Bearer <key>` header or `?key=<key>` query param. |
-| `402` | `PAYMENT_REQUIRED` | Balance too low or API key budget exhausted. |
+| `402` | `KEY_BUDGET_EXHAUSTED` | Increase the key budget or wait for a pending reservation to settle. |
+| `402` | `INSUFFICIENT_BALANCE` | One eligible balance must cover the estimate. Paid-only models require paid balance. |
+| `402` | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
+| `402` | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact support. |
+| `402` | `PAYMENT_REQUIRED` | Other payment requirement. Read `error.message` for details. |
 | `403` | `FORBIDDEN` | Access denied — insufficient permissions or paid-model access for this model. |
 | `404` | `NOT_FOUND` | Resource not found. |
 | `405` | `METHOD_NOT_ALLOWED` | HTTP method not supported on this route. |

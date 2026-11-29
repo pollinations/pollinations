@@ -799,7 +799,7 @@ describe("static provider fallbacks", () => {
             const fallback = TEXT_SERVICES[`${model}:aws`];
             expect(primary.provider).toBe("azure");
             expect(primary.priceMultiplier).toBe(0.75);
-            expect(primary.fallbacks).toEqual([`${model}:aws`]);
+            expect(primary.fallbacks?.[0]).toBe(`${model}:aws`);
             expect(primary.paidOnly).toBe(false);
             expect(fallback.provider).toBe("aws");
             expect(fallback.paidOnly).toBe(false);
@@ -1352,6 +1352,7 @@ describe("static provider fallbacks", () => {
         const model = "openai/gpt-5.6-luna";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([
             "openai/gpt-5.6-luna:aws",
+            "openai/gpt-5.6-luna:openai",
         ]);
         expect(TEXT_SERVICES["openai/gpt-5.6-luna:aws"]).toMatchObject({
             provider: "aws",
@@ -1439,7 +1440,10 @@ describe("static provider fallbacks", () => {
 
     it("keeps the Azure gpt-5.4 quote when global AWS serves it", () => {
         const model = "openai/gpt-5.4";
-        expect(TEXT_SERVICES[model].fallbacks).toEqual(["openai/gpt-5.4:aws"]);
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.4:aws",
+            "openai/gpt-5.4:openai",
+        ]);
         expect(TEXT_SERVICES["openai/gpt-5.4:aws"]).toMatchObject({
             provider: "aws",
             priceMultiplier: 1,
@@ -1457,6 +1461,85 @@ describe("static provider fallbacks", () => {
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00405, 12);
         expect(billed.price.totalPrice).toBe(0.0030375);
+    });
+
+    it.each([
+        ["openai/gpt-5.4", "gpt-5.4-2026-03-05", 0.00405],
+        ["openai/gpt-6-sol", "gpt-6-sol", 0.00304],
+    ] as const)("uses direct OpenAI last for %s", (model, upstream, cost) => {
+        const fallbackId = `${model}:openai` as const;
+        const quotedBy = TEXT_SERVICES[model];
+        const servedBy = TEXT_SERVICES[fallbackId];
+        expect(quotedBy.fallbacks).toEqual([`${model}:aws`, fallbackId]);
+        expect(servedBy).toMatchObject({
+            provider: "openai",
+            priceMultiplier: 1,
+            paidOnly: false,
+            hidden: true,
+            fallbackOnly: true,
+        });
+        expect(findModelByName(fallbackId)?.useResponsesApi).toBe(true);
+        expect(
+            resolveDirectResponsesTarget(fallbackId, {
+                model,
+                input: "Hi",
+                stream: false,
+                store: false,
+                safe: undefined,
+            }),
+        ).toMatchObject({
+            endpoint: "https://api.openai.com/v1/responses",
+            model: upstream,
+            serviceTier: "default",
+        });
+        expect(
+            supportsTextFallbackRequest(servedBy, { max_tokens: 128_000 }),
+        ).toBe(true);
+        expect(
+            supportsTextFallbackRequest(servedBy, { max_tokens: 900_000 }),
+        ).toBe(false);
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy,
+            quotedBy,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(cost * 0.75, 12);
+    });
+
+    it.each([
+        { logprobs: true },
+        { top_logprobs: 3 },
+        { include: ["message.output_text.logprobs"] },
+        { verbosity: "high" },
+        { prompt_cache_options: { mode: "explicit" } },
+        {
+            input: [
+                {
+                    content: [
+                        { prompt_cache_breakpoint: { mode: "explicit" } },
+                    ],
+                },
+            ],
+        },
+        { messages: [{ content: [{ cache_control: { type: "ephemeral" } }] }] },
+    ])("preserves GPT-5.4 provider eligibility for %j", (request) => {
+        for (const model of ["openai/gpt-5.4", "openai/gpt-5.4:aws"] as const) {
+            expect(
+                supportsTextFallbackRequest(TEXT_SERVICES[model], request),
+            ).toBe(true);
+        }
+        expect(
+            supportsTextFallbackRequest(
+                TEXT_SERVICES["openai/gpt-5.4:openai"],
+                request,
+            ),
+        ).toBe(false);
     });
 
     it("falls back from Step 3.7 Flash on Novita to StepFun on Vercel at the same rates", () => {
@@ -1668,6 +1751,7 @@ describe("static provider fallbacks", () => {
         const model = "openai/gpt-5.6-terra";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([
             "openai/gpt-5.6-terra:aws",
+            "openai/gpt-5.6-terra:openai",
         ]);
         expect(TEXT_SERVICES["openai/gpt-5.6-terra:aws"]).toMatchObject({
             provider: "aws",

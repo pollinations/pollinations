@@ -31,6 +31,12 @@
     "@better-auth/core": "1.6.30",
     "drizzle-orm": "0.45.2",
     "wrangler": "^4.151.0",
-    "zod": "4.5.4"
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "undici@7": "7.30.2"
   }
 }

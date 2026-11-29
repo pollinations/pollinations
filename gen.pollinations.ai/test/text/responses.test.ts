@@ -133,8 +133,18 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra:aws", "minimal", "low"],
         ["openai/gpt-5.3-codex:openai", "minimal", "low"],
         ["openai/gpt-oss-20b", "minimal", "minimal"],
-        ["openai/gpt-6.2-astra", "none", "low"],
-        ["openai/gpt-6.2-sol", "none", "low"],
+        ...[
+            "openai/gpt-6.2-astra",
+            "openai/gpt-6.2-astra:aws",
+            "openai/gpt-6.2-astra:openai",
+            "openai/gpt-6.2-sol",
+            "openai/gpt-6.2-sol:aws",
+            "openai/gpt-6.2-sol:openai",
+        ].flatMap((model) => [
+            [model, "none", "low"],
+            [model, "minimal", "low"],
+            [model, "high", "high"],
+        ]),
     ])(
         "forwards native Responses effort for %s from %s to %s",
         (model, supplied, expected) => {

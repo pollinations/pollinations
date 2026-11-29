@@ -11,10 +11,7 @@ import { api } from "./api.ts";
 import type { Env } from "./env.ts";
 import { logger } from "./middleware/logger.ts";
 import { createDocsRoutes } from "./routes/docs.ts";
-import {
-    LEADERBOARD_SLICE_PAUSE_MS,
-    refreshQuestLeaderboard,
-} from "./routes/quest-leaderboard.ts";
+import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
 
@@ -107,7 +104,7 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
-                await refreshQuestLeaderboard(env, LEADERBOARD_SLICE_PAUSE_MS);
+                await refreshQuestBoards(env);
             },
         ),
 } satisfies ExportedHandler<Env["Bindings"]>;

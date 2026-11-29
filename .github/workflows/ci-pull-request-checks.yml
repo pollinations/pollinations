@@ -14,7 +14,7 @@ permissions:
 # pull request diff without fetching the full repository history.
 
 jobs:
-  project-manager:
+  weaver:
     name: Test PR classification and gist enrichment
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -22,10 +22,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
-      - name: Check for project manager changes
+      - name: Check for Weaver and news changes
         id: changes
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- apps/agent-weaver .github/workflows/repo-organize-issues-prs.yml operations/infrastructure/project-manager operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
+          if ! git diff --quiet HEAD^1 HEAD -- apps/agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v6
@@ -38,7 +38,7 @@ jobs:
       - name: Test PR classification and gist enrichment
         if: steps.changes.outputs.changed == 'true'
         run: |
-          python3 -m unittest discover -s operations/infrastructure/project-manager
+          python3 -m unittest discover -s apps/agents/weaver
           python3 -m unittest operations/news/scripts/test_news.py
 
   gpu-tunnels:
@@ -415,7 +415,7 @@ jobs:
           if [ -z "$FILTER" ] || grep -q '^packages/mcp/' "$RUNNER_TEMP/changed.txt"; then
             echo "core=true" >> "$GITHUB_OUTPUT"
           fi
-          # apps/mcp is the hosted server built on packages/mcp.
+          # apps/mcp/pollinations is the hosted server built on packages/mcp.
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps $FILTER)
           APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(apps.filter(({ name }) => /(^|-)mcp$/.test(name)).map(({ path }) => path).join(" "))' "$APPS")
           echo "MCP applications: $APPS"

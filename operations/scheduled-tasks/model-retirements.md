@@ -1,5 +1,7 @@
 # Model retirements
 
+Follow the [scheduled review scope](README.md#scheduled-review-scope).
+
 Run this review read-only using the [catalog lifecycle policy](../../.claude/skills/model-management/references/operating-policy.md#catalog-scope-and-lifecycle).
 Use current `origin/production` for configured routes and `origin/main` for
 upcoming changes. Fetch refs if needed and read them with Git without switching
@@ -59,9 +61,9 @@ known API-key allowlist dependencies before recommending removal.
 
 Check for upstream shutdowns within 60 days and past-due routes still
 configured. Start with the production registry route notes, official provider
-lifecycle notices and tracked GitHub issues and PRs, including open
-dated draft PRs (`🕒 YYYY-MM-DD |`). Verify the date and exact deployment or checkpoint. Compare
-primary and fallback routes with main and open work. Flag deadlines without a
+lifecycle notices and tracked GitHub issues and PRs, including held
+drafts with dated or `DATE TBD` titles. Verify the date and exact deployment or
+checkpoint. Compare primary and fallback routes with main and open work. Flag deadlines without a
 verified plan regardless of demand. Prefer preserving the public ID when an
 equivalent route is available.
 
@@ -69,12 +71,12 @@ For voluntary retirement, propose the canonical ID, affected aliases and
 integrations, usage and rationale, compatible replacement or gaps, and a date
 at least 30 days after customer notice. A maintainer approves the specific model change under the
 [model contract](../../.claude/skills/model-management/references/change-approval.md#model-contract).
-Track it through the announcement and [dated merge hold](../../.claude/skills/model-management/references/verification-and-prs.md#scheduled-merges-and-holds).
-Recheck usage, dependencies and the replacement before lifting the hold. Verify
-the catalog and affected routes after the normal production deployment.
+Report the status of the notice and [dated merge hold](../../.claude/skills/model-management/references/verification-and-prs.md#scheduled-merges-and-holds).
+Check the evidence for usage, dependencies and the replacement before recommending
+release of the hold. After deployment, review the catalog and existing route telemetry.
 
-Keep the scheduled report and draft plans in the active chat. Public notices,
-GitHub writes, registry or permission changes and deployment need separately
-authorized follow-up. Keep individual account identities out of the report.
+Keep the report and all recommendations in the scheduled chat, including any
+proposed notice, hold or route change. Keep individual account identities out
+of the report.
 Report actionable changes, upcoming deadlines and data failures. Keep an
 unchanged update to one line.

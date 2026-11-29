@@ -13,6 +13,8 @@ interface CloudflareBindings {
     PACKAGES_MCP: Fetcher;
     NEWS_MCP: Fetcher;
     RESEARCH_MCP: Fetcher;
+    REPO_MCP: Fetcher;
+    VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
     ZONOS3_VPC?: Fetcher;
@@ -116,6 +118,7 @@ interface CloudflareBindings {
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    REPO_SEARCH_RATE_LIMITER?: RateLimit;
 }
 
 declare namespace Cloudflare {

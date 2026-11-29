@@ -60,7 +60,7 @@ test("search_code runs a reranked hybrid search and links each passage to its in
             query: "where is billing",
             ai_search_options: {
                 retrieval: { retrieval_type: "hybrid", max_num_results: 3 },
-                reranking: { enabled: true },
+                reranking: { enabled: true, match_threshold: 0 },
             },
         },
     ]);

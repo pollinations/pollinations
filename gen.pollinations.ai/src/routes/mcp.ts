@@ -1,13 +1,16 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
-import type { AuthUser } from "@shared/auth/api-key.ts";
+import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { withByopMarkup } from "@shared/billing/markup.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
     type McpUsageReceipt,
     parseMcpUsageHeaders,
 } from "@shared/mcp-usage.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { limit } from "@shared/rate-limit.ts";
 import {
     getMcpPricingInfo,
     getMcpServerDefinition,
@@ -24,6 +27,7 @@ import {
 } from "@shared/schemas/generation-event.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
@@ -38,8 +42,13 @@ function requestForMcp(
     agentRun: AgentRunClaims | undefined,
 ): Request {
     const headers = new Headers(request.headers);
-    if (server.forwardAuthorization !== true) {
-        headers.delete("authorization");
+    // Gen accepts the key as a Bearer token, X-API-Key or ?key=. Servers that
+    // call Gen for the caller get it as a Bearer token; others get no key.
+    const key = extractApiKey(request);
+    headers.delete("authorization");
+    headers.delete("x-api-key");
+    if (server.forwardAuthorization === true && key) {
+        headers.set("authorization", `Bearer ${key}`);
     }
     headers.delete("cookie");
     headers.delete(MCP_USER_ID_HEADER);
@@ -65,6 +74,7 @@ function requestForMcp(
     url.protocol = "https:";
     url.host = "mcp.internal";
     url.pathname = "/";
+    url.searchParams.delete("key");
     return new Request(url, {
         method: request.method,
         headers,
@@ -84,6 +94,24 @@ function responseForCaller(response: Response): Response {
     return result;
 }
 
+// What a call cost us: the receipt's measured cost, or the registry rate the
+// receipt names times its units. The multiplier then turns it into a price.
+function usageCost(
+    server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
+    usage: McpUsageReceipt,
+): number {
+    if (server.costFromReceipt) return usage.cost;
+    const rate = server.pricing.rates.find(
+        ({ id }) => id === usage.adjustmentId,
+    );
+    if (!rate) {
+        throw new Error(
+            `${server.id} reported unknown rate ${usage.adjustmentId}`,
+        );
+    }
+    return rate.unitCost * usage.adjustmentUnits;
+}
+
 async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -92,6 +120,8 @@ async function settleUsage(
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
+    const cost = usageCost(server, usage);
+    const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
     try {
@@ -99,8 +129,8 @@ async function settleUsage(
             db: db as unknown as Parameters<
                 typeof handleBalanceDeduction
             >[0]["db"],
-            isBilledUsage: usage.cost > 0,
-            totalPrice: usage.cost,
+            isBilledUsage: price > 0,
+            totalPrice: price,
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
@@ -140,14 +170,14 @@ async function settleUsage(
         modelProviderUsed: server.provider,
         fallbackUsed: false,
         isFinal: true,
-        isBilledUsage: usage.cost > 0,
-        adjustmentCosts: { [usage.adjustmentId]: usage.cost },
+        isBilledUsage: price > 0,
+        adjustmentCosts: { [usage.adjustmentId]: cost },
         adjustmentUnits: { [usage.adjustmentId]: usage.adjustmentUnits },
         ...priceToEventParams(),
         ...usageToEventParams(),
-        totalCost: usage.cost,
+        totalCost: cost,
         totalPrice: deduction?.billedPrice ?? 0,
-        devPrice: usage.cost,
+        devPrice: price,
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
@@ -165,6 +195,15 @@ async function settleUsage(
     );
 }
 
+const bodyLimitedMcpServers = new Set([
+    "ask-jev",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+]);
+const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
+
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
@@ -181,13 +220,21 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/:serverId", auth())
+    .post("/mcp/:serverId", async (c, next) => {
+        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
+        c.var.auth.requireUser();
+        return limitMcpBody(c, next);
+    })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();
         const message =
             c.req.method === "POST"
                 ? await c.req.raw
                       .clone()
-                      .json<{ method?: unknown } | null>()
+                      .json<{
+                          method?: unknown;
+                          params?: { name?: unknown };
+                      } | null>()
                       .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
@@ -205,13 +252,43 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
-        // A tool's cost is known only from its receipt, so a tool call needs a
-        // spendable balance up front. Initialization and discovery stay free.
+        // A tool call needs its fixed price (cost × multiplier) up front, or a
+        // positive balance when its cost is known only from the receipt. Free
+        // servers and tools, initialization and discovery need no balance.
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
         ) {
-            await requireAccountFunds(c, 0);
+            const tool = message.params?.name;
+            const multiplier = server.priceMultiplier;
+            const costs = server.toolCallCosts ?? {};
+            const cost =
+                typeof tool === "string" && Object.hasOwn(costs, tool)
+                    ? costs[tool]
+                    : undefined;
+            const price =
+                multiplier === 0
+                    ? 0
+                    : cost === undefined
+                      ? undefined
+                      : cost * multiplier;
+            // Repo searches are free; this caps what one account can cost us.
+            if (server.id === "repo" && tool === "search_code") {
+                await limit(
+                    c,
+                    c.env.REPO_SEARCH_RATE_LIMITER,
+                    `user:${user.id}`,
+                    60,
+                );
+            }
+            if (price !== 0)
+                await requireAccountFunds(
+                    c,
+                    withByopMarkup(
+                        price ?? 0,
+                        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+                    ),
+                );
         }
         const binding = c.env[server.binding] as Fetcher;
 

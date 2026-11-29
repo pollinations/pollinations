@@ -1,10 +1,15 @@
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
 import {
     buildUrl,
     createMCPResponse,
     createTextContent,
     fetchJsonWithAuth,
 } from "../../packages/mcp/src/utils/coreUtils.js";
+import { readMcpRequestBody } from "../../shared/mcp-request.ts";
 import {
     CreateDecisionRequestSchema,
     DEFAULT_DECISION_MODEL,
@@ -99,25 +104,11 @@ export default {
         const token = readBearerToken(request);
         if (!token) return unauthorizedResponse();
 
-        if (
-            request.method === "POST" &&
-            Array.isArray(
-                await request
-                    .clone()
-                    .json()
-                    .catch(() => null),
-            )
-        ) {
-            return Response.json(
-                {
-                    error: "invalid_request",
-                    message: "Batch requests are not supported.",
-                },
-                { status: 400 },
-            );
-        }
+        const body = await readMcpRequestBody(request, readRequestBody);
+        if (body instanceof Response) return body;
 
         return mcpHandler.fetch(request, {
+            ...body,
             authInfo: {
                 token,
                 clientId: "pollinations-api-key",

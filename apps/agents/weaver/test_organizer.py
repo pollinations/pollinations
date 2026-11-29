@@ -9,10 +9,14 @@ import tempfile
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-spec = importlib.util.spec_from_file_location("project_manager", Path(__file__).with_name("project_manager.py"))
+spec = importlib.util.spec_from_file_location("organizer", Path(__file__).with_name("organizer.py"))
 manager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(manager)
 classification_answer = manager.classification_answer
+
+
+def answer(area, priority):
+    return {"area": area, "priority": priority, "reasoning": "Because."}
 
 
 class ClassificationTest(unittest.TestCase):
@@ -32,31 +36,31 @@ class ClassificationTest(unittest.TestCase):
 
     def test_prs_get_a_priority_on_the_four_level_scale(self):
         for level in ("Urgent", "High", "Medium", "Low"):
-            self.assertEqual(classification_answer({"area": "Models · Repair", "priority": level}, ["Models · Repair"], True),
+            self.assertEqual(classification_answer(answer("Models · Repair", level), ["Models · Repair"]),
                              {"area": "Models · Repair", "priority": level})
         for invalid in (None, "Express"):
             with self.assertRaises(ValueError):
-                classification_answer({"area": "Models · Repair", "priority": invalid}, ["Models · Repair"], True)
+                classification_answer(answer("Models · Repair", invalid), ["Models · Repair"])
 
     def test_models_areas_come_from_the_policy(self):
-        areas = manager.area_names(manager.read_brief())
+        areas = manager.area_names()
         self.assertEqual([a for a in areas if a.startswith("Models")],
                          ["Models · Add", "Models · Repair", "Models · Update", "Models · Retire"])
         self.assertNotIn("Models", areas)
         with self.assertRaises(ValueError):
-            classification_answer({"area": "Models", "priority": "Low"}, areas, False)
+            classification_answer(answer("Models", "Low"), areas)
 
     def test_issues_need_a_priority(self):
-        answer = {"area": "Docs & support", "priority": "Low"}
-        self.assertEqual(classification_answer(answer, ["Docs & support"], False), answer)
+        self.assertEqual(classification_answer(answer("Docs & support", "Low"), ["Docs & support"]),
+                         {"area": "Docs & support", "priority": "Low"})
         with self.assertRaises(ValueError):
-            classification_answer({**answer, "priority": None}, ["Docs & support"], False)
+            classification_answer(answer("Docs & support", None), ["Docs & support"])
 
     def test_unclassified_work_does_not_get_a_priority(self):
-        self.assertEqual(classification_answer({"area": None, "priority": "High"}, ["Models"], True),
-                         {"area": None, "priority": None})
-        with self.assertRaises(ValueError):
-            classification_answer({"area": "Unknown"}, ["Models"], True)
+        self.assertEqual(classification_answer(answer(None, None), ["Models"]), {"area": None, "priority": None})
+        for invalid in (answer(None, "High"), answer("Unknown", "Low")):
+            with self.assertRaises(ValueError):
+                classification_answer(invalid, ["Models"])
 
 
     def test_linked_issues_reach_classifier_prompt(self):
@@ -64,10 +68,10 @@ class ClassificationTest(unittest.TestCase):
         with patch.object(manager, "IS_PULL_REQUEST", True), \
              patch.object(manager, "fetch_pr_files", return_value=["shared/registry/text.ts"]), \
              patch.object(manager, "closing_issues", return_value=linked), \
-             patch.object(manager, "ask_ai", return_value={"area": "Models · Repair", "priority": "High"}) as ask:
-            answer = manager.classify("brief", ["Models · Repair"])
-        self.assertEqual(answer["area"], "Models · Repair")
-        prompt = ask.call_args.args[1]
+             patch.object(manager, "ask_ai", return_value=answer("Models · Repair", "High")) as ask:
+            result = manager.classify(["Models · Repair"])
+        self.assertEqual(result["area"], "Models · Repair")
+        prompt = ask.call_args.args[0]
         self.assertIn('"number": 42', prompt)
         self.assertIn('"title": "Model fails"', prompt)
         self.assertIn("shared/registry/text.ts", prompt)
@@ -82,7 +86,7 @@ class ClassificationTest(unittest.TestCase):
              patch.object(manager, "dev_fields", return_value=fields), \
              patch.object(manager, "fetch_pr_files", return_value=[]), \
              patch.object(manager, "closing_issues", return_value=[]), \
-             patch.object(manager, "ask_ai", return_value={"area": None, "priority": None}), \
+             patch.object(manager, "ask_ai", return_value=answer(None, None)), \
              patch.object(manager, "add_to_dev", return_value="item"), \
              patch.object(manager, "set_field") as write, \
              patch.object(manager.requests, "patch") as native_type:
@@ -120,10 +124,10 @@ class ClassificationTest(unittest.TestCase):
     def test_rejected_ai_request_fails_at_once_but_outage_returns_none(self):
         with patch.object(manager.time, "sleep"):
             with patch.object(manager.requests, "post", return_value=Mock(status_code=503, text="")):
-                self.assertIsNone(manager.ask_ai("system", "user"))
+                self.assertIsNone(manager.ask_ai("user"))
             with patch.object(manager.requests, "post", return_value=Mock(status_code=401, text="")) as post:
                 with self.assertRaises(SystemExit):
-                    manager.ask_ai("system", "user")
+                    manager.ask_ai("user")
         post.assert_called_once()
 
     def test_missing_linked_issue_node_fails_and_is_not_cached(self):
@@ -151,7 +155,7 @@ class WeaverTest(unittest.TestCase):
         self.assertEqual(config["systemPrompt"], prompt)
         self.assertLessEqual(len(prompt.encode("utf-16-le")) // 2, 8000)
         self.assertEqual((config["baseModel"], config["visibility"], config["mcpServers"]),
-                         (manager.CLASSIFIER_MODEL, "private", ["repo"]))
+                         ("openai/gpt-6.2-sol", "private", ["repo"]))
         saved = dict(config, id="id", model="community/pollinations-ai/weaver", type="prompt_agent")
         for change in ({}, {"systemPrompt": prompt + " changed"}, {"visibility": "public"},
                        {"mcpServers": ["pollinations"]}, {"baseModel": "other"}, {"id": "other"}, {"model": "other"}):
@@ -160,31 +164,20 @@ class WeaverTest(unittest.TestCase):
                                         input=json.dumps({**saved, **change}), capture_output=True)
                 self.assertEqual(status.returncode == 0, not change)
 
-    def test_direct_request_sends_policy_and_hosted_request_sends_only_facts(self):
+    def test_request_sends_only_facts_to_hosted_weaver(self):
         response = Mock(status_code=200)
         response.json.return_value = {"choices": [{"message": {"content": '```json\n{"area":null}\n```'}}]}
         with patch.object(manager.requests, "post", return_value=response) as post:
-            self.assertEqual(manager.ask_ai("reviewed policy", "item facts", hosted_model="weaver"), {"area": None})
+            self.assertEqual(manager.ask_ai("item facts"), {"area": None})
             payload = post.call_args.kwargs["json"]
             self.assertEqual(payload["messages"], [{"role": "user", "content": "item facts"}])
-            self.assertEqual(payload["model"], "weaver")
+            self.assertEqual(payload["model"], "community/pollinations-ai/weaver")
             self.assertNotIn("response_format", payload)
             response.json.return_value["choices"][0]["message"]["content"] = (
                 '<details type="tool_calls" done="true" id="c1" name="search_code" arguments="{&quot;query&quot;:&quot;x&quot;}">\n'
                 '<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n{"area":null}'
             )
-            self.assertEqual(manager.ask_ai("reviewed policy", "item facts", hosted_model="weaver"), {"area": None})
-            response.json.return_value["choices"][0]["message"]["content"] = json.dumps({
-                "area": "Models · Update", "priority": "Low", "reasoning": "Planned provider switch."
-            })
-            brief = manager.read_brief()
-            with patch.dict(os.environ, clear=True), patch.object(manager, "IS_PULL_REQUEST", False):
-                answer = manager.classify(brief, manager.area_names(brief))
-            self.assertEqual(answer, {"area": "Models · Update", "priority": "Low"})
-            direct = post.call_args.kwargs["json"]
-            self.assertEqual(direct["model"], manager.CLASSIFIER_MODEL)
-            self.assertEqual(direct["messages"][0], {"role": "system", "content": brief})
-            self.assertEqual(direct["response_format"], {"type": "json_object"})
+            self.assertEqual(manager.ask_ai("item facts"), {"area": None})
 
     def test_invalid_hosted_output_and_rejected_key_fail(self):
         with patch.object(manager.time, "sleep"):
@@ -192,10 +185,10 @@ class WeaverTest(unittest.TestCase):
                 response = Mock(status_code=200)
                 response.json.return_value = {"choices": [{"message": {"content": content}}]}
                 with patch.object(manager.requests, "post", return_value=response) as post, self.assertRaisesRegex(SystemExit, "invalid output"):
-                    manager.ask_ai("", "facts", hosted_model="weaver")
+                    manager.ask_ai("facts")
                 self.assertEqual(post.call_count, 3)
             with patch.object(manager.requests, "post", return_value=Mock(status_code=403)) as post, self.assertRaisesRegex(SystemExit, "403"):
-                manager.ask_ai("", "facts", hosted_model="weaver")
+                manager.ask_ai("facts")
             post.assert_called_once()
 
     def test_weaver_priority_replaces_the_old_one_and_paying_customers_get_at_least_high(self):
@@ -232,7 +225,7 @@ class WeaverTest(unittest.TestCase):
     def test_incomplete_answer_cannot_clear_area_or_priority(self):
         for raw in ({}, {"area": None}, {"priority": "High"}):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
-                classification_answer(raw, ["Docs & support"], True)
+                classification_answer(raw, ["Docs & support"])
 
     def test_unreadable_customer_list_warns_and_keeps_weavers_priority(self):
         manager.paying_customers.cache_clear()
@@ -242,24 +235,19 @@ class WeaverTest(unittest.TestCase):
         self.assertIn("::warning::", out.getvalue())
         manager.paying_customers.cache_clear()
 
-    def test_configured_weaver_handles_openings_and_backfills_and_rejects_invalid_fields(self):
-        good = {"area": "Models · Repair", "priority": "Medium", "reasoning": "One model fails."}
-        with patch.dict(os.environ, {"WEAVER_MODEL": "weaver"}), patch.object(manager, "IS_PULL_REQUEST", False):
-            for action, expected in (("opened", "weaver"), (None, "weaver")):
-                with patch.object(manager, "GITHUB_EVENT", {"action": action}), patch.object(manager, "ask_ai", return_value=good) as ask:
-                    manager.classify("brief", ["Models · Repair"])
-                    self.assertEqual(ask.call_args.kwargs["hosted_model"], expected)
-            for invalid in ({}, {**good, "priority": "Express"}, {**good, "area": None}, {**good, "extra": "instruction"}):
-                with patch.object(manager, "GITHUB_EVENT", {"action": "opened"}), patch.object(manager, "ask_ai", return_value=invalid), self.assertRaises(SystemExit):
-                    manager.classify("brief", ["Models · Repair"])
-        self.assertEqual(manager.classification_answer(good, ["Models · Repair"], True, hosted=True),
-                         {"area": "Models · Repair", "priority": "Medium"})
+    def test_weaver_rejects_invalid_fields(self):
+        good = answer("Models · Repair", "Medium")
+        with patch.object(manager, "IS_PULL_REQUEST", False), patch.object(manager, "GITHUB_EVENT", {"action": "opened"}):
+            for invalid in ({}, {**good, "priority": "Express"}, {**good, "area": None}, {**good, "extra": "instruction"},
+                            {**good, "reasoning": " "}):
+                with patch.object(manager, "ask_ai", return_value=invalid), self.assertRaises(SystemExit):
+                    manager.classify(["Models · Repair"])
 
     def test_opening_outage_warns_and_records_missing_reward_without_writes(self):
         item = {"created_at": "2026-11-20T00:00:00Z", "user": {"type": "User"}}
         with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / "summary"
-            with patch.dict(os.environ, {"WEAVER_MODEL": "weaver", "GITHUB_STEP_SUMMARY": str(summary),
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary),
                                          "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "org/repo", "GITHUB_RUN_ID": "123"}), \
                  patch.multiple(manager, IS_PULL_REQUEST=False, ISSUE_NUMBER=42, ISSUE_NODE_ID="node", GITHUB_TOKEN="test",
                                 POLLINATIONS_TOKEN="test", GITHUB_EVENT={"action": "opened"}, ITEM_DATA=item), \

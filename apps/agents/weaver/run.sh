@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-manager_dir="$(dirname "$0")"
+weaver_dir="$(dirname "$0")"
 if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
-  export PROJECT_MANAGER_EVENT_PATH="$GITHUB_EVENT_PATH"
-  exec python "$manager_dir/project_manager.py"
+  export WEAVER_EVENT_PATH="$GITHUB_EVENT_PATH"
+  exec python "$weaver_dir/organizer.py"
 fi
 
 export GH_TOKEN="$GITHUB_TOKEN"
@@ -20,7 +20,7 @@ organize() {
     event=$(gh api "repos/$GITHUB_REPOSITORY/issues/$2" \
       --jq 'if .pull_request then error("#\(.number) is a pull request") else {issue: .} end') || return 1
   fi
-  GITHUB_EVENT="$event" python "$manager_dir/project_manager.py"
+  GITHUB_EVENT="$event" python "$weaver_dir/organizer.py"
 }
 prs="$PR_NUMBERS"
 if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then

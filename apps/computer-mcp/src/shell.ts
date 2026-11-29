@@ -1,58 +1,36 @@
 import coreModules from "@cloudflare/computer/shell/core";
 
-// @cloudflare/computer 0.3.x: the shell's filesystem adapter ignores the
-// encoding just-bash passes. `cat >`, heredocs, `tee`, `<` and `base64 -d`
-// write latin1 byte strings marked "binary", and the adapter UTF-8 encoded
-// them again, so every non-ASCII byte was stored as two or more. This patches
-// the bundled adapter until upstream honours the encoding. just-bash's `read`
-// and `mapfile` also store stdin's byte string in variables without decoding
-// it, so `echo "$line"` encoded each byte again. `$(...)` did the same with
-// the output it captured, so `x=$(printf 'Época')` held 8 characters, not 6.
-// A patch that no longer applies throws at startup; the byte tests in
-// index.test.ts cover every path.
+// @cloudflare/computer 0.11.4 bundles just-bash. When `read`, `mapfile`, or
+// command substitution puts raw UTF-8 bytes into a variable, decode them before
+// a later command encodes the variable as text again. These anchors refer to
+// the shipped bundle. The byte tests in index.test.ts cover the affected paths.
 const PATCHES: [string, string][] = [
+    // read: decode the collected line before splitting it into variables.
     [
-        "await this.#fs.writeFile(path, content);",
-        "await this.#fs.writeFile(path, contentBytes(content, _options));",
+        "b5===`\n`&&v2.endsWith(`\n`)&&(v2=v2.slice(0,-1));",
+        "b5===`\n`&&v2.endsWith(`\n`)&&(v2=v2.slice(0,-1));v2=textFromBytes(v2);",
+    ],
+    // mapfile: decode each line before it becomes an array element.
+    [
+        '"string_length");f3.push(y)};',
+        '"string_length");f3.push(textFromBytes(y))};',
+    ],
+    // Command substitution has a fast path and two general exit paths.
+    [
+        'e3.state.bashPid=s4,c4.stdout.replace(/\\n+$/,"")',
+        'e3.state.bashPid=s4,textFromBytes(c4.stdout).replace(/\\n+$/,"")',
     ],
     [
-        'const addition = typeof content === "string" ? new TextEncoder().encode(content) : content;',
-        "const addition = contentBytes(content, _options);",
+        'let m3=h5.stdout.replace(/\\n+$/,"");',
+        'let m3=textFromBytes(h5.stdout).replace(/\\n+$/,"");',
     ],
-    // read: the line it collected, before it is split into variables.
     [
-        "g === `\n` && w.endsWith(`\n`) && (w = w.slice(0, -1));",
-        "g === `\n` && w.endsWith(`\n`) && (w = w.slice(0, -1));\n  w = textFromBytes(w);",
-    ],
-    // mapfile: each line, before it becomes an array element.
-    [
-        '"string_length");\n    f3.push(g);',
-        '"string_length");\n    f3.push(textFromBytes(g));',
-    ],
-    // $(...): the captured output, before trailing newlines are stripped.
-    [
-        'let m4 = h5.stdout.replace(/\\n+$/, "");',
-        'let m4 = textFromBytes(h5.stdout).replace(/\\n+$/, "");',
-    ],
-    // $(...) whose last command exited through `exit` or `return`.
-    [
-        'let p3 = h5.stdout.replace(/\\n+$/, "");',
-        'let p3 = textFromBytes(h5.stdout).replace(/\\n+$/, "");',
+        'let p3=h5.stdout.replace(/\\n+$/,"");',
+        'let p3=textFromBytes(h5.stdout).replace(/\\n+$/,"");',
     ],
 ];
 
-const CONTENT_BYTES = `
-function contentBytes(content, options) {
-  if (typeof content !== "string") return content;
-  const encoding = typeof options === "string" ? options : options?.encoding;
-  if (encoding !== "binary" && encoding !== "latin1") {
-    return new TextEncoder().encode(content);
-  }
-  const bytes = new Uint8Array(content.length);
-  for (let i = 0; i < content.length; i++) bytes[i] = content.charCodeAt(i);
-  return bytes;
-}
-
+const DECODE_UTF8 = `
 // Decodes a byte string as UTF-8; text or invalid UTF-8 stays unchanged.
 function textFromBytes(value) {
   if (!/[\\x80-\\xff]/.test(value) || /[^\\x00-\\xff]/.test(value)) return value;
@@ -74,7 +52,7 @@ function patchShell(source: string): string {
         }
         patched = patched.replace(from, () => to);
     }
-    return patched + CONTENT_BYTES;
+    return patched + DECODE_UTF8;
 }
 
 // Passed after the core modules, so it replaces the bundled shell.js.

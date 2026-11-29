@@ -13,6 +13,11 @@ Yes. Create an account and earn credit through [Quests](https://enter.pollinatio
 
 The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md) offers free, rate-limited text and image generation without an account.
 
+### Where can I get help?
+
+- **General help** Ask on [Discord](https://discord.gg/k9F7SyTgqn) or email [hello@pollinations.ai](mailto:hello@pollinations.ai).
+- **Purchases and refunds** Email [billing@pollinations.ai](mailto:billing@pollinations.ai) or check the [refund policy](https://pollinations.ai/refunds).
+
 ## Credits & billing {#credits-billing}
 
 ### How do Quests work?
@@ -90,8 +95,6 @@ Start in [My listings](https://enter.pollinations.ai/my-models).
 
 Link GitHub to create an agent or model listing. Keep it private or [request publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) to make it public.
 
-## Privacy & support {#privacy-support}
-
 ### Who can see my uploaded files?
 
 - **File link** Anyone with the URL can open the file.
@@ -100,8 +103,3 @@ Link GitHub to create an agent or model listing. Keep it private or [request pub
 - **Storage** Uploads are temporary. Download anything you want to keep.
 
 See [Media storage](https://gen.pollinations.ai/docs#tag/media-storage) and the [Privacy Policy](https://pollinations.ai/privacy).
-
-### Where can I get help?
-
-- **General help** Ask on [Discord](https://discord.gg/k9F7SyTgqn) or email [hello@pollinations.ai](mailto:hello@pollinations.ai).
-- **Purchases and refunds** Email [billing@pollinations.ai](mailto:billing@pollinations.ai) or check the [refund policy](https://pollinations.ai/refunds).

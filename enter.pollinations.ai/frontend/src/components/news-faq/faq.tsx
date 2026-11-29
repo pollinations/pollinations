@@ -35,7 +35,6 @@ const topicStyles: Partial<
     "getting-started": { icon: RocketIcon, tone: styles.green },
     "credits-billing": { icon: WalletIcon, tone: styles.amber },
     "build-publish": { icon: CodeIcon, tone: styles.purple },
-    "privacy-support": { icon: ShieldCheckIcon, tone: styles.blue },
 };
 
 const questionIcons: Partial<

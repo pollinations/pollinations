@@ -316,10 +316,34 @@ for (const [app, clientId] of [
                 redirectUri,
                 clientId,
             );
-            const callback = new URL(
+            let callback = new URL(
                 response.headers.get("Location") || "",
                 BASE,
             );
+            if (app === "kpi") {
+                expect(callback.pathname).toBe("/app/sign-in");
+                expect(callback.searchParams.get("prompt")).toBe(
+                    "select_account",
+                );
+                const continued = await SELF.fetch(
+                    `${BASE}/api/auth/oauth2/continue`,
+                    {
+                        method: "POST",
+                        headers: {
+                            Cookie: `better-auth.session_token=${sessionToken}`,
+                            Origin: BASE,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            selected: true,
+                            oauth_query: callback.searchParams.toString(),
+                        }),
+                    },
+                );
+                expect(continued.status).toBe(200);
+                const { url } = (await continued.json()) as { url: string };
+                callback = new URL(url);
+            }
             expect(callback.origin + callback.pathname).toBe(redirectUri);
             expect(callback.searchParams.get("code")).toBeTruthy();
             expect(callback.searchParams.has("error")).toBe(false);

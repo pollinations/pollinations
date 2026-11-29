@@ -153,6 +153,11 @@ export function createAuth(
 
     const oauthProviderPlugin = oauthProvider({
         loginPage: "/app/sign-in",
+        selectAccount: {
+            page: "/app/sign-in",
+            // Only clients that explicitly request account confirmation stop here.
+            shouldRedirect: () => false,
+        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.

@@ -75,8 +75,12 @@ function cookie(response: Response, name: string) {
 }
 async function login(app: (typeof apps)[number], enterCookie: string) {
     const auth = createPollinationsAuth(app.config);
-    const login = await auth.handle(new Request(`${app.origin}/auth/login`));
-    if (!login) throw new Error("Missing login response");
+    const login = await app.app.request(
+        `${app.origin}/auth/login`,
+        undefined,
+        bindings(app),
+    );
+    expect(login.status).toBe(302);
     const authorization = await SELF.fetch(
         login.headers.get("Location") || "",
         {
@@ -85,8 +89,40 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
         },
     );
     expect(authorization.status).toBe(302);
+    let callbackUrl = new URL(
+        authorization.headers.get("Location") || "",
+        ENTER,
+    );
+    if (app === apps[0]) {
+        expect(callbackUrl.pathname).toBe("/app/sign-in");
+        expect(callbackUrl.searchParams.get("prompt")).toBe("select_account");
+        const confirmed = await SELF.fetch(
+            `${ENTER}/api/auth/oauth2/continue`,
+            {
+                method: "POST",
+                headers: {
+                    Cookie: enterCookie,
+                    Origin: ENTER,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    selected: true,
+                    oauth_query: callbackUrl.searchParams.toString(),
+                }),
+            },
+        );
+        expect(confirmed.status).toBe(200);
+        const result = (await confirmed.json()) as {
+            redirect: boolean;
+            url: string;
+        };
+        expect(result.redirect).toBe(true);
+        callbackUrl = new URL(result.url);
+    }
+    expect(callbackUrl.origin).toBe(app.origin);
+    expect(callbackUrl.pathname).toBe("/auth/callback");
     const callback = await auth.handle(
-        new Request(authorization.headers.get("Location") || "", {
+        new Request(callbackUrl, {
             headers: { Cookie: cookie(login, "pollinations_oauth_flow") },
         }),
     );

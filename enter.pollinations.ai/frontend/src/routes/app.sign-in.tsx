@@ -14,6 +14,7 @@ export const Route = createFileRoute("/app/sign-in")({
         client_id: typeof search.client_id === "string" ? search.client_id : "",
         redirect_uri:
             typeof search.redirect_uri === "string" ? search.redirect_uri : "",
+        prompt: typeof search.prompt === "string" ? search.prompt : "",
     }),
     head: () => ({ meta: [{ title: pageTitle("/app/sign-in") }] }),
     component: AppSignIn,
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/app/sign-in")({
 const title = "Sign in to Pollinations";
 
 function AppSignIn() {
-    const { client_id, redirect_uri } = Route.useSearch();
+    const { client_id, redirect_uri, prompt } = Route.useSearch();
     const { data: session, isPending } = authClient.useSession();
     // Signed-out background checks can set isPending again.
     const [sessionChecked, setSessionChecked] = useState(!isPending);
@@ -39,6 +40,9 @@ function AppSignIn() {
         "valid" | "loading" | "invalid" | "unreachable"
     >("loading");
     const [lookupAttempt, setLookupAttempt] = useState(0);
+    const [continuation, setContinuation] = useState<
+        "idle" | "pending" | "error"
+    >("idle");
     // biome-ignore lint/correctness/useExhaustiveDependencies: lookupAttempt re-runs the check when the user selects Try again.
     useEffect(() => {
         let cancelled = false;
@@ -112,16 +116,51 @@ function AppSignIn() {
             ? undefined
             : oauthSignInCallback(window.location.href);
 
-    // A signed-in admin only needs to resume the dashboard's authorize request.
+    async function confirmAccount() {
+        setContinuation("pending");
+        try {
+            const { data, error } = await authClient.oauth2.continue({
+                selected: true,
+            });
+            if (!error && data?.url) return;
+        } catch {
+            // A network failure can be retried from the same account screen.
+        }
+        setContinuation("error");
+    }
+
     if (user) {
+        const needsConfirmation = prompt.split(" ").includes("select_account");
         return (
             <AuthFlowScreen
                 title="Continue"
-                description={`to ${redirectHost} as ${user.name || user.githubUsername || user.email}.`}
+                description={`to ${redirectHost} as ${user.email}.`}
+                accountHref="/account"
+                error={
+                    continuation === "error"
+                        ? "Couldn’t continue. Please try again."
+                        : undefined
+                }
+                errorPaths={["/api/auth/oauth2/continue"]}
                 actions={
-                    <Button as="a" href={callbackURL} icon={<ArrowRightIcon />}>
-                        Continue
-                    </Button>
+                    needsConfirmation ? (
+                        <Button
+                            icon={<ArrowRightIcon />}
+                            aria-busy={continuation === "pending"}
+                            disabled={continuation === "pending"}
+                            onClick={() => void confirmAccount()}
+                        >
+                            Continue
+                        </Button>
+                    ) : (
+                        <Button
+                            as="a"
+                            href={callbackURL}
+                            icon={<ArrowRightIcon />}
+                        >
+                            Continue
+                        </Button>
+                    )
                 }
             />
         );

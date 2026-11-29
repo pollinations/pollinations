@@ -1,5 +1,6 @@
 import { Button } from "../../primitives/Button.tsx";
 import { useColorMode } from "../../primitives/ColorModeToggle.tsx";
+import { InlineLink } from "../../primitives/InlineLink.tsx";
 import { RefreshIcon } from "../../primitives/icons/index.tsx";
 import { AuthFlowLayout } from "./AuthModal.tsx";
 import { PollinationsSignInButton } from "./PollinationsSignInButton.tsx";
@@ -8,7 +9,7 @@ const signInErrors = {
     admin_required: {
         title: "Admin access required",
         message:
-            "Your Pollinations account does not have admin access. Switch accounts on Pollinations, then try again.",
+            "Your Pollinations account does not have admin access. Sign out of Pollinations, then try again with your admin account.",
     },
     cancelled: {
         title: "Sign-in cancelled",
@@ -55,6 +56,16 @@ export function DashboardSignIn({
                 shownError ? undefined : "Use your Pollinations admin account."
             }
             error={shownError?.message}
+            footnote={
+                shownError && !sessionError && code === "admin_required" ? (
+                    <InlineLink
+                        href="https://enter.pollinations.ai/account"
+                        tone="quiet"
+                    >
+                        Open Pollinations Account
+                    </InlineLink>
+                ) : undefined
+            }
             actions={
                 isPending ? (
                     <PollinationsSignInButton isPending>

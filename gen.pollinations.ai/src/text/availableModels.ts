@@ -348,6 +348,13 @@ const models: ModelDefinition[] = [
         transform: omitOpenAISampling,
     },
     {
+        name: "openai/gpt-5.4:openai",
+        config: portkeyConfig["gpt-5.4-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: maxToXhigh,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-5.4",
         config: portkeyConfig["gpt-5.4"],
         transform: omitOpenAISampling,
@@ -459,6 +466,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-sol:aws",
         config: portkeyConfig["gpt-6-sol-bedrock"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6-sol:openai",
+        config: portkeyConfig["gpt-6-sol-openai"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,

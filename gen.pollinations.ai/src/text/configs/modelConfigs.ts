@@ -34,6 +34,18 @@ const azureOpenAIParameters = {
     supportsStreamOptions: true,
 };
 
+function createDirectOpenAIResponsesConfig(
+    model: string,
+): PortkeyConfigFactory {
+    return () => ({
+        provider: "openai",
+        model,
+        authKey: textEnvironmentValue("OPENAI_API_KEY"),
+        responsesEndpoint: "https://api.openai.com/v1/responses",
+        serviceTier: "default",
+    });
+}
+
 function createPinnedOpenRouterConfig(
     model: string,
     providerTag: string,
@@ -380,6 +392,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             azureOpenAIParameters,
         ),
     "gpt-5.4-bedrock": () => createBedrockChatConfig("global.openai.gpt-5.4"),
+    "gpt-5.4-openai": createDirectOpenAIResponsesConfig("gpt-5.4-2026-03-05"),
     "gpt-5.4": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
@@ -507,6 +520,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     // -- AWS Bedrock fallback (GPT-6) ---------------------------------------
     "gpt-6-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-sol"),
+    "gpt-6-sol-openai": createDirectOpenAIResponsesConfig("gpt-6-sol"),
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-bedrock": () =>

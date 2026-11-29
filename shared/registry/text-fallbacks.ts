@@ -339,11 +339,25 @@ export const TEXT_FALLBACKS = {
     },
     "openai/gpt-6-sol": {
         "openai/gpt-6-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-sol:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+        },
     },
     "openai/gpt-5.4": {
         "openai/gpt-5.4:aws": {
             provider: "aws",
             priceMultiplier: 1,
+        },
+        "openai/gpt-5.4:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+            supportedParameters: CHAT_PARAMETERS.azureResponses,
+            supportsLogprobs: false,
+            supportsChatVerbosity: false,
+            supportsExplicitPromptCache: false,
         },
     },
     "openai/gpt-6.1-sol": {

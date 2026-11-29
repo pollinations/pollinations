@@ -59,7 +59,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
           POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
-          # Classify with the hosted agent; see apps/agent-weaver/README.md.
+          # Classify with the hosted agent; see apps/agents/weaver/README.md.
           WEAVER_MODEL: community/pollinations-ai/weaver
           # Paying customers' community items are at least High.
           TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}

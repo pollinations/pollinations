@@ -57,7 +57,7 @@ GITHUB_HEADERS = {
     "Content-Type": "application/json",
 }
 
-WEAVER_DIR = Path(__file__).resolve().parents[3] / "apps" / "agent-weaver"
+WEAVER_DIR = Path(__file__).resolve().parents[3] / "apps" / "agents" / "weaver"
 DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 TEAM_IDS = {5099901, 36901823, 74301576, 158852059, 34513273}
 # The Discord relay ends each relayed issue with "**Author:** `name` (UID: `123`)".

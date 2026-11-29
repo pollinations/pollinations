@@ -46,7 +46,7 @@ results or promises about future requests.
 
 ## Verification
 
-`node --test apps/agent-cerberus/agent.test.mjs` (Node 23+).
+`node --test apps/agents/cerberus/agent.test.mjs` (Node 23+).
 Four tests import the real agent and stub only its outbound requests: playbook
 selection for each decision, streaming forwarding, and invalid-answer rejection.
 

@@ -89,14 +89,23 @@ async function answerIn(thread, client, trigger) {
     for (const part of splitReply(text))
         await thread.send({ content: part, allowedMentions: NO_PINGS });
     // Charts, diagrams and tables arrive as hosted PNGs; attach them so
-    // Discord shows the pictures.
-    if (images.length)
+    // Discord shows the pictures. If Discord refuses the files (too large
+    // for the channel, say), the links still reach the thread.
+    if (!images.length) return;
+    try {
         await thread.send({
             files: images.map((url, index) => ({
                 attachment: url,
                 name: `visual-${index + 1}.png`,
             })),
         });
+    } catch (error) {
+        console.error("polli-beta attachment failed:", error.message);
+        await thread.send({
+            content: images.join("\n"),
+            allowedMentions: NO_PINGS,
+        });
+    }
 }
 
 // One answer at a time per thread, in message order, so each answer sees the

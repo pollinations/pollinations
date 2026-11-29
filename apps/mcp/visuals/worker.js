@@ -12,6 +12,9 @@ const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
 const RENDER_TIMEOUT_MS = 30_000;
 const MAX_TABLE_ROWS = 60;
 const MAX_TABLE_COLUMNS = 12;
+// In CSS pixels; the PNG is twice each side.
+const MAX_IMAGE_SIDE = 2_000;
+const MAX_IMAGE_AREA = 2_500_000;
 
 // Polli's Discord-dark palette; the series order is colour-blind safe on the
 // dark surface.
@@ -123,82 +126,107 @@ function drawTable({ title, headers, rows }) {
     out.append(table);
 }
 
-// Opens a page that can load nothing from the network, draws into #out and
-// returns a PNG of it. Bills the browser's whole session, failures included.
-async function render(env, deps, reportUsage, tool, scripts, draw, input) {
-    const startedAt = Date.now();
-    let status = 200;
-    let errorMessage;
-    let png;
-    let browser;
+// Draws into #out on a page that can load nothing from the network and
+// returns a PNG of it.
+async function capture(browser, deps, scripts, draw, input) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(RENDER_TIMEOUT_MS);
+    await page.setRequestInterception(true);
+    page.on("request", (request) =>
+        request.url() === "about:blank" ? request.continue() : request.abort(),
+    );
+    await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 2 });
+    await page.setContent(PAGE);
+    for (const name of scripts) {
+        await page.addScriptTag({ content: deps.libraries[name] });
+    }
     try {
-        browser = await deps.launch(env).catch((error) => {
+        await page.evaluate(draw, input);
+    } catch (error) {
+        // The library's own message names the bad field or line; the page's
+        // stack frames after it mean nothing to the caller.
+        const message = String(error.message ?? error)
+            .split("\n")
+            .filter((line) => !line.includes("(<anonymous>"))
+            .join("\n");
+        throw new ToolFailure(422, message);
+    }
+    // An element screenshot is not clipped to the viewport, so a wide facet
+    // grid or a long table is measured before it is captured.
+    const element = await page.$("#out");
+    const { width, height } = await element.boundingBox();
+    if (
+        width > MAX_IMAGE_SIDE ||
+        height > MAX_IMAGE_SIDE ||
+        width * height > MAX_IMAGE_AREA
+    ) {
+        throw new ToolFailure(
+            422,
+            `The image would be ${Math.ceil(width)}x${Math.ceil(height)} px, larger than ${MAX_IMAGE_SIDE} px a side or ${MAX_IMAGE_AREA.toLocaleString("en")} px in all. Split it into several visuals, or use fewer facets, categories or rows.`,
+        );
+    }
+    return element.screenshot({ type: "png" });
+}
+
+async function host(env, tool, png) {
+    const bytes = new Uint8Array(png);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    try {
+        return await env.MEDIA.upload(new Response(bytes).body, {
+            // The same picture always gets the same URL.
+            id: [...new Uint8Array(digest)]
+                .map((byte) => byte.toString(16).padStart(2, "0"))
+                .join(""),
+            contentType: "image/png",
+            fileName: `${tool}.png`,
+            size: bytes.byteLength,
+        });
+    } catch (error) {
+        throw new ToolFailure(502, `Image storage failed: ${error.message}`);
+    }
+}
+
+// Bills the time a browser was open when it produced the image, or when the
+// caller's own input could not be drawn (422). A browser that never started,
+// a crash, and an image storage could not keep cost the caller nothing. The
+// receipt is written last, so it carries the call's real outcome.
+async function render(env, deps, reportUsage, tool, scripts, draw, input) {
+    let browserMs = 0;
+    let image;
+    let failure;
+    try {
+        const browser = await deps.launch(env).catch((error) => {
             throw new ToolFailure(
                 503,
                 `Renderer unavailable: ${error.message}`,
             );
         });
-        const page = await browser.newPage();
-        page.setDefaultTimeout(RENDER_TIMEOUT_MS);
-        await page.setRequestInterception(true);
-        page.on("request", (request) =>
-            request.url() === "about:blank"
-                ? request.continue()
-                : request.abort(),
-        );
-        await page.setViewport({
-            width: 1280,
-            height: 800,
-            deviceScaleFactor: 2,
-        });
-        await page.setContent(PAGE);
-        for (const name of scripts) {
-            await page.addScriptTag({ content: deps.libraries[name] });
-        }
+        const openedAt = Date.now();
+        let png;
         try {
-            await page.evaluate(draw, input);
-        } catch (error) {
-            // The library's own message names the bad field or line; the
-            // page's stack frames after it mean nothing to the caller.
-            const message = String(error.message ?? error)
-                .split("\n")
-                .filter((line) => !line.includes("(<anonymous>"))
-                .join("\n");
-            throw new ToolFailure(422, message);
+            png = await capture(browser, deps, scripts, draw, input);
+        } finally {
+            await browser.close().catch(() => undefined);
+            browserMs = Date.now() - openedAt;
         }
-        png = await (await page.$("#out")).screenshot({ type: "png" });
+        image = await host(env, tool, png);
     } catch (error) {
-        status = error instanceof ToolFailure ? error.status : 502;
-        errorMessage =
+        failure =
             error instanceof ToolFailure
-                ? error.message
-                : `Rendering failed: ${error.message}`;
-    } finally {
-        await browser?.close().catch(() => undefined);
+                ? error
+                : new ToolFailure(502, `Rendering failed: ${error.message}`);
     }
 
-    const seconds = (Date.now() - startedAt) / 1000;
+    const seconds = !failure || failure.status === 422 ? browserMs / 1000 : 0;
     reportUsage({
         cost: seconds * VISUALS_BROWSER_PRICE_PER_SECOND,
         tool,
-        status,
+        status: failure?.status ?? 200,
         adjustmentId: ADJUSTMENT_ID,
         adjustmentUnits: seconds,
-        error: errorMessage,
+        error: failure?.message,
     });
-    if (errorMessage) throw new ToolFailure(status, errorMessage);
-
-    const bytes = new Uint8Array(png);
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const image = await env.MEDIA.upload(new Response(bytes).body, {
-        // The same picture always gets the same URL.
-        id: [...new Uint8Array(digest)]
-            .map((byte) => byte.toString(16).padStart(2, "0"))
-            .join(""),
-        contentType: "image/png",
-        fileName: `${tool}.png`,
-        size: bytes.byteLength,
-    });
+    if (failure) throw failure;
     return {
         content: [
             {
@@ -285,17 +313,27 @@ function buildServer(env, deps, reportUsage) {
         "renderTable",
         {
             description: `Render a table as a PNG and return its hosted link. At most ${MAX_TABLE_ROWS} rows and ${MAX_TABLE_COLUMNS} columns; split or summarize larger tables. ${BILLING}`,
-            inputSchema: z.object({
-                title: z.string().max(200).optional(),
-                headers: z
-                    .array(z.string().max(200))
-                    .min(1)
-                    .max(MAX_TABLE_COLUMNS),
-                rows: z
-                    .array(z.array(z.string().max(1000)))
-                    .min(1)
-                    .max(MAX_TABLE_ROWS),
-            }),
+            inputSchema: z
+                .object({
+                    title: z.string().max(200).optional(),
+                    headers: z
+                        .array(z.string().max(200))
+                        .min(1)
+                        .max(MAX_TABLE_COLUMNS),
+                    rows: z
+                        .array(z.array(z.string().max(1000)))
+                        .min(1)
+                        .max(MAX_TABLE_ROWS),
+                })
+                .refine(
+                    ({ headers, rows }) =>
+                        rows.every((row) => row.length <= headers.length),
+                    {
+                        message:
+                            "A row has more cells than there are headers. Add a header for each column.",
+                        path: ["rows"],
+                    },
+                ),
         },
         (input) =>
             render(env, deps, reportUsage, "renderTable", [], drawTable, input),

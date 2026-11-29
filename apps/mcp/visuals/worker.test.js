@@ -10,8 +10,14 @@ import { createWorker } from "./worker.js";
 const PNG = new Uint8Array([137, 80, 78, 71]);
 
 // A browser that records what the Worker asks of it. `evaluateError` makes
-// the drawing step fail the way a bad spec or Mermaid source does.
-function createHarness({ evaluateError } = {}) {
+// the drawing step fail the way a bad spec or Mermaid source does; `box` is
+// the drawn element's size; `launchError` and `uploadError` fail those steps.
+function createHarness({
+    evaluateError,
+    box = { width: 600, height: 400 },
+    launchError,
+    uploadError,
+} = {}) {
     const calls = {
         launches: 0,
         closed: 0,
@@ -45,7 +51,10 @@ function createHarness({ evaluateError } = {}) {
         },
         async $(selector) {
             assert.equal(selector, "#out");
-            return { screenshot: async () => PNG };
+            return {
+                boundingBox: async () => box,
+                screenshot: async () => PNG,
+            };
         },
     };
     const env = {
@@ -57,6 +66,7 @@ function createHarness({ evaluateError } = {}) {
                     ),
                     input,
                 });
+                if (uploadError) throw new Error(uploadError);
                 return { url: `https://media.pollinations.ai/${input.id}` };
             },
         },
@@ -64,6 +74,7 @@ function createHarness({ evaluateError } = {}) {
     const worker = createWorker({
         launch: async () => {
             calls.launches += 1;
+            if (launchError) throw new Error(launchError);
             return {
                 newPage: async () => page,
                 close: async () => {
@@ -178,4 +189,77 @@ test("a table renders from plain strings with no libraries loaded", async () => 
 
     assert.deepEqual(harness.calls.scripts, []);
     assert.equal(harness.calls.uploads.length, 1);
+});
+
+const charge = (calls) => {
+    const usage = lastUsage(calls);
+    return {
+        status: usage.get(MCP_USAGE_HEADERS.status),
+        cost: Number(usage.get(MCP_USAGE_HEADERS.cost)),
+        seconds: Number(usage.get(MCP_USAGE_HEADERS.adjustmentUnits)),
+    };
+};
+const CHART = { spec: { data: { values: [{ a: 1 }] }, mark: "bar" } };
+
+test("a browser Cloudflare refuses to start costs nothing", async () => {
+    const harness = createHarness({ launchError: "Rate limit exceeded" });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Renderer unavailable/);
+    assert.deepEqual(charge(harness.calls), {
+        status: "503",
+        cost: 0,
+        seconds: 0,
+    });
+});
+
+test("an image too large to capture is refused with how to split it, and bills the drawing", async () => {
+    const harness = createHarness({ box: { width: 6000, height: 300 } });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /6000x300 px.*Split it/s);
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(charge(harness.calls).status, "422");
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("an image storage cannot keep is reported as failed and costs nothing", async () => {
+    const harness = createHarness({ uploadError: "R2 unavailable" });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Image storage failed/);
+    assert.deepEqual(charge(harness.calls), {
+        status: "502",
+        cost: 0,
+        seconds: 0,
+    });
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("a table row wider than its headers is refused before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderTable",
+        arguments: { headers: ["Model"], rows: [["flux", "extra"]] },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /more cells than there are headers/);
+    assert.equal(harness.calls.launches, 0);
 });

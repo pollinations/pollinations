@@ -1,4 +1,4 @@
-import { DEFAULT_DECISION_MODEL } from "../schemas/decisions.ts";
+import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
     type PublicPriceInfo,

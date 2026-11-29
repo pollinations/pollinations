@@ -20,13 +20,17 @@ import { UsagePriceRows } from "./price-badge.tsx";
 const byModel = "The selected model determines which balance you can use.";
 
 const McpBalance: FC<{
-    pricing: McpServerDefinition["pricing"];
+    server: McpServerDefinition;
     models: readonly ApiModelInfo[];
-}> = ({ pricing, models }) => {
+}> = ({ server, models }) => {
+    const { pricing } = server;
     if (pricing.basis === "model") {
         const defaultModel = models.find(
             (model) => getCatalogModelId(model) === pricing.defaultModel,
         );
+        // Until the catalog lists the default model, its balance rule is
+        // unknown: show nothing rather than a guess.
+        if (pricing.defaultModel && !defaultModel) return null;
         return defaultModel?.paid_only ? (
             <BalanceAccessChip
                 access="paid"
@@ -41,9 +45,10 @@ const McpBalance: FC<{
         );
     }
 
+    // The customer price, after the server's multiplier (Repo's is 0).
     const usesPollen =
         pricing.basis === "sandbox" ||
-        pricing.rates.some((rate) => rate.unitCost > 0);
+        getMcpPricingInfo(server).rates.some(({ price }) => Number(price) > 0);
     return <BalanceAccessChip access={usesPollen ? "quest" : "free"} />;
 };
 
@@ -92,7 +97,7 @@ export const McpServerList: FC<{
                                         </span>
                                         <div className="flex justify-end pr-2">
                                             <McpBalance
-                                                pricing={server.pricing}
+                                                server={server}
                                                 models={models}
                                             />
                                         </div>

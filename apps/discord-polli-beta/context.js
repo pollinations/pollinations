@@ -35,6 +35,15 @@ export function chatMessages({ threadName, starter, history, botId }) {
     ];
 }
 
+// Gen adds a <details type="tool_calls"> block per tool call for chat UIs that
+// fold them away; Discord would show them raw, so only the answer is kept.
+// Media links Gen adds after a block stay.
+export const withoutToolCalls = (text) =>
+    text
+        .replace(/<details type="tool_calls"[\s\S]*?<\/details>/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.
 export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {

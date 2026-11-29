@@ -89,7 +89,9 @@ export const McpServerList: FC<{
                                 <McpIcon className="h-8 w-8 shrink-0 text-ink-900 opacity-55" />
                             }
                             price={
-                                <div className="grid w-full grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] gap-x-1">
+                                // As wide as beside the text when the card
+                                // stacks, so prices stay near their labels.
+                                <div className="grid w-full max-w-(--catalog-price-width) grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] gap-x-1">
                                     <div className="col-span-full grid grid-cols-subgrid items-center py-0.5">
                                         <span className="flex items-center gap-1.5 text-xs text-theme-text-muted">
                                             <WalletIcon className="h-3.5 w-3.5 shrink-0" />

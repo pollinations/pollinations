@@ -45,7 +45,6 @@ ISSUE_NODE_ID = ITEM_DATA.get("node_id", "")
 GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = "https://api.github.com/graphql"
 POLLINATIONS_API = "https://gen.pollinations.ai/v1/chat/completions"
-AI_MODEL = "openai/gpt-6-luna"
 # Weaver's base model; the direct classifier uses it too so both judge alike.
 CLASSIFIER_MODEL = "openai/gpt-6.2-sol"
 PAID_CUSTOMERS_URL = "https://api.europe-west2.gcp.tinybird.co/v0/pipes/paid_customers.json"
@@ -98,11 +97,11 @@ def area_names(brief: str) -> list:
     return re.findall(r"^### (.+)$", section, re.MULTILINE)
 
 
-def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None, model=AI_MODEL) -> Optional[dict]:
+def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None) -> Optional[dict]:
     """Return an object, or None when inference is temporarily unavailable."""
     messages = [{"role": "user", "content": user_prompt}]
     payload = {
-        "model": hosted_model or model,
+        "model": hosted_model or CLASSIFIER_MODEL,
         "messages": messages,
         "reasoning_effort": "low",
         "max_tokens": 2000,
@@ -397,7 +396,7 @@ def classify(brief: str, areas: list) -> Optional[dict]:
                          ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
                          discussion(), ITEM_DATA.get("created_at", ""))
     hosted = os.getenv("WEAVER_MODEL")
-    raw = ask_ai(brief, prompt, hosted_model=hosted, model=CLASSIFIER_MODEL)
+    raw = ask_ai(brief, prompt, hosted_model=hosted)
     if raw is None:
         return None
     try:

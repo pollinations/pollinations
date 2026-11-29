@@ -1,10 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
-import {
-    REPO_SEARCH_PRICE,
-    REPO_SEARCH_RATE,
-} from "../../shared/registry/mcp.ts";
+import { REPO_SEARCH_RATE } from "../../shared/registry/mcp.ts";
 import { pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
@@ -140,9 +137,12 @@ function buildServer(env, reportUsage) {
         },
         async (args) => {
             const result = await searchCode(args, env);
-            // Only a search that ran is billed; reading files is free.
+            // Production deploys this Worker before Gen, and Gen without
+            // price multipliers bills a receipt's cost as its price. Report
+            // REPO_SEARCH_COST only once Gen with multipliers is in
+            // production. Reading files costs nothing.
             reportUsage({
-                cost: REPO_SEARCH_PRICE,
+                cost: 0,
                 tool: "search_code",
                 status: 200,
                 adjustmentId: REPO_SEARCH_RATE,

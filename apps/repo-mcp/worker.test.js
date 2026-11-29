@@ -153,7 +153,7 @@ const callTool = (name, args, env) =>
         env,
     );
 
-test("returns a zero-cost usage receipt for a completed search", async () => {
+test("returns a usage receipt for a completed search and nothing for failures or reads", async () => {
     mock.method(globalThis, "fetch", async () => new Response("one\n"));
     const env = (search) => ({ REPO_SEARCH: { search } });
     const searched = await callTool(

@@ -1,0 +1,336 @@
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
+import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
+import { VISUALS_BROWSER_PRICE_PER_SECOND } from "../../../shared/registry/mcp.ts";
+
+const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
+const RENDER_TIMEOUT_MS = 30_000;
+const MAX_TABLE_ROWS = 60;
+const MAX_TABLE_COLUMNS = 12;
+
+// Polli's Discord-dark palette; the series order is colour-blind safe on the
+// dark surface.
+const DARK = {
+    bg: "#0d0d0d",
+    surface: "#1a1a19",
+    grid: "#2c2c2a",
+    border: "#383835",
+    text: "#ffffff",
+    muted: "#c3c2b7",
+    series: [
+        "#3987e5",
+        "#d95926",
+        "#199e70",
+        "#c98500",
+        "#d55181",
+        "#008300",
+        "#9085e9",
+        "#e66767",
+    ],
+};
+
+// Defaults under the caller's own `config`, which Vega-Lite applies on top.
+const VEGA_LITE_CONFIG = {
+    background: DARK.bg,
+    padding: 16,
+    font: "Inter, Helvetica, Arial, sans-serif",
+    view: {
+        fill: DARK.surface,
+        stroke: null,
+        continuousWidth: 560,
+        continuousHeight: 320,
+    },
+    title: {
+        color: DARK.text,
+        fontSize: 18,
+        fontWeight: "bold",
+        anchor: "start",
+        offset: 12,
+    },
+    axis: {
+        domainColor: DARK.border,
+        gridColor: DARK.grid,
+        tickColor: DARK.border,
+        labelColor: DARK.muted,
+        titleColor: DARK.text,
+        labelFontSize: 11,
+        titleFontSize: 12,
+    },
+    legend: { labelColor: DARK.text, titleColor: DARK.text },
+    header: { labelColor: DARK.text, titleColor: DARK.text },
+    range: { category: DARK.series },
+    mark: { color: DARK.series[0] },
+};
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:${DARK.bg};color:${DARK.text};font-family:Inter,Helvetica,Arial,sans-serif}
+#out{display:inline-block;padding:16px}
+h1{font-size:18px;margin:0 0 12px}
+table{border-collapse:collapse;font-size:14px}
+th,td{border:1px solid ${DARK.border};padding:6px 12px;text-align:left;vertical-align:top;max-width:360px;overflow-wrap:anywhere}
+th{background:${DARK.surface};font-weight:600}
+td{color:${DARK.muted}}
+</style></head><body><div id="out"></div></body></html>`;
+
+class ToolFailure extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+// The functions below run inside the browser page, not in the Worker.
+async function drawChart({ spec, config }) {
+    const compiled = vegaLite.compile(spec, { config }).spec;
+    const view = new vega.View(vega.parse(compiled), { renderer: "none" });
+    document.getElementById("out").innerHTML = await view.toSVG();
+}
+
+async function drawDiagram({ source, palette }) {
+    mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: "dark",
+        themeVariables: { background: palette.bg },
+    });
+    const { svg } = await mermaid.render("diagram", source);
+    document.getElementById("out").innerHTML = svg;
+}
+
+function drawTable({ title, headers, rows }) {
+    const out = document.getElementById("out");
+    if (title) {
+        const heading = document.createElement("h1");
+        heading.textContent = title;
+        out.append(heading);
+    }
+    const table = document.createElement("table");
+    const addRow = (cells, tag) => {
+        const row = table.insertRow();
+        for (const cell of cells) {
+            const element = document.createElement(tag);
+            element.textContent = cell;
+            row.append(element);
+        }
+    };
+    addRow(headers, "th");
+    for (const row of rows) addRow(row, "td");
+    out.append(table);
+}
+
+// Opens a page that can load nothing from the network, draws into #out and
+// returns a PNG of it. Bills the browser's whole session, failures included.
+async function render(env, deps, reportUsage, tool, scripts, draw, input) {
+    const startedAt = Date.now();
+    let status = 200;
+    let errorMessage;
+    let png;
+    let browser;
+    try {
+        browser = await deps.launch(env).catch((error) => {
+            throw new ToolFailure(
+                503,
+                `Renderer unavailable: ${error.message}`,
+            );
+        });
+        const page = await browser.newPage();
+        page.setDefaultTimeout(RENDER_TIMEOUT_MS);
+        await page.setRequestInterception(true);
+        page.on("request", (request) =>
+            request.url() === "about:blank"
+                ? request.continue()
+                : request.abort(),
+        );
+        await page.setViewport({
+            width: 1280,
+            height: 800,
+            deviceScaleFactor: 2,
+        });
+        await page.setContent(PAGE);
+        for (const name of scripts) {
+            await page.addScriptTag({ content: deps.libraries[name] });
+        }
+        try {
+            await page.evaluate(draw, input);
+        } catch (error) {
+            // The library's own message names the bad field or line; the
+            // page's stack frames after it mean nothing to the caller.
+            const message = String(error.message ?? error)
+                .split("\n")
+                .filter((line) => !line.includes("(<anonymous>"))
+                .join("\n");
+            throw new ToolFailure(422, message);
+        }
+        png = await (await page.$("#out")).screenshot({ type: "png" });
+    } catch (error) {
+        status = error instanceof ToolFailure ? error.status : 502;
+        errorMessage =
+            error instanceof ToolFailure
+                ? error.message
+                : `Rendering failed: ${error.message}`;
+    } finally {
+        await browser?.close().catch(() => undefined);
+    }
+
+    const seconds = (Date.now() - startedAt) / 1000;
+    reportUsage({
+        cost: seconds * VISUALS_BROWSER_PRICE_PER_SECOND,
+        tool,
+        status,
+        adjustmentId: ADJUSTMENT_ID,
+        adjustmentUnits: seconds,
+        error: errorMessage,
+    });
+    if (errorMessage) throw new ToolFailure(status, errorMessage);
+
+    const bytes = new Uint8Array(png);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const image = await env.MEDIA.upload(new Response(bytes).body, {
+        // The same picture always gets the same URL.
+        id: [...new Uint8Array(digest)]
+            .map((byte) => byte.toString(16).padStart(2, "0"))
+            .join(""),
+        contentType: "image/png",
+        fileName: `${tool}.png`,
+        size: bytes.byteLength,
+    });
+    return {
+        content: [
+            {
+                type: "resource_link",
+                uri: image.url,
+                name: tool,
+                mimeType: "image/png",
+            },
+            { type: "text", text: JSON.stringify({ url: image.url }) },
+        ],
+    };
+}
+
+const BILLING = `Billed at $${VISUALS_BROWSER_PRICE_PER_SECOND.toFixed(8)} per second of browser time, usually 3 to 6 seconds.`;
+
+function buildServer(env, deps, reportUsage) {
+    const server = new McpServer(
+        { name: "pollinations-visuals-mcp", version: "0.1.0" },
+        {
+            instructions:
+                "Render charts, diagrams and tables as PNG images hosted on media.pollinations.ai, and show the returned link to the user. Use these tools instead of Markdown tables or Mermaid code blocks when the reply goes somewhere that does not render them, such as Discord. Data must be inline: the renderer has no network access.",
+            capabilities: { tools: {} },
+        },
+    );
+    server.registerTool(
+        "renderChart",
+        {
+            description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
+            inputSchema: z.object({
+                spec: z
+                    .looseObject({
+                        data: z
+                            .looseObject({
+                                url: z
+                                    .never({
+                                        error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
+                                    })
+                                    .optional(),
+                            })
+                            .optional(),
+                    })
+                    .describe(
+                        'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',
+                    ),
+            }),
+        },
+        ({ spec }) =>
+            render(
+                env,
+                deps,
+                reportUsage,
+                "renderChart",
+                ["vega", "vegaLite"],
+                drawChart,
+                { spec, config: VEGA_LITE_CONFIG },
+            ),
+    );
+    server.registerTool(
+        "renderDiagram",
+        {
+            description: `Render Mermaid source as a PNG and return its hosted link. Any Mermaid type works: flowchart, sequenceDiagram, classDiagram, stateDiagram, erDiagram, gantt, pie, mindmap, timeline, gitGraph. A syntax error is returned with the line it is on. ${BILLING}`,
+            inputSchema: z.object({
+                source: z
+                    .string()
+                    .min(1)
+                    .max(20_000)
+                    .describe(
+                        "Mermaid source without code fences, e.g. flowchart LR\\n  A --> B",
+                    ),
+            }),
+        },
+        ({ source }) =>
+            render(
+                env,
+                deps,
+                reportUsage,
+                "renderDiagram",
+                ["mermaid"],
+                drawDiagram,
+                { source, palette: DARK },
+            ),
+    );
+    server.registerTool(
+        "renderTable",
+        {
+            description: `Render a table as a PNG and return its hosted link. At most ${MAX_TABLE_ROWS} rows and ${MAX_TABLE_COLUMNS} columns; split or summarize larger tables. ${BILLING}`,
+            inputSchema: z.object({
+                title: z.string().max(200).optional(),
+                headers: z
+                    .array(z.string().max(200))
+                    .min(1)
+                    .max(MAX_TABLE_COLUMNS),
+                rows: z
+                    .array(z.array(z.string().max(1000)))
+                    .min(1)
+                    .max(MAX_TABLE_ROWS),
+            }),
+        },
+        (input) =>
+            render(env, deps, reportUsage, "renderTable", [], drawTable, input),
+    );
+    return server;
+}
+
+/**
+ * @param {{ launch: (env: any) => Promise<any>, libraries: Record<string, string> }} deps
+ */
+export function createWorker(deps) {
+    return {
+        async fetch(request, env) {
+            if (new URL(request.url).pathname !== "/") {
+                return new Response("Not found", { status: 404 });
+            }
+            const requestBody = await readMcpRequestBody(
+                request,
+                readRequestBody,
+            );
+            if (requestBody instanceof Response) return requestBody;
+
+            let usage;
+            const handler = createMcpHandler(
+                () =>
+                    buildServer(env, deps, (reported) => {
+                        usage = reported;
+                    }),
+                { onerror: (error) => console.error(error) },
+            );
+            const response = await handler.fetch(request, requestBody);
+            // Read the body first: the tool may finish while it streams, and
+            // its usage must be on the headers.
+            const body = await response.arrayBuffer();
+            return withMcpUsageHeaders(new Response(body, response), usage);
+        },
+    };
+}

@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+    Client,
+    StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { MCP_USAGE_HEADERS } from "../../../shared/registry/mcp.ts";
+import { createWorker } from "./worker.js";
+
+const PNG = new Uint8Array([137, 80, 78, 71]);
+
+// A browser that records what the Worker asks of it. `evaluateError` makes
+// the drawing step fail the way a bad spec or Mermaid source does.
+function createHarness({ evaluateError } = {}) {
+    const calls = {
+        launches: 0,
+        closed: 0,
+        scripts: [],
+        requests: [],
+        uploads: [],
+        responses: [],
+    };
+    const page = {
+        setDefaultTimeout() {},
+        async setRequestInterception(on) {
+            assert.equal(on, true);
+        },
+        on(event, handler) {
+            assert.equal(event, "request");
+            for (const url of ["about:blank", "https://example.com/data"]) {
+                handler({
+                    url: () => url,
+                    continue: () => calls.requests.push(["continue", url]),
+                    abort: () => calls.requests.push(["abort", url]),
+                });
+            }
+        },
+        async setViewport() {},
+        async setContent() {},
+        async addScriptTag({ content }) {
+            calls.scripts.push(content);
+        },
+        async evaluate() {
+            if (evaluateError) throw new Error(evaluateError);
+        },
+        async $(selector) {
+            assert.equal(selector, "#out");
+            return { screenshot: async () => PNG };
+        },
+    };
+    const env = {
+        MEDIA: {
+            async upload(body, input) {
+                calls.uploads.push({
+                    bytes: new Uint8Array(
+                        await new Response(body).arrayBuffer(),
+                    ),
+                    input,
+                });
+                return { url: `https://media.pollinations.ai/${input.id}` };
+            },
+        },
+    };
+    const worker = createWorker({
+        launch: async () => {
+            calls.launches += 1;
+            return {
+                newPage: async () => page,
+                close: async () => {
+                    calls.closed += 1;
+                },
+            };
+        },
+        libraries: { vega: "VEGA", vegaLite: "VEGA_LITE", mermaid: "MERMAID" },
+    });
+    return { calls, env, worker };
+}
+
+async function connect({ worker, env, calls }) {
+    const client = new Client(
+        { name: "visuals-mcp-test", version: "0.0.1" },
+        { capabilities: {} },
+    );
+    await client.connect(
+        new StreamableHTTPClientTransport(new URL("https://visuals.internal"), {
+            fetch: async (input, init) => {
+                const request =
+                    input instanceof Request ? input : new Request(input, init);
+                const response = await worker.fetch(request, env);
+                calls.responses.push(response.clone());
+                return response;
+            },
+        }),
+    );
+    return client;
+}
+
+const lastUsage = (calls) => calls.responses.at(-1).headers;
+
+test("a chart renders offline, is hosted, and bills its browser time", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: { data: { values: [{ a: 1 }] }, mark: "bar" },
+        },
+    });
+
+    const { calls } = harness;
+    assert.deepEqual(calls.scripts, ["VEGA", "VEGA_LITE"]);
+    assert.deepEqual(calls.requests, [
+        ["continue", "about:blank"],
+        ["abort", "https://example.com/data"],
+    ]);
+    assert.deepEqual(calls.uploads[0].bytes, PNG);
+    assert.match(calls.uploads[0].input.id, /^[a-f0-9]{64}$/);
+    assert.equal(calls.uploads[0].input.contentType, "image/png");
+    assert.deepEqual(result.content[0], {
+        type: "resource_link",
+        uri: `https://media.pollinations.ai/${calls.uploads[0].input.id}`,
+        name: "renderChart",
+        mimeType: "image/png",
+    });
+    const usage = lastUsage(calls);
+    assert.equal(
+        usage.get(MCP_USAGE_HEADERS.adjustmentId),
+        "cloudflare.browser_run.v1",
+    );
+    assert.equal(usage.get(MCP_USAGE_HEADERS.status), "200");
+    assert.ok(Number(usage.get(MCP_USAGE_HEADERS.adjustmentUnits)) >= 0);
+    assert.equal(calls.closed, 1);
+});
+
+test("a drawing error returns the library's message, bills, and uploads nothing", async () => {
+    const harness = createHarness({
+        evaluateError: "Parse error on line 2: unexpected token",
+    });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderDiagram",
+        arguments: { source: "flowchart LR\n  A -->" },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Parse error on line 2/);
+    assert.deepEqual(harness.calls.scripts, ["MERMAID"]);
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(lastUsage(harness.calls).get(MCP_USAGE_HEADERS.status), "422");
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("a chart that loads data from a URL is refused before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: {
+                data: { url: "https://example.com/data.csv" },
+                mark: "bar",
+            },
+        },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /data\.values/);
+    assert.equal(harness.calls.launches, 0);
+});
+
+test("a table renders from plain strings with no libraries loaded", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    await client.callTool({
+        name: "renderTable",
+        arguments: { headers: ["Model"], rows: [["flux"], ["gpt"]] },
+    });
+
+    assert.deepEqual(harness.calls.scripts, []);
+    assert.equal(harness.calls.uploads.length, 1);
+});

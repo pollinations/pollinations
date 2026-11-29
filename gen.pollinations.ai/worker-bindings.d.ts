@@ -14,6 +14,7 @@ interface CloudflareBindings {
     NEWS_MCP: Fetcher;
     RESEARCH_MCP: Fetcher;
     REPO_MCP: Fetcher;
+    VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
     ZONOS3_VPC?: Fetcher;

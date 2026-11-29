@@ -300,6 +300,40 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+test("oversized sandbox API bodies are refused before any E2B call", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+
+    // The create leg (readJson): a 300 KiB metadata value must not be
+    // buffered, parsed and forwarded to E2B.
+    const oversized = await createSandbox(owner.key, {
+        metadata: { pad: "x".repeat(300 * 1024) },
+    });
+    expect(oversized.status).toBe(413);
+
+    // The proxy leg (ownerOnly -> forward): the cap applies before the body
+    // is read for relaying, on pause just as on create.
+    const created = await createSandbox(owner.key);
+    expect(created.status).toBe(201);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const pause = await call(owner.key, `/sandboxes/${sandboxID}/pause`, {
+        method: "POST",
+        body: "x".repeat(300 * 1024),
+    });
+    expect(pause.status).toBe(413);
+
+    // Only the in-cap create reached E2B, and small bodies still work.
+    expect(e2b.sandboxes).toHaveLength(1);
+    expect(
+        (await createSandbox(owner.key, { metadata: { app: "demo" } }))
+            .status,
+    ).toBe(201);
+    expect(e2b.sandboxes[1]?.metadata).toEqual({
+        app: "demo",
+        pollinations_user: owner.userId,
+    });
+});
+
 test("create pays the lease up front and hides the sandbox from other users", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();

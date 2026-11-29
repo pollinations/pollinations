@@ -13,13 +13,16 @@ export const Route = createFileRoute("/error")({
     }),
 });
 
-// Better Auth's codes for a failed Connect GitHub/Discord, shown to the
-// signed-in user instead of the sign-in error.
+// Account-linking errors also need to be shown to signed-in users.
 const linkErrors: Record<string, string> = {
     account_already_linked_to_different_user:
         "That account is already connected to another Pollinations account.",
     GITHUB_ACCOUNT_ALREADY_CONNECTED:
         "Only one GitHub account can be connected.",
+    GOOGLE_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Google account can be connected.",
+    DISCORD_ACCOUNT_ALREADY_CONNECTED:
+        "Only one Discord account can be connected.",
     unable_to_link_account:
         "Couldn’t connect that account. Verify its email address and try again.",
 };

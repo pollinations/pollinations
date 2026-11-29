@@ -44,6 +44,7 @@ exit 3
 MOCK
 cat >"$BIN/sops" <<'MOCK'
 #!/usr/bin/env bash
+[[ "${FAIL_SOPS:-}" == 1 ]] && exit 1
 printf 'DISCORD_TOKEN=test\nPOLLINATIONS_API_KEY=test\nPOLLI_BETA_CHANNEL_IDS=1\n'
 MOCK
 cat >"$BIN/flock" <<'MOCK'
@@ -180,15 +181,25 @@ removed=$(grep -c '^image rm ' "$ROOT/commands")
 grep -qx "image rm polli-visual-studio:$OLDER" "$ROOT/commands"
 ! grep -q 'image prune' "$ROOT/commands"
 
-# A failed Beta update leaves Polli live on the new release, rolls Beta back to
-# the previous release's own Beta and env, never runs Polli's rollback, and
-# still fails the run.
+# The healthy deploy above moved Beta's pointer to the new release, with its
+# own private env.
+[[ "$(readlink "$runtime/beta-current")" == "$runtime/releases/$SHA" ]] || { echo "healthy Beta did not move beta-current" >&2; exit 1; }
+[[ "$(stat -c %a "$runtime/releases/$SHA/beta/beta.env" 2>/dev/null || stat -f %Lp "$runtime/releases/$SHA/beta/beta.env")" == 600 ]]
+grep -qx 'POLLI_BETA_CHANNEL_IDS=1' "$runtime/releases/$SHA/beta/beta.env"
+
+# A second Beta failure in a row: Polli runs FAILED (whose Beta failed) and
+# Beta still runs HEALTHY, an older release. The new Beta fails too. Polli stays
+# live on the new release and is never rolled back; Beta goes back to HEALTHY,
+# whose release survives cleanup; beta-current does not move; the run fails.
+FAILED=1111111111111111111111111111111111111111
+HEALTHY=2222222222222222222222222222222222222222
 runtime="$ROOT/runtime-beta-failure"
-mkdir -p "$runtime/runtime" "$runtime/releases/$OLD/beta"
-touch "$runtime/runtime/.env" "$runtime/releases/$OLD/compose.yaml" \
-  "$runtime/releases/$OLD/beta/compose.yaml" "$runtime/releases/$OLD/beta/beta.env"
+mkdir -p "$runtime/runtime" "$runtime/releases/$FAILED/beta" "$runtime/releases/$HEALTHY/beta"
+touch "$runtime/runtime/.env" "$runtime/releases/$FAILED/compose.yaml" "$runtime/releases/$FAILED/beta/beta.env" \
+  "$runtime/releases/$HEALTHY/compose.yaml" "$runtime/releases/$HEALTHY/beta/compose.yaml" "$runtime/releases/$HEALTHY/beta/beta.env"
 printf 'polli-container-v1\n' >"$runtime/runtime/.container-ready"
-ln -s "$runtime/releases/$OLD" "$runtime/current"
+ln -s "$runtime/releases/$FAILED" "$runtime/current"
+ln -s "$runtime/releases/$HEALTHY" "$runtime/beta-current"
 : >"$ROOT/commands"
 set +e
 FAIL_NEW=0 FAIL_BETA=1 run_deploy "$runtime" 2>"$ROOT/stderr"
@@ -197,10 +208,28 @@ set -e
 [[ "$status" -ne 0 ]] || { echo "expected Beta failure to fail the run" >&2; exit 1; }
 grep -q "Polli Beta failed to start" "$ROOT/stderr"
 [[ "$(readlink "$runtime/current")" == "$runtime/releases/$SHA" ]] || { echo "Beta failure moved Polli off the new release" >&2; exit 1; }
-! grep -q -- "--project-directory $runtime/releases/$OLD " "$ROOT/commands" || { echo "Beta failure rolled back Polli" >&2; exit 1; }
-grep "POLLI_BETA_IMAGE=polli-beta:$OLD" "$ROOT/commands" | grep -Fq -- "--project-directory $runtime/releases/$OLD/beta " ||
-  { cat "$ROOT/commands" >&2; echo "Beta was not rolled back to the previous release" >&2; exit 1; }
-[[ "$(stat -c %a "$runtime/releases/$SHA/beta/beta.env" 2>/dev/null || stat -f %Lp "$runtime/releases/$SHA/beta/beta.env")" == 600 ]]
-grep -qx 'POLLI_BETA_CHANNEL_IDS=1' "$runtime/releases/$SHA/beta/beta.env"
+! grep -q -- "--project-directory $runtime/releases/$FAILED " "$ROOT/commands" || { echo "Beta failure rolled back Polli" >&2; exit 1; }
+grep "POLLI_BETA_IMAGE=polli-beta:$HEALTHY" "$ROOT/commands" | grep -Fq -- "--project-directory $runtime/releases/$HEALTHY/beta " ||
+  { cat "$ROOT/commands" >&2; echo "Beta was not rolled back to its last healthy release" >&2; exit 1; }
+! grep -q -- "--project-directory $runtime/releases/$FAILED/beta " "$ROOT/commands" || { echo "Beta rolled back to a failed release" >&2; exit 1; }
+[[ -d "$runtime/releases/$HEALTHY" ]] || { echo "cleanup deleted Beta's last healthy release" >&2; exit 1; }
+[[ "$(readlink "$runtime/beta-current")" == "$runtime/releases/$HEALTHY" ]] || { echo "failed Beta moved beta-current" >&2; exit 1; }
+
+# A Beta preparation failure (here SOPS decryption) happens after Polli is live:
+# Polli stays on the new release, Beta is never started, and the run fails.
+runtime="$ROOT/runtime-beta-prep"
+mkdir -p "$runtime/runtime" "$runtime/releases/$OLD"
+touch "$runtime/runtime/.env" "$runtime/releases/$OLD/compose.yaml"
+printf 'polli-container-v1\n' >"$runtime/runtime/.container-ready"
+ln -s "$runtime/releases/$OLD" "$runtime/current"
+: >"$ROOT/commands"
+set +e
+FAIL_NEW=0 FAIL_SOPS=1 run_deploy "$runtime" 2>"$ROOT/stderr"
+status=$?
+set -e
+[[ "$status" -ne 0 ]] || { echo "expected Beta preparation failure to fail the run" >&2; exit 1; }
+grep -q "Polli is live on $SHA; Polli Beta's env did not decrypt" "$ROOT/stderr"
+[[ "$(readlink "$runtime/current")" == "$runtime/releases/$SHA" ]] || { echo "Beta preparation failure blocked Polli" >&2; exit 1; }
+! grep -q "polli-beta" "$ROOT/commands" || { echo "Beta started after its preparation failed" >&2; exit 1; }
 
 echo "polli container deployment tests passed"

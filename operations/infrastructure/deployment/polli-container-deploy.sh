@@ -35,7 +35,6 @@ fi
 : "${POLLI_AZURE_USER:?POLLI_AZURE_USER is required}"
 : "${POLLI_AZURE_SSH_KEY:?POLLI_AZURE_SSH_KEY is required}"
 command -v docker >/dev/null || fail "docker is required to build and stream images"
-command -v sops >/dev/null || fail "sops is required to decrypt Polli Beta's env"
 remote_root=${POLLI_CONTAINER_ROOT:-/home/itachi/polli-container}
 [[ "$remote_root" =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "POLLI_CONTAINER_ROOT must be an absolute safe path"
 
@@ -77,32 +76,10 @@ remote_lock_acquired=true
 # or transfer archives.
 docker build --tag "polli:$SHA" "$POLLI_DIR"
 docker build --tag "polli-visual-studio:$SHA" --file "$POLLI_DIR/Dockerfile.visual-studio" "$POLLI_DIR"
-docker build --tag "polli-beta:$SHA" "$BETA_DIR"
-# Polli Beta's env comes from its SOPS file and ships inside this release, so a
-# rollback always runs a release with its own env. It is decrypted and checked
-# before anything is uploaded; without all its values Beta is not started.
-beta_dotenv=''
-beta_env="$BETA_DIR/secrets/env.json"
-if [[ -f "$beta_env" ]]; then
-  beta_dotenv=$(sops decrypt --output-type dotenv "$beta_env")
-  for name in DISCORD_TOKEN POLLINATIONS_API_KEY POLLI_BETA_CHANNEL_IDS; do
-    grep -q "^$name=." <<<"$beta_dotenv" && continue
-    echo "polli container deployment: Polli Beta has no $name; not starting it" >&2
-    beta_dotenv=''
-    break
-  done
-fi
 tar -C "$POLLI_DIR" --exclude=.env --exclude=data --exclude=.git -cf - compose.yaml seccomp_profile.json |
   ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA' && tar -C '$remote_root/releases/$SHA' -xf -"
-tar -C "$BETA_DIR" -cf - compose.yaml |
-  ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA/beta' && tar -C '$remote_root/releases/$SHA/beta' -xf -"
-if [[ -n "$beta_dotenv" ]]; then
-  printf '%s\n' "$beta_dotenv" |
-    ssh "${ssh_options[@]}" "$remote" "umask 077 && cat > '$remote_root/releases/$SHA/beta/beta.env'"
-fi
 docker save "polli:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
 docker save "polli-visual-studio:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
-docker save "polli-beta:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
 
 ssh "${ssh_options[@]}" "$remote" "SHA='$SHA' PROJECT='$PROJECT' ROOT='$remote_root' bash -s" <<'REMOTE'
 set -euo pipefail
@@ -118,14 +95,6 @@ compose() {
   sudo -n env "POLLI_IMAGE=polli:$tag" "POLLI_VISUAL_STUDIO_IMAGE=polli-visual-studio:$tag" \
     "POLLI_GITHUB_KEY_FILE=$HOME/polli/polli.pem" \
     docker compose --project-name "$PROJECT" --project-directory "$directory" --env-file "$runtime/.env" \
-    -f "$directory/compose.yaml" "$@"
-}
-# Polli Beta is its own Compose project, run from a release's beta/ folder.
-compose_beta() {
-  local directory=$1/beta tag=$2
-  shift 2
-  sudo -n env "POLLI_BETA_IMAGE=polli-beta:$tag" \
-    docker compose --project-name "$PROJECT-beta" --project-directory "$directory" \
     -f "$directory/compose.yaml" "$@"
 }
 
@@ -167,28 +136,13 @@ if ! compose "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-t
 fi
 ln -sfn "$release" "$ROOT/current"
 
-# Polli Beta rolls out only after Polli is live. A Beta failure rolls back Beta
-# alone, to the previous release's Beta when it had one, and fails the run at
-# the end while Polli stays on this release.
-beta_failed=false
-if [[ -f "$release/beta/beta.env" ]]; then
-  if ! compose_beta "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-timeout 60; then
-    beta_failed=true
-    if [[ -n "$previous" && -f "$previous/beta/beta.env" ]]; then
-      compose_beta "$previous" "$previous_tag" up -d --no-build --remove-orphans --wait --wait-timeout 60 ||
-        echo "polli container deployment: Polli Beta rollback to $previous_tag failed" >&2
-    else
-      compose_beta "$release" "$SHA" down --remove-orphans || echo "polli container deployment: could not stop Polli Beta" >&2
-    fi
-  fi
-elif [[ -f "$release/beta/compose.yaml" ]]; then
-  compose_beta "$release" "$SHA" down --remove-orphans || echo "polli container deployment: could not stop Polli Beta" >&2
-fi
-
-# Every deploy loads three new images; keep only the current and rollback releases
-# so the disk does not fill up. The release is already live, so cleanup failures
-# are warnings and never fail the deployment.
-keep=" $SHA $previous_tag "
+# Every deploy loads new images; keep only the current and rollback releases,
+# plus Polli Beta's last healthy release, so the disk does not fill up. The
+# release is already live, so cleanup failures are warnings and never fail the
+# deployment.
+beta_tag=''
+[[ -L "$ROOT/beta-current" ]] && beta_tag=$(basename "$(readlink "$ROOT/beta-current")")
+keep=" $SHA $previous_tag $beta_tag "
 for dir in "$ROOT"/releases/*/; do
   tag=$(basename "$dir")
   [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
@@ -200,5 +154,52 @@ while IFS=: read -r repo tag; do
   [[ "$keep" == *" $tag "* ]] || sudo -n docker image rm "$repo:$tag" >/dev/null ||
     echo "polli container deployment: warning: could not remove image $repo:$tag" >&2
 done <<<"${images:-}"
-[[ "$beta_failed" == false ]] || fail "Polli is live on $SHA, but Polli Beta failed to start and was rolled back"
 REMOTE
+
+# Polli Beta deploys only after Polli is live, so nothing in this part (build,
+# SOPS decryption, upload or startup) can hold Polli back. Its env ships inside
+# the release, so a rollback runs a release with its own env. Without all its
+# values Beta is left as it is.
+beta_env="$BETA_DIR/secrets/env.json"
+[[ -f "$beta_env" ]] || { echo "Polli Beta has no secrets file; skipped"; exit 0; }
+command -v sops >/dev/null || fail "Polli is live on $SHA; sops is required to deploy Polli Beta"
+beta_dotenv=$(sops decrypt --output-type dotenv "$beta_env") || fail "Polli is live on $SHA; Polli Beta's env did not decrypt"
+for name in DISCORD_TOKEN POLLINATIONS_API_KEY POLLI_BETA_CHANNEL_IDS; do
+  grep -q "^$name=." <<<"$beta_dotenv" || { echo "Polli Beta has no $name; skipped"; exit 0; }
+done
+docker build --tag "polli-beta:$SHA" "$BETA_DIR"
+tar -C "$BETA_DIR" -cf - compose.yaml |
+  ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA/beta' && tar -C '$remote_root/releases/$SHA/beta' -xf -"
+printf '%s\n' "$beta_dotenv" |
+  ssh "${ssh_options[@]}" "$remote" "umask 077 && cat > '$remote_root/releases/$SHA/beta/beta.env'"
+unset beta_dotenv
+docker save "polli-beta:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
+
+# beta-current points at Beta's last healthy release. It moves only after the
+# new Beta passes its healthcheck; a failure goes back to it and fails the run.
+ssh "${ssh_options[@]}" "$remote" "SHA='$SHA' PROJECT='$PROJECT' ROOT='$remote_root' bash -s" <<'REMOTE_BETA'
+set -euo pipefail
+fail() { echo "polli container deployment: $*" >&2; exit 1; }
+release="$ROOT/releases/$SHA"
+exec 9>"$ROOT/deploy.lock"
+flock -n 9 || fail "another Polli container deployment is running"
+compose_beta() {
+  local directory=$1/beta tag=$2
+  shift 2
+  sudo -n env "POLLI_BETA_IMAGE=polli-beta:$tag" \
+    docker compose --project-name "$PROJECT-beta" --project-directory "$directory" \
+    -f "$directory/compose.yaml" "$@"
+}
+if compose_beta "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-timeout 60; then
+  ln -sfn "$release" "$ROOT/beta-current"
+  exit 0
+fi
+healthy=$(readlink "$ROOT/beta-current" 2>/dev/null || true)
+if [[ -n "$healthy" && -f "$healthy/beta/beta.env" ]]; then
+  compose_beta "$healthy" "$(basename "$healthy")" up -d --no-build --remove-orphans --wait --wait-timeout 60 ||
+    echo "polli container deployment: Polli Beta rollback to $(basename "$healthy") failed" >&2
+else
+  compose_beta "$release" "$SHA" down --remove-orphans || echo "polli container deployment: could not stop Polli Beta" >&2
+fi
+fail "Polli is live on $SHA, but Polli Beta failed to start and was rolled back"
+REMOTE_BETA

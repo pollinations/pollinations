@@ -51,24 +51,25 @@ async function ask(messages) {
     return body.choices?.[0]?.message?.content?.trim() || "(no answer)";
 }
 
-// Answers `trigger` with the thread so far as context. Without a trigger it
-// answers a new thread's starter message. History is fetched before the
-// trigger, so each reply answers its own message even when several arrive
-// close together.
+// Answers `trigger` with the thread so far as context. People's messages after
+// the trigger are left out, so each reply answers its own message even when
+// several arrive close together. Polli Beta's own replies are all kept: answers
+// run one at a time per thread, so they answer earlier messages.
 async function answerIn(thread, client, trigger) {
     await thread.sendTyping();
     const [starter, history] = await Promise.all([
         thread.fetchStarterMessage().catch(() => null),
-        thread.messages.fetch({ limit: HISTORY_LIMIT, before: trigger?.id }),
+        thread.messages.fetch({ limit: HISTORY_LIMIT }),
     ]);
+    const upToTrigger = (m) =>
+        m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
     const messages = chatMessages({
         threadName: thread.name,
         starter: starter ?? undefined,
-        history: [
-            // Oldest first, without Discord's notices ("thread created", pins).
-            ...[...history.values()].filter((m) => !m.system).reverse(),
-            ...(trigger ? [trigger] : []),
-        ],
+        // Oldest first, without Discord's notices ("thread created", pins).
+        history: [...history.values()]
+            .filter((m) => !m.system && upToTrigger(m))
+            .reverse(),
         botId: client.user.id,
     });
     let reply;
@@ -141,7 +142,10 @@ export function start() {
                     name: threadName(message.cleanContent),
                     autoArchiveDuration: 60,
                 });
-                await inOrder(thread.id, () => answerIn(thread, client));
+                // The trigger is the thread's starter, sent as `starter`.
+                await inOrder(thread.id, () =>
+                    answerIn(thread, client, message),
+                );
             }
         } catch (error) {
             console.error("polli-beta message failed:", error);

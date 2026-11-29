@@ -5,6 +5,8 @@
 /.github/workflows/ @ElliotEtag @voodoohop
 /.sops.yaml @ElliotEtag @voodoohop
 /operations/infrastructure/deployment/ @ElliotEtag @voodoohop
+# Runs with write access on every issue and PR (pull_request_target).
+/apps/agents/weaver/ @ElliotEtag @voodoohop
 **/wrangler.toml @ElliotEtag @voodoohop
 **/wrangler.json @ElliotEtag @voodoohop
 **/wrangler.jsonc @ElliotEtag @voodoohop

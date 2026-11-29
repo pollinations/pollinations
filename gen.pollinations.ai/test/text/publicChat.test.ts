@@ -1219,48 +1219,98 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
-it("rejects the news failure's empty Responses completion through the Chat adapter", async () => {
-    const completion = {
-        id: "resp_empty_news",
-        model: "gpt-6-sol",
-        status: "completed",
-        output: [
+it.each(["", "Recovered answer"])(
+    "tries the third GPT-6 Sol route after empty Responses completions (%j)",
+    async (fallbackAnswer) => {
+        const model = "openai/gpt-6-sol";
+        const { response, text, calls, events, balance } =
+            await chatThroughHandler(
+                model,
+                [
+                    "myceli-prod-eastus.openai.azure.com",
+                    "bedrock-runtime.us-east-1.amazonaws.com",
+                    "api.openai.com",
+                ],
+                async (request) => {
+                    const body = (await request.json()) as { stream?: boolean };
+                    const content =
+                        new URL(request.url).hostname === "api.openai.com"
+                            ? fallbackAnswer
+                            : "";
+                    const completion = {
+                        id: "resp_empty_news",
+                        model: "gpt-6-sol",
+                        status: "completed",
+                        output: [
+                            {
+                                type: "message",
+                                role: "assistant",
+                                content: [
+                                    { type: "output_text", text: content },
+                                ],
+                            },
+                        ],
+                        usage: {
+                            input_tokens: 3531,
+                            output_tokens: 131,
+                            total_tokens: 3662,
+                            output_tokens_details: { reasoning_tokens: 125 },
+                        },
+                    };
+                    return body.stream
+                        ? new Response(
+                              `data: ${JSON.stringify({ type: "response.completed", response: completion })}\n\n`,
+                              {
+                                  headers: {
+                                      "content-type": "text/event-stream",
+                                  },
+                              },
+                          )
+                        : Response.json(completion);
+                },
+                false,
+            );
+        const status = fallbackAnswer ? 200 : 502;
+        expect(response.status, text).toBe(status);
+        if (fallbackAnswer) {
+            expect(JSON.parse(text).choices[0].message.content).toBe(
+                fallbackAnswer,
+            );
+        } else {
+            expect(JSON.parse(text).error.code).toBe("empty_response");
+        }
+        expect(calls).toBe(3);
+        const attempts = events.filter(
+            (event) => event.eventType === "generate.text",
+        );
+        expect(attempts).toMatchObject([
             {
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: "" }],
+                modelProviderUsed: "azure",
+                isFinal: false,
+                responseStatus: 502,
+                isBilledUsage: false,
             },
-        ],
-        usage: {
-            input_tokens: 3531,
-            output_tokens: 131,
-            total_tokens: 3662,
-            output_tokens_details: { reasoning_tokens: 125 },
-        },
-    };
-    const { response, text, calls } = await chatThroughHandler(
-        "openai/gpt-6-sol",
-        [
-            "myceli-prod-eastus.openai.azure.com",
-            "bedrock-runtime.us-east-1.amazonaws.com",
-        ],
-        async (request) => {
-            const body = (await request.json()) as { stream?: boolean };
-            return body.stream
-                ? new Response(
-                      `data: ${JSON.stringify({ type: "response.completed", response: completion })}\n\n`,
-                      {
-                          headers: { "content-type": "text/event-stream" },
-                      },
-                  )
-                : Response.json(completion);
-        },
-        false,
-    );
-    expect(response.status, text).toBe(502);
-    expect(JSON.parse(text).error.code).toBe("empty_response");
-    expect(calls).toBe(2);
-});
+            {
+                modelProviderUsed: "aws",
+                isFinal: false,
+                responseStatus: 502,
+                isBilledUsage: false,
+            },
+            {
+                modelProviderUsed: "openai",
+                isFinal: true,
+                responseStatus: status,
+                isBilledUsage: true,
+            },
+        ]);
+        // Only the final attempt charges its provider-reported usage.
+        expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        expect(balance?.packBalance).toBeCloseTo(
+            100 - attempts[2].totalPrice,
+            8,
+        );
+    },
+);
 
 it("preserves content-filter refusals without treating them as retryable empty output", async () => {
     const model = "cohere/command-a-plus";

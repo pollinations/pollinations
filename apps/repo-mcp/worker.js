@@ -40,7 +40,12 @@ async function searchCode({ query, limit, path }, env) {
                 max_num_results: limit,
                 ...(folder && { filters: inFolder(folder) }),
             },
-            reranking: { enabled: true },
+            // Reranking keeps ordering the retrieved candidates. Its default
+            // 0.4 cutoff dropped every candidate for short or keyword-heavy
+            // queries about code; a zero cutoff keeps low-scoring candidates
+            // eligible. The retrieval threshold and folder filter still apply,
+            // so a search can return fewer than `limit` results, or none.
+            reranking: { enabled: true, match_threshold: 0 },
         },
     });
     return {
@@ -133,7 +138,7 @@ function buildServer(env, reportUsage) {
                     )
                     .optional()
                     .describe(
-                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/polli.",
+                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/discord-bots/polli.",
                     ),
             }),
             annotations,

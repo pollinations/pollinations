@@ -52,8 +52,8 @@ function discover(scope, repoRoot = REPO_ROOT) {
     if (scope !== "apps" && scope !== "operations") {
         throw new Error("scope must be apps, operations, or all");
     }
-    // Operations groups its apps in folders such as operations/dashboards/kpi.
-    return appPaths(scope, scope === "operations" ? 2 : 1, repoRoot)
+    // Deployable apps can sit directly under a scope or in a group.
+    return appPaths(scope, 2, repoRoot)
         .map((appPath) => readManifest(appPath, repoRoot))
         .sort((a, b) => a.path.localeCompare(b.path));
 }

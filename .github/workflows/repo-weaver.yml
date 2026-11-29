@@ -1,0 +1,79 @@
+name: Repo / Weaver
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request_target:
+    types: [opened]
+  # Daily recheck of dated draft PRs nearing their date.
+  schedule:
+    - cron: "0 6 * * *"
+  # Reclassify Area, Source and Priority. Defaults to every open PR.
+  workflow_dispatch:
+    inputs:
+      pr_numbers:
+        description: "Space-separated PR numbers (empty with no issue numbers = all open PRs)"
+        required: false
+      issue_numbers:
+        description: "Space-separated issue numbers"
+        required: false
+      dry_run:
+        description: "Log the changes without applying them"
+        type: boolean
+        default: true
+
+concurrency:
+  group: weaver-${{ github.event.issue.number || github.event.pull_request.number || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  organize:
+    # Reclassify after a workflow label changes the source.
+    if: github.event.action != 'labeled' || github.event.label.name == 'APP-SUBMISSION' || github.event.label.name == 'QUEST'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+      repository-projects: write
+    steps:
+      # Base-branch code only; pull_request_target never checks out the PR head.
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Generate Pollinations AI Token
+        id: pollinations-ai
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
+          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          owner: pollinations
+
+      # Needs only GitHub, so it runs even when classification cannot.
+      - name: Assign the PR author
+        if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
+        env:
+          GH_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/assignees" -f "assignees[]=$AUTHOR" --silent || echo "Could not assign @$AUTHOR"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run Weaver
+        env:
+          GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
+          POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
+          # Paying customers' community items are at least High.
+          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
+          PR_NUMBERS: ${{ inputs.pr_numbers }}
+          ISSUE_NUMBERS: ${{ inputs.issue_numbers }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+        run: bash apps/agents/weaver/run.sh

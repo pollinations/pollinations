@@ -5,8 +5,8 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
-POLLI_DIR="$REPO_ROOT/apps/polli"
-BETA_DIR="$REPO_ROOT/apps/discord-polli-beta"
+POLLI_DIR="$REPO_ROOT/apps/discord-bots/polli"
+BETA_DIR="$REPO_ROOT/apps/discord-bots/polli-beta"
 SHA=${1:-}
 MODE=${2:-deploy}
 PROJECT=polli
@@ -17,11 +17,11 @@ fail() { echo "polli container deployment: $*" >&2; exit 1; }
 validate_local() {
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "checkout SHA must be a full lowercase Git SHA"
   [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$SHA" ]] || fail "checkout SHA does not match HEAD"
-  [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/polli/compose.yaml is required"
-  [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/polli/Dockerfile is required"
-  [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/polli/Dockerfile.visual-studio is required"
-  [[ -f "$BETA_DIR/Dockerfile" ]] || fail "apps/discord-polli-beta/Dockerfile is required"
-  [[ -f "$BETA_DIR/compose.yaml" ]] || fail "apps/discord-polli-beta/compose.yaml is required"
+  [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/discord-bots/polli/compose.yaml is required"
+  [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/discord-bots/polli/Dockerfile is required"
+  [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/discord-bots/polli/Dockerfile.visual-studio is required"
+  [[ -f "$BETA_DIR/Dockerfile" ]] || fail "apps/discord-bots/polli-beta/Dockerfile is required"
+  [[ -f "$BETA_DIR/compose.yaml" ]] || fail "apps/discord-bots/polli-beta/compose.yaml is required"
 }
 
 validate_local

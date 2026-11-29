@@ -9,8 +9,7 @@ balance. Each user connects their account and approves access, then the app
 receives a scoped user key (`sk_...`) for API requests. Users control the
 budget and expiry and can revoke access at any time.
 
-Full reference: `https://gen.pollinations.ai/docs/llm.txt?section=pollinations-pay` and
-`https://enter.pollinations.ai/.well-known/oauth-authorization-server`.
+[Pollinations Pay guide](https://gen.pollinations.ai/docs/llm.txt?section=byop) · [OAuth discovery](https://enter.pollinations.ai/.well-known/oauth-authorization-server)
 
 ## Pick the flow first
 

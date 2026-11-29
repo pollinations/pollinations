@@ -268,6 +268,8 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
   -d 'device_code=...'
 ```
 
+<a name="-python-quickstart-byop-device-flow"></a>
+
 ## 🐍 Python Quickstart (Device Flow)
 
 For Python scripts, CLI tools, and backend services, use the device flow:

@@ -57,6 +57,8 @@ With [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay), 
 
 Publish a static site for free at `<name>.pollinations.app` with [Sites](https://gen.pollinations.ai/docs#tag/sites). If you need a Linux machine to install software or run a process, open a [Sandbox](https://enter.pollinations.ai/sandboxes) over SSH or in VS Code. Runtime is prepaid. Pausing stops further runtime charges.
 
+<a name="can-i-build-an-agent-bring-my-own-model-or-list-my-app-can-i-build-my-own-agent-can-i-bring-my-own-model"></a>
+
 ## Can I build an agent, publish a model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
 
 Open [My listings](https://enter.pollinations.ai/my-models) and choose what you want to build or publish.

@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
 import {
-    REPO_SEARCH_PRICE,
+    REPO_SEARCH_COST,
     REPO_SEARCH_RATE,
 } from "../../shared/registry/mcp.ts";
 import { pathForKey } from "./keys.js";
@@ -140,9 +140,10 @@ function buildServer(env, reportUsage) {
         },
         async (args) => {
             const result = await searchCode(args, env);
-            // Only a search that ran is billed; reading files is free.
+            // A search that ran reports its cost; Gen prices it with the
+            // server's multiplier. Reading files costs nothing.
             reportUsage({
-                cost: REPO_SEARCH_PRICE,
+                cost: REPO_SEARCH_COST,
                 tool: "search_code",
                 status: 200,
                 adjustmentId: REPO_SEARCH_RATE,

@@ -100,6 +100,9 @@ async function settleUsage(
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
+    // The receipt carries what the call cost us; the server's multiplier
+    // turns that into the caller's price.
+    const price = usage.cost * (server.priceMultiplier ?? 1);
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
     try {
@@ -107,8 +110,8 @@ async function settleUsage(
             db: db as unknown as Parameters<
                 typeof handleBalanceDeduction
             >[0]["db"],
-            isBilledUsage: usage.cost > 0,
-            totalPrice: usage.cost,
+            isBilledUsage: price > 0,
+            totalPrice: price,
             userId: user.id,
             apiKeyId: c.var.auth.apiKey?.id,
             apiKeyPollenBalance: c.var.auth.apiKey?.pollenBalance,
@@ -148,14 +151,14 @@ async function settleUsage(
         modelProviderUsed: server.provider,
         fallbackUsed: false,
         isFinal: true,
-        isBilledUsage: usage.cost > 0,
+        isBilledUsage: price > 0,
         adjustmentCosts: { [usage.adjustmentId]: usage.cost },
         adjustmentUnits: { [usage.adjustmentId]: usage.adjustmentUnits },
         ...priceToEventParams(),
         ...usageToEventParams(),
         totalCost: usage.cost,
         totalPrice: deduction?.billedPrice ?? 0,
-        devPrice: usage.cost,
+        devPrice: price,
         markupRate: deduction?.markup?.markupRate ?? 0,
         errorResponseCode:
             usage.status >= 400 ? String(usage.status) : undefined,
@@ -216,19 +219,26 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
-        // A tool call needs its fixed price up front, or a positive balance
-        // when its cost is known only from the receipt. Free tools,
-        // initialization and discovery need no balance.
+        // A tool call needs its fixed price (cost × multiplier) up front, or a
+        // positive balance when its cost is known only from the receipt. Free
+        // servers and tools, initialization and discovery need no balance.
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const prices = server.toolCallPrices ?? {};
-            const price =
-                typeof tool === "string" && Object.hasOwn(prices, tool)
-                    ? prices[tool]
+            const multiplier = server.priceMultiplier ?? 1;
+            const costs = server.toolCallCosts ?? {};
+            const cost =
+                typeof tool === "string" && Object.hasOwn(costs, tool)
+                    ? costs[tool]
                     : undefined;
+            const price =
+                multiplier === 0
+                    ? 0
+                    : cost === undefined
+                      ? undefined
+                      : cost * multiplier;
             // Repo searches are free; this caps what one account can cost us.
             if (server.id === "repo" && tool === "search_code") {
                 await limit(

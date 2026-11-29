@@ -798,6 +798,10 @@ const models: ModelDefinition[] = [
     },
     {
         name: "x-ai/grok-4.7",
+        config: portkeyConfig["grok-4.7-azure"],
+    },
+    {
+        name: "x-ai/grok-4.7:aws",
         config: portkeyConfig["grok-4.7-bedrock"],
     },
     {

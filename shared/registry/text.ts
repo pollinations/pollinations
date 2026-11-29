@@ -1834,15 +1834,13 @@ const TEXT_BASE_SERVICES = {
     "x-ai/grok-4.7": {
         supportedParameters: CHAT_PARAMETERS.grok47,
         aliases: [],
-        provider: "aws",
+        provider: "azure",
         publisher: "xAI",
         category: "text",
         addedDate: new Date("2026-09-21").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Preserve the existing customer tier while AWS's published cost is flat.
-        priceMultiplierVariants: { long_context: 2 },
-        // AWS global Standard card and price catalog, checked 2026-10-30.
+        // Azure Retail Prices lists separate Global Standard long-context meters.
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.5),
@@ -1851,7 +1849,12 @@ const TEXT_BASE_SERVICES = {
         },
         ...defineCostVariants(
             {
-                long_context: {},
+                long_context: {
+                    promptTextTokens: perMillion(4),
+                    promptCachedTokens: perMillion(1),
+                    promptImageTokens: perMillion(4),
+                    completionTextTokens: perMillion(12),
+                },
             },
             longContextAtLeast(200_000),
             {

@@ -772,10 +772,14 @@ describe("resolveModelConfig", () => {
     });
 
     it.each([undefined, "auto", "priority"])(
-        "routes Grok 4.7 to global AWS with Standard xAI recovery (%s)",
+        "routes Grok 4.7 to Foundry with Standard AWS and xAI recovery (%s)",
         (service_tier) => {
             const primary = resolveModelConfig(messages, {
                 model: "x-ai/grok-4.7",
+                service_tier,
+            });
+            const aws = resolveModelConfig(messages, {
+                model: "x-ai/grok-4.7:aws",
                 service_tier,
             });
             const fallback = resolveModelConfig(messages, {
@@ -783,14 +787,24 @@ describe("resolveModelConfig", () => {
                 service_tier,
             });
 
-            expect(primary.options.model).toBe("global.xai.grok-4.7");
+            expect(primary.options.model).toBe("grok-4.7");
             expect(primary.options.provider).toBeUndefined();
             expect(primary.options.modelConfig).toMatchObject({
+                directEndpoint:
+                    "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7/chat/completions?api-version=2024-12-01-preview",
+                directAuthHeader: "api-key",
+                responsesEndpoint:
+                    "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+            });
+            expect(primary.options.service_tier).toBe("default");
+            expect(aws.options.model).toBe("global.xai.grok-4.7");
+            expect(aws.options.provider).toBeUndefined();
+            expect(aws.options.modelConfig).toMatchObject({
                 provider: "bedrock",
                 directEndpoint:
                     "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
             });
-            expect(primary.options.service_tier).toBe("default");
+            expect(aws.options.service_tier).toBe("default");
             expect(fallback.options.model).toBe("grok-4.7");
             expect(fallback.options.provider).toBeUndefined();
             expect(fallback.options.service_tier).toBe("default");

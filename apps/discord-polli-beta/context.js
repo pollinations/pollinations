@@ -36,13 +36,14 @@ export function chatMessages({ threadName, starter, history, botId }) {
 }
 
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that
-// fold them away; Discord would show them raw, so only the answer is kept.
-// Media links Gen adds after a block stay.
+// fold them away (gen.pollinations.ai/src/text/agents/mcp.ts); Discord would
+// show them raw. Only Gen's exact wrapper, with the blank lines around it, is
+// removed: its attributes and output are HTML-escaped, so markup the answer
+// quotes never matches. Media links Gen adds after a block stay.
+const TOOL_CALL =
+    /\n\n<details type="tool_calls" done="true" id="[^"]*" name="[^"]*" arguments="[^"]*">\n<summary>Tool (?:Executed|Failed)<\/summary>\n[^<]*\n<\/details>\n\n/g;
 export const withoutToolCalls = (text) =>
-    text
-        .replace(/<details type="tool_calls"[\s\S]*?<\/details>/g, "")
-        .replace(/\n{3,}/g, "\n\n")
-        .trim();
+    text.replace(TOOL_CALL, "\n\n").trim();
 
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.

@@ -18,6 +18,18 @@ test("tool-call traces are dropped from a reply; the answer and media links stay
     );
 });
 
+test("markup and spacing the answer quotes are kept", () => {
+    const quoted =
+        'Gen wraps each call like `<details type="tool_calls" done="true">…</details>`.\n\n\n```\na\n\n\n\nb\n```';
+    assert.equal(
+        withoutToolCalls(
+            `\n\n<details type="tool_calls" done="true" id="c" name="read_file" arguments="{&quot;path&quot;:&quot;x&quot;}">\n<summary>Tool Failed</summary>\nnot found\n</details>\n\n${quoted}`,
+        ),
+        quoted,
+    );
+    assert.equal(withoutToolCalls(quoted), quoted);
+});
+
 const BOT = "999";
 const ana = { id: "1", username: "ana", displayName: "Ana" };
 const polli = { id: BOT, username: "polli-beta" };

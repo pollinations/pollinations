@@ -19,8 +19,6 @@ CatGPT answers any question with a short, sarcastic feline reply drawn into a si
 
 The agent does not reimplement CatGPT behaviour: it wraps the existing persona plus the existing comic template in a managed agent, and the CatGPT website and Discord bot are untouched.
 
-The original artwork remains at its old monorepo path because the already-registered community agent still references it. New registrations use the standalone app URL from `agent.json`; update the live agent before removing the retained image.
-
 ## Configuration
 
 | Field | Value | Why |

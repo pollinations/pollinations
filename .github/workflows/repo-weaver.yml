@@ -1,35 +1,39 @@
 name: Repo / Weaver
 
+# Weaver classifies an item when it opens and re-evaluates it whenever it changes.
 on:
   issues:
-    types: [opened, labeled]
+    types: [opened, edited, reopened, labeled]
   pull_request_target:
-    types: [opened]
+    types: [opened, edited, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
   # Daily recheck of dated draft PRs nearing their date.
   schedule:
     - cron: "0 6 * * *"
-  # Reclassify Area, Source and Priority. Defaults to every open PR.
+  # Test a policy change on one item.
   workflow_dispatch:
     inputs:
-      pr_numbers:
-        description: "Space-separated PR numbers (empty with no issue numbers = all open PRs)"
-        required: false
-      issue_numbers:
-        description: "Space-separated issue numbers"
-        required: false
+      number:
+        description: "Issue or PR number"
+        required: true
       dry_run:
-        description: "Log the changes without applying them"
+        description: "Log the classification without writing it"
         type: boolean
         default: true
 
+# One run per item: an in-progress run finishes and only the newest waiting run follows it.
 concurrency:
-  group: weaver-${{ github.event.issue.number || github.event.pull_request.number || 'manual' }}
+  group: weaver-${{ github.event.issue.number || github.event.pull_request.number || inputs.number || 'schedule' }}
   cancel-in-progress: false
 
 jobs:
   organize:
-    # Reclassify after a workflow label changes the source.
-    if: github.event.action != 'labeled' || github.event.label.name == 'APP-SUBMISSION' || github.event.label.name == 'QUEST'
+    # A label only matters when it changes the Source. Edits and comments count from people, comments only on open items.
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'APP-SUBMISSION' || github.event.label.name == 'QUEST') &&
+      (github.event.action != 'edited' || github.event.sender.type != 'Bot') &&
+      (github.event_name != 'issue_comment' || (github.event.comment.user.type != 'Bot' && github.event.issue.state == 'open'))
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -73,7 +77,6 @@ jobs:
           POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
           # Paying customers' community items are at least High.
           TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
-          PR_NUMBERS: ${{ inputs.pr_numbers }}
-          ISSUE_NUMBERS: ${{ inputs.issue_numbers }}
+          NUMBER: ${{ inputs.number }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
         run: bash apps/agents/weaver/run.sh

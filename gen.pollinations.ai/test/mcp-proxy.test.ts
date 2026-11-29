@@ -265,6 +265,27 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "visuals",
+                alpha: true,
+                name: "Visuals",
+                description:
+                    "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+                url: "https://gen.pollinations.ai/mcp/visuals",
+                pricing: {
+                    rates: [
+                        {
+                            name: "cloudflare.browser_run.v1",
+                            label: "Rendering",
+                            kind: "compute",
+                            price: "0.000025",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "second",
+                        },
+                    ],
+                },
+            },
         ],
     });
 });
@@ -469,6 +490,34 @@ test("proxies FFmpeg without caller credentials and bills reported usage", async
     });
 });
 
+test("bills Visuals' reported browser time from Quest Pollen", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/visuals",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: "visuals proxied" }] },
+    });
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 0.875,
+        packBalance: 0,
+    });
+});
+
 test("proxies Exa without caller credentials and bills reported usage", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1 },
@@ -526,7 +575,7 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations"])(
+test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();

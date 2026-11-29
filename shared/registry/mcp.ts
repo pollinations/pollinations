@@ -81,7 +81,8 @@ export type McpBindingName =
     | "PACKAGES_MCP"
     | "NEWS_MCP"
     | "RESEARCH_MCP"
-    | "REPO_MCP";
+    | "REPO_MCP"
+    | "VISUALS_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -118,6 +119,9 @@ const COMPUTER_TOOL_CALL_COST = 0.0006;
 // it: the Repo server's multiplier is 0.
 export const REPO_SEARCH_COST = 0.00075;
 export const REPO_SEARCH_RATE = "repo.search.v1";
+// Cloudflare Browser Run beyond the 10 hours a month Workers Paid includes:
+// $0.09 per browser hour. The Visuals server reports measured browser time.
+export const VISUALS_BROWSER_PRICE_PER_SECOND = 0.09 / 3600;
 const COMPUTER_MCP_PRICING = {
     description: "Preview price",
     rates: [
@@ -407,6 +411,34 @@ export const MCP_SERVERS = [
                         label: "Read file",
                         quantity: 1,
                         unit: "call",
+                    },
+                },
+            ],
+        },
+    },
+    {
+        id: "visuals",
+        alpha: true,
+        name: "Visuals",
+        description:
+            "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+        binding: "VISUALS_MCP",
+        priceMultiplier: 1,
+        costFromReceipt: true,
+        billing: "usage_receipt",
+        provider: "cloudflare",
+        pricing: {
+            rates: [
+                {
+                    id: "cloudflare.browser_run.v1",
+                    description: "Cloudflare Browser Run time",
+                    kind: "compute",
+                    unit: "second",
+                    unitCost: VISUALS_BROWSER_PRICE_PER_SECOND,
+                    publicPricing: {
+                        label: "Rendering",
+                        quantity: 1,
+                        unit: "second",
                     },
                 },
             ],

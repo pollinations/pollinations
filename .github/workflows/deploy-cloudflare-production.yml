@@ -144,6 +144,7 @@ jobs:
       needs.changes.outputs.infra_watch == 'true' &&
       (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     defaults:
       run:
         working-directory: operations/monitoring/infra-watch
@@ -226,6 +227,7 @@ jobs:
        needs.changes.outputs.gen == 'true' ||
        needs.changes.outputs.media == 'true')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -255,6 +257,7 @@ jobs:
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -294,6 +297,7 @@ jobs:
     needs: deploy-enter
     if: ${{ !cancelled() && needs.deploy-enter.result == 'success' }}
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v5
       - uses: nhedger/setup-sops@v3
@@ -326,6 +330,7 @@ jobs:
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -397,6 +402,7 @@ jobs:
       needs.changes.outputs.media == 'true' &&
       needs.migrate.result == 'success'
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -439,6 +445,7 @@ jobs:
       (needs.deploy-media.result == 'success' ||
        needs.deploy-media.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     strategy:
       fail-fast: false
       matrix:

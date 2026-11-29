@@ -8,12 +8,24 @@ import { describe, expect, it } from "vitest";
 // `polli agents create --config <file>` sends these files to the agents API,
 // which rejects unknown keys. The listing fields each agent type accepts may
 // come from flags instead, so only their presence is allowed here.
-const agents = new URL("../apps/agents/", import.meta.url);
+const apps = new URL("../apps/", import.meta.url);
+const agents = new URL("agents/", apps);
 const files = readdirSync(agents)
     .flatMap((app) => [`${app}/agent.json`, `${app}/code-agent.json`])
     .filter((file) => existsSync(new URL(file, agents)));
 
 describe("agent config files", () => {
+    it("keeps agent folders under apps/agents", () => {
+        const legacyFolders = readdirSync(apps, { withFileTypes: true })
+            .filter(
+                (entry) =>
+                    entry.isDirectory() && entry.name.startsWith("agent-"),
+            )
+            .map((entry) => entry.name);
+
+        expect(legacyFolders).toEqual([]);
+    });
+
     it.each(files)("%s is accepted by the agents API", (file) => {
         const {
             type,

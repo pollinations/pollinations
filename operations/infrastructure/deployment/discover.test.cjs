@@ -83,3 +83,34 @@ test("selects direct and shared dependency changes", () => {
     );
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("keeps the deployment IDs of grouped MCP servers", () => {
+    const root = fixture();
+    try {
+        for (const name of ["pollinations", "repo"]) {
+            const dir = path.join(root, "apps", "mcp", name);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(
+                path.join(dir, "deploy.json"),
+                JSON.stringify({ target: "worker" }),
+            );
+        }
+        const apps = discover("apps", root);
+        assert.deepEqual(
+            selectChanged(apps, [
+                "apps/mcp/pollinations/worker.js",
+                "apps/mcp/repo/worker.js",
+            ]).map(({ path, name, deploymentId }) => [
+                path,
+                name,
+                deploymentId,
+            ]),
+            [
+                ["apps/mcp/pollinations", "mcp", "apps/mcp"],
+                ["apps/mcp/repo", "repo-mcp", "apps/repo-mcp"],
+            ],
+        );
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

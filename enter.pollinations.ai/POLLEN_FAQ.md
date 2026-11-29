@@ -1,6 +1,6 @@
 # FAQ
 
-## Getting started
+## Getting Started
 
 ### What can I make, and where should I start? {#what-can-i-create-with-pollen}
 
@@ -18,7 +18,7 @@ The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDO
 - **General help** Ask on [Discord](https://discord.gg/k9F7SyTgqn) or email [hello@pollinations.ai](mailto:hello@pollinations.ai).
 - **Purchases and refunds** Email [billing@pollinations.ai](mailto:billing@pollinations.ai) or check the [refund policy](https://pollinations.ai/refunds).
 
-## Credits & billing {#credits-billing}
+## Credits & Billing {#credits-billing}
 
 ### How do Quests work?
 
@@ -60,7 +60,7 @@ Both checks must pass before a request starts.
 
 Follow the error link to [edit your key](https://enter.pollinations.ai/keys) or [top up](https://enter.pollinations.ai/pollen). The final charge can exceed the estimate or budget and leave a negative balance.
 
-## Build & publish {#build-publish}
+## Build & Publish {#build-publish}
 
 ### Which API key should I use?
 

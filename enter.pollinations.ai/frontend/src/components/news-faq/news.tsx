@@ -1,4 +1,4 @@
-import { Heading, InlineLink, Section } from "@pollinations/ui";
+import { InlineLink, Section } from "@pollinations/ui";
 import { Changelog, Updates } from "./news-banner.tsx";
 import { newsDaily, useNewsIndex } from "./news-index.ts";
 
@@ -17,9 +17,6 @@ export function News() {
     const index = useNewsIndex();
     return (
         <>
-            <Heading as="h1" size="section" className="px-4 sm:px-1">
-                News
-            </Heading>
             <Section title="Updates" id="updates">
                 <Updates items={index ? newsDaily(index) : []} />
             </Section>

@@ -7,6 +7,7 @@ import {
     cn,
     EarningsIcon,
     GlobeIcon,
+    Heading,
     KeyIcon,
     LayersIcon,
     MailIcon,
@@ -107,7 +108,10 @@ export function FAQ() {
     }, [hash]);
 
     return (
-        <div className="flex flex-col gap-3">
+        <div
+            id="faq"
+            className="flex scroll-mt-16 flex-col gap-3 lg:scroll-mt-10"
+        >
             {faqTopics.map(({ id, title, questions }) => {
                 const { icon: Icon, tone } = topicStyles[id] ?? {
                     icon: ChatIcon,
@@ -122,13 +126,17 @@ export function FAQ() {
                             tone,
                         )}
                     >
-                        <summary className="polli-control cursor-pointer list-none rounded-card text-(--faq-ink) [&::-webkit-details-marker]:hidden">
-                            <h3 className="flex min-h-15 items-center gap-2.5 px-3 py-3 font-body text-base font-semibold sm:gap-3 sm:px-4">
-                                <Icon className="size-5 shrink-0" />
-                                <span className="flex-1">{title}</span>
+                        <summary className="polli-control cursor-pointer list-none rounded-card [&::-webkit-details-marker]:hidden">
+                            <Heading
+                                as="h2"
+                                size="section"
+                                className="flex min-h-15 items-center gap-2.5 px-4 py-3 sm:gap-3 sm:px-7"
+                            >
+                                <Icon className="size-5 shrink-0 text-(--faq-ink)" />
+                                <span className="min-w-0 flex-1">{title}</span>
                                 <span
                                     aria-hidden="true"
-                                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 text-xs"
+                                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 font-body text-xs font-semibold tracking-normal text-(--faq-ink)"
                                 >
                                     <span className="group-open/topic:hidden">
                                         Open more
@@ -138,7 +146,7 @@ export function FAQ() {
                                     </span>
                                     <ChevronIcon className="size-4 group-open/topic:rotate-180 motion-reduce:transition-none!" />
                                 </span>
-                            </h3>
+                            </Heading>
                         </summary>
                         <div className="flex flex-col gap-2 p-2 sm:gap-2.5 sm:p-3">
                             {questions.map((item) => {

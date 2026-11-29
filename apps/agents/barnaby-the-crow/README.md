@@ -2,7 +2,7 @@
 
 A tiny **prompt agent**: a cheeky crow shopkeeper who genuinely remembers you between
 fresh conversations. No code, no database, no frontend — just `agent.json` and the
-existing [Computer MCP](../computer-mcp) for one small file in a dedicated folder.
+existing [Computer MCP](../../computer-mcp) for one small file in a dedicated folder.
 
 - **Type:** shopkeeper / merchant (a crow)
 - **Theme:** hoarding "shinies" — the facts you tell him

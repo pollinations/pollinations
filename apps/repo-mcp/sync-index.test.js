@@ -49,7 +49,10 @@ test("skips files AI Search rejects or that bury real code", () => {
     ])
         assert.equal(indexable(path, text), false, path);
     // Small JSON is config, and code that only mentions SOPS is code.
-    assert.equal(indexable("apps/agent-weaver/agent.json", '{"a": 1}\n'), true);
+    assert.equal(
+        indexable("apps/agents/weaver/agent.json", '{"a": 1}\n'),
+        true,
+    );
     assert.equal(
         indexable("apps/repo-mcp/example.js", `const marker = "${ENC}";\n`),
         true,

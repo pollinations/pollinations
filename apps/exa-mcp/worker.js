@@ -1,5 +1,10 @@
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { readMcpRequestBody } from "../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
 
 const EXA_API_URL = "https://api.exa.ai";
@@ -203,23 +208,11 @@ export function createWorker({ fetchImpl }) {
             if (new URL(request.url).pathname !== "/") {
                 return new Response("Not found", { status: 404 });
             }
-            if (
-                request.method === "POST" &&
-                Array.isArray(
-                    await request
-                        .clone()
-                        .json()
-                        .catch(() => null),
-                )
-            ) {
-                return Response.json(
-                    {
-                        error: "invalid_request",
-                        message: "Batch requests are not supported.",
-                    },
-                    { status: 400 },
-                );
-            }
+            const requestBody = await readMcpRequestBody(
+                request,
+                readRequestBody,
+            );
+            if (requestBody instanceof Response) return requestBody;
 
             let usage;
             const handler = createMcpHandler(
@@ -229,7 +222,7 @@ export function createWorker({ fetchImpl }) {
                     }),
                 { onerror: (error) => console.error(error) },
             );
-            const response = await handler.fetch(request);
+            const response = await handler.fetch(request, requestBody);
             const body = await response.arrayBuffer();
             return withMcpUsageHeaders(new Response(body, response), usage);
         },

@@ -4,6 +4,7 @@ import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
     type McpUsageReceipt,
     parseMcpUsageHeaders,
@@ -11,7 +12,6 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
-    COMPUTER_MCP_MAX_BODY_BYTES,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -178,9 +178,14 @@ async function settleUsage(
     );
 }
 
-const limitComputerMcpBody = bodyLimit({
-    maxSize: COMPUTER_MCP_MAX_BODY_BYTES,
-});
+const bodyLimitedMcpServers = new Set([
+    "ask-jev",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+]);
+const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
@@ -199,9 +204,9 @@ export const mcpRoutes = new Hono<Env>()
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {
-        if (c.req.param("serverId") !== "computer") return next();
+        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
-        return limitComputerMcpBody(c, next);
+        return limitMcpBody(c, next);
     })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();

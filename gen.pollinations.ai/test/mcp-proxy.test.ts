@@ -7,8 +7,8 @@ import {
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
-    COMPUTER_MCP_MAX_BODY_BYTES,
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
@@ -526,27 +526,30 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test("rejects oversized streamed Computer requests before parsing JSON", async () => {
-    const { key } = await createTestApiKey();
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/computer",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
+test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations"])(
+    "rejects oversized streamed %s requests before parsing JSON",
+    async (serverId) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/${serverId}`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: new Blob([
+                    new Uint8Array(MCP_MAX_BODY_BYTES + 1),
+                ]).stream(),
             },
-            body: new Blob([
-                new Uint8Array(COMPUTER_MCP_MAX_BODY_BYTES + 1),
-            ]).stream(),
-        },
-    );
+        );
 
-    expect(response.status).toBe(413);
-    expect(await response.json()).toMatchObject({
-        error: { code: "PAYLOAD_TOO_LARGE" },
-    });
-});
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: { code: "PAYLOAD_TOO_LARGE" },
+        });
+    },
+);
 
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({

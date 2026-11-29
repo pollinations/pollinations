@@ -35,11 +35,12 @@ type McpServerDefinitionBase = {
     agents?: false;
     accountPath?: string;
     /**
-     * Price = cost × multiplier, as for models. Rates and usage receipts carry
-     * what a call costs Pollinations; 0 makes the server free while the cost
-     * is still recorded. Defaults to 1.
+     * Cost to customer price multiplier, as for models. Required on every
+     * server — there is no implicit default. Rates and usage receipts carry
+     * what a call costs Pollinations; 1 sells at cost, 0 makes the server
+     * free while the cost is still recorded.
      */
-    priceMultiplier?: number;
+    priceMultiplier: number;
     /**
      * Fixed per-call costs of receipt-billed tools, priced with the
      * multiplier and checked against the caller's balance before the call;
@@ -138,6 +139,7 @@ export const MCP_SERVERS = [
         description:
             "Access Pollinations models and API capabilities through agent tools.",
         binding: "POLLINATIONS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -153,6 +155,7 @@ export const MCP_SERVERS = [
         description:
             "Evaluate state with typed choice, score, and probability questions.",
         binding: "ASK_JEV_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -167,6 +170,7 @@ export const MCP_SERVERS = [
         description:
             "Trim, convert, resize, compress, and remix audio and video.",
         binding: "FFMPEG_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "cloudflare",
         pricing: {
@@ -193,6 +197,7 @@ export const MCP_SERVERS = [
         description:
             "Search the live web and fetch clean content from source pages.",
         binding: "EXA_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "exa",
         pricing: {
@@ -232,6 +237,7 @@ export const MCP_SERVERS = [
         description:
             "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
         binding: "COMPOSIO_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "composio",
         userScoped: true,
@@ -246,6 +252,7 @@ export const MCP_SERVERS = [
         description:
             "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
         binding: "COMPUTER_MCP",
+        priceMultiplier: 1,
         billing: "usage_receipt",
         provider: "cloudflare",
         userScoped: true,
@@ -259,6 +266,7 @@ export const MCP_SERVERS = [
         description:
             "Start, pause, resume, and run commands and file operations in Linux sandboxes.",
         binding: "MACHINES_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
@@ -273,6 +281,7 @@ export const MCP_SERVERS = [
         description:
             "Time, cron schedules, Unicode, color contrast, QR codes, hashes, version ordering, and ECB rates.",
         binding: "CALCULATORS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Local utilities and public ECB rates. Free.",
@@ -286,6 +295,7 @@ export const MCP_SERVERS = [
         description:
             "Public DNS records, HTTP diagnostics, IPv4/IPv6 subnets and RDAP registration data.",
         binding: "NETWORK_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Network diagnostics. Free.",
@@ -299,6 +309,7 @@ export const MCP_SERVERS = [
         description:
             "Package versions, known vulnerabilities and public Hugging Face models and Spaces.",
         binding: "PACKAGES_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Public registry lookups. Free.",
@@ -312,6 +323,7 @@ export const MCP_SERVERS = [
         description:
             "Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes.",
         binding: "NEWS_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Free public sources. Upstream limits apply.",
@@ -325,6 +337,7 @@ export const MCP_SERVERS = [
         description:
             "Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank data.",
         binding: "RESEARCH_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
@@ -391,7 +404,7 @@ export function getMcpPricingInfo(server: McpServerDefinition): McpPricingInfo {
     return {
         description: server.pricing.description,
         rates: server.pricing.rates.map((rate) =>
-            publicPriceInfo(rate, server.priceMultiplier ?? 1),
+            publicPriceInfo(rate, server.priceMultiplier),
         ),
     };
 }

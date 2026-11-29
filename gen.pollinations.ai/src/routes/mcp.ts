@@ -102,7 +102,7 @@ async function settleUsage(
     const db = drizzle(c.env.DB);
     // The receipt carries what the call cost us; the server's multiplier
     // turns that into the caller's price.
-    const price = usage.cost * (server.priceMultiplier ?? 1);
+    const price = usage.cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
     try {
@@ -227,7 +227,7 @@ export const mcpRoutes = new Hono<Env>()
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const multiplier = server.priceMultiplier ?? 1;
+            const multiplier = server.priceMultiplier;
             const costs = server.toolCallCosts ?? {};
             const cost =
                 typeof tool === "string" && Object.hasOwn(costs, tool)

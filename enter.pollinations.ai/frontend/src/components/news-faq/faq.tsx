@@ -1,5 +1,4 @@
 import {
-    ArrowRightIcon,
     CardIcon,
     ChatIcon,
     ChevronIcon,
@@ -19,7 +18,7 @@ import {
     WarningIcon,
 } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { useEffect, useRef, useState } from "react";
 import faqMarkdown from "../../../../POLLEN_FAQ.md?raw";
@@ -100,16 +99,24 @@ export function FAQ() {
         }
     };
 
-    // Auto-expand FAQ item when navigating via anchor link.
+    // Reveal the containing topic before scrolling to a linked question.
     useEffect(() => {
         const clickedHash = openedByClick.current;
         openedByClick.current = null;
         if (!hash || hash === clickedHash) return;
-        const item = faqTopics
-            .flatMap((topic) => topic.questions)
-            .find((item) => item.anchors.includes(hash));
-        if (!item) return;
+        const topic = faqTopics.find(
+            ({ id, questions }) =>
+                hash === `faq-${id}` ||
+                questions.some((item) => item.anchors.includes(hash)),
+        );
+        if (!topic) return;
+        const card = document.getElementById(`faq-${topic.id}`);
+        if (card instanceof HTMLDetailsElement) card.open = true;
 
+        const item = topic.questions.find((item) =>
+            item.anchors.includes(hash),
+        );
+        if (!item) return;
         const [questionId] = item.anchors;
         setExpanded((prev) => new Map(prev).set(questionId, true));
         const timeout = window.setTimeout(() => {
@@ -125,64 +132,52 @@ export function FAQ() {
     }, [hash]);
 
     return (
-        <>
-            <nav
-                aria-label="FAQ topics"
-                className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
-            >
-                {faqTopics.map(({ id, title, icon: Icon, tone }) => {
-                    return (
-                        <Link
-                            key={id}
-                            to="/news"
-                            hash={`faq-${id}`}
-                            activeOptions={{ exact: true, includeHash: true }}
-                            resetScroll={false}
-                            className={cn(
-                                "polli-control flex flex-col items-start gap-2.5 rounded-card bg-(--faq-tint) px-3 py-3 text-left text-sm font-semibold text-(--faq-ink) hover:underline sm:px-3.5",
-                                tone,
-                            )}
-                        >
-                            <Icon className="size-5" />
-                            <span className="flex w-full items-center justify-between gap-1">
-                                {title}
-                                <ArrowRightIcon className="size-3.5 shrink-0" />
-                            </span>
-                        </Link>
-                    );
-                })}
-            </nav>
-            {faqTopics.map(({ id, title, questions, tone }) => (
-                <section
+        <div className="flex flex-col gap-3">
+            {faqTopics.map(({ id, title, icon: Icon, questions, tone }) => (
+                <details
                     key={id}
                     id={`faq-${id}`}
-                    aria-labelledby={`faq-${id}-title`}
-                    className={cn("flex scroll-mt-20 flex-col gap-2.5", tone)}
+                    className={cn(
+                        "group/topic scroll-mt-20 rounded-card bg-(--faq-tint)/30",
+                        tone,
+                    )}
                 >
-                    <h3
-                        id={`faq-${id}-title`}
-                        className="mb-0.5 flex items-center gap-2.5 px-1 font-body text-base font-semibold text-theme-text-strong"
-                    >
-                        <span
-                            aria-hidden="true"
-                            className="h-4 w-1 rounded-full bg-(--faq-ink)"
-                        />
-                        {title}
-                    </h3>
-                    {questions.map((item) => {
-                        const [questionId] = item.anchors;
-                        return (
-                            <FAQQuestion
-                                key={questionId}
-                                item={item}
-                                open={expanded.get(questionId)}
-                                onToggle={() => toggleQuestion(item.anchors)}
-                            />
-                        );
-                    })}
-                </section>
+                    <summary className="polli-control cursor-pointer list-none rounded-card bg-(--faq-tint) text-(--faq-ink) group-open/topic:rounded-b-none [&::-webkit-details-marker]:hidden">
+                        <h3 className="flex min-h-15 items-center gap-2.5 px-3 py-3 font-body text-base font-semibold sm:gap-3 sm:px-4">
+                            <Icon className="size-5 shrink-0" />
+                            <span className="flex-1">{title}</span>
+                            <span
+                                aria-hidden="true"
+                                className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block/40 px-2.5 py-1 text-xs"
+                            >
+                                <span className="group-open/topic:hidden">
+                                    Open more
+                                </span>
+                                <span className="hidden group-open/topic:inline">
+                                    Show less
+                                </span>
+                                <ChevronIcon className="size-4 group-open/topic:rotate-180 motion-reduce:transition-none!" />
+                            </span>
+                        </h3>
+                    </summary>
+                    <div className="flex flex-col gap-2 p-2 sm:gap-2.5 sm:p-3">
+                        {questions.map((item) => {
+                            const [questionId] = item.anchors;
+                            return (
+                                <FAQQuestion
+                                    key={questionId}
+                                    item={item}
+                                    open={expanded.get(questionId)}
+                                    onToggle={() =>
+                                        toggleQuestion(item.anchors)
+                                    }
+                                />
+                            );
+                        })}
+                    </div>
+                </details>
             ))}
-        </>
+        </div>
     );
 }
 

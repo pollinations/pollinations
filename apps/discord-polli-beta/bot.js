@@ -17,6 +17,7 @@ import {
     HISTORY_LIMIT,
     splitReply,
     threadName,
+    withoutToolCalls,
 } from "./context.js";
 
 const MODEL = "community/pollinations-ai/polli-beta";
@@ -48,7 +49,10 @@ async function ask(messages) {
             `HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
         );
     const body = await response.json();
-    return body.choices?.[0]?.message?.content?.trim() || "(no answer)";
+    return (
+        withoutToolCalls(body.choices?.[0]?.message?.content ?? "") ||
+        "(no answer)"
+    );
 }
 
 // Answers `trigger` with the thread so far as context. People's messages after

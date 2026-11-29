@@ -867,7 +867,7 @@ interface ElevenLabsTranscriptionResponse {
     }[];
 }
 
-interface AzureTranscriptionResponse {
+interface GptTranscriptionResponse {
     text: string;
     usage: {
         type: "duration";
@@ -885,7 +885,7 @@ export async function transcribeWithGpt(opts: {
     responseFormat?: string;
     temperature?: number;
     apiKey: string;
-    provider?: "azure" | "openai";
+    modelId: "openai/gpt-transcribe" | "openai/gpt-transcribe:openai";
 }): Promise<Response> {
     const {
         file,
@@ -894,16 +894,16 @@ export async function transcribeWithGpt(opts: {
         responseFormat = "json",
         temperature,
         apiKey,
-        provider = "azure",
+        modelId,
     } = opts;
+    const direct = modelId === "openai/gpt-transcribe:openai";
 
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: `${provider} transcription service is not configured`,
+            message: `${direct ? "OpenAI" : "Azure"} transcription service is not configured`,
         });
     }
-    // OpenAI documents only json for gpt-4o-transcribe; text is the same
-    // transcript without the JSON wrapper, so callers that send it get it.
+    // Return the same transcript without the JSON wrapper for text callers.
     assertTranscriptionResponseFormat(responseFormat, "openai/gpt-transcribe", [
         "json",
         "text",
@@ -920,24 +920,22 @@ export async function transcribeWithGpt(opts: {
     }
     formData.append("file", file, file.name || "audio");
 
-    const endpoint =
-        provider === "openai"
-            ? "https://api.openai.com/v1/audio/transcriptions"
-            : AZURE_GPT_TRANSCRIBE_ENDPOINT;
+    const endpoint = direct
+        ? "https://api.openai.com/v1/audio/transcriptions"
+        : AZURE_GPT_TRANSCRIBE_ENDPOINT;
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
-            headers:
-                provider === "openai"
-                    ? { Authorization: `Bearer ${apiKey}` }
-                    : { "api-key": apiKey },
+            headers: direct
+                ? { Authorization: `Bearer ${apiKey}` }
+                : { "api-key": apiKey },
             body: formData,
         }),
         endpoint,
     );
     const transcript = (await response
         .json()
-        .catch(() => null)) as AzureTranscriptionResponse | null;
+        .catch(() => null)) as GptTranscriptionResponse | null;
     if (
         !transcript ||
         typeof transcript.text !== "string" ||
@@ -962,9 +960,7 @@ export async function transcribeWithGpt(opts: {
         },
         responseFormat,
         usageHeaders: buildUsageHeaders(
-            provider === "openai"
-                ? "openai/gpt-transcribe:openai"
-                : "openai/gpt-transcribe",
+            modelId,
             createAudioSecondsUsage(transcript.usage.seconds),
         ),
     });
@@ -4419,17 +4415,17 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
             candidate.id === "openai/gpt-transcribe" ||
             candidate.id === "openai/gpt-transcribe:openai"
         ) {
-            const direct = candidate.id === "openai/gpt-transcribe:openai";
             return transcribeWithGpt({
                 file,
                 language: language || undefined,
                 prompt: prompt || undefined,
                 responseFormat: responseFormat || undefined,
                 temperature,
-                provider: direct ? "openai" : "azure",
-                apiKey: direct
-                    ? c.env.OPENAI_API_KEY
-                    : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                modelId: candidate.id,
+                apiKey:
+                    candidate.id === "openai/gpt-transcribe:openai"
+                        ? c.env.OPENAI_API_KEY
+                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });
         }
         if (

@@ -24,6 +24,7 @@ describe("transcribeWithGpt", () => {
             responseFormat: "json",
             temperature: 0.2,
             apiKey: "test-key",
+            modelId: "openai/gpt-transcribe",
         });
 
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -61,7 +62,7 @@ describe("transcribeWithGpt", () => {
             file: new File(["audio"], "audio.wav"),
             responseFormat: "text",
             apiKey: "test-key",
-            provider: "openai",
+            modelId: "openai/gpt-transcribe:openai",
         });
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
@@ -89,6 +90,7 @@ describe("transcribeWithGpt", () => {
             file: new File(["audio"], "audio.wav"),
             responseFormat: "text",
             apiKey: "test-key",
+            modelId: "openai/gpt-transcribe",
         });
 
         const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -109,6 +111,7 @@ describe("transcribeWithGpt", () => {
                 file: new File(["audio"], "audio.wav"),
                 responseFormat: "verbose_json",
                 apiKey: "test-key",
+                modelId: "openai/gpt-transcribe",
             }),
         ).rejects.toMatchObject({ status: 400 });
         expect(fetchMock).not.toHaveBeenCalled();
@@ -129,6 +132,7 @@ describe("transcribeWithGpt", () => {
             transcribeWithGpt({
                 file: new File(["audio"], "audio.wav"),
                 apiKey: "test-key",
+                modelId: "openai/gpt-transcribe",
             }),
         ).rejects.toMatchObject({ status: 502 });
     });

@@ -32,10 +32,9 @@ const fireworksThinking = createReasoningEffortTransform("toggle");
 // they accept (probed 2026-11-15, #19784).
 const maxToXhigh = { max: "xhigh" };
 const maxToHigh = { max: "high" };
-const noneToLow = { none: "low" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
-const noneAndMinimalToLow = { ...noneToLow, ...minimalToLow };
+const noneAndMinimalToLow = { none: "low", ...minimalToLow };
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -530,13 +529,14 @@ const models: ModelDefinition[] = [
         name: "openai/gpt-6.2-astra",
         config: portkeyConfig["gpt-6.2-astra"],
         transform: omitOpenAISampling,
-        reasoningEffortMap: noneToLow,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
         name: "openai/gpt-6.2-astra:aws",
         config: portkeyConfig["gpt-6.2-astra-bedrock"],
         transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
@@ -550,13 +550,14 @@ const models: ModelDefinition[] = [
         name: "openai/gpt-6.2-sol",
         config: portkeyConfig["gpt-6.2-sol"],
         transform: omitOpenAISampling,
-        reasoningEffortMap: noneToLow,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
         name: "openai/gpt-6.2-sol:aws",
         config: portkeyConfig["gpt-6.2-sol-bedrock"],
         transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {

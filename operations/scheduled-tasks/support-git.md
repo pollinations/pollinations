@@ -1,6 +1,6 @@
 # Support Git
 
-Review the [Express support queue](https://github.com/orgs/pollinations/projects/20/views/50?filterQuery=is%3Aopen%20source%3ACommunity%20is%3Aissue%20priority%3AExpress)
+Review the [support queue](https://github.com/orgs/pollinations/projects/20/views/50?filterQuery=is%3Aopen%20source%3ACommunity%20is%3Aissue%20priority%3AUrgent%2CHigh) (open Community issues at Urgent or High)
 for `pollinations/pollinations`. Keep GitHub read-only and report only in the
 active chat. For reply drafting or case work requested in that chat, follow the
 [GitHub support skill](../../.claude/skills/pollinations-support-profile/SKILL.md).
@@ -15,7 +15,7 @@ full discussion when the returned comments do not settle who is waiting.
 query($endCursor: String) {
   node(id: "PVT_kwDOBS76fs4AwCAM") {
     ... on ProjectV2 {
-      items(first: 100, after: $endCursor, query: "is:open source:Community is:issue priority:Express") {
+      items(first: 100, after: $endCursor, query: "is:open source:Community is:issue priority:Urgent,High") {
         totalCount
         pageInfo { hasNextPage endCursor }
         nodes {

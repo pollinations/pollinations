@@ -5,7 +5,10 @@ on:
     types: [opened, labeled]
   pull_request_target:
     types: [opened]
-  # Reclassify Area, Source and type. Fill empty Priority fields. Defaults to every open PR.
+  # Daily recheck of dated draft PRs nearing their date.
+  schedule:
+    - cron: "0 6 * * *"
+  # Reclassify Area, Source and Priority. Defaults to every open PR.
   workflow_dispatch:
     inputs:
       pr_numbers:
@@ -56,6 +59,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
           POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
+          # Classify with the hosted agent; see apps/agent-weaver/README.md.
+          WEAVER_MODEL: community/pollinations-ai/weaver
+          # Paying customers' community items are at least High.
+          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
           PR_NUMBERS: ${{ inputs.pr_numbers }}
           ISSUE_NUMBERS: ${{ inputs.issue_numbers }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}

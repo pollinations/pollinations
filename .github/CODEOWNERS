@@ -6,7 +6,6 @@
 /.sops.yaml @ElliotEtag @voodoohop
 /operations/infrastructure/deployment/ @ElliotEtag @voodoohop
 # Runs with write access on every issue and PR (pull_request_target).
-/operations/infrastructure/project-manager/ @ElliotEtag @voodoohop
 /apps/agents/weaver/ @ElliotEtag @voodoohop
 **/wrangler.toml @ElliotEtag @voodoohop
 **/wrangler.json @ElliotEtag @voodoohop

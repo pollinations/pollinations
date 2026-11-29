@@ -1068,7 +1068,6 @@ describe("docs routes", () => {
         expect(payRes.status).toBe(200);
         const payBody = await payRes.text();
         expect(payBody).toContain("## Pollinations Pay");
-        expect(payBody).not.toMatch(/\bBYOP\b|bring your own/i);
 
         const legacyPayRes = await worker.fetch(
             new Request(

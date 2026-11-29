@@ -38,8 +38,9 @@
 .answer > :is(ul, ol) > li {
     min-width: 0;
     padding: 0.75rem;
+    border: 1px solid var(--polli-color-divider);
     border-radius: 0.75rem;
-    background: var(--polli-color-surface-block);
+    background: var(--polli-color-surface-opaque);
 }
 
 .answer > :is(ul, ol) > li::marker {

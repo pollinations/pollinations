@@ -88,7 +88,7 @@ const CategorySection: FC<{
     if (models.length === 0) return null;
 
     return (
-        <div className="min-w-0 rounded-xl bg-surface-block px-3 py-3">
+        <div className="min-w-0 rounded-xl border border-divider bg-surface-opaque px-3 py-3">
             <h6 className="flex items-center gap-2 text-sm font-semibold text-theme-text-strong">
                 {icon} {title}
             </h6>

@@ -94,6 +94,24 @@ function responseForCaller(response: Response): Response {
     return result;
 }
 
+// What a call cost us: the receipt's measured cost, or the registry rate the
+// receipt names times its units. The multiplier then turns it into a price.
+function usageCost(
+    server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
+    usage: McpUsageReceipt,
+): number {
+    if (server.costFromReceipt) return usage.cost;
+    const rate = server.pricing.rates.find(
+        ({ id }) => id === usage.adjustmentId,
+    );
+    if (!rate) {
+        throw new Error(
+            `${server.id} reported unknown rate ${usage.adjustmentId}`,
+        );
+    }
+    return rate.unitCost * usage.adjustmentUnits;
+}
+
 async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -102,9 +120,8 @@ async function settleUsage(
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
-    // The receipt carries what the call cost us; the server's multiplier
-    // turns that into the caller's price.
-    const price = usage.cost * server.priceMultiplier;
+    const cost = usageCost(server, usage);
+    const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
     try {
@@ -154,11 +171,11 @@ async function settleUsage(
         fallbackUsed: false,
         isFinal: true,
         isBilledUsage: price > 0,
-        adjustmentCosts: { [usage.adjustmentId]: usage.cost },
+        adjustmentCosts: { [usage.adjustmentId]: cost },
         adjustmentUnits: { [usage.adjustmentId]: usage.adjustmentUnits },
         ...priceToEventParams(),
         ...usageToEventParams(),
-        totalCost: usage.cost,
+        totalCost: cost,
         totalPrice: deduction?.billedPrice ?? 0,
         devPrice: price,
         markupRate: deduction?.markup?.markupRate ?? 0,

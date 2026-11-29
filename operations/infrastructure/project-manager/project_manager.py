@@ -127,6 +127,9 @@ def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None, model=AI_
                 try:
                     data = response.json()
                     content = data["choices"][0]["message"]["content"].strip()
+                    if hosted_model:
+                        # Gen writes each tool call into the answer as an escaped <details> block.
+                        content = re.sub(r'<details type="tool_calls".*?</details>', "", content, flags=re.DOTALL).strip()
                     if hosted_model and (fence := re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, re.DOTALL)):
                         content = fence.group(1)
                     parsed = json.loads(content)

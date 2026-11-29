@@ -297,7 +297,21 @@ export const mcpRoutes = new Hono<Env>()
             requestForMcp(c.req.raw, server, user, c.var.auth.agentRun),
         );
         if (server.billing === "usage_receipt") {
-            const usage = parseMcpUsageHeaders(response.headers);
+            // A malformed receipt is a server fault, not the caller's: log it,
+            // still hand back the successful response, and never bill on it.
+            // Parsing outside the guard would turn a receipt anomaly into a
+            // 500 after the tool already ran, discarding its answer.
+            let usage: McpUsageReceipt | undefined;
+            try {
+                usage = parseMcpUsageHeaders(response.headers);
+            } catch (error) {
+                c.var.log.error("MCP receipt was invalid: {error}", {
+                    error:
+                        error instanceof Error
+                            ? error.message
+                            : String(error),
+                });
+            }
             if (usage) {
                 try {
                     await settleUsage(c, server, usage, startedAt);
@@ -306,7 +320,7 @@ export const mcpRoutes = new Hono<Env>()
                         error:
                             error instanceof Error
                                 ? error.message
-                                : String(error),
+                            : String(error),
                     });
                 }
             }

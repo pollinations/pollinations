@@ -342,25 +342,45 @@ export default defineConfig(async ({ mode }) => {
                                 jsonrpc: string;
                                 id?: string | number;
                                 method?: string;
+                                params?: { name?: string };
                             };
                             const headers = new Headers({
                                 "Content-Type": "application/json",
                             });
                             if (payload.method === "tools/call") {
-                                headers.set("x-pollinations-mcp-cost", "0.007");
-                                headers.set(
-                                    "x-pollinations-mcp-tool",
-                                    "web_search_exa",
-                                );
-                                headers.set("x-pollinations-mcp-status", "200");
-                                headers.set(
-                                    "x-pollinations-mcp-adjustment-id",
-                                    "exa.search.v1",
-                                );
-                                headers.set(
-                                    "x-pollinations-mcp-adjustment-units",
-                                    "1",
-                                );
+                                // A malformed receipt the deployed Worker must
+                                // never send, to prove Gen survives one.
+                                if (payload.params?.name === "broken") {
+                                    headers.set(
+                                        "x-pollinations-mcp-cost",
+                                        "not-a-number",
+                                    );
+                                    headers.set(
+                                        "x-pollinations-mcp-tool",
+                                        "broken",
+                                    );
+                                } else {
+                                    headers.set(
+                                        "x-pollinations-mcp-cost",
+                                        "0.007",
+                                    );
+                                    headers.set(
+                                        "x-pollinations-mcp-tool",
+                                        "web_search_exa",
+                                    );
+                                    headers.set(
+                                        "x-pollinations-mcp-status",
+                                        "200",
+                                    );
+                                    headers.set(
+                                        "x-pollinations-mcp-adjustment-id",
+                                        "exa.search.v1",
+                                    );
+                                    headers.set(
+                                        "x-pollinations-mcp-adjustment-units",
+                                        "1",
+                                    );
+                                }
                             }
                             return Response.json(
                                 {

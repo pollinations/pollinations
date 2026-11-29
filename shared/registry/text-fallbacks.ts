@@ -49,6 +49,10 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-6.1-terra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "openai/gpt-audio-mini": {
         // Direct OpenAI retires this checkpoint on 2027-01-20.
@@ -284,6 +288,10 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-5.6-luna:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "qwen/qwen4-max": {
         // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
@@ -336,6 +344,7 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-6-astra:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-sol": {
         "openai/gpt-6-sol:aws": { provider: "aws", priceMultiplier: 1 },
@@ -362,15 +371,22 @@ export const TEXT_FALLBACKS = {
     },
     "openai/gpt-6.1-sol": {
         "openai/gpt-6.1-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6.1-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6.2-astra": {
         "openai/gpt-6.2-astra:aws": { provider: "aws" },
+        "openai/gpt-6.2-astra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "openai/gpt-6.2-sol": {
         "openai/gpt-6.2-sol:aws": { provider: "aws" },
+        "openai/gpt-6.2-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-luna": {
         "openai/gpt-6-luna:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-luna:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "x-ai/grok-4.6": {
         "x-ai/grok-4.6:aws": {
@@ -466,6 +482,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-5.6-terra": {
         "openai/gpt-5.6-terra:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-5.6-terra:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },

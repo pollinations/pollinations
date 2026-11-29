@@ -1219,10 +1219,21 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
-it.each(["", "Recovered answer"])(
-    "tries the third GPT-6 Sol route after empty Responses completions (%j)",
-    async (fallbackAnswer) => {
-        const model = "openai/gpt-6-sol";
+it.each([
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-5.6-terra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-5.6-luna", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6-astra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.1-terra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.1-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.2-astra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.2-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6-luna", fallbackAnswer: "Recovered answer" },
+])(
+    "tries the third $upstreamModel route after empty Responses completions",
+    async ({ upstreamModel, fallbackAnswer }) => {
+        const model = `openai/${upstreamModel}`;
         const { response, text, calls, events, balance } =
             await chatThroughHandler(
                 model,
@@ -1232,14 +1243,17 @@ it.each(["", "Recovered answer"])(
                     "api.openai.com",
                 ],
                 async (request) => {
-                    const body = (await request.json()) as { stream?: boolean };
-                    const content =
-                        new URL(request.url).hostname === "api.openai.com"
-                            ? fallbackAnswer
-                            : "";
+                    const body = (await request.json()) as {
+                        model?: string;
+                        stream?: boolean;
+                    };
+                    const direct =
+                        new URL(request.url).hostname === "api.openai.com";
+                    if (direct) expect(body.model).toBe(upstreamModel);
+                    const content = direct ? fallbackAnswer : "";
                     const completion = {
                         id: "resp_empty_news",
-                        model: "gpt-6-sol",
+                        model: upstreamModel,
                         status: "completed",
                         output: [
                             {

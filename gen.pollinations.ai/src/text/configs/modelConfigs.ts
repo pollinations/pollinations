@@ -446,6 +446,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-sol/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-5.6-terra-openai": createDirectOpenAIResponsesConfig("gpt-5.6-terra"),
     "gpt-5.6-terra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-5.6-terra"),
     "gpt-6.1-terra": () =>
@@ -454,6 +455,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-6.1-terra-openai": createDirectOpenAIResponsesConfig("gpt-6.1-terra"),
     "gpt-6.1-terra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-terra"),
     "gpt-5.6-terra": () =>
@@ -462,6 +464,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-terra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-5.6-luna-openai": createDirectOpenAIResponsesConfig("gpt-5.6-luna"),
     "gpt-5.6-luna-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
     "gpt-5.6-luna": () =>
@@ -470,6 +473,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-6-astra-openai": createDirectOpenAIResponsesConfig("gpt-6-astra"),
     "gpt-6-astra-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-astra"),
     "gpt-6-astra": () =>
@@ -521,12 +525,16 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-sol"),
     "gpt-6-sol-openai": createDirectOpenAIResponsesConfig("gpt-6-sol"),
+    "gpt-6.1-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.1-sol"),
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
+    "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
+    "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
     "gpt-6.2-sol-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-sol"),
+    "gpt-6-luna-openai": createDirectOpenAIResponsesConfig("gpt-6-luna"),
     "gpt-6-luna-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6-luna"),
 

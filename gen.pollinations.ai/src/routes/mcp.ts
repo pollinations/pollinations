@@ -11,6 +11,7 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    COMPUTER_MCP_MAX_BODY_BYTES,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -26,6 +27,7 @@ import {
 } from "@shared/schemas/generation-event.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
@@ -176,6 +178,10 @@ async function settleUsage(
     );
 }
 
+const limitComputerMcpBody = bodyLimit({
+    maxSize: COMPUTER_MCP_MAX_BODY_BYTES,
+});
+
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
     .use("/mcp/*", edgeRateLimit)
@@ -192,6 +198,11 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/:serverId", auth())
+    .post("/mcp/:serverId", async (c, next) => {
+        if (c.req.param("serverId") !== "computer") return next();
+        c.var.auth.requireUser();
+        return limitComputerMcpBody(c, next);
+    })
     .all("/mcp/:serverId", async (c) => {
         const user = c.var.auth.requireUser();
         const message =

@@ -177,7 +177,7 @@ test("Azure models use the approved public-price multipliers", () => {
         // Kling keeps its paid fal quote when Azure serves the fallback.
         ["kwaivgi/kling-v3.0-pro:azure", 1],
         // Azure marks these fal meters ineligible for subscription credits.
-        ["lightricks/ltx-2.5-pro:azure", 1],
+        ["lightricks/ltx-2.5-pro", 1],
         // Azure quota covers less than twice Kimi's peak, so overflow reaches
         // the cash-paid DeepInfra fallback.
         ["moonshotai/kimi-k2.6", 1],

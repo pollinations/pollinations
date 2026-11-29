@@ -8,7 +8,7 @@ import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 
-const AZURE_MODEL = "lightricks/ltx-2.5-pro:azure";
+const AZURE_MODEL = "lightricks/ltx-2.5-pro";
 type LtxResult = { video?: { url?: string; duration?: number } };
 
 export async function callLtxVideo(
@@ -68,7 +68,7 @@ export async function callLtxVideo(
                 apiKey,
             );
             const units = falBillableUnits(response);
-            const model = IMAGE_SERVICES["lightricks/ltx-2.5-pro"];
+            const model = IMAGE_SERVICES["lightricks/ltx-2.5-pro:fal"];
             const rate =
                 resolution === "1080p"
                     ? model.costVariants?.["1080p"]?.completionVideoSeconds

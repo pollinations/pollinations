@@ -152,16 +152,17 @@ describe("getGenerationModelRegistry", () => {
             ["z-ai/glm-5.3", "n", false],
             ["minimax/minimax-m3", "n", false],
             ["nvidia/nemotron-3.5-lightning", "n", false],
-            // DeepInfra and OVH do honor n.
+            // DeepInfra does honor n.
             ["deepseek/deepseek-v4.1-flash", "n", true],
             ["openai/gpt-oss-20b", "n", true],
-            // OVH answers stop and parallel_tool_calls: false with a 400.
+            // Not verified since gpt-oss-20b moved from OVH to DeepInfra.
             ["openai/gpt-oss-20b", "stop", false],
             ["openai/gpt-oss-20b", "parallel_tool_calls", false],
             ["openai/gpt-oss-20b", "temperature", true],
-            ["openai/gpt-oss-20b", "logprobs", true],
-            // OVH answers top_logprobs above 1 with a 400.
+            // DeepInfra returns no logprobs for gpt-oss-20b.
+            ["openai/gpt-oss-20b", "logprobs", false],
             ["openai/gpt-oss-20b", "top_logprobs", false],
+            // OVH answers top_logprobs above 1 with a 400.
             ["qwen/qwen3guard-gen-8b", "logprobs", true],
             ["qwen/qwen3guard-gen-8b", "top_logprobs", false],
             // Azure's Fireworks deployments and GLM-5.3-Flash reject prediction;

@@ -43,13 +43,13 @@ export const CHAT_PARAMETERS = {
     ],
     // Chat-to-Responses conversion does not forward top-level verbosity.
     azureResponses: [...TOOL_CHAT, "reasoning_effort", "parallel_tool_calls"],
-    // OVH rejects `stop` (reasoning runs in a separate channel),
-    // `parallel_tool_calls: false` and `top_logprobs` above 1, so none is listed.
-    ovhGptOss: [
+    // DeepInfra accepts `logprobs` on gpt-oss-20b but returns none. `stop` and
+    // `parallel_tool_calls` stay off the list: the earlier OVH route rejected them
+    // and they are not verified on DeepInfra.
+    deepinfraGptOss: [
         ...TOOL_CHAT,
         ...SAMPLING,
         ...PENALTIES,
-        "logprobs",
         "seed",
         "reasoning_effort",
         "logit_bias",

@@ -83,7 +83,7 @@ Not here: service health → API & reliability.
 
 Every issue and PR gets one. Judge harm to users today from the whole thread, not how valuable a request is or who asked.
 
-- **Urgent**: harm in production today. Production down or failing for many people, money charged wrongly at scale, user data exposed, a security hole exploitable now. Hardening and feature requests are at most High.
+- **Urgent**: harm in production today. Production down or failing for many people, money charged wrongly at scale, user data exposed, a security hole exploitable now. Hardening (missing limits, scopes, migrations) and feature requests are at most High.
 - **High**: broken or blocking with no working path: a failing endpoint or model, wrong charges or lost Pollen for someone, or several people (comments, +1s) hitting the same failure.
 - **Medium**: wrong, but a confirmed workaround exists or one person is affected.
 - **Low**: requests, ideas, questions, docs, cosmetic issues, internal tasks.

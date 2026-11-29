@@ -1,0 +1,56 @@
+# CI, deployment, and ownership
+/.github/CODEOWNERS @ElliotEtag @voodoohop
+/.github/actions/ @ElliotEtag @voodoohop
+/.github/scripts/ @ElliotEtag @voodoohop
+/.github/workflows/ @ElliotEtag @voodoohop
+/.sops.yaml @ElliotEtag @voodoohop
+/operations/infrastructure/deployment/ @ElliotEtag @voodoohop
+# Runs with write access on every issue and PR (pull_request_target).
+/apps/agents/weaver/ @ElliotEtag @voodoohop
+**/wrangler.toml @ElliotEtag @voodoohop
+**/wrangler.json @ElliotEtag @voodoohop
+**/wrangler.jsonc @ElliotEtag @voodoohop
+
+# Authentication, API keys, and billing
+/shared/auth/ @ElliotEtag @voodoohop
+/shared/billing/ @ElliotEtag @voodoohop
+/shared/db/better-auth.ts @ElliotEtag @voodoohop
+/shared/pollen-packs.ts @ElliotEtag @voodoohop
+/packages/auth/ @ElliotEtag @voodoohop
+/enter.pollinations.ai/drizzle/ @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/api.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/auth.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/frontend-api.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/middleware/auth.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/middleware/balance.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/account.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/admin.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/device.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/oauth.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/session-token.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/stripe*.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/routes/x402-keys.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/services/x402-key-purchases.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/utils/stripe*.ts @ElliotEtag @voodoohop
+/enter.pollinations.ai/src/utils/stripe-billing/ @ElliotEtag @voodoohop
+/gen.pollinations.ai/src/middleware/auth.ts @ElliotEtag @voodoohop
+/gen.pollinations.ai/src/middleware/balance.ts @ElliotEtag @voodoohop
+/gen.pollinations.ai/src/routes/proxy.ts @ElliotEtag @voodoohop
+
+# npm publishing and build configuration
+/.npmrc @ElliotEtag @voodoohop
+/package.json @ElliotEtag @voodoohop
+/package-lock.json @ElliotEtag @voodoohop
+/packages/sdk/.npmrc @ElliotEtag @voodoohop
+/packages/sdk/package*.json @ElliotEtag @voodoohop
+/packages/sdk/tsconfig.json @ElliotEtag @voodoohop
+/packages/sdk/tsup.config.ts @ElliotEtag @voodoohop
+/packages/ui/.npmrc @ElliotEtag @voodoohop
+/packages/ui/package*.json @ElliotEtag @voodoohop
+/packages/ui/tsconfig.json @ElliotEtag @voodoohop
+/packages/ui/tsup.config.ts @ElliotEtag @voodoohop
+/packages/polli-cli/.npmrc @ElliotEtag @voodoohop
+/packages/polli-cli/package*.json @ElliotEtag @voodoohop
+/packages/polli-cli/tsconfig.json @ElliotEtag @voodoohop
+/packages/polli-cli/tsup.config.ts @ElliotEtag @voodoohop
+/packages/ui/scripts/ @ElliotEtag @voodoohop

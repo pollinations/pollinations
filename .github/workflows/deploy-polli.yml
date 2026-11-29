@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/polli/**"
+      - "apps/discord-bots/polli/**"
+      - "apps/discord-bots/polli-beta/**"
       - "operations/infrastructure/deployment/deploy.sh"
       - "operations/infrastructure/deployment/polli-container-deploy.sh"
       - ".github/workflows/deploy-polli.yml"
@@ -28,18 +29,23 @@ jobs:
           node-version: "24"
           check-latest: true
 
+      - name: Setup SOPS
+        if: vars.POLLI_CONTAINER_DEPLOY_ENABLED == 'true'
+        uses: nhedger/setup-sops@v3
+
       - name: Deploy Polli containers
         if: vars.POLLI_CONTAINER_DEPLOY_ENABLED == 'true'
         env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
           POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
           POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
           POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
         run: bash operations/infrastructure/deployment/polli-container-deploy.sh "$GITHUB_SHA"
 
-      - name: Deploy apps/polli (legacy)
+      - name: Deploy apps/discord-bots/polli (legacy)
         if: vars.POLLI_CONTAINER_DEPLOY_ENABLED != 'true'
         env:
           POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
           POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
           POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: operations/infrastructure/deployment/deploy.sh apps/polli
+        run: operations/infrastructure/deployment/deploy.sh apps/discord-bots/polli

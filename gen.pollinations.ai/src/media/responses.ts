@@ -17,7 +17,7 @@ import {
 } from "@/text/responses/chatResponse.ts";
 import { generationAccess } from "@/utils/generation-access.ts";
 import { getGenerationModelRegistry } from "../model-registry.ts";
-import { prepareImageEditRequest } from "../routes/images.ts";
+import { prepareImageEditRequest, setMediaRequestPrice } from "../routes/images.ts";
 import { mediaPromptRoute } from "./prompt-route.ts";
 import { createMediaResponse, textResponseStream } from "./response-output.ts";
 
@@ -108,6 +108,13 @@ export function mediaResponses(protocol: MediaProtocol) {
             createMiddleware<Env>(async (ctx, proceed) => {
                 const { prompt, images } = mediaPrompt(
                     protocol === "responses" ? body.input : body.messages,
+                );
+                // The entry check prices this request on its own options,
+                // like the native routes do; the images arrive inside the
+                // message content, so they reach the quote from here.
+                setMediaRequestPrice(
+                    ctx,
+                    images.length ? { image: images } : {},
                 );
                 if (images.length === 0) {
                     const url = new URL(

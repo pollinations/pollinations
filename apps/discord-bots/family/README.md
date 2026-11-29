@@ -28,13 +28,18 @@ CatGPT and Opposite Prompt run on the production Pollinations Azure sandbox
 `discord-bots-azure` (2 vCPU, 2 GiB). Keep the sandbox in Fixed mode and renew
 the lease before it expires so the Discord Gateway connections stay up.
 
-| App | Discord token variable | Text model | Image model |
-| --- | --- | --- | --- |
-| [CatGPT](../catgpt-bot/) | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | GPT Image 2.5 Sunburst, medium |
-| [Opposite Prompt](../opposite-prompt-bot/) | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | GPT Image 2.5 Sunburst, medium |
+| App source | Sandbox directory under `/home/user/discord-bots/` | Discord token variable | Text model | Image model |
+| --- | --- | --- | --- | --- |
+| [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | GPT Image 2.5 Sunburst, medium |
+| [Opposite Prompt](../opposite-prompt/) | `opposite-prompt-bot/` | `BOT_TOKEN_OPPOSITE_PROMPT` | GPT-6 Luna | GPT Image 2.5 Sunburst, medium |
 
-To set up either app, copy its `bot.ts`, `package.json`, and the shared
-[`run-bot.sh`](azure/run-bot.sh) into a private directory on the sandbox
+Before copying either bot's entry point, stage the shared
+[`interactions.ts`](azure/interactions.ts) at
+`/home/user/discord-bots/family/azure/interactions.ts`. Both bots import it
+at startup, including in Gateway mode.
+
+Copy each app's `bot.ts`, `package.json`, and the shared
+[`run-bot.sh`](azure/run-bot.sh) into its sandbox directory from the table
 (mode `700`). Install dependencies with `npm install --omit=dev --ignore-scripts`
 on a fresh directory. Use `npm ci --omit=dev --ignore-scripts` for subsequent
 installs with that directory's lockfile. The app's `.env` (mode `600`) supplies
@@ -55,9 +60,8 @@ to that app. For rollback, restore the previous Azure source and restart the app
 
 ### Slash commands on Auto
 
-Copy `azure/interactions.ts` to the same relative path in the sandbox alongside
-the two app directories. Set `DISCORD_INTERACTION_PORT` to a different port for
-each app to start its HTTP handler. Keep the generation API key in the app's
+Set `DISCORD_INTERACTION_PORT` to a different port for each app to start its
+HTTP handler. Keep the generation API key in the app's
 private environment. For staging, set `POLLINATIONS_BASE_URL` to
 `https://staging.gen.pollinations.ai`.
 

@@ -847,7 +847,7 @@ Cloudflare Worker.
 
 The community monitoring and Discord bot host was decommissioned. Open WebUI
 uses Azure PostgreSQL. CatGPT and Opposite Prompt run on the
-[Azure bot sandbox](../../../apps/discord-bot-family/README.md).
+[Azure bot sandbox](../../../apps/discord-bots/family/README.md).
 [Infra Watch](../../monitoring/infra-watch/) handles community alerts and the
 [leaderboard workflow](../../../.github/workflows/monitor-community-leaderboards.yml)
 posts the daily boards.

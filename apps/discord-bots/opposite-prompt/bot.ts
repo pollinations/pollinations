@@ -9,7 +9,7 @@ import {
     type Message,
     Partials,
 } from "discord.js";
-import { serveInteractions } from "../discord-bot-family/azure/interactions.ts";
+import { serveInteractions } from "../family/azure/interactions.ts";
 
 const TOKEN = process.env.BOT_TOKEN_OPPOSITE_PROMPT;
 const API_KEY = process.env.TEXT_POLLINATIONS_TOKEN;

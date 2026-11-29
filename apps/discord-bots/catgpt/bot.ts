@@ -9,7 +9,7 @@ import {
     type Message,
     Partials,
 } from "discord.js";
-import { serveInteractions } from "../discord-bot-family/azure/interactions.ts";
+import { serveInteractions } from "../family/azure/interactions.ts";
 
 const CHANNEL_ID = process.env.CATGPT_CHANNEL_ID || "1488297205671661640";
 const TOKEN = process.env.BOT_TOKEN_CATGPT;

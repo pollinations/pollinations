@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../../packages/ui/src/brand/polli/polli.png" alt="Polli pixel-art bee mascot wearing headphones" width="152">
+  <img src="../../../packages/ui/src/brand/polli/polli.png" alt="Polli pixel-art bee mascot wearing headphones" width="152">
 </p>
 
 <p align="center">
@@ -116,7 +116,7 @@ Optional features need their own configuration: a GitHub Project token for Proje
 
 ```bash
 git clone https://github.com/pollinations/pollinations.git
-cd pollinations/apps/polli
+cd pollinations/apps/discord-bots/polli
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -189,7 +189,7 @@ Some integration paths depend on external credentials, network access, local bin
 ## Configuration map
 
 ```text
-apps/polli/
+apps/discord-bots/polli/
 ├── main.py                       process entry point
 ├── config.json                   non-secret runtime configuration
 ├── .env.example                  secret-variable template
@@ -234,4 +234,4 @@ Creator contact is separate from product support and privacy handling. Use [hell
 
 ## License and attribution
 
-Polli is part of the Pollinations.ai repository and is provided under the repository's [MIT License](../../LICENSE). Copyright © 2026 pollinations.ai. Pollinations.ai is the product brand; Myceli.AI OÜ remains the registered legal entity and data controller.
+Polli is part of the Pollinations.ai repository and is provided under the repository's [MIT License](../../../LICENSE). Copyright © 2026 pollinations.ai. Pollinations.ai is the product brand; Myceli.AI OÜ remains the registered legal entity and data controller.

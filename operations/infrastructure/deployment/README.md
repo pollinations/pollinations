@@ -5,6 +5,7 @@
 | Workflow | Target | Automatic trigger |
 | --- | --- | --- |
 | `deploy-applications.yml` | Repository applications | Relevant push to `production` |
+| `deploy-polli.yml` | Polli and Polli Beta in `apps/discord-bots/` | Relevant push to `main` |
 | `deploy-cloudflare-production.yml` | `enter`, `gen` and `media.pollinations.ai` | Relevant push to `production` |
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
@@ -14,9 +15,11 @@ When both Enter and Gen change, it finishes deploying Enter before starting
 Gen. After deploying Gen, it checks the account route through
 the public gateway. The `service` dispatch input can target a single Worker.
 
-Application deployment is discovered from each app's `deploy.json`. All
-applications deploy from `production`; `main` never deploys. Manual dispatch
-accepts an application name or path and is also restricted to `production`.
+`deploy-applications.yml` finds `deploy.json` in application directories one
+or two levels below `apps/` or `operations/`. It deploys from
+`production`. Manual dispatch also runs from `production` and accepts an
+application name or path. Polli and Polli Beta use the dedicated
+`deploy-polli.yml` workflow from `main`.
 
 Legacy Chat and React addresses use native Cloudflare Redirect Rules in the
 `pollinations.ai` and `myceli.ai` zones:

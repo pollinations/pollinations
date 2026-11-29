@@ -10,7 +10,7 @@ Polli's `send_long_message()` and the `render_visual` tool produce four kinds of
 ## Files
 
 ```
-apps/polli/
+apps/discord-bots/polli/
 ├── src/services/
 │   ├── media_handlers.py          Tables, LaTeX, code blocks (PIL)
 │   ├── chart_renderer.py          matplotlib/seaborn chart engine
@@ -26,7 +26,7 @@ apps/polli/
 1. Create and activate a virtualenv:
 
    ```bash
-   cd apps/polli
+   cd apps/discord-bots/polli
    python -m venv venv
    source venv/bin/activate
    ```

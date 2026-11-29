@@ -103,7 +103,7 @@ class GraphResultTests(unittest.IsolatedAsyncioTestCase):
                     "qualifiedName": "PollinationsClient::process_with_tools",
                     "signature": "(self) -> dict",
                     "kind": "method",
-                    "filePath": "apps/polli/src/ai/client.py",
+                    "filePath": "apps/discord-bots/polli/src/ai/client.py",
                     "startLine": 10,
                     "endLine": 20,
                     "language": "python",

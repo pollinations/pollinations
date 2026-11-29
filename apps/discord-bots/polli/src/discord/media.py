@@ -238,7 +238,7 @@ WGHT_BOLD = 700
 
 
 def _font_path(filename: str) -> Path:
-    """Resolve a font under apps/polli/assets/fonts/."""
+    """Resolve a font under apps/discord-bots/polli/assets/fonts/."""
     return Path(__file__).parent.parent.parent / "assets" / "fonts" / filename
 
 

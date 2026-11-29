@@ -40,7 +40,7 @@ function AppSignIn() {
     >("loading");
     const [lookupAttempt, setLookupAttempt] = useState(0);
     const [continuation, setContinuation] = useState<
-        "idle" | "pending" | "error"
+        "idle" | "pending" | "invalid" | "error"
     >("idle");
     // biome-ignore lint/correctness/useExhaustiveDependencies: lookupAttempt re-runs the check when the user selects Try again.
     useEffect(() => {
@@ -89,7 +89,7 @@ function AppSignIn() {
 
     // The dashboard that sent the link issues a fresh one; a link with no
     // callback address falls back to this dashboard. Always a way out.
-    if (client === "invalid") {
+    if (client === "invalid" || continuation === "invalid") {
         return (
             <AuthFlowScreen
                 footnote="help"
@@ -122,6 +122,10 @@ function AppSignIn() {
                 selected: true,
             });
             if (!error && data?.url) return;
+            if (error && error.status >= 400 && error.status < 500) {
+                setContinuation("invalid");
+                return;
+            }
         } catch {
             // A network failure can be retried from the same account screen.
         }

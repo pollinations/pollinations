@@ -57,7 +57,7 @@ export function DashboardSignIn({
             }
             error={shownError?.message}
             footnote={
-                shownError && !sessionError && code === "admin_required" ? (
+                shownError === signInErrors.admin_required ? (
                     <InlineLink
                         href="https://enter.pollinations.ai/account"
                         tone="quiet"

@@ -7,7 +7,8 @@ Review open PRs for planned version, capability, pricing, access or routing
 changes to working models. Read linked issues for context.
 
 1. Compare the live public contract and production route with the proposed
-   PR diff. Check provider dates and open merge holds first.
+   PR diff. Check provider dates and held drafts first, including those
+   marked `DATE TBD`.
 2. Document the before and after behavior. Check
    [API compatibility](../../.claude/skills/model-management/references/implementation.md#api-compatibility)
    and [aliases and stored IDs](../../.claude/skills/model-management/references/implementation.md#aliases-and-stored-ids)

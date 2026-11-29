@@ -24,9 +24,10 @@ Start each weekly model review from its linked queue of open PRs. Use linked iss
 for context and production telemetry to judge impact. The
 [Weaver](../../apps/agents/weaver/README.md) assigns
 the Models area when a PR opens. Report any recommended Area correction,
-missing test evidence, approval or merge hold in the scheduled chat. Link
-related issues and PRs there. The Retirement job reports provider-announced
-shutdowns and the status of any migration or removal.
+missing test evidence, approval or merge hold in the scheduled chat. List held
+drafts with a `🕒 YYYY-MM-DD |` prefix oldest first and flag passed dates.
+Include `🕒 DATE TBD |` drafts separately. Link related issues and PRs there.
+The Retirement job reports provider-announced shutdowns and the status of any migration or removal.
 
 ## Maintain the schedules
 

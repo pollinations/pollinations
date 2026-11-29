@@ -61,9 +61,9 @@ known API-key allowlist dependencies before recommending removal.
 
 Check for upstream shutdowns within 60 days and past-due routes still
 configured. Start with the production registry route notes, official provider
-lifecycle notices and tracked GitHub issues and PRs, including open
-`MERGE-HOLD` PRs. Verify the date and exact deployment or checkpoint. Compare
-primary and fallback routes with main and open work. Flag deadlines without a
+lifecycle notices and tracked GitHub issues and PRs, including held
+drafts with dated or `DATE TBD` titles. Verify the date and exact deployment or
+checkpoint. Compare primary and fallback routes with main and open work. Flag deadlines without a
 verified plan regardless of demand. Prefer preserving the public ID when an
 equivalent route is available.
 

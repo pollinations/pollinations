@@ -157,4 +157,3 @@ curl "https://gen.pollinations.ai/audio/Hello%20world?voice=nova" \
   (per-section: `?section=cli`, `?section=mcp`).
 - OpenAPI schema: `https://gen.pollinations.ai/openapi.json`.
 - Interactive docs: `https://gen.pollinations.ai/docs`.
-

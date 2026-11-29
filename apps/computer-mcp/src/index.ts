@@ -172,7 +172,10 @@ export class Computer extends withWorkspace(
         const body = await readRequestBody(
             request,
             COMPUTER_MCP_MAX_BODY_BYTES,
-        ).catch(() => ({ tooLarge: false as const, text: "" }));
+        ).catch(() => null);
+        if (!body) {
+            return new Response("Unable to read request body", { status: 400 });
+        }
         if (body.tooLarge) {
             return new Response("Payload Too Large", { status: 413 });
         }

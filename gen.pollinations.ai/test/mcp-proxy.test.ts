@@ -532,6 +532,9 @@ test("rejects oversized streamed Computer requests before parsing JSON", async (
     );
 
     expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+        error: { code: "PAYLOAD_TOO_LARGE" },
+    });
 });
 
 test("routes a streamed Computer call and bills the authenticated user", async () => {

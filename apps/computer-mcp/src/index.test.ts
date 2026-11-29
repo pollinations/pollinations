@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
@@ -80,6 +80,33 @@ describe("computer MCP worker", () => {
         });
         expect(response.status).toBe(413);
         expect(response.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
+    });
+
+    it("returns 400 when reading the request body fails", async () => {
+        const stub = env.COMPUTER.get(
+            env.COMPUTER.idFromName("user:body-read-error"),
+        );
+        const result = await runInDurableObject(stub, async (computer) => {
+            const response = await computer.fetch(
+                new Request(MCP_URL, {
+                    method: "POST",
+                    headers: {
+                        accept: "application/json, text/event-stream",
+                        "content-type": "application/json",
+                    },
+                    body: new ReadableStream({
+                        pull(controller) {
+                            controller.error(new Error("Interrupted upload"));
+                        },
+                    }),
+                }),
+            );
+            return { status: response.status, message: await response.text() };
+        });
+        expect(result).toEqual({
+            status: 400,
+            message: "Unable to read request body",
+        });
     });
 
     it("exposes bash and javascript tools", async () => {

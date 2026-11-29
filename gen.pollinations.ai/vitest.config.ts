@@ -6,6 +6,7 @@ import { loadEnv } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { codeAgentSdk } from "../enter.pollinations.ai/scripts/code-agent-sdk.mjs";
 import {
+    COMPUTER_TOOL_CALL_COST,
     MCP_SERVERS,
     type McpServerDefinition,
     REPO_SEARCH_COST,
@@ -431,7 +432,7 @@ export default defineConfig(async ({ mode }) => {
                             if (payload.method === "tools/call") {
                                 headers.set(
                                     "x-pollinations-mcp-cost",
-                                    "0.0002",
+                                    String(COMPUTER_TOOL_CALL_COST),
                                 );
                                 headers.set("x-pollinations-mcp-tool", "bash");
                                 headers.set("x-pollinations-mcp-status", "200");

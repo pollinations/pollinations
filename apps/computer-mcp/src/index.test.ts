@@ -78,7 +78,7 @@ describe("computer MCP worker", () => {
         const client = await connect("user-billing");
         await bash(client, "ls /workspace");
         const headers = lastResponse?.headers;
-        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0006");
         expect(headers?.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
         expect(headers?.get(MCP_USAGE_HEADERS.status)).toBe("200");
         expect(headers?.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(

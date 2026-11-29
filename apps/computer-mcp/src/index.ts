@@ -17,7 +17,7 @@ import xanModules from "@cloudflare/computer/shell/xan";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
-    COMPUTER_TOOL_CALL_PRICE,
+    COMPUTER_TOOL_CALL_COST,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../../shared/registry/mcp.ts";
@@ -209,7 +209,7 @@ async function readJsonRpc(request: Request): Promise<JsonRpcPayload> {
 function toolCallUsage(payload: JsonRpcPayload, response: Response) {
     if (payload.method !== "tools/call" || !response.ok) return undefined;
     return {
-        cost: COMPUTER_TOOL_CALL_PRICE,
+        cost: COMPUTER_TOOL_CALL_COST,
         tool: payload.params?.name ?? "unknown",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,

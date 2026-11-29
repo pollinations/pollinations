@@ -54,6 +54,9 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "lightricks/ltx-2.5-fast": {
+        "lightricks/ltx-2.5-fast:replicate": {
+            provider: "replicate",
+        },
         "lightricks/ltx-2.5-fast:fal": {
             provider: "fal",
             cost: { completionVideoSeconds: 0.09 },

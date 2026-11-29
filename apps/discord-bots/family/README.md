@@ -28,6 +28,13 @@ CatGPT and Opposite Prompt run on the production Pollinations Azure sandbox
 `discord-bots-azure` (2 vCPU, 2 GiB). Keep the sandbox in Fixed mode and renew
 the lease before it expires so the Discord Gateway connections stay up.
 
+[Polli Beta](../polli-beta/) shares the sandbox in
+`/home/user/discord-bots/polli-beta/`. `Deploy / Polli Beta` deploys it on
+every change and keeps the sandbox running (`polli sandbox timeout <id> 0`), paid
+by the workflow's `POLLI_BETA_SANDBOX_KEY`. As of 2026-11-29 CatGPT and Opposite
+Prompt run from `/home/user/discord-bots-prep.c9jeZgvx/`, not the directories
+below.
+
 | App source | Sandbox directory under `/home/user/discord-bots/` | Discord token variable | Text model | Image model |
 | --- | --- | --- | --- | --- |
 | [CatGPT](../catgpt/) | `catgpt-bot/` | `BOT_TOKEN_CATGPT` | GPT-6.1 Terra | GPT Image 2.5 Sunburst, medium |

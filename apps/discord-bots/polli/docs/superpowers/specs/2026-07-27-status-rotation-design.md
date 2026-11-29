@@ -14,7 +14,7 @@ Polli rotates 60 curated Discord custom-status easter eggs every minute. The poo
 
 ## Implementation
 
-Keep the predefined immutable status pool and small shuffle-bag helper in `apps/polli/src/bot.py`, beside the existing background-task logic. A `discord.ext.tasks.loop(minutes=1)` method on `PolliBot` changes presence with `discord.CustomActivity`. `setup_hook` starts the task once and `before_loop` waits for Discord readiness.
+Keep the predefined immutable status pool and small shuffle-bag helper in `apps/discord-bots/polli/src/bot.py`, beside the existing background-task logic. A `discord.ext.tasks.loop(minutes=1)` method on `PolliBot` changes presence with `discord.CustomActivity`. `setup_hook` starts the task once and `before_loop` waits for Discord readiness.
 
 ## Verification
 

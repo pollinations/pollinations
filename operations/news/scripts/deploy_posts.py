@@ -133,7 +133,7 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
-        if app["path"] == "apps/polli":
+        if app["path"] == "apps/discord-bots/polli":
             continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")

@@ -11,7 +11,7 @@ Weaver sets Area and Priority on every issue and PR in the Dev project. Everythi
 
 `.github/workflows/repo-weaver.yml` runs the organizer when an issue or PR opens, daily for dated drafts, and on manual dispatch for backfills (`dry_run` logs without writing).
 
-Weaver only answers; the organizer makes every write. It also applies the fixed rules: a paying customer's Community item is at least High (private `paid_customers` Tinybird list; the reason is never written to GitHub), a dated draft within a week of its date is at least High, app submissions get Low, census responses and polls are skipped, rewards are announced on opening, and each new PR is assigned to its author. If Weaver is unavailable, the item is skipped without writes.
+Weaver only answers; the organizer makes every write. It also applies the fixed rules: a paying customer's Community item is at least High (private `paid_customers` Tinybird list; the reason is never written to GitHub), a dated draft within a week of its date is at least High, app submissions get Low, census responses and polls are skipped, rewards are announced on opening, and the workflow assigns each new PR to its author before classifying. If Weaver is unavailable, the item is skipped without writes.
 
 Weaver is a private prompt agent owned by `polli@pollinations.ai` (GitHub user `pollinations-ai`), callable as `community/pollinations-ai/weaver`, listing `636a81d6-12e5-4379-9b98-1054bc44982b`. The organizer's inference key belongs to the same account, which is what lets it call a private agent. Managed agents reject JSON mode, so the request asks for JSON in the prompt and the organizer validates the fields.
 

@@ -19,7 +19,7 @@ Renders Markdown tables, LaTeX expressions, code blocks, and charts (bar / line 
 1. Create and activate a virtualenv:
 
    ```bash
-   cd apps/polli
+   cd apps/discord-bots/polli
    python -m venv venv
    source venv/bin/activate
    ```

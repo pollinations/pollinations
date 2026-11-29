@@ -50,6 +50,15 @@ jobs:
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
           owner: pollinations
 
+      # Needs only GitHub, so it runs even when classification cannot.
+      - name: Assign the PR author
+        if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
+        env:
+          GH_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/assignees" -f "assignees[]=$AUTHOR" --silent || echo "Could not assign @$AUTHOR"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:

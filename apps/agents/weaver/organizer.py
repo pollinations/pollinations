@@ -442,19 +442,6 @@ def write_reward_comment():
         fail(f"Failed to post the reward comment on #{ISSUE_NUMBER}: {r.status_code} - {r.text[:200]}")
 
 
-def assign_pr_author():
-    """Assign a newly opened PR to its author. GitHub rejects authors it cannot assign; that is fine."""
-    if not IS_PULL_REQUEST or GITHUB_EVENT.get("action") != "opened" or DRY_RUN:
-        return
-    try:
-        r = requests.post(f"{GITHUB_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{ISSUE_NUMBER}/assignees",
-                          headers=GITHUB_HEADERS, json={"assignees": [ISSUE_AUTHOR]}, timeout=10)
-        if r.status_code != 201:
-            log_debug(f"Could not assign @{ISSUE_AUTHOR} to #{ISSUE_NUMBER}: {r.status_code}")
-    except requests.RequestException as e:
-        log_debug(f"Could not assign @{ISSUE_AUTHOR} to #{ISSUE_NUMBER}: {e}")
-
-
 def report_skipped_classification(reason):
     message = f"{reason} for #{ISSUE_NUMBER}. Skipped project writes."
     if reward_eligible():
@@ -472,7 +459,6 @@ def main():
     if not ISSUE_NUMBER or not ISSUE_NODE_ID:
         log_debug("Missing issue or PR number, skipping")
         return
-    assign_pr_author()
     labels ={l.get("name", "").upper() for l in ITEM_DATA.get("labels", []) if isinstance(l, dict)}
     if not IS_PULL_REQUEST and labels & NOT_WORK_LABELS:
         log_debug(f"#{ISSUE_NUMBER} is a census response or poll; skipping")

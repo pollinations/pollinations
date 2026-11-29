@@ -14,9 +14,11 @@ import fileModules from "@cloudflare/computer/shell/file";
 import htmlToMarkdownModules from "@cloudflare/computer/shell/html-to-markdown";
 import jqModules from "@cloudflare/computer/shell/jq";
 import xanModules from "@cloudflare/computer/shell/xan";
+import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
+    COMPUTER_MCP_MAX_BODY_BYTES,
     COMPUTER_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -167,6 +169,15 @@ export class Computer extends withWorkspace(
         if (request.method !== "POST") {
             return new Response("Method Not Allowed", { status: 405 });
         }
+        const body = await readRequestBody(
+            request,
+            COMPUTER_MCP_MAX_BODY_BYTES,
+        ).catch(() => ({ tooLarge: false as const, text: "" }));
+        if (body.tooLarge) {
+            return new Response("Payload Too Large", { status: 413 });
+        }
+        const payload = parseJsonRpc(body.text);
+
         // Commits are authored as the caller's GitHub account, which GitHub
         // links to the profile; `git config user.name/email` overrides it.
         const github = request.headers.get(MCP_USER_GITHUB_HEADER);
@@ -174,7 +185,6 @@ export class Computer extends withWorkspace(
             this.gitIdentity.name = github.slice(github.indexOf("+") + 1);
             this.gitIdentity.email = `${github}@users.noreply.github.com`;
         }
-        const payload = await readJsonRpc(request);
         const workspace = await getWorkspace(this);
         await seedReadme(workspace);
         const server = createComputerMcpServer(workspace);
@@ -197,9 +207,9 @@ type JsonRpcPayload = {
     params?: { name?: string };
 };
 
-async function readJsonRpc(request: Request): Promise<JsonRpcPayload> {
+function parseJsonRpc(text: string): JsonRpcPayload {
     try {
-        return (await request.clone().json()) as JsonRpcPayload;
+        return JSON.parse(text) as JsonRpcPayload;
     } catch {
         return {};
     }

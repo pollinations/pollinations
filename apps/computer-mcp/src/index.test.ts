@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
 import {
+    COMPUTER_MCP_MAX_BODY_BYTES,
     MCP_USAGE_HEADERS,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -64,6 +65,21 @@ describe("computer MCP worker", () => {
             body: "{}",
         });
         expect(response.status).toBe(401);
+    });
+
+    it("rejects oversized streamed bodies before parsing JSON", async () => {
+        const response = await SELF.fetch(MCP_URL, {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-body-limit",
+            },
+            body: new Blob([
+                new Uint8Array(COMPUTER_MCP_MAX_BODY_BYTES + 1),
+            ]).stream(),
+        });
+        expect(response.status).toBe(413);
+        expect(response.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);
     });
 
     it("exposes bash and javascript tools", async () => {

@@ -59,16 +59,57 @@ async function searchCode({ query, limit, path }, env) {
     };
 }
 
+/**
+ * Read at most `maxBytes` of a response body, cancelling the stream once the
+ * cap is crossed. Returns null for an oversized body so the caller can report
+ * the file's path without having buffered it.
+ */
+async function readTextWithin(response, maxBytes) {
+    const declared = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel();
+        return null;
+    }
+    const reader = response.body?.getReader();
+    if (!reader) {
+        const text = await response.text();
+        return new TextEncoder().encode(text).length > maxBytes
+            ? null
+            : text;
+    }
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > maxBytes) {
+                await reader.cancel();
+                return null;
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return text;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 async function readFile({ path, startLine, endLine }) {
     const response = await fetch(
         `https://raw.githubusercontent.com/${REPO}/main/${encodePath(path)}`,
+        // A free tool must not hold a worker on a slow upstream body.
+        { signal: AbortSignal.timeout(10_000) },
     );
     if (response.status === 404)
         throw new Error(`${path} does not exist on main.`);
     if (!response.ok)
         throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
-    const text = await response.text();
-    if (text.length > MAX_FILE_BYTES)
+    const text = await readTextWithin(response, MAX_FILE_BYTES);
+    if (text === null)
         throw new Error(`${path} is larger than 512 KiB.`);
     const lines = text.split("\n");
     if (startLine > lines.length)

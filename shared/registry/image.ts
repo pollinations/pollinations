@@ -2817,7 +2817,7 @@ const IMAGE_BASE_SERVICES = {
     },
     "minimax/minimax-h3-max-turbo": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "MiniMax",
         category: "video",
         addedDate: new Date("2026-09-04").getTime(),

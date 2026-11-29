@@ -4,6 +4,7 @@ import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 
 const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
@@ -76,6 +77,46 @@ function remainingTime(deadline: number, title: string): number {
     return remaining;
 }
 
+// fal's list price per billed unit for one endpoint.
+async function lookupFalUnitPrice(
+    title: string,
+    endpointId: string,
+    authorization: Record<string, string>,
+    deadline: number,
+): Promise<number> {
+    const pricingResponse = await fetchUpstream(
+        `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
+        {
+            headers: authorization,
+            signal: AbortSignal.timeout(remainingTime(deadline, title)),
+            errorLabel: `${title} pricing lookup failed`,
+        },
+    );
+    const pricing = await readJson<{
+        prices?: {
+            endpoint_id: string;
+            unit_price: number;
+            currency: string;
+            unit: string;
+        }[];
+    }>(pricingResponse, `${title} returned invalid pricing`);
+    const price = pricing.prices?.find(
+        (price) => price.endpoint_id === endpointId,
+    );
+    if (
+        !price ||
+        price.currency !== "USD" ||
+        price.unit !== "seconds" ||
+        !Number.isFinite(price.unit_price) ||
+        price.unit_price <= 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${title} returned invalid pricing`,
+        });
+    }
+    return price.unit_price;
+}
+
 async function callFalH3API(
     title: string,
     endpoint: string,
@@ -94,38 +135,12 @@ async function callFalH3API(
     const authorization = { Authorization: `Key ${apiKey}` };
     let unitCost = providerUnitCost;
     if (unitCost === "lookup") {
-        const endpointId = new URL(endpoint).pathname.slice(1);
-        const pricingResponse = await fetchUpstream(
-            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
-            {
-                headers: authorization,
-                signal: AbortSignal.timeout(remainingTime(deadline, title)),
-                errorLabel: `${title} pricing lookup failed`,
-            },
+        unitCost = await lookupFalUnitPrice(
+            title,
+            new URL(endpoint).pathname.slice(1),
+            authorization,
+            deadline,
         );
-        const pricing = await readJson<{
-            prices?: {
-                endpoint_id: string;
-                unit_price: number;
-                currency: string;
-                unit: string;
-            }[];
-        }>(pricingResponse, `${title} returned invalid pricing`);
-        const price = pricing.prices?.find(
-            (price) => price.endpoint_id === endpointId,
-        );
-        if (
-            !price ||
-            price.currency !== "USD" ||
-            price.unit !== "seconds" ||
-            !Number.isFinite(price.unit_price) ||
-            price.unit_price <= 0
-        ) {
-            throw UpstreamError.fromProvider(502, {
-                message: `${title} returned invalid pricing`,
-            });
-        }
-        unitCost = price.unit_price;
     }
     const submissionResponse = await fetchUpstream(endpoint, {
         method: "POST",
@@ -217,6 +232,72 @@ async function callFalH3API(
     };
 }
 
+// Azure serves MiniMax H3 through fal's queue. Units bill at fal's list price
+// for the same endpoint, so the Azure route costs what fal would charge.
+async function callAzureH3API(
+    title: string,
+    deployment: string,
+    endpoint: string,
+    body: Record<string, unknown>,
+    durationSeconds: number,
+    actualModel: string,
+): Promise<VideoGenerationResult> {
+    const apiKey = getImageEnv("FAL_KEY");
+    if (!apiKey)
+        throw UpstreamError.fromProvider(500, {
+            message: `${title} pricing is not configured`,
+        });
+    const deadline = Date.now() + H3_TIMEOUT_MS;
+    const endpointId = new URL(endpoint).pathname.slice(1);
+    const slash = endpointId.lastIndexOf("/");
+    const unitCost = await lookupFalUnitPrice(
+        title,
+        endpointId,
+        { Authorization: `Key ${apiKey}` },
+        deadline,
+    );
+    const resultResponse = await runAzureFalVideo(
+        deployment,
+        endpointId.slice(0, slash),
+        endpointId.slice(slash + 1),
+        body,
+    );
+    const billableUnits = Number(
+        resultResponse.headers.get("x-fal-billable-units"),
+    );
+    if (!Number.isFinite(billableUnits) || billableUnits <= 0) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${title} returned invalid billing units`,
+        });
+    }
+    const result = await readJson<H3Result>(
+        resultResponse,
+        `${title} returned an invalid result`,
+    );
+    if (!result.video?.url) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${title} returned no video`,
+        });
+    }
+    const videoResponse = await fetchFalVideo(
+        result.video.url,
+        `Failed to download ${title} output`,
+    );
+    return {
+        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        mimeType:
+            result.video.content_type ||
+            videoResponse.headers.get("content-type") ||
+            "video/mp4",
+        durationSeconds,
+        trackingData: {
+            actualModel,
+            providerBilling: { units: billableUnits, unitCost },
+            usage: { completionVideoSeconds: durationSeconds },
+        },
+    };
+}
+
 export async function callMinimaxH3API(
     prompt: string,
     safeParams: ImageParams,
@@ -245,9 +326,10 @@ export async function callMinimaxH3API(
     );
 }
 
-async function callFalMinimaxMaxVariant(
+async function callMinimaxMaxVariant(
     title: string,
     modelId: string,
+    azureDeployment: string | undefined,
     textEndpoint: string,
     imageEndpoint: string,
     r2vEndpoint: string | undefined,
@@ -294,76 +376,85 @@ async function callFalMinimaxMaxVariant(
               : textEndpoint;
     const requestedAspectRatio = safeParams.aspectRatio;
 
-    return callFalH3API(
-        title,
-        endpoint,
-        {
-            prompt,
-            duration,
-            resolution: upstreamResolution,
-            seed: safeParams.seed,
-            enable_safety_checker: true,
-            prompt_expansion_mode: "balanced",
-            ...(hasReference
-                ? {
-                      aspect_ratio:
-                          requestedAspectRatio ??
-                          (safeParams.dimensionsExplicit
-                              ? closestRatioLogSpace(
-                                    safeParams.width,
-                                    safeParams.height,
-                                    H3_MAX_ASPECT_RATIOS,
-                                )
-                              : "16:9"),
-                      ...(safeParams.reference_images?.length
-                          ? {
-                                reference_image_urls:
-                                    safeParams.reference_images,
-                            }
-                          : {}),
-                      ...(safeParams.reference_videos?.length
-                          ? {
-                                reference_video_urls:
-                                    safeParams.reference_videos,
-                            }
-                          : {}),
-                      ...(safeParams.reference_audios?.length
-                          ? {
-                                reference_audio_urls:
-                                    safeParams.reference_audios,
-                            }
-                          : {}),
-                  }
-                : hasFrames
-                  ? {
-                        image_url: images[0],
-                        ...(images[1] ? { end_image_url: images[1] } : {}),
-                    }
-                  : {
-                        aspect_ratio:
-                            requestedAspectRatio ??
-                            (safeParams.dimensionsExplicit
-                                ? closestRatioLogSpace(
-                                      safeParams.width,
-                                      safeParams.height,
-                                      H3_MAX_ASPECT_RATIOS,
-                                  )
-                                : "16:9"),
-                    }),
-        },
+    const body: Record<string, unknown> = {
+        prompt,
         duration,
-        modelId,
-        providerUnitCost,
-    );
+        resolution: upstreamResolution,
+        seed: safeParams.seed,
+        enable_safety_checker: true,
+        prompt_expansion_mode: "balanced",
+        ...(hasReference
+            ? {
+                  aspect_ratio:
+                      requestedAspectRatio ??
+                      (safeParams.dimensionsExplicit
+                          ? closestRatioLogSpace(
+                                safeParams.width,
+                                safeParams.height,
+                                H3_MAX_ASPECT_RATIOS,
+                            )
+                          : "16:9"),
+                  ...(safeParams.reference_images?.length
+                      ? {
+                            reference_image_urls: safeParams.reference_images,
+                        }
+                      : {}),
+                  ...(safeParams.reference_videos?.length
+                      ? {
+                            reference_video_urls: safeParams.reference_videos,
+                        }
+                      : {}),
+                  ...(safeParams.reference_audios?.length
+                      ? {
+                            reference_audio_urls: safeParams.reference_audios,
+                        }
+                      : {}),
+              }
+            : hasFrames
+              ? {
+                    image_url: images[0],
+                    ...(images[1] ? { end_image_url: images[1] } : {}),
+                }
+              : {
+                    aspect_ratio:
+                        requestedAspectRatio ??
+                        (safeParams.dimensionsExplicit
+                            ? closestRatioLogSpace(
+                                  safeParams.width,
+                                  safeParams.height,
+                                  H3_MAX_ASPECT_RATIOS,
+                              )
+                            : "16:9"),
+                }),
+    };
+    // Only the primary route runs on Azure; the :fal fallback stays on fal.
+    return azureDeployment && safeParams.model === modelId
+        ? callAzureH3API(
+              title,
+              azureDeployment,
+              endpoint,
+              body,
+              duration,
+              modelId,
+          )
+        : callFalH3API(
+              title,
+              endpoint,
+              body,
+              duration,
+              safeParams.model,
+              providerUnitCost,
+          );
 }
 
 export async function callMinimaxH3MaxAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult> {
-    return callFalMinimaxMaxVariant(
+    return callMinimaxMaxVariant(
         "MiniMax H3 Max",
         H3_MAX_MODEL,
+        undefined,
         H3_MAX_TEXT_ENDPOINT,
         H3_MAX_IMAGE_ENDPOINT,
         H3_MAX_R2V_ENDPOINT,
@@ -377,9 +468,10 @@ export async function callMinimaxH3MaxTurboAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult> {
-    return callFalMinimaxMaxVariant(
+    return callMinimaxMaxVariant(
         "MiniMax H3 Max Turbo",
         H3_MAX_TURBO_MODEL,
+        "Fal-MiniMax-H3-Max-Turbo",
         H3_MAX_TURBO_TEXT_ENDPOINT,
         H3_MAX_TURBO_IMAGE_ENDPOINT,
         undefined,

@@ -100,10 +100,17 @@ describe("Solar Mini 4.5 Preview OpenRouter route", () => {
             reasoning: true,
         });
         expect(model.supportedParameters).toEqual(
-            expect.arrayContaining(["tools", "tool_choice", "response_format", "reasoning_effort"]),
+            expect.arrayContaining([
+                "tools",
+                "tool_choice",
+                "response_format",
+                "reasoning_effort",
+            ]),
         );
         expect(typeof model.billing?.resolveTotalCost).toBe("function");
-        expect(findModelByName("upstage/solar-mini-4-5")?.config()).toMatchObject({
+        expect(
+            findModelByName("upstage/solar-mini-4-5")?.config(),
+        ).toMatchObject({
             provider: "openrouter",
             model: "upstage/solar-mini-4-5",
             defaultOptions: {

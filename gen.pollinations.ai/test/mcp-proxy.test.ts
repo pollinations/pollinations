@@ -789,8 +789,8 @@ test("bills a two-action Connectors call at today's price and records its estima
         user: { tierBalance: 1, packBalance: 0 },
     });
     const ctx = createExecutionContext();
-    // The Connectors test stub sends the deployed Worker's receipt: two
-    // actions, 0.0004.
+    // A two-action call; the Connectors test stub answers with the deployed
+    // Worker's receipt for it.
     const response = await worker.fetch(
         new Request("https://gen.pollinations.ai/mcp/composio", {
             method: "POST",
@@ -798,7 +798,18 @@ test("bills a two-action Connectors call at today's price and records its estima
                 Authorization: `Bearer ${key}`,
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify(MCP_REQUEST),
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: {
+                    name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                    arguments: {
+                        tools: [
+                            { tool_slug: "GMAIL_SEND_EMAIL" },
+                            { tool_slug: "SLACK_SEND_MESSAGE" },
+                        ],
+                    },
+                },
+            }),
         }),
         env,
         ctx,
@@ -811,10 +822,10 @@ test("bills a two-action Connectors call at today's price and records its estima
         expect.objectContaining({
             eventType: "mcp.call",
             modelUsed: "composio",
-            totalCost: 0.001,
             isBilledUsage: true,
         }),
     ]);
+    expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.0066, 8);
     expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
 });
 

@@ -51,7 +51,9 @@ type McpServerDefinitionBase = {
     /**
      * The usage receipt's cost is measured per call (provider-reported or
      * metered). Otherwise Gen takes the cost from the registry rate the
-     * receipt names, times its units, so a cost change needs no Worker deploy.
+     * receipt names, times its units. Editing this file still redeploys the
+     * Workers that watch it, but their receipts stay the same, so deploy order
+     * never changes what a caller pays.
      */
     costFromReceipt?: true;
 };
@@ -100,10 +102,11 @@ const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
 export const COMPUTER_MCP_MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
-// Estimate: Composio's Pro rate for most Composio-managed apps. Gmail, Slack,
-// Drive and others are $0.002 a call, Salesforce and others $0.01; the monthly
-// free allowance is ignored.
-const COMPOSIO_TOOL_CALL_COST = 0.0005;
+// Estimate: Composio Pro list rates weighted by the observed app mix, 30 days
+// to 2026-11-29: 369 app actions, ~$2.43 (YouTube at $0.01 is 85%; Gmail and
+// Drive $0.002; GitHub and others $0.0005). Composio's monthly free managed-app
+// allowance (20K calls) is ignored; inside it the real cost is the plan fee.
+const COMPOSIO_TOOL_CALL_COST = 0.0066;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic
@@ -258,7 +261,7 @@ export const MCP_SERVERS = [
             "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
         binding: "COMPOSIO_MCP",
         // Keeps the 0.0002 launch price, below the estimated cost.
-        priceMultiplier: 0.4,
+        priceMultiplier: COMPOSIO_TOOL_CALL_PRICE / COMPOSIO_TOOL_CALL_COST,
         billing: "usage_receipt",
         provider: "composio",
         userScoped: true,
@@ -274,7 +277,7 @@ export const MCP_SERVERS = [
             "A private persistent computer: files that survive between runs, a bash shell and JavaScript.",
         binding: "COMPUTER_MCP",
         // Keeps the 0.0002 preview price, below the estimated cost.
-        priceMultiplier: 1 / 3,
+        priceMultiplier: COMPUTER_TOOL_CALL_PRICE / COMPUTER_TOOL_CALL_COST,
         billing: "usage_receipt",
         provider: "cloudflare",
         userScoped: true,

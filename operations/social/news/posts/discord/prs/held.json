@@ -75,28 +75,23 @@
       "merged_at": "2026-11-29T13:03:30Z",
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
     "20827": {
       "merge_sha": "1b02804f06c2d4d3b4be37f10085670b62fef420",
       "merged_at": "2026-11-29T13:05:12Z",
       "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
     "20830": {
       "merge_sha": "a042f70813042921311935bd50d6c199d4ccef03",
       "merged_at": "2026-11-29T13:28:36Z",
       "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp",
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
     "20831": {
@@ -104,8 +99,7 @@
       "merged_at": "2026-11-29T13:19:19Z",
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
     "20833": {
@@ -113,8 +107,7 @@
       "merged_at": "2026-11-29T13:31:09Z",
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
     "20834": {
@@ -122,8 +115,7 @@
       "merged_at": "2026-11-29T13:42:19Z",
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     }
   },

@@ -1,8 +1,8 @@
 # Pollinations Pay
 
-Pollinations Pay, also called BYOP, lets your users authorize your app to spend from their own balance on Pollinations requests. Your publishable App Key (`pk_...`) identifies the app; after approval, Pollinations returns a scoped user key (`sk_...`) for API calls.
+Pollinations Pay lets users pay for your app's requests from their Pollinations balance. Each user connects their account and approves access. Your app then receives a scoped secret key (`sk_...`) for their API requests.
 
-Users stay in control of their balance, budgets, and revocation; your app never has to pay for their usage.
+Users set a spending limit and can revoke access at any time.
 
 ## 🗝️ App Key
 
@@ -197,7 +197,7 @@ Examples: [browser-only](https://github.com/pollinations/pollinations/tree/main/
 
 ## ⚙️ Legacy Web Apps (Fragment Flow)
 
-The older BYOP redirect flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
+The legacy fragment flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
 
 ```text
 https://enter.pollinations.ai/authorize?redirect_uri=https://myapp.com/callback&client_id=pk_yourkey&scope=usage
@@ -268,7 +268,7 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
   -d 'device_code=...'
 ```
 
-## 🐍 Python Quickstart (BYOP Device Flow)
+## 🐍 Python Quickstart (Device Flow)
 
 For Python scripts, CLI tools, and backend services, use the device flow:
 
@@ -319,7 +319,7 @@ def use_pollinations(api_key: str):
         headers=headers,
         json={
             'model': 'openai/gpt-5.4-nano',
-            'messages': [{'role': 'user', 'content': 'Hello from BYOP Python!'}]
+            'messages': [{'role': 'user', 'content': 'Hello from Python!'}]
         }
     )
     resp.raise_for_status()

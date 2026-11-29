@@ -1058,15 +1058,27 @@ describe("docs routes", () => {
         expect(apiBody).not.toContain("/v1/audio/transcriptions/realtime");
         expect(apiBody).not.toContain("## Pollinations Pay");
 
-        const byopRes = await worker.fetch(
+        const payRes = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/llm.txt?section=pollinations-pay",
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        expect(payRes.status).toBe(200);
+        const payBody = await payRes.text();
+        expect(payBody).toContain("## Pollinations Pay");
+        expect(payBody).not.toMatch(/\bBYOP\b|bring your own/i);
+
+        const legacyPayRes = await worker.fetch(
             new Request(
                 "https://gen.pollinations.ai/docs/llm.txt?section=byop",
             ),
             envWithEnterSchema({}),
             ctx,
         );
-        expect(byopRes.status).toBe(200);
-        expect(await byopRes.text()).toContain("## Pollinations Pay");
+        expect(legacyPayRes.status).toBe(200);
+        expect(await legacyPayRes.text()).toBe(payBody);
 
         const modelsRes = await worker.fetch(
             new Request(

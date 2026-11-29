@@ -1345,6 +1345,9 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks the output
+        // length (up to maxDuration) and bills each reported second.
+        billedSecondsFollowReferenceWhenDurationOmitted: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],

@@ -43,10 +43,10 @@ Per-key features: model restrictions, budget cap in US dollars, expiry (0-365 da
 Balances: Quest balance and paid balance, both in US dollars (the API still names amounts `pollen`)
 Empty balance: HTTP 402 | Rate limited: HTTP 429 with Retry-After
 
-## Pollinations Pay (BYOP)
+## Pollinations Pay
 
-App redirects user to: `https://enter.pollinations.ai/authorize?redirect_url=<url>&models=<csv>&budget=<n>&expiry=<days>&permissions=<csv>`
-User auths with GitHub → redirect back with `#api_key=sk_...` in URL fragment. Developer pays $0.
+Users connect their Pollinations account, approve access, and pay for their requests from their balance.
+Use OAuth code flow with PKCE for web apps and device authorization for CLI tools. An optional App Key identifies the app. See https://gen.pollinations.ai/docs#tag/pollinations-pay.
 
 ## Pricing
 

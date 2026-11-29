@@ -331,14 +331,18 @@ const DashboardRail: FC<DashboardRailProps> = ({
         navItems
             .filter((item) => item.group === group)
             .map((item) => (
-                <NavRow
-                    key={item.id}
-                    item={item}
-                    active={activePage === item.id}
-                    questStatus={questStatus}
-                    rowStatus={rowStatus}
-                    onNavigate={onNavigate}
-                />
+                <Fragment key={item.id}>
+                    {item.id === "news" && (
+                        <hr className={cn("my-2", NAV_LINE_CLASS)} />
+                    )}
+                    <NavRow
+                        item={item}
+                        active={activePage === item.id}
+                        questStatus={questStatus}
+                        rowStatus={rowStatus}
+                        onNavigate={onNavigate}
+                    />
+                </Fragment>
             ));
     const yours = rows("yours");
     return (
@@ -390,10 +394,9 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     className="flex flex-col gap-0.5"
                 >
                     {rows("resources")}
-                    <div className="mt-2">
-                        <DocsRow />
-                        <DocGuides />
-                    </div>
+                    <hr className={cn("my-2", NAV_LINE_CLASS)} />
+                    <DocsRow />
+                    <DocGuides />
                 </nav>
             </ScrollArea>
             <div className={cn("shrink-0 border-t pt-3", NAV_LINE_CLASS)}>
@@ -453,7 +456,6 @@ const NavRow: FC<{
         data-theme="accent"
         icon={item.icon}
         active={active}
-        className={item.id === "news" ? "mt-2" : undefined}
         onClick={onNavigate}
     >
         {item.label}

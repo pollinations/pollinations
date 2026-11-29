@@ -137,7 +137,7 @@ export function FAQ() {
                     key={id}
                     id={`faq-${id}`}
                     className={cn(
-                        "group/topic scroll-mt-20 rounded-card bg-(--faq-tint)",
+                        "group/topic scroll-mt-20 rounded-card bg-surface-opaque",
                         tone,
                     )}
                 >
@@ -147,7 +147,7 @@ export function FAQ() {
                             <span className="flex-1">{title}</span>
                             <span
                                 aria-hidden="true"
-                                className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block/40 px-2.5 py-1 text-xs"
+                                className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 text-xs"
                             >
                                 <span className="group-open/topic:hidden">
                                     Open more
@@ -207,7 +207,10 @@ function FAQQuestion({
                     onClick={onToggle}
                     aria-expanded={isOpen}
                     aria-controls={`${questionId}-answer`}
-                    className="polli-control flex w-full cursor-pointer items-center gap-3 rounded-card px-3 py-2.5 text-left font-semibold text-theme-text-strong sm:px-4"
+                    className={cn(
+                        "polli-control flex w-full cursor-pointer items-center gap-3 bg-(--faq-tint)/60 px-3 py-2.5 text-left font-semibold text-theme-text-strong transition-colors hover:bg-(--faq-tint)/80 sm:px-4",
+                        isOpen ? "rounded-t-card" : "rounded-card",
+                    )}
                 >
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-block text-theme-text-muted">
                         <Icon className="size-4" />

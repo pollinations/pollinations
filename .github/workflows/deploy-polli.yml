@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "apps/polli/**"
+      - "apps/discord-polli-beta/**"
       - "operations/infrastructure/deployment/deploy.sh"
       - "operations/infrastructure/deployment/polli-container-deploy.sh"
       - ".github/workflows/deploy-polli.yml"

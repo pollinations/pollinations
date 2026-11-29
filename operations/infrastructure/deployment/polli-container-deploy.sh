@@ -6,6 +6,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
 POLLI_DIR="$REPO_ROOT/apps/polli"
+BETA_DIR="$REPO_ROOT/apps/discord-polli-beta"
 SHA=${1:-}
 MODE=${2:-deploy}
 PROJECT=polli
@@ -19,6 +20,7 @@ validate_local() {
   [[ -f "$POLLI_DIR/compose.yaml" ]] || fail "apps/polli/compose.yaml is required"
   [[ -f "$POLLI_DIR/Dockerfile" ]] || fail "apps/polli/Dockerfile is required"
   [[ -f "$POLLI_DIR/Dockerfile.visual-studio" ]] || fail "apps/polli/Dockerfile.visual-studio is required"
+  [[ -f "$BETA_DIR/Dockerfile" ]] || fail "apps/discord-polli-beta/Dockerfile is required"
 }
 
 validate_local
@@ -73,10 +75,12 @@ remote_lock_acquired=true
 # or transfer archives.
 docker build --tag "polli:$SHA" "$POLLI_DIR"
 docker build --tag "polli-visual-studio:$SHA" --file "$POLLI_DIR/Dockerfile.visual-studio" "$POLLI_DIR"
+docker build --tag "polli-beta:$SHA" "$BETA_DIR"
 tar -C "$POLLI_DIR" --exclude=.env --exclude=data --exclude=.git -cf - compose.yaml seccomp_profile.json |
   ssh "${ssh_options[@]}" "$remote" "mkdir -p '$remote_root/releases/$SHA' && tar -C '$remote_root/releases/$SHA' -xf -"
 docker save "polli:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
 docker save "polli-visual-studio:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
+docker save "polli-beta:$SHA" | ssh "${ssh_options[@]}" "$remote" 'sudo -n docker load'
 
 ssh "${ssh_options[@]}" "$remote" "SHA='$SHA' PROJECT='$PROJECT' ROOT='$remote_root' bash -s" <<'REMOTE'
 set -euo pipefail
@@ -90,6 +94,7 @@ compose() {
   local directory=$1 tag=$2
   shift 2
   sudo -n env "POLLI_IMAGE=polli:$tag" "POLLI_VISUAL_STUDIO_IMAGE=polli-visual-studio:$tag" \
+    "POLLI_BETA_IMAGE=polli-beta:$tag" "COMPOSE_PROFILES=$profiles" \
     "POLLI_GITHUB_KEY_FILE=$HOME/polli/polli.pem" \
     docker compose --project-name "$PROJECT" --project-directory "$directory" --env-file "$runtime/.env" \
     -f "$directory/compose.yaml" "$@"
@@ -109,6 +114,12 @@ grep -qx 'polli-container-v1' "$marker" || fail "runtime readiness marker has an
 [[ -f "$release/compose.yaml" && -f "$release/seccomp_profile.json" ]] || fail "release files are missing"
 sudo -n docker volume inspect "${PROJECT}_polli-data" >/dev/null || fail "stable data volume ${PROJECT}_polli-data is not pre-provisioned"
 ln -sfn "$runtime/.env" "$release/.env"
+# Polli Beta runs only once its own runtime env has been provisioned.
+profiles=''
+if [[ -f "$runtime/.env.beta" ]]; then
+  ln -sfn "$runtime/.env.beta" "$release/.env.beta"
+  profiles=beta
+fi
 
 previous=''
 previous_tag=''
@@ -133,7 +144,7 @@ if ! compose "$release" "$SHA" up -d --no-build --remove-orphans --wait --wait-t
 fi
 ln -sfn "$release" "$ROOT/current"
 
-# Every deploy loads two new images; keep only the current and rollback releases
+# Every deploy loads three new images; keep only the current and rollback releases
 # so the disk does not fill up. The release is already live, so cleanup failures
 # are warnings and never fail the deployment.
 keep=" $SHA $previous_tag "
@@ -144,7 +155,7 @@ for dir in "$ROOT"/releases/*/; do
 done
 images=$(sudo -n docker images --format '{{.Repository}}:{{.Tag}}') || echo "polli container deployment: warning: could not list images" >&2
 while IFS=: read -r repo tag; do
-  [[ "$repo" =~ ^polli(-visual-studio)?$ && "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
+  [[ "$repo" =~ ^polli(-visual-studio|-beta)?$ && "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
   [[ "$keep" == *" $tag "* ]] || sudo -n docker image rm "$repo:$tag" >/dev/null ||
     echo "polli container deployment: warning: could not remove image $repo:$tag" >&2
 done <<<"${images:-}"

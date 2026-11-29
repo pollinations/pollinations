@@ -36,6 +36,26 @@ services:
       retries: 3
       start_period: 20s
 
+  # Polli Beta on Discord (apps/discord-polli-beta), tested next to Polli. The
+  # deploy turns on the beta profile only when runtime/.env.beta exists.
+  polli-beta:
+    profiles: ["beta"]
+    # Built by the deploy script from apps/discord-polli-beta.
+    image: ${POLLI_BETA_IMAGE:-polli-beta:local}
+    env_file:
+      - path: .env.beta
+        required: false
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    init: true
+    restart: unless-stopped
+
   visual-studio:
     image: ${POLLI_VISUAL_STUDIO_IMAGE:-polli-visual-studio:local}
     build:

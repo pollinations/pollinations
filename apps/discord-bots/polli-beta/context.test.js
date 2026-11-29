@@ -2,10 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     chatMessages,
+    splitImages,
     splitReply,
     threadName,
     withoutToolCalls,
 } from "./context.js";
+
+test("hosted images leave the text to be attached; other links and spacing stay", () => {
+    const chart = "https://media.pollinations.ai/abc123";
+    assert.deepEqual(
+        splitImages(
+            `![Generated image](<${chart}>)\n\nRequests grew 50%.\n\n\n\`\`\`\na\n\`\`\`\n![x](https://example.com/y.png)`,
+        ),
+        {
+            text: "Requests grew 50%.\n\n\n```\na\n```\n![x](https://example.com/y.png)",
+            images: [chart],
+        },
+    );
+});
 
 test("tool-call traces are dropped from a reply; the answer and media links stay", () => {
     const trace = (name) =>

@@ -2,7 +2,7 @@
 
 The organizer classifies newly opened issues and PRs and manual backfills by Area and Priority. With `WEAVER_MODEL` unset, it sends the [checked-in policy](system-prompt.md) to the base model. Setting it selects hosted Weaver's saved prompt. The workflow validates each answer and makes every GitHub write.
 
-Weaver owns priority on every issue and PR (Urgent, High, Medium, Low): each classification replaces the previous value. Afterwards the organizer raises a paying customer's Community item to at least High, using the private `paid_customers` Tinybird list. The reason is never written to GitHub. Weaver and the direct path both use GPT-6.2 Sol (`CLASSIFIER_MODEL`); new-issue triage stays on the cheaper default model.
+Weaver owns priority on every issue and PR (Urgent, High, Medium, Low): each classification replaces the previous value. Afterwards the organizer raises a paying customer's Community item to at least High, using the private `paid_customers` Tinybird list. The reason is never written to GitHub. Weaver and the direct path both use GPT-6.2 Sol (`CLASSIFIER_MODEL`).
 
 Weaver is a private prompt agent owned by `polli@pollinations.ai` (GitHub user `pollinations-ai`), callable as `community/pollinations-ai/weaver`, listing `636a81d6-12e5-4379-9b98-1054bc44982b`. The organizer's inference key belongs to the same account, which is what lets it call a private agent. Managed agents reject JSON mode, so the hosted request asks for JSON in the prompt and the workflow validates the fields.
 

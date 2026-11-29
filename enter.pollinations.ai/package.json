@@ -100,7 +100,7 @@
         "miniflare": "^5.20261012.0-beta",
         "openai": "^6.29.0",
         "react-test-renderer": "19.2.5",
-        "sharp": "^0.34.5",
+        "sharp": "^0.35.6",
         "tsx": "^4.20.6",
         "typescript": "^5.9.3",
         "vite": "^7.2.4",

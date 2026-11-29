@@ -32,5 +32,8 @@
     "drizzle-orm": "0.45.2",
     "wrangler": "^4.151.0",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "undici@7": "7.30.2"
   }
 }

@@ -40,9 +40,11 @@ async function searchCode({ query, limit, path }, env) {
                 max_num_results: limit,
                 ...(folder && { filters: inFolder(folder) }),
             },
-            // The reranker orders results; its default 0.4 cutoff dropped
-            // every result for short or keyword-heavy queries about code, so
-            // the top `limit` always come back, scores included.
+            // Reranking keeps ordering the retrieved candidates. Its default
+            // 0.4 cutoff dropped every candidate for short or keyword-heavy
+            // queries about code; a zero cutoff keeps low-scoring candidates
+            // eligible. The retrieval threshold and folder filter still apply,
+            // so a search can return fewer than `limit` results, or none.
             reranking: { enabled: true, match_threshold: 0 },
         },
     });

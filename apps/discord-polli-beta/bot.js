@@ -3,7 +3,7 @@
 // next to the current Polli for testing. It answers only in the listed test
 // channels, behaves like the current Polli (a mention opens a thread; inside
 // its threads it answers mentions and replies to itself), and sends the
-// thread as context. Behaviour and tools live in apps/agent-polli/agent.json.
+// thread as context. Behaviour and tools live in apps/agents/polli/agent.json.
 //
 // Environment:
 //   DISCORD_TOKEN              Polli Beta's bot token (Message Content intent on)

@@ -6,11 +6,11 @@ cleanup() { rm -rf "$ROOT"; }
 trap cleanup EXIT
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/polli-container-deploy.sh"
 BIN="$ROOT/bin"
-mkdir -p "$ROOT/repo/apps/polli" "$ROOT/repo/apps/discord-polli-beta/secrets" "$BIN"
-cp "$(dirname "$SCRIPT")/../../../apps/polli/compose.yaml" "$ROOT/repo/apps/polli/compose.yaml"
-cp "$(dirname "$SCRIPT")/../../../apps/discord-polli-beta/compose.yaml" "$ROOT/repo/apps/discord-polli-beta/compose.yaml"
-touch "$ROOT/repo/apps/polli/Dockerfile" "$ROOT/repo/apps/polli/Dockerfile.visual-studio" "$ROOT/repo/apps/polli/seccomp_profile.json" \
-  "$ROOT/repo/apps/discord-polli-beta/Dockerfile" "$ROOT/repo/apps/discord-polli-beta/secrets/env.json"
+mkdir -p "$ROOT/repo/apps/discord-bots/polli" "$ROOT/repo/apps/discord-bots/polli-beta/secrets" "$BIN"
+cp "$(dirname "$SCRIPT")/../../../apps/discord-bots/polli/compose.yaml" "$ROOT/repo/apps/discord-bots/polli/compose.yaml"
+cp "$(dirname "$SCRIPT")/../../../apps/discord-bots/polli-beta/compose.yaml" "$ROOT/repo/apps/discord-bots/polli-beta/compose.yaml"
+touch "$ROOT/repo/apps/discord-bots/polli/Dockerfile" "$ROOT/repo/apps/discord-bots/polli/Dockerfile.visual-studio" "$ROOT/repo/apps/discord-bots/polli/seccomp_profile.json" \
+  "$ROOT/repo/apps/discord-bots/polli-beta/Dockerfile" "$ROOT/repo/apps/discord-bots/polli-beta/secrets/env.json"
 git -C "$ROOT/repo" init -q
 git -C "$ROOT/repo" config user.email test@example.invalid
 git -C "$ROOT/repo" config user.name test

@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { DashboardSignInDialog } from "../components/auth/dashboard-sign-in-banner.tsx";
 import { isDashboardPath } from "../components/layout/dashboard-theme.ts";
-import { NewsFaq } from "../components/news-faq";
+import { News } from "../components/news-faq/news.tsx";
 
 type SignInSearch = {
     next?: string;
@@ -55,7 +55,7 @@ function SignInPage() {
     return (
         <>
             {open && <DashboardSignInDialog onCancel={() => setOpen(false)} />}
-            <NewsFaq />
+            <News />
         </>
     );
 }

@@ -4,6 +4,7 @@
 import {
     AccountIcon,
     BeakerIcon,
+    BookIcon,
     BotIcon,
     CloudUploadIcon,
     LockIcon,
@@ -61,10 +62,17 @@ export const DASHBOARD_NAV_ITEMS = [
         group: "account",
     },
     {
-        id: "news-faq",
+        id: "news",
         to: "/news",
-        label: "News & FAQ",
+        label: "News",
         icon: NewspaperIcon,
+        group: "resources",
+    },
+    {
+        id: "faq",
+        to: "/faq",
+        label: "FAQ",
+        icon: BookIcon,
         group: "resources",
     },
     {

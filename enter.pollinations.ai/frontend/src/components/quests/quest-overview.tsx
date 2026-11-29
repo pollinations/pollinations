@@ -392,7 +392,7 @@ function QuestBalanceNote() {
                 {/* Same FAQ entry as the Credits page footnote. */}
                 <InlineLink
                     as={Link}
-                    to="/news"
+                    to="/faq"
                     hash="how-does-my-pollen-wallet-work"
                     external={false}
                     tone="quiet"

@@ -57,7 +57,7 @@ type DashboardNavItem = {
     group: DashboardNavGroup;
 };
 
-// Two parts: the platform at the top (News & FAQ, models, agents, MCP,
+// Two parts: the platform at the top (News, FAQ, models, agents, MCP,
 // sandboxes, Docs), and everything about you as one block at the bottom:
 // Credits and Quests with their balances, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in

@@ -16,7 +16,6 @@ import {
     RocketIcon,
     ShieldCheckIcon,
     SproutIcon,
-    Surface,
     WalletIcon,
     WarningIcon,
 } from "@pollinations/ui";
@@ -24,10 +23,9 @@ import { Markdown } from "@pollinations/ui/markdown";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { useEffect, useRef, useState } from "react";
-import faqMarkdown from "../../../../POLLEN_FAQ.md?raw";
 import { PollenExamples } from "../models/pollen-examples.tsx";
 import styles from "./faq.module.css";
-import { parseHeading } from "./faq-heading.ts";
+import { faqTopics, findFaqTopic } from "./faq-topics.ts";
 
 const topicStyles: Partial<
     Record<
@@ -58,27 +56,6 @@ const questionIcons: Partial<
     "where-can-i-get-help": MailIcon,
 };
 
-// Level 2 headings group the level 3 questions in both the README and dashboard.
-const faqTopics = faqMarkdown
-    .split(/^## /m)
-    .slice(1)
-    .map((topic) => {
-        const [topicHeading, ...entries] = topic.split(/^### /m);
-        const {
-            question: title,
-            anchors: [id],
-        } = parseHeading(topicHeading.trim());
-        const questions = entries.map((entry) => {
-            const [heading, ...answer] = entry.split("\n");
-            return {
-                ...parseHeading(heading.trim()),
-                answer: answer.join("\n").trim(),
-            };
-        });
-        const visual = topicStyles[id] ?? { icon: ChatIcon, tone: styles.blue };
-        return { id, title, questions, ...visual };
-    });
-
 export function FAQ() {
     const [expanded, setExpanded] = useState(() => new Map<string, boolean>());
     const openedByClick = useRef<string>(null);
@@ -93,7 +70,7 @@ export function FAQ() {
             const nextHash = isOpen ? "" : questionId;
             openedByClick.current = nextHash;
             void navigate({
-                to: "/news",
+                to: "/faq",
                 hash: nextHash,
                 resetScroll: false,
                 hashScrollIntoView: false,
@@ -106,11 +83,7 @@ export function FAQ() {
         const clickedHash = openedByClick.current;
         openedByClick.current = null;
         if (!hash || hash === clickedHash) return;
-        const topic = faqTopics.find(
-            ({ id, questions }) =>
-                hash === `faq-${id}` ||
-                questions.some((item) => item.anchors.includes(hash)),
-        );
+        const topic = findFaqTopic(hash);
         if (!topic) return;
         const card = document.getElementById(`faq-${topic.id}`);
         if (card instanceof HTMLDetailsElement) card.open = true;
@@ -135,50 +108,56 @@ export function FAQ() {
 
     return (
         <div className="flex flex-col gap-3">
-            {faqTopics.map(({ id, title, icon: Icon, questions, tone }) => (
-                <details
-                    key={id}
-                    id={`faq-${id}`}
-                    className={cn(
-                        "group/topic scroll-mt-20 rounded-card bg-surface-opaque",
-                        tone,
-                    )}
-                >
-                    <summary className="polli-control cursor-pointer list-none rounded-card text-(--faq-ink) [&::-webkit-details-marker]:hidden">
-                        <h3 className="flex min-h-15 items-center gap-2.5 px-3 py-3 font-body text-base font-semibold sm:gap-3 sm:px-4">
-                            <Icon className="size-5 shrink-0" />
-                            <span className="flex-1">{title}</span>
-                            <span
-                                aria-hidden="true"
-                                className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 text-xs"
-                            >
-                                <span className="group-open/topic:hidden">
-                                    Open more
+            {faqTopics.map(({ id, title, questions }) => {
+                const { icon: Icon, tone } = topicStyles[id] ?? {
+                    icon: ChatIcon,
+                    tone: styles.blue,
+                };
+                return (
+                    <details
+                        key={id}
+                        id={`faq-${id}`}
+                        className={cn(
+                            "group/topic scroll-mt-20 rounded-card bg-surface-opaque",
+                            tone,
+                        )}
+                    >
+                        <summary className="polli-control cursor-pointer list-none rounded-card text-(--faq-ink) [&::-webkit-details-marker]:hidden">
+                            <h3 className="flex min-h-15 items-center gap-2.5 px-3 py-3 font-body text-base font-semibold sm:gap-3 sm:px-4">
+                                <Icon className="size-5 shrink-0" />
+                                <span className="flex-1">{title}</span>
+                                <span
+                                    aria-hidden="true"
+                                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-block px-2.5 py-1 text-xs"
+                                >
+                                    <span className="group-open/topic:hidden">
+                                        Open more
+                                    </span>
+                                    <span className="hidden group-open/topic:inline">
+                                        Show less
+                                    </span>
+                                    <ChevronIcon className="size-4 group-open/topic:rotate-180 motion-reduce:transition-none!" />
                                 </span>
-                                <span className="hidden group-open/topic:inline">
-                                    Show less
-                                </span>
-                                <ChevronIcon className="size-4 group-open/topic:rotate-180 motion-reduce:transition-none!" />
-                            </span>
-                        </h3>
-                    </summary>
-                    <div className="flex flex-col gap-2 p-2 sm:gap-2.5 sm:p-3">
-                        {questions.map((item) => {
-                            const [questionId] = item.anchors;
-                            return (
-                                <FAQQuestion
-                                    key={questionId}
-                                    item={item}
-                                    open={expanded.get(questionId)}
-                                    onToggle={() =>
-                                        toggleQuestion(item.anchors)
-                                    }
-                                />
-                            );
-                        })}
-                    </div>
-                </details>
-            ))}
+                            </h3>
+                        </summary>
+                        <div className="flex flex-col gap-2 p-2 sm:gap-2.5 sm:p-3">
+                            {questions.map((item) => {
+                                const [questionId] = item.anchors;
+                                return (
+                                    <FAQQuestion
+                                        key={questionId}
+                                        item={item}
+                                        open={expanded.get(questionId)}
+                                        onToggle={() =>
+                                            toggleQuestion(item.anchors)
+                                        }
+                                    />
+                                );
+                            })}
+                        </div>
+                    </details>
+                );
+            })}
         </div>
     );
 }
@@ -200,10 +179,7 @@ function FAQQuestion({
     const isOpen = open === true;
 
     return (
-        <Surface
-            id={questionId}
-            className="scroll-mt-20 polli:p-0 polli:sm:p-0"
-        >
+        <div id={questionId} className="min-w-0 scroll-mt-20">
             <h4>
                 <button
                     type="button"
@@ -258,6 +234,6 @@ function FAQQuestion({
                     )}
                 </div>
             </div>
-        </Surface>
+        </div>
     );
 }

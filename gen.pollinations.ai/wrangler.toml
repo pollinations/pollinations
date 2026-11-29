@@ -17,6 +17,7 @@ account_id = "b6ec751c0862027ba269faf7029b2501"
 services = [
     { binding = "RESEARCH_MCP", service = "pollinations-research-mcp" },
     { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
+    { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
@@ -696,10 +697,22 @@ service = "pollinations-research-mcp"
 binding = "REPO_MCP"
 service = "pollinations-repo-mcp"
 
+[[env.production.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"
+
 [[env.staging.services]]
 binding = "REPO_MCP"
 service = "pollinations-repo-mcp-staging"
 
+[[env.staging.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp-staging"
+
 [[env.test.services]]
 binding = "REPO_MCP"
 service = "pollinations-repo-mcp"
+
+[[env.test.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"

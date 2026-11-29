@@ -45,6 +45,19 @@ const TOOL_CALL =
 export const withoutToolCalls = (text) =>
     text.replace(TOOL_CALL, "\n\n").trim();
 
+// Gen writes each image a tool returns as ![label](<url>), which Discord
+// shows as text. Images hosted on media.pollinations.ai are taken out of the
+// text to be attached instead; the bot never downloads other hosts' URLs.
+const HOSTED_IMAGE =
+    /!\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)(?:\n\n)?/g;
+export function splitImages(text) {
+    const images = [...text.matchAll(HOSTED_IMAGE)].map((match) => match[1]);
+    return {
+        text: text.replace(HOSTED_IMAGE, "").trim(),
+        images: [...new Set(images)].slice(0, 10),
+    };
+}
+
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.
 export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {

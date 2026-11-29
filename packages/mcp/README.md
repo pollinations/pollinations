@@ -69,7 +69,7 @@ Requires Node.js 20 or newer. Run the tests with:
 npm test
 ```
 
-The hosted Cloudflare Worker lives in [`apps/mcp/`](../../apps/mcp/) and is
+The hosted Cloudflare Worker lives in [`apps/mcp/pollinations/`](../../apps/mcp/pollinations/) and is
 routed through Gen.
 
 ## Previous stdio server

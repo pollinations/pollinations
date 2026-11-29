@@ -24,7 +24,7 @@ on:
       - '.claude/skills/pollinations-api/SKILL.md'
       - '.claude/skills/pollinations-sdk/SKILL.md'
       - '.claude/skills/quest-contributor/SKILL.md'
-      - 'apps/*-mcp/**'
+      - 'apps/mcp/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy-cloudflare-production.yml'
@@ -451,7 +451,7 @@ jobs:
       matrix:
         app: ${{ fromJSON(needs.changes.outputs.mcp_apps) }}
     concurrency:
-      group: deploy-${{ matrix.app.path }}
+      group: deploy-${{ matrix.app.deploymentId }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
@@ -469,7 +469,7 @@ jobs:
         if: matrix.app.docker
         run: docker info
 
-      - name: Deploy ${{ matrix.app.path }}
+      - name: Deploy ${{ matrix.app.deploymentId }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}

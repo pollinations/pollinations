@@ -9,7 +9,7 @@ Weaver sets Area and Priority on every issue and PR in the Dev project. Everythi
 | `organizer.py`, `run.sh` | Collect each item's facts, ask hosted Weaver, check the answer and write it to GitHub |
 | `test_organizer.py` | Tests for the organizer and the saved configuration |
 
-`.github/workflows/repo-weaver.yml` runs the organizer when an issue or PR opens, daily for dated drafts, and on manual dispatch for backfills (`dry_run` logs without writing).
+`.github/workflows/repo-weaver.yml` runs the organizer when an issue or PR opens, and again whenever it changes: title or body edited, reopened, a draft marked ready, or a new comment from a person. New commits don't trigger it. It also runs daily for dated drafts, and on manual dispatch for one item (`dry_run` logs without writing). Runs for one item never overlap; while one runs, only the newest waiting run is kept.
 
 Weaver only answers; the organizer makes every write. It also applies the fixed rules: a paying customer's Community item is at least High (private `paid_customers` Tinybird list; the reason is never written to GitHub), a dated draft within a week of its date is at least High, app submissions get Low, census responses and polls are skipped, rewards are announced on opening, and the workflow assigns each new PR to its author before classifying. If Weaver is unavailable, the item is skipped without writes.
 
@@ -32,4 +32,4 @@ polli --json agents update "$id" --config "$config"
 polli --json agents get "$id" | bash apps/agents/weaver/config.sh verify "$id" community/pollinations-ai/weaver
 ```
 
-5. Dispatch **Repo / Weaver** with a few issue and PR numbers and `dry_run` on, and check the `DRY-RUN` lines. An updated listing can take a few minutes to serve (#19013).
+5. Dispatch **Repo / Weaver** with an issue or PR number and `dry_run` on, and check the `DRY-RUN` line. An updated listing can take a few minutes to serve (#19013).

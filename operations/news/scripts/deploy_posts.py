@@ -137,7 +137,8 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
             continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
-        required.append(f"{workflow}:Deploy {app['path']}")
+        target = app.get("deploymentId", app["path"])
+        required.append(f"{workflow}:Deploy {target}")
     return sorted(required)
 
 

@@ -101,10 +101,6 @@ export type ReconciliationIssue = {
     reviewedNotes?: { message: string; evidence: string[] }[];
 };
 
-export function isModelDetail(issue: ReconciliationIssue): boolean {
-    return issue.group === "models";
-}
-
 // Include infrastructure evidence here: excluding it made recorded Exa usage
 // look like a missing bill. Balances and grants never prove monthly usage.
 export function missingUsageCosts(data: Data) {

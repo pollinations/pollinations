@@ -51,7 +51,7 @@
         "@smithy/signature-v4": "^5.3.14",
         "@streamparser/json": "0.0.26",
         "ai": "^7.0.66",
-        "better-auth": "1.6.30",
+        "better-auth": "1.7.29",
         "debug": "^4.4.3",
         "drizzle-orm": "0.45.2",
         "eventsource-parser": "3.0.6",

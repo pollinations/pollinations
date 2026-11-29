@@ -10,7 +10,7 @@ set -e
 # Recent fixes include Bedrock stream errors, Vertex system messages, Gemini
 # refusal and usage handling (#15-18), and Azure streamed content filtering (#19).
 PORTKEY_REPO="https://github.com/pollinations/gateway.git"
-PORTKEY_COMMIT="${PORTKEY_COMMIT:-b424205831d8f3825e42fc67482fe5f283f5bbb8}"
+PORTKEY_COMMIT="${PORTKEY_COMMIT:-7d361965fba367d5828f2d6b1c0e1755f210879d}"
 CLONE_DIR="/tmp/portkey-gateway-$$"
 ENVIRONMENT="${PORTKEY_ENV:-production}"
 PORTKEY_ACCOUNT_ID="${PORTKEY_ACCOUNT_ID:-b6ec751c0862027ba269faf7029b2501}"

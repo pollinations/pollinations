@@ -115,9 +115,12 @@ function buildServer(env, reportUsage) {
     server.registerTool(
         "search_code",
         {
+            // No literal example queries here: this file is indexed too, and an
+            // example question would find this description.
             description:
                 "Search the pollinations/pollinations repository on main: code, docs, configs and agent guidance. " +
-                'Matches both meaning ("where is image billing calculated") and exact names ("atomicDeductUserBalance"). ' +
+                "Matches plain-language questions as well as exact function, file and config names. " +
+                "Set path to search one folder when you know the area; it keeps tests and other services out of the results. " +
                 "Returns up to `limit` matching passages with their file path and a GitHub link. Use read_file to see more of a file.",
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),

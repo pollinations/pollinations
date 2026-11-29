@@ -1,4 +1,9 @@
-import { env, SELF } from "cloudflare:test";
+import {
+    createExecutionContext,
+    env,
+    SELF,
+    waitOnExecutionContext,
+} from "cloudflare:test";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
@@ -8,8 +13,14 @@ import {
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
+import {
+    createFetchMock,
+    teardownFetchMock,
+} from "@shared/test/mocks/fetch.ts";
+import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
+import worker from "../src/index.ts";
 
 const MCP_REQUEST = {
     jsonrpc: "2.0",
@@ -701,6 +712,48 @@ test("Repo search and file reads work with an empty wallet and keep caller crede
         tierBalance: 0,
         packBalance: 0,
     });
+});
+
+test("records a Repo search's real cost while a funded wallet pays nothing", async () => {
+    const tinybird = createMockTinybird();
+    const mocks = createFetchMock({ tinybird });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 1 },
+    });
+    const ctx = createExecutionContext();
+    // The Repo test stub reports a search's real cost, REPO_SEARCH_COST.
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name: "search_code", arguments: {} },
+            }),
+        }),
+        env,
+        ctx,
+    );
+    expect(response.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 1,
+    });
+    expect(tinybird.state.events).toEqual([
+        expect.objectContaining({
+            eventType: "mcp.call",
+            modelUsed: "repo",
+            totalCost: 0.00075,
+            totalPrice: 0,
+            isBilledUsage: false,
+        }),
+    ]);
 });
 
 test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {

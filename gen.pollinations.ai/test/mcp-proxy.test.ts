@@ -222,6 +222,37 @@ test("lists the MCP servers exposed through Gen", async () => {
                     rates: [],
                 },
             },
+            {
+                id: "repo",
+                alpha: true,
+                name: "Pollinations Repo",
+                description:
+                    "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
+                url: "https://gen.pollinations.ai/mcp/repo",
+                pricing: {
+                    rates: [
+                        {
+                            name: "repo.search.v1",
+                            label: "Search",
+                            kind: "search_request",
+                            price: "0",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "request",
+                            suffix: "up to 10 results",
+                        },
+                        {
+                            name: "repo.read_file.v1",
+                            label: "Read file",
+                            kind: "tool_call",
+                            price: "0",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "call",
+                        },
+                    ],
+                },
+            },
         ],
     });
 });
@@ -638,6 +669,68 @@ test("refuses receipt-billed tool calls from an empty wallet but keeps initializ
         params: {},
     });
     expect(initialized.status).toBe(200);
+});
+
+test("Repo search and file reads work with an empty wallet and keep caller credentials private", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0 },
+    });
+    // The Repo test stub answers 500 if any caller credential reaches it.
+    const callRepo = (name: string, via: "bearer" | "header" | "query") => {
+        return SELF.fetch(
+            `https://gen.pollinations.ai/mcp/repo${via === "query" ? `?key=${key}` : ""}`,
+            {
+                method: "POST",
+                headers: {
+                    ...(via === "bearer" && { Authorization: `Bearer ${key}` }),
+                    ...(via === "header" && { "X-API-Key": key }),
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    ...MCP_REQUEST,
+                    params: { name, arguments: {} },
+                }),
+            },
+        );
+    };
+
+    expect((await callRepo("read_file", "header")).status).toBe(200);
+    expect((await callRepo("read_file", "query")).status).toBe(200);
+    expect((await callRepo("search_code", "bearer")).status).toBe(200);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 0,
+    });
+});
+
+test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {
+    const first = await createTestApiKey();
+    const second = await createTestApiKey({ userId: first.userId });
+    const other = await createTestApiKey();
+    const call = (key: string, name: string) =>
+        SELF.fetch("https://gen.pollinations.ai/mcp/repo", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name, arguments: {} },
+            }),
+        });
+
+    // The test environment allows 3 searches per minute per account.
+    expect((await call(first.key, "search_code")).status).toBe(200);
+    expect((await call(first.key, "search_code")).status).toBe(200);
+    expect((await call(second.key, "search_code")).status).toBe(200);
+    // A second key on the same account shares the limit.
+    const limited = await call(second.key, "search_code");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    // Another account has its own limit.
+    expect((await call(other.key, "search_code")).status).toBe(200);
+    expect((await call(first.key, "read_file")).status).toBe(200);
 });
 
 test("refuses receipt-billed tool calls from a key with no budget left", async () => {

@@ -34,6 +34,12 @@ type McpServerDefinitionBase = {
     /** Agents run code their author wrote, so their run tokens are refused. */
     agents?: false;
     accountPath?: string;
+    /**
+     * Fixed per-call prices of receipt-billed tools, checked against the
+     * caller's balance before the call; 0 marks a free tool. Tools not listed
+     * need a positive balance because their cost is known only afterwards.
+     */
+    toolCallPrices?: Readonly<Record<string, number>>;
 };
 
 type McpPricingDefinition = {
@@ -58,7 +64,8 @@ export type McpBindingName =
     | "NETWORK_MCP"
     | "PACKAGES_MCP"
     | "NEWS_MCP"
-    | "RESEARCH_MCP";
+    | "RESEARCH_MCP"
+    | "REPO_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -76,6 +83,9 @@ const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
 const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
 export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
+// Pollinations covers the cost of repository searches.
+export const REPO_SEARCH_PRICE = 0;
+export const REPO_SEARCH_RATE = "repo.search.v1";
 const COMPUTER_MCP_PRICING = {
     description: "Preview price",
     rates: [
@@ -311,6 +321,46 @@ export const MCP_SERVERS = [
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
             rates: [],
+        },
+    },
+    {
+        id: "repo",
+        alpha: true,
+        name: "Pollinations Repo",
+        description:
+            "Keyword and semantic search plus file reading over the pollinations/pollinations repository on main.",
+        binding: "REPO_MCP",
+        billing: "usage_receipt",
+        provider: "cloudflare",
+        toolCallPrices: { search_code: REPO_SEARCH_PRICE, read_file: 0 },
+        pricing: {
+            rates: [
+                {
+                    id: REPO_SEARCH_RATE,
+                    description: "Repo search",
+                    kind: "search_request",
+                    unit: "request",
+                    unitCost: REPO_SEARCH_PRICE,
+                    publicPricing: {
+                        label: "Search",
+                        quantity: 1,
+                        unit: "request",
+                        suffix: "up to 10 results",
+                    },
+                },
+                {
+                    id: "repo.read_file.v1",
+                    description: "Repo file read",
+                    kind: "tool_call",
+                    unit: "call",
+                    unitCost: 0,
+                    publicPricing: {
+                        label: "Read file",
+                        quantity: 1,
+                        unit: "call",
+                    },
+                },
+            ],
         },
     },
 ] as const satisfies readonly McpServerDefinition[];

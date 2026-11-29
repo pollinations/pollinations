@@ -21,6 +21,16 @@ test("hosted images leave the text to be attached; other links and spacing stay"
     );
 });
 
+test("the model's own links to an attached image are dropped, so it shows once", () => {
+    const chart = "https://media.pollinations.ai/abc123";
+    assert.deepEqual(
+        splitImages(
+            `Numbers I like.\n\n[See the diagram](${chart})\n\nAlso <${chart}> and ${chart}\n\n![Generated image](<${chart}>)`,
+        ),
+        { text: "Numbers I like.\n\n\n\nAlso  and", images: [chart] },
+    );
+});
+
 test("tool-call traces are dropped from a reply; the answer and media links stay", () => {
     const trace = (name) =>
         `\n\n<details type="tool_calls" done="true" id="c" name="${name}" arguments="{}">\n<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n`;

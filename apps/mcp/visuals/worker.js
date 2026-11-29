@@ -69,6 +69,8 @@ const VEGA_LITE_CONFIG = {
     header: { labelColor: DARK.text, titleColor: DARK.text },
     range: { category: DARK.series },
     mark: { color: DARK.series[0] },
+    // Value labels (text marks) default to black, unreadable on the dark view.
+    text: { color: DARK.text },
 };
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>

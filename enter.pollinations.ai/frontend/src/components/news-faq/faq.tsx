@@ -138,7 +138,10 @@ function FAQQuestion({
     const isOpen = open === true;
 
     return (
-        <div id={questionId} className="min-w-0 scroll-mt-20">
+        <div
+            id={questionId}
+            className="min-w-0 scroll-mt-20 rounded-card bg-surface-opaque"
+        >
             <h4>
                 <button
                     type="button"
@@ -146,8 +149,8 @@ function FAQQuestion({
                     aria-expanded={isOpen}
                     aria-controls={`${questionId}-answer`}
                     className={cn(
-                        "polli-control flex w-full cursor-pointer items-center gap-3 bg-surface-opaque px-3 py-2.5 text-left text-base font-semibold text-theme-text-strong transition-colors hover:bg-theme-fill-wash sm:px-4",
-                        isOpen ? "rounded-t-card" : "rounded-card",
+                        "polli-control flex w-full cursor-pointer items-center gap-3 rounded-card px-3 py-2.5 text-left text-base font-semibold text-theme-text-strong transition-colors sm:px-4",
+                        !isOpen && "hover:bg-theme-fill-wash",
                     )}
                 >
                     <span className="grid size-8 shrink-0 place-items-center text-theme-text-muted">
@@ -164,7 +167,7 @@ function FAQQuestion({
                 id={`${questionId}-answer`}
                 inert={!isOpen}
                 className={cn(
-                    "grid rounded-b-card bg-surface-block motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out",
+                    "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-out",
                     isOpen
                         ? "grid-rows-[1fr] opacity-100"
                         : "grid-rows-[0fr] opacity-0",

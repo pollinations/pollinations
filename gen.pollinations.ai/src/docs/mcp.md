@@ -26,6 +26,7 @@ then choose a server:
 | Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems versions and npm download counts, OSV vulnerabilities and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/packages-mcp) |
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/news-mcp) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank indicators. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/research-mcp) |
+| Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/repo-mcp) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -53,6 +54,11 @@ Research lookups are free and require a key. Public sources receive no caller
 credentials. Wikidata supports up to five selected claim properties per call;
 World Bank data requires an official indicator code. Large responses fail
 explicitly; narrow the query when asked.
+
+Pollinations Repo searches and file reads are free with a Pollinations key. Search matches both
+meaning and exact names over an index of `main` that updates every 6 hours;
+each result links to the commit it was indexed from. `read_file` returns at
+most 400 lines per call.
 
 Send the key with every request:
 
@@ -157,7 +163,7 @@ model health, usage, earnings, quests, and API keys.
 | `createEmbeddings` | Create text or multimodal embeddings |
 | `getBalance` | Check the remaining balance; requires `account:usage` permission |
 | `getUsage` | List recent requests or a daily usage summary; requires `account:usage` permission |
-| `getEarnings` | Show developer earnings from BYOP apps and community models; requires `account:usage` permission |
+| `getEarnings` | Show developer earnings from apps using Pollinations Pay and community models; requires `account:usage` permission |
 | `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
 | `listKeys` | List API keys; requires `account:keys` permission |
 | `createKey` | Create a secret or publishable app key; requires `account:keys` permission |

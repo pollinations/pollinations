@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [mcp, calculators-mcp, network-mcp, packages-mcp, news-mcp, research-mcp]
+        app: [mcp, calculators-mcp, network-mcp, packages-mcp, news-mcp, research-mcp, repo-mcp]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -127,8 +127,12 @@ jobs:
         run: npm run deploy:staging
 
   deploy-gen:
-    needs: [migrate, deploy-mcp]
-    if: inputs.service == 'all' || inputs.service == 'gen'
+    needs: [migrate, deploy-mcp, deploy-enter]
+    if: >-
+      !cancelled() &&
+      needs.migrate.result == 'success' &&
+      needs.deploy-mcp.result == 'success' &&
+      (inputs.service == 'gen' || (inputs.service == 'all' && needs.deploy-enter.result == 'success'))
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}

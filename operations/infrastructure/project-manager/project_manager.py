@@ -1,6 +1,6 @@
 """GitHub project manager: puts every new issue and pull request on the Dev project.
 
-Weaver's system-prompt.md is the one definition of areas, types and priorities.
+Weaver's system-prompt.md is the one definition of areas and priorities.
 """
 
 import sys
@@ -9,6 +9,7 @@ import json
 import re
 import requests
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from functools import cache
 from typing import Optional
@@ -45,6 +46,9 @@ GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = "https://api.github.com/graphql"
 POLLINATIONS_API = "https://gen.pollinations.ai/v1/chat/completions"
 AI_MODEL = "openai/gpt-6-luna"
+# Weaver's base model; the direct classifier uses it too so both judge alike.
+CLASSIFIER_MODEL = "openai/gpt-6.2-sol"
+PAID_CUSTOMERS_URL = "https://api.europe-west2.gcp.tinybird.co/v0/pipes/paid_customers.json"
 # Log what would change instead of writing to GitHub (used by the manual dispatch).
 DRY_RUN = os.getenv("DRY_RUN") == "1"
 
@@ -59,13 +63,11 @@ DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 TEAM_IDS = {5099901, 36901823, 74301576, 158852059, 34513273}
 # The Discord relay ends each relayed issue with "**Author:** `name` (UID: `123`)".
 RELAY_AUTHOR_LINE = re.compile(r"^\*\*Author:\*\* .*\(UID:\s*`?\d+`?\)\s*$", re.MULTILINE)
-TYPES = ["Bug", "Feature", "Question", "Task"]
-PR_TYPES = ["Bug", "Feature", "Task"]
-PRIORITIES = ["High", "Medium", "Low"]
+PRIORITIES = ["Urgent", "High", "Medium", "Low"]
 SOURCES = ["Team", "Community", "Agent", "Apps", "Quests"]
 # Workflow sources, in order: an issue with the label, or a PR that closes one.
 LABEL_SOURCES = [("Apps", "APP-SUBMISSION"), ("Quests", "QUEST")]
-# Census responses and community polls are not work: no Area, type, priority or reward.
+# Census responses and community polls are not work: no Area, priority or reward.
 NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
@@ -96,11 +98,11 @@ def area_names(brief: str) -> list:
     return re.findall(r"^### (.+)$", section, re.MULTILINE)
 
 
-def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None) -> Optional[dict]:
+def ask_ai(system_prompt: str, user_prompt: str, *, hosted_model=None, model=AI_MODEL) -> Optional[dict]:
     """Return an object, or None when inference is temporarily unavailable."""
     messages = [{"role": "user", "content": user_prompt}]
     payload = {
-        "model": hosted_model or AI_MODEL,
+        "model": hosted_model or model,
         "messages": messages,
         "reasoning_effort": "low",
         "max_tokens": 2000,
@@ -207,10 +209,10 @@ def author_source() -> str:
 
 @cache
 def closing_issues() -> list:
-    """Linked issues provide Source labels and work-type hints."""
+    """Linked issues provide Source labels and context."""
     data = graphql_request(
         """query($id: ID!) { node(id: $id) { ... on PullRequest { closingIssuesReferences(first: 30) { nodes {
-            number title state issueType { name } labels(first: 20) { nodes { name } }
+            number title state labels(first: 20) { nodes { name } }
         } } } } }""",
         {"id": ISSUE_NODE_ID},
     )
@@ -260,36 +262,46 @@ def item_source(labels: set) -> str:
     return author_source()
 
 
-def current_dev_fields() -> dict:
-    """Read the existing Priority without confusing read failure with an empty field."""
-    query = """
-    query($id: ID!, $after: String) {
-        node(id: $id) {
-            ... on Issue { projectItems(first: 50, after: $after) { ... ProjectItems } }
-            ... on PullRequest { projectItems(first: 50, after: $after) { ... ProjectItems } }
-        }
-    }
-    fragment ProjectItems on ProjectV2ItemConnection {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-            project { id }
-            priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-        }
-    }
-    """
-    after = None
-    while True:
-        data = graphql_request(query, {"id": ISSUE_NODE_ID, "after": after})
-        page = (data.get("node") or {}).get("projectItems")
-        if page is None:
-            fail(f"Failed to read existing Dev fields for #{ISSUE_NUMBER}")
-        for item in page["nodes"]:
-            if item and item["project"]["id"] == DEV_PROJECT_ID:
-                return item
-        if not page["pageInfo"]["hasNextPage"]:
-            return {}
-        after = page["pageInfo"]["endCursor"]
+@cache
+def paying_customers() -> Optional[set]:
+    """GitHub IDs of people who have paid for Pollen, or None when the list can't be read."""
+    token = os.getenv("TINYBIRD_READ_TOKEN")
+    if not token:
+        return None
+    try:
+        r = requests.get(PAID_CUSTOMERS_URL, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        r.raise_for_status()
+        return {row["github_id"] for row in r.json().get("data", []) if row.get("github_id") is not None}
+    except (requests.RequestException, ValueError, KeyError):
+        return None
 
+
+# A held PR's title starts with its planned merge date: "🕒 2026-12-28 | fix: ...".
+DATED_TITLE = re.compile(r"^🕒 (\d{4}-\d{2}-\d{2}) \|")
+
+
+def deadline_near() -> bool:
+    """A dated draft PR within a week of its date, or past it. The daily run rechecks these."""
+    match = DATED_TITLE.match(ISSUE_TITLE)
+    if not (IS_PULL_REQUEST and ITEM_DATA.get("draft") and match):
+        return False
+    return date.fromisoformat(match.group(1)) <= date.today() + timedelta(days=7)
+
+
+def with_customer_boost(priority: Optional[str], source: str) -> Optional[str]:
+    """At least High for a dated draft near its date, and for a paying customer's community item.
+    The customer reason is never published."""
+    if priority not in ("Medium", "Low"):
+        return priority
+    if deadline_near():
+        return "High"
+    if source != "Community":
+        return priority
+    customers = paying_customers()
+    if customers is None:
+        print("::warning::Paying-customer list unavailable; priorities were not raised for customers.")
+        return priority
+    return "High" if ISSUE_AUTHOR_ID in customers else priority
 
 def add_to_dev() -> str:
     if DRY_RUN:
@@ -334,22 +346,6 @@ def set_field(item_id: str, field: dict, value: Optional[str]):
         fail(f"Failed to set field {field['id']} to {value!r} on #{ISSUE_NUMBER}")
 
 
-def set_issue_type(issue_type: str):
-    if DRY_RUN:
-        return
-    try:
-        r = requests.patch(
-            f"{GITHUB_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{ISSUE_NUMBER}",
-            headers=GITHUB_HEADERS,
-            json={"type": issue_type},
-            timeout=10,
-        )
-    except requests.RequestException as e:
-        fail(f"Exception setting issue type on #{ISSUE_NUMBER}: {e}")
-    if r.status_code != 200:
-        fail(f"Failed to set issue type {issue_type} on #{ISSUE_NUMBER}: {r.status_code} - {r.text[:200]}")
-
-
 def fetch_pr_files() -> list:
     files = []
     page = 1
@@ -378,7 +374,7 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
         facts = f"Changed files ({len(files)}):\n" + "\n".join(files[:300])
         if len(files) > 300:
             facts += f"\n... and {len(files) - 300} more"
-        facts += "\nLinked issue types (hints, verify against PR scope):\n" + json.dumps(linked)
+        facts += "\nLinked issues (hints, verify against PR scope):\n" + json.dumps(linked, ensure_ascii=False)
     if context:
         facts += f"\nLabels: {', '.join(context['labels']) or 'none'}\n+1 reactions: {context['thumbs_up']}"
         if context["linked"]:
@@ -391,14 +387,14 @@ def item_prompt(kind, author, author_type, title, body, files, linked, context=N
 
 def classify(brief: str, areas: list) -> Optional[dict]:
     """Use the repository policy directly unless the workflow selects a hosted agent."""
-    linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state"),
-               "type": (i.get("issueType") or {}).get("name")} for i in closing_issues()] if IS_PULL_REQUEST else []
+    linked = [{"number": i["number"], "title": i.get("title"), "state": i.get("state")}
+              for i in closing_issues()] if IS_PULL_REQUEST else []
     prompt = item_prompt("pull request" if IS_PULL_REQUEST else "issue", ISSUE_AUTHOR,
                          "a person, relayed from Discord" if is_relayed() else ITEM_DATA.get("user", {}).get("type", "User"),
                          ISSUE_TITLE, ISSUE_BODY, fetch_pr_files() if IS_PULL_REQUEST else [], linked,
                          discussion(), ITEM_DATA.get("created_at", ""))
     hosted = os.getenv("WEAVER_MODEL")
-    raw = ask_ai(brief, prompt, hosted_model=hosted)
+    raw = ask_ai(brief, prompt, hosted_model=hosted, model=CLASSIFIER_MODEL)
     if raw is None:
         return None
     try:
@@ -408,27 +404,25 @@ def classify(brief: str, areas: list) -> Optional[dict]:
 
 
 def classification_answer(raw: dict, areas: list, is_pr: bool, *, hosted=False) -> dict:
+    # An answer missing a field must not clear the board's Area or Priority.
+    if not {"area", "priority"} <= set(raw):
+        raise ValueError("expected area and priority")
     if hosted:
-        if set(raw) != {"area", "type", "priority", "reasoning"}:
-            raise ValueError("expected precisely the four Weaver response fields")
+        if set(raw) != {"area", "priority", "reasoning"}:
+            raise ValueError("expected precisely the three Weaver response fields")
         if not isinstance(raw["reasoning"], str) or not raw["reasoning"].strip():
             raise ValueError("missing reasoning")
-        if is_pr and raw["priority"] is not None:
-            raise ValueError("a PR cannot have an issue priority")
-        if raw["area"] is None and any(raw[k] is not None for k in ("type", "priority")):
+        if raw["area"] is None and raw["priority"] is not None:
             raise ValueError("an unclassified item must have null fields")
     area = raw.get("area")
     if area is not None and area not in areas:
         raise ValueError(f"invalid area: {area!r}")
-    # Promotions and census responses have no type or priority.
+    # Promotions have no priority.
     if area is None:
-        return {"area": None, "type": None, "priority": None}
-    allowed_types = PR_TYPES if is_pr else TYPES
-    if raw.get("type") not in allowed_types:
-        raise ValueError(f"invalid type: {raw.get('type')!r}")
-    if not is_pr and raw.get("priority") not in PRIORITIES:
+        return {"area": None, "priority": None}
+    if raw.get("priority") not in PRIORITIES:
         raise ValueError(f"invalid priority: {raw.get('priority')!r}")
-    return {"area": area, "type": raw["type"], "priority": None if is_pr else raw["priority"]}
+    return {"area": area, "priority": raw["priority"]}
 
 
 def reward_eligible():
@@ -458,7 +452,7 @@ def write_reward_comment():
 
 
 def report_skipped_classification(reason):
-    message = f"{reason} for #{ISSUE_NUMBER}. Skipped project and type writes."
+    message = f"{reason} for #{ISSUE_NUMBER}. Skipped project writes."
     if reward_eligible():
         message += " Missed opening reward announcement. Rerun the original opening event to recover it."
     print(f"::warning::{message}")
@@ -491,7 +485,7 @@ def main():
         return
 
     if not IS_PULL_REQUEST and "APP-SUBMISSION" in labels:
-        answer = {"area": APP_SUBMISSION_AREA, "type": None, "priority": None}
+        answer = {"area": APP_SUBMISSION_AREA, "priority": "Low"}
     else:
         try:
             answer = classify(brief, areas)
@@ -502,32 +496,18 @@ def main():
             report_skipped_classification("Classifier unavailable")
             return
         if not IS_PULL_REQUEST and answer["area"] is None:
-            log_debug(f"#{ISSUE_NUMBER} is not work (census response); skipping")
+            log_debug(f"#{ISSUE_NUMBER} is not work; skipping")
             return
 
     source = item_source(labels)
-    # Preserve a priority set by maintainers, the Express job or an earlier run.
-    existing = current_dev_fields() if answer["priority"] else {}
-    existing_priority = (existing.get("priority") or {}).get("name")
-    priority = existing_priority or answer["priority"]
-    print(
-        f"{'DRY-RUN ' if DRY_RUN else ''}#{ISSUE_NUMBER}\t{source}\t{answer['area']}\t{answer['type']}"
-        f"\t{priority}{' (kept)' if existing_priority else ''}\t{ISSUE_TITLE}"
-    )
+    # Weaver owns priority: each classification replaces the previous value.
+    priority = with_customer_boost(answer["priority"], source)
+    print(f"{'DRY-RUN ' if DRY_RUN else ''}#{ISSUE_NUMBER}\t{source}\t{answer['area']}\t{priority}\t{ISSUE_TITLE}")
 
     item_id = add_to_dev()
     set_field(item_id, fields["Area"], answer["area"])
     set_field(item_id, fields["Source"], source)
-    if answer["priority"] and not existing_priority:
-        set_field(item_id, fields["Priority"], answer["priority"])
-    # PRs have no native type; their kind only reaches the news gist below.
-    if not IS_PULL_REQUEST and answer["type"]:
-        set_issue_type(answer["type"])
-
-    # The gist pipeline consumes the same classification after the project update.
-    if output := os.getenv("CLASSIFICATION_OUTPUT"):
-        with open(output, "w") as stream:
-            json.dump({"area": answer["area"], "type": answer["type"], "source": source}, stream)
+    set_field(item_id, fields["Priority"], priority)
 
     # App listings have their own reward; access requests earn none. Same rules as
     # ISSUE_REPORT_EXCLUDED_TITLE in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.

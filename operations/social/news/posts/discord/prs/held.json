@@ -48,8 +48,48 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "20744": {
+      "merge_sha": "02daab6bbbf5bfa63e1724c4d08126aed934176a",
+      "merged_at": "2026-11-28T19:49:53Z",
+      "required": []
+    },
+    "20749": {
+      "merge_sha": "cd6de8ccd40735f6f4a0e737a38c1920b9b94c65",
+      "merged_at": "2026-11-28T21:21:40Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra_watch",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "20750": {
+      "merge_sha": "bd193b871a1da4a1f44d36e56b080c8a571387a1",
+      "merged_at": "2026-11-28T20:29:58Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "20751": {
+      "merge_sha": "6f1254655e7c6b2093aefd1f89b9b93126454079",
+      "merged_at": "2026-11-29T00:21:20Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/ffmpeg-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/machines-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/network-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/packages-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
     }
   },
-  "production": "ef1e1022be5db73ff111c8a42dabd6f037387e07",
+  "production": "d328043261abc0878209c213af2bd81ba0d31711",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

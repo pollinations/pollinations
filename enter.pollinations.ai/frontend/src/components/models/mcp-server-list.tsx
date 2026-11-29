@@ -5,7 +5,6 @@ import {
     McpIcon,
     WalletIcon,
 } from "@pollinations/ui";
-import { WalletKindIcon } from "@pollinations/ui/wallet";
 import {
     getMcpPricingInfo,
     MCP_SERVERS,
@@ -17,6 +16,8 @@ import { CatalogCard } from "../catalog-card.tsx";
 import { type ApiModelInfo, getCatalogModelId } from "./model-catalog.ts";
 import { BalanceAccessChip } from "./model-status-chips.tsx";
 import { UsagePriceRows } from "./price-badge.tsx";
+
+const byModel = "The selected model determines which balance you can use.";
 
 const McpBalance: FC<{
     pricing: McpServerDefinition["pricing"];
@@ -32,17 +33,11 @@ const McpBalance: FC<{
                 explanation="Jev requires Paid Pollen. Other decision models follow their own balance rules."
             />
         ) : (
-            <Chip
-                intent="neutral"
-                size="sm"
-                className="polli:text-theme-text-muted"
-                title="The selected model determines which balance you can use."
-            >
-                <WalletKindIcon kind="tier" />
-                {"Quest or "}
-                <WalletKindIcon kind="paid" />
-                Paid
-            </Chip>
+            <span className="flex items-center gap-1.5 text-xs text-theme-text-muted">
+                <BalanceAccessChip access="quest" explanation={byModel} />
+                or
+                <BalanceAccessChip access="paid" explanation={byModel} />
+            </span>
         );
     }
 

@@ -1,0 +1,152 @@
+{
+  "date": "2026-11-28",
+  "period_start": "2026-11-28",
+  "period_end": "2026-11-28",
+  "title": "Video with audio and editable vector images",
+  "summary": "New video, vector, and text model options joined wider Quest access, clearer payment guidance, and stricter handling of provider failures.\n\nLTX 2.5 Fast adds paid video generation from text or start and end frames, with optional synchronized audio. Community-contributed Recraft V4.1 Pro Vector generates editable SVG illustrations from text prompts.\n\nCommunity contributions added paid-only Gemma 4 31B Turbo and Ling 3.2 Flash. Mistral Large 4 and Hy4 Flash now accept Quest balance as well as Paid balance. Hy4 Flash's advertised context window is now 524,288 tokens.\n\nPayment refusals now distinguish key budgets, Quest eligibility, and account balances without showing private account amounts to callers who lack permission. Crypto checkout adds a token-and-network reminder before users continue to Stripe. The Checkout Discord link and Stripe Radar privacy disclosure were also updated.",
+  "pr_count": 21,
+  "prs": [
+    {
+      "number": 19604,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 19670,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20416,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20574,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20597,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20676,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20692,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20693,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20694,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20715,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20718,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20720,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20721,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20724,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20728,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20729,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20730,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20735,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20742,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20749,
+      "date": "2026-11-28"
+    },
+    {
+      "number": 20750,
+      "date": "2026-11-28"
+    }
+  ],
+  "generated_at": "2026-11-29T06:07:46.427579+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "LTX 2.5 Fast video",
+      "text": "Generate paid videos from text or start and end frames, with optional synchronized audio; durations are even numbers from 6 to 20 seconds, and videos over 10 seconds require 720p or 1080p at 24 or 25 FPS. [Find LTX 2.5 Fast](https://enter.pollinations.ai/models?q=LTX%202.5%20Fast).",
+      "prs": [
+        19670
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Recraft vector illustrations",
+      "text": "Generate editable SVG illustrations from text with paid-only `recraft/recraft-v4.1-pro-vector`; reference images are not supported. [Find the model](https://enter.pollinations.ai/models?q=recraft%2Frecraft-v4.1-pro-vector).",
+      "prs": [
+        20416
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Gemma 4 Turbo",
+      "text": "Use paid-only `google/gemma-4-31b-it:turbo` for text, tools, and reasoning, with up to 10 input images and a 262,144-token context window. [Find the model](https://enter.pollinations.ai/models?q=google%2Fgemma-4-31b-it%3Aturbo).",
+      "prs": [
+        20574
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Ling 3.2 Flash",
+      "text": "Use paid-only `inclusionai/ling-3.2-flash` with text or image input, tools, reasoning, and a 1,048,576-token context window. [Find the model](https://enter.pollinations.ai/models?q=inclusionai%2Fling-3.2-flash).",
+      "prs": [
+        20692
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "💡",
+      "title": "Mistral Large 4 on Quests",
+      "text": "Use Quest or Paid balance with Mistral Large 4, which retains its 524,288-token context window. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        19604
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "💡",
+      "title": "Hy4 Flash on Quests",
+      "text": "Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens. [Find the model](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash).",
+      "prs": [
+        20597
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-11-28",
+  "period_start": "2026-11-28",
+  "period_end": "2026-11-28",
+  "generated_at": "2026-11-29T06:07:46.427579+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/85e9c6ce2be4de6ac899c5e1090b131d47eab6b43088e72bf65e948f59bd36b3"
+    }
+  ],
+  "text": "Added LTX 2.5 Fast video from text or start/end frames, with optional synced audio. Recraft V4.1 Pro Vector turns prompts into editable SVGs. Provider error completions now fail instead of posing as answers."
+}

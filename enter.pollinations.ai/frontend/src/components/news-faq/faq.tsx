@@ -2,13 +2,16 @@ import {
     CardIcon,
     ChatIcon,
     ChevronIcon,
+    CloudUploadIcon,
     CodeIcon,
     cn,
     EarningsIcon,
     GlobeIcon,
     KeyIcon,
     LayersIcon,
+    MailIcon,
     PlayIcon,
+    PlusIcon,
     ReceiptIcon,
     RocketIcon,
     ShieldCheckIcon,
@@ -43,16 +46,16 @@ const questionIcons: Partial<
     "what-can-i-create-with-pollen": PlayIcon,
     "can-i-try-pollinations-without-a-credit-card": CardIcon,
     "how-do-quests-work": SproutIcon,
-    "how-do-i-add-or-earn-credit": WalletIcon,
+    "how-do-i-add-or-earn-credit": PlusIcon,
     "how-much-does-a-generation-cost": ReceiptIcon,
     "what-are-quest-and-paid-balances": LayersIcon,
     "why-was-my-request-refused-when-i-still-have-credit": WarningIcon,
     "which-api-key-should-i-use": KeyIcon,
     "what-is-pollinations-pay": EarningsIcon,
     "is-pollinations-a-coding-tool-or-app-builder": GlobeIcon,
-    "can-i-build-my-own-agent": CodeIcon,
+    "can-i-build-my-own-agent": CloudUploadIcon,
     "who-can-see-my-uploaded-files": ShieldCheckIcon,
-    "where-can-i-get-help": ChatIcon,
+    "where-can-i-get-help": MailIcon,
 };
 
 // Level 2 headings group the level 3 questions in both the README and dashboard.
@@ -212,8 +215,8 @@ function FAQQuestion({
                         isOpen ? "rounded-t-card" : "rounded-card",
                     )}
                 >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-block text-theme-text-muted">
-                        <Icon className="size-4" />
+                    <span className="grid size-8 shrink-0 place-items-center text-(--faq-ink)">
+                        <Icon className="size-[18px]" />
                     </span>
                     <span className="flex-1">{question}</span>
                     <ChevronIcon

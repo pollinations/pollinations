@@ -224,6 +224,15 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-6-luna-decisions": () => ({
         provider: "openai",
+        directEndpoint:
+            "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+        directAuthHeader: "api-key",
+        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
+        model: "gpt-6-luna",
+        decisionsProtocol: "openai",
+    }),
+    "openai/gpt-6-luna-decisions:openai": () => ({
+        provider: "openai",
         directEndpoint: "https://api.openai.com/v1/decisions",
         authKey: textEnvironmentValue("OPENAI_API_KEY"),
         model: "gpt-6-luna",

@@ -48,17 +48,27 @@ type UpstreamState = {
     requests: Record<string, unknown>[];
     response?: Response;
     failModel?: string;
+    failAzure?: boolean;
     vercelResponse?: Response;
 };
 
 function createDecisionsMock() {
     const state: UpstreamState = { requests: [] };
+    const luna = async (request: Request) => {
+        const host = new URL(request.url).hostname;
+        state.requests.push({ host, body: await request.json() });
+        if (state.failAzure && host === "myceli-prod-eastus.openai.azure.com")
+            return new Response(null, { status: 503 });
+        if (!state.response) throw new Error("Missing Luna Decisions fixture");
+        return state.response.clone();
+    };
     return {
         state,
         reset: () => {
             state.requests = [];
             state.response = undefined;
             state.failModel = undefined;
+            state.failAzure = undefined;
             state.vercelResponse = undefined;
         },
         handlerMap: {
@@ -79,12 +89,8 @@ function createDecisionsMock() {
                     },
                 });
             },
-            "api.openai.com": async (request: Request) => {
-                state.requests.push({ body: await request.json() });
-                if (!state.response)
-                    throw new Error("Missing OpenAI decisions fixture");
-                return state.response.clone();
-            },
+            "myceli-prod-eastus.openai.azure.com": luna,
+            "api.openai.com": luna,
             "decision.vllm-sr.ai": async (request: Request) => {
                 state.requests.push({
                     pathname: new URL(request.url).pathname,
@@ -158,6 +164,7 @@ const test = baseTest.extend<{
     mocks: async ({}, use) => {
         env.OPENROUTER_API_KEY = "openrouter-test-key";
         env.OPENAI_API_KEY = "openai-test-key";
+        env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
         env.AI_GATEWAY_API_KEY = "vercel-test-key";
         env.GEMINI_API_KEY = "gemini-test-key";
         env.D3_KEY = "d3-test-key";
@@ -1207,44 +1214,60 @@ test("returns an upstream HTTP 502 when Jev omits usage", async ({
     ).toBe(false);
 });
 
-test("bills native Luna Decisions cache reads and writes as subsets of input", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    mocks.decisions.state.response = Response.json({
-        model: "gpt-6-luna",
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: {
-            input_tokens: 100,
-            output_tokens: 0,
-            input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
-        },
+for (const failAzure of [false, true]) {
+    test(`bills native Luna Decisions cache reads and writes once (fallback=${failAzure})`, async ({
+        paidApiKey,
+        mocks,
+    }) => {
+        mocks.decisions.state.failAzure = failAzure;
+        mocks.decisions.state.response = Response.json({
+            model: "gpt-6-luna",
+            answers: [
+                { name: "overdue", type: "predicate", probability: 0.96 },
+            ],
+            usage: {
+                input_tokens: 100,
+                output_tokens: 0,
+                input_tokens_details: {
+                    cached_tokens: 20,
+                    cache_write_tokens: 30,
+                },
+            },
+        });
+        const { response, wait } = await fetchWorker("/alpha/decisions", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${paidApiKey}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6-luna-decisions",
+                state: "Invoice overdue",
+                questions: { overdue: questions.overdue },
+            }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            usage: { input_tokens: 100, output_tokens: 0 },
+            answers: { overdue: answers.overdue },
+        });
+        await wait();
+        expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual(
+            failAzure
+                ? ["myceli-prod-eastus.openai.azure.com", "api.openai.com"]
+                : ["myceli-prod-eastus.openai.azure.com"],
+        );
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            tokenCountPromptText: 50,
+            tokenCountPromptCached: 20,
+            tokenCountPromptCacheWrite: 30,
+            totalCost: 0.00000895,
+            totalPrice: 0.00000895,
+            isBilledUsage: true,
+        });
     });
-    const { response, wait } = await fetchWorker("/alpha/decisions", {
-        method: "POST",
-        headers: {
-            authorization: `Bearer ${paidApiKey}`,
-            "content-type": "application/json",
-        },
-        body: JSON.stringify({
-            model: "openai/gpt-6-luna-decisions",
-            state: "Invoice overdue",
-            questions: { overdue: questions.overdue },
-        }),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        usage: { input_tokens: 100, output_tokens: 0 },
-        answers: { overdue: answers.overdue },
-    });
-    await wait();
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
-        tokenCountPromptText: 50,
-        tokenCountPromptCached: 20,
-        tokenCountPromptCacheWrite: 30,
-        totalCost: 0.00000895,
-        totalPrice: 0.00000895,
-        isBilledUsage: true,
-    });
-});
+}

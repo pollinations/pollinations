@@ -558,6 +558,23 @@ describe("audio inputs", () => {
             expect(result.contentType).toBe("audio/wav");
         },
     );
+
+    it.each([
+        "account/keys?",
+        "../account/keys?",
+        "voice-changer/../../account/keys?",
+    ])(
+        "refuses an operation that is not an operation (%s)",
+        async (operation) => {
+            const client = newClient();
+            await expect(
+                client.audioTransform(new Blob(["sample audio"]), {
+                    operation: operation as never,
+                }),
+            ).rejects.toMatchObject({ code: "INVALID_INPUT", status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
 });
 
 describe("Pollinations server-owned defaults", () => {
@@ -1892,6 +1909,20 @@ describe("Pollinations model discovery", () => {
         expect(fetchMock.mock.calls[0]?.[0]).toBe(
             "https://example.test/video/models",
         );
+    });
+
+    it.each([
+        "account/keys?",
+        "../account/keys?",
+        "text/../../account/keys?",
+        "text#x",
+    ])("models(%s) refuses a kind that is not a model kind", async (kind) => {
+        const client = newClient();
+        await expect(client.models(kind as never)).rejects.toMatchObject({
+            code: "INVALID_INPUT",
+            status: 400,
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });
 

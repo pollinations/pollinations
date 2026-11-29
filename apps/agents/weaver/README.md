@@ -1,6 +1,6 @@
 # Weaver · Project Manager
 
-The organizer classifies newly opened issues and PRs and manual backfills by Area and Priority. With `WEAVER_MODEL` unset, it sends the [checked-in policy](system-prompt.md) to the base model. Setting it selects hosted Weaver's saved prompt. The workflow validates each answer and makes every GitHub write.
+The organizer classifies newly opened issues and PRs and manual backfills by Area and Priority. With `WEAVER_MODEL` unset, it sends the [checked-in policy](system-prompt.md) to the base model. Setting it selects hosted Weaver's saved prompt. The workflow validates each answer and makes every GitHub write. It also assigns each newly opened PR to its author. The Dev board's built-in Auto-close workflow closes issues whose Status changes to the chosen value.
 
 Weaver owns priority on every issue and PR (Urgent, High, Medium, Low): each classification replaces the previous value. Afterwards the organizer raises a paying customer's Community item to at least High, using the private `paid_customers` Tinybird list. The reason is never written to GitHub. Weaver and the direct path both use GPT-6.2 Sol (`CLASSIFIER_MODEL`).
 

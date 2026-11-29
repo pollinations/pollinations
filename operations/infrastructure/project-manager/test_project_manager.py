@@ -328,6 +328,17 @@ class RewardCommentTest(unittest.TestCase):
                 manager.main()
             create.assert_not_called()
 
+    def test_only_a_newly_opened_pr_is_assigned_to_its_author(self):
+        for event, is_pr, dry_run, assigned in (({"action": "opened"}, True, False, True), ({}, True, False, False),
+                                                ({"action": "opened"}, False, False, False), ({"action": "opened"}, True, True, False)):
+            with self.subTest(event=event, is_pr=is_pr, dry_run=dry_run), \
+                 patch.multiple(manager, GITHUB_EVENT=event, IS_PULL_REQUEST=is_pr, DRY_RUN=dry_run, ISSUE_NUMBER=42, ISSUE_AUTHOR="octo"), \
+                 patch.object(manager.requests, "post", return_value=Mock(status_code=201)) as create:
+                manager.assign_pr_author()
+            self.assertEqual(create.called, assigned)
+            if assigned:
+                self.assertEqual(create.call_args.kwargs["json"], {"assignees": ["octo"]})
+
     def test_census_responses_and_polls_are_not_classified(self):
         for label in ("HONEY-CENSUS", "VOTING"):
             item = {"created_at": "2026-11-05T00:00:00Z", "user": {"type": "User"}, "labels": [{"name": label}]}

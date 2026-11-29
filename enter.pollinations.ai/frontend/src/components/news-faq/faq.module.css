@@ -1,0 +1,110 @@
+.answer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    container-type: inline-size;
+}
+
+.answer > p {
+    margin: 0;
+}
+
+.answer > :is(ul, ol) {
+    display: grid;
+    gap: 0.625rem;
+    padding: 0;
+}
+
+.answer > :is(ul, ol) > li {
+    min-width: 0;
+    padding: 0.75rem;
+    border-radius: 0.75rem;
+    background: var(--polli-color-surface-block);
+}
+
+.answer > :is(ul, ol) > li::marker {
+    content: "";
+}
+
+.answer > :is(ul, ol) > li > strong:first-child {
+    display: block;
+    margin-bottom: 0.15rem;
+}
+
+.answer > ol {
+    counter-reset: faq-step;
+    gap: 1.25rem;
+}
+
+.answer > ol > li {
+    counter-increment: faq-step;
+    position: relative;
+    padding-inline-start: 2.75rem;
+}
+
+.answer > ol > li::before {
+    content: counter(faq-step);
+    position: absolute;
+    inset: 0.75rem auto auto 0.75rem;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--polli-color-surface-opaque);
+    color: var(--polli-color-text-strong);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.answer > ol > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 1.25rem;
+    bottom: -0.8rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 2px solid var(--polli-color-text-muted);
+    border-bottom: 2px solid var(--polli-color-text-muted);
+    transform: rotate(45deg);
+}
+
+.earnings > ul > li > strong {
+    font-size: 1.25rem;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+}
+
+.earnings > ul > li:last-child {
+    background: var(--polli-color-app-bg);
+}
+
+@container (min-width: 25rem) {
+    .answer > ul {
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    }
+}
+
+@container (min-width: 32rem) {
+    .answer > ol {
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+    }
+
+    .answer > ol > li {
+        padding-inline-start: 0.75rem;
+    }
+
+    .answer > ol > li::before {
+        position: static;
+        margin-bottom: 0.5rem;
+    }
+
+    .answer > ol > li:not(:last-child)::after {
+        top: 1.25rem;
+        right: -0.8rem;
+        bottom: auto;
+        left: auto;
+        transform: rotate(-45deg);
+    }
+}

@@ -57,8 +57,8 @@ type DashboardNavItem = {
     group: DashboardNavGroup;
 };
 
-// Two parts: the platform at the top (News & FAQ, models, agents, MCP,
-// sandboxes, Docs), and everything about you as one block at the bottom:
+// Two parts: the platform (Models, Agents, MCP, Sandboxes, News, FAQ, Docs)
+// and everything about you as one block:
 // Credits and Quests with their balances, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in
 // buttons.
@@ -331,14 +331,18 @@ const DashboardRail: FC<DashboardRailProps> = ({
         navItems
             .filter((item) => item.group === group)
             .map((item) => (
-                <NavRow
-                    key={item.id}
-                    item={item}
-                    active={activePage === item.id}
-                    questStatus={questStatus}
-                    rowStatus={rowStatus}
-                    onNavigate={onNavigate}
-                />
+                <Fragment key={item.id}>
+                    {item.id === "news" && (
+                        <hr className={cn("my-2", NAV_LINE_CLASS)} />
+                    )}
+                    <NavRow
+                        item={item}
+                        active={activePage === item.id}
+                        questStatus={questStatus}
+                        rowStatus={rowStatus}
+                        onNavigate={onNavigate}
+                    />
+                </Fragment>
             ));
     const yours = rows("yours");
     return (
@@ -390,8 +394,6 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     className="flex flex-col gap-0.5"
                 >
                     {rows("resources")}
-                    {/* Docs leaves the dashboard: a thin line sets it apart from
-                    the page rows above. */}
                     <hr className={cn("my-2", NAV_LINE_CLASS)} />
                     <DocsRow />
                     <DocGuides />

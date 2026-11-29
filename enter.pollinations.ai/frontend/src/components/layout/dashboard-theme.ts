@@ -5,6 +5,7 @@ import {
     AccountIcon,
     BeakerIcon,
     BotIcon,
+    ChatIcon,
     CloudUploadIcon,
     LockIcon,
     McpIcon,
@@ -61,13 +62,6 @@ export const DASHBOARD_NAV_ITEMS = [
         group: "account",
     },
     {
-        id: "news-faq",
-        to: "/news",
-        label: "News & FAQ",
-        icon: NewspaperIcon,
-        group: "resources",
-    },
-    {
         id: "models",
         to: "/models",
         label: "Models",
@@ -99,6 +93,20 @@ export const DASHBOARD_NAV_ITEMS = [
         icon: TerminalIcon,
         group: "resources",
     },
+    {
+        id: "news",
+        to: "/news",
+        label: "News",
+        icon: NewspaperIcon,
+        group: "resources",
+    },
+    {
+        id: "faq",
+        to: "/faq",
+        label: "FAQ",
+        icon: ChatIcon,
+        group: "resources",
+    },
 ] as const satisfies readonly {
     id: string;
     to: string;
@@ -127,11 +135,18 @@ export function isDashboardPath(path: string): boolean {
     return DASHBOARD_NAV_ITEMS.some((item) => item.to === path);
 }
 
-// Signed out there is no card of your own; Quests, the way to earn free
-// pollen, joins the resources, last.
+// Signed out, Quests joins the catalog before Sandboxes.
+const signedOutQuests = DASHBOARD_NAV_ITEMS.filter(
+    (item) => item.id === "quests",
+).map((item) => ({ ...item, group: "resources" as const }));
+
+const resources = DASHBOARD_NAV_ITEMS.filter(
+    (item) => item.group === "resources",
+);
+const sandboxIndex = resources.findIndex((item) => item.id === "sandboxes");
+
 export const SIGNED_OUT_NAV_ITEMS = [
-    ...DASHBOARD_NAV_ITEMS.filter((item) => item.group === "resources"),
-    ...DASHBOARD_NAV_ITEMS.filter((item) => item.id === "quests").map(
-        (item) => ({ ...item, group: "resources" as const }),
-    ),
+    ...resources.slice(0, sandboxIndex),
+    ...signedOutQuests,
+    ...resources.slice(sandboxIndex),
 ];

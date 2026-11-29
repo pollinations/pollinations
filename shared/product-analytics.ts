@@ -25,6 +25,7 @@ export const productPageViewSchema = z.strictObject({
         "/terms",
         "/refunds",
         "/news",
+        "/faq",
         "/pollen",
         "/keys",
         "/models",

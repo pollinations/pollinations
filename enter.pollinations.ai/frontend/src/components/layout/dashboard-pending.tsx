@@ -4,7 +4,8 @@ import { PageLoading } from "./dashboard-loading.tsx";
 import { DashboardShell } from "./dashboard-shell.tsx";
 
 const pageTitles: Record<string, readonly string[]> = {
-    "/news": ["News", "FAQ"],
+    "/news": ["Updates", "Changelog"],
+    "/faq": ["FAQ"],
     "/models": ["Models"],
     "/agents": ["Agents"],
     "/my-models": ["My listings"],

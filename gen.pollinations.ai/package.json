@@ -23,7 +23,7 @@
         "@cloudflare/vite-plugin": "^1.64.0",
         "@cloudflare/vitest-plugin": "^1.4.3",
         "@cloudflare/workers-types": "^4.20251202.0",
-        "@hono/node-server": "^1.19.14",
+        "@hono/node-server": "^2.1.11",
         "@types/debug": "^4.1.13",
         "@types/node": "24.10.1",
         "ajv": "^8.20.0",

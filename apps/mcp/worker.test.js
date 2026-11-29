@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { MCP_MAX_BODY_BYTES } from "../../shared/mcp-request.ts";
 import worker from "./worker.js";
 
 const TOKEN = "sk_test_request_scoped";
@@ -145,6 +146,21 @@ test("rejects JSON-RPC batches", async () => {
         }),
     );
     assert.equal(response.status, 400);
+});
+
+test("rejects oversized streamed bodies before parsing JSON", async () => {
+    const response = await worker.fetch(
+        new Request("https://mcp.pollinations.ai", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${TOKEN}`,
+                "Content-Type": "application/json",
+            },
+            duplex: "half",
+            body: new Blob([new Uint8Array(MCP_MAX_BODY_BYTES + 1)]).stream(),
+        }),
+    );
+    assert.equal(response.status, 413);
 });
 
 test("keeps bearer tokens scoped to each request", async (t) => {

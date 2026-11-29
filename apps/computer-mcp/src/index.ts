@@ -16,9 +16,9 @@ import jqModules from "@cloudflare/computer/shell/jq";
 import xanModules from "@cloudflare/computer/shell/xan";
 import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
-    COMPUTER_MCP_MAX_BODY_BYTES,
     COMPUTER_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -169,10 +169,9 @@ export class Computer extends withWorkspace(
         if (request.method !== "POST") {
             return new Response("Method Not Allowed", { status: 405 });
         }
-        const body = await readRequestBody(
-            request,
-            COMPUTER_MCP_MAX_BODY_BYTES,
-        ).catch(() => null);
+        const body = await readRequestBody(request, MCP_MAX_BODY_BYTES).catch(
+            () => null,
+        );
         if (!body) {
             return new Response("Unable to read request body", { status: 400 });
         }

@@ -2,8 +2,8 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
+import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import {
-    COMPUTER_MCP_MAX_BODY_BYTES,
     MCP_USAGE_HEADERS,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -74,9 +74,7 @@ describe("computer MCP worker", () => {
                 "content-type": "application/json",
                 [MCP_USER_ID_HEADER]: "user-body-limit",
             },
-            body: new Blob([
-                new Uint8Array(COMPUTER_MCP_MAX_BODY_BYTES + 1),
-            ]).stream(),
+            body: new Blob([new Uint8Array(MCP_MAX_BODY_BYTES + 1)]).stream(),
         });
         expect(response.status).toBe(413);
         expect(response.headers.has(MCP_USAGE_HEADERS.cost)).toBe(false);

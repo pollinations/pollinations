@@ -630,7 +630,11 @@ export async function stopExpiredAzureSandboxes(env: CloudflareBindings) {
 // with E2B_SANDBOX_URL=https://gen.pollinations.ai/alpha/e2b/sandbox the SDKs
 // reach both providers' sandboxes through here. envd checks the caller's
 // token itself.
-export async function proxyEnvd(c: Context<Env>, prefix: string) {
+export async function proxyEnvd(
+    c: Context<Env>,
+    prefix: string,
+    authorize?: (sandboxID: string) => Promise<boolean>,
+) {
     const id = rawSandboxId(c.env, c.req.header("e2b-sandbox-id") ?? "");
     if (c.req.header("e2b-sandbox-port") !== String(ENVD_PORT)) {
         return e2bError(400, `Only envd's port ${ENVD_PORT} is served here.`);
@@ -644,6 +648,11 @@ export async function proxyEnvd(c: Context<Env>, prefix: string) {
               ? "https://sandbox.e2b.app"
               : null;
     if (!target) return notFound(id);
+    // envd checks the caller's token, but only a sandbox gen made may be
+    // reached through gen. Without this the route is an open relay to every
+    // E2B team's sandboxes and every Azure box in gen's group, with the
+    // caller's headers forwarded verbatim.
+    if (authorize && !(await authorize(id))) return notFound(id);
     const request = new Request(`${target}${rest}`, c.req.raw);
     request.headers.set("e2b-sandbox-id", id);
     const response = await fetch(request);

@@ -76,6 +76,12 @@ function stubE2b() {
             events.push(JSON.parse(await request.text()));
             return new Response(null, { status: 202 });
         }
+        // E2B's SDKs name the envd host and put the sandbox in a header.
+        if (url.hostname === "sandbox.e2b.app") {
+            return new Response("envd says hi", {
+                headers: { "x-app": "envd" },
+            });
+        }
         const envd = url.hostname.match(/^49983-(\w+)\.e2b\.app$/);
         if (envd && url.pathname === "/files") {
             const file = (await request.formData()).get("file") as File;
@@ -2065,4 +2071,37 @@ test("failed activity writes do not hide paid connect or port responses and are 
                 ?.activeAt?.getTime(),
         ).toBeGreaterThan(longAgo.getTime());
     }
+});
+
+test("the envd proxy serves only sandboxes gen made", async () => {
+    stubE2b();
+    const { key } = await sandboxKey();
+
+    // An id gen never issued is refused before any upstream request, so gen
+    // is not an open relay to other teams' E2B sandboxes or Azure boxes.
+    const stranger = await SELF.fetch(
+        "https://gen.pollinations.ai/alpha/e2b/sandbox/health",
+        {
+            headers: {
+                "e2b-sandbox-id": "stranger1",
+                "e2b-sandbox-port": "49983",
+            },
+        },
+    );
+    expect(stranger.status).toBe(404);
+
+    // A sandbox gen made still reaches envd, as the SDKs need.
+    const created = await createSandbox(key);
+    const { sandboxID } = (await created.json()) as { sandboxID: string };
+    const own = await SELF.fetch(
+        "https://gen.pollinations.ai/alpha/e2b/sandbox/health",
+        {
+            headers: {
+                "e2b-sandbox-id": sandboxID,
+                "e2b-sandbox-port": "49983",
+            },
+        },
+    );
+    expect(own.status).toBe(200);
+    expect(await own.text()).toBe("envd says hi");
 });

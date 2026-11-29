@@ -984,7 +984,9 @@ export const e2bRoutes = new Hono<Env>()
             ),
         }),
     )
-    .all("/sandbox/*", (c) => proxyEnvd(c, `${E2B_PATH}/sandbox`))
+    .all("/sandbox/*", (c) =>
+        proxyEnvd(c, `${E2B_PATH}/sandbox`, (id) => madeByGen(c.env, id)),
+    )
     .route("/", sandboxApi(false, edgeRateLimit, auth()));
 
 // Read again for every renewal, so deleting the key, letting it expire,

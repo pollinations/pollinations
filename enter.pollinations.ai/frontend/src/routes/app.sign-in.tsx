@@ -14,7 +14,6 @@ export const Route = createFileRoute("/app/sign-in")({
         client_id: typeof search.client_id === "string" ? search.client_id : "",
         redirect_uri:
             typeof search.redirect_uri === "string" ? search.redirect_uri : "",
-        prompt: typeof search.prompt === "string" ? search.prompt : "",
     }),
     head: () => ({ meta: [{ title: pageTitle("/app/sign-in") }] }),
     component: AppSignIn,
@@ -27,7 +26,7 @@ export const Route = createFileRoute("/app/sign-in")({
 const title = "Sign in to Pollinations";
 
 function AppSignIn() {
-    const { client_id, redirect_uri, prompt } = Route.useSearch();
+    const { client_id, redirect_uri } = Route.useSearch();
     const { data: session, isPending } = authClient.useSession();
     // Signed-out background checks can set isPending again.
     const [sessionChecked, setSessionChecked] = useState(!isPending);
@@ -130,7 +129,6 @@ function AppSignIn() {
     }
 
     if (user) {
-        const needsConfirmation = prompt.split(" ").includes("select_account");
         return (
             <AuthFlowScreen
                 title="Continue"
@@ -143,24 +141,14 @@ function AppSignIn() {
                 }
                 errorPaths={["/api/auth/oauth2/continue"]}
                 actions={
-                    needsConfirmation ? (
-                        <Button
-                            icon={<ArrowRightIcon />}
-                            aria-busy={continuation === "pending"}
-                            disabled={continuation === "pending"}
-                            onClick={() => void confirmAccount()}
-                        >
-                            Continue
-                        </Button>
-                    ) : (
-                        <Button
-                            as="a"
-                            href={callbackURL}
-                            icon={<ArrowRightIcon />}
-                        >
-                            Continue
-                        </Button>
-                    )
+                    <Button
+                        icon={<ArrowRightIcon />}
+                        aria-busy={continuation === "pending"}
+                        disabled={continuation === "pending"}
+                        onClick={() => void confirmAccount()}
+                    >
+                        Continue
+                    </Button>
                 }
             />
         );

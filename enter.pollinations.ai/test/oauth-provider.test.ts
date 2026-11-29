@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -55,7 +55,10 @@ async function authorize(
 
 async function completeFlow(sessionToken: string) {
     const authorization = await authorize(sessionToken);
-    const callback = new URL(authorization.headers.get("Location") || "");
+    const callback = await confirmDashboardAccount(
+        authorization,
+        `better-auth.session_token=${sessionToken}`,
+    );
     const code = callback.searchParams.get("code");
     if (!code) throw new Error("Expected authorization code");
 
@@ -100,7 +103,10 @@ function exchangeCode(code: string, verifier = VERIFIER) {
 describe("Better Auth OAuth Provider", () => {
     test("rejects a wrong PKCE verifier", async ({ sessionToken }) => {
         const response = await authorize(sessionToken);
-        const callback = new URL(response.headers.get("Location") || "");
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
         const tokenResponse = await exchangeCode(code, "wrong-verifier");
@@ -316,34 +322,10 @@ for (const [app, clientId] of [
                 redirectUri,
                 clientId,
             );
-            let callback = new URL(
-                response.headers.get("Location") || "",
-                BASE,
+            const callback = await confirmDashboardAccount(
+                response,
+                `better-auth.session_token=${sessionToken}`,
             );
-            if (app === "kpi") {
-                expect(callback.pathname).toBe("/app/sign-in");
-                expect(callback.searchParams.get("prompt")).toBe(
-                    "select_account",
-                );
-                const continued = await SELF.fetch(
-                    `${BASE}/api/auth/oauth2/continue`,
-                    {
-                        method: "POST",
-                        headers: {
-                            Cookie: `better-auth.session_token=${sessionToken}`,
-                            Origin: BASE,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                            selected: true,
-                            oauth_query: callback.searchParams.toString(),
-                        }),
-                    },
-                );
-                expect(continued.status).toBe(200);
-                const { url } = (await continued.json()) as { url: string };
-                callback = new URL(url);
-            }
             expect(callback.origin + callback.pathname).toBe(redirectUri);
             expect(callback.searchParams.get("code")).toBeTruthy();
             expect(callback.searchParams.has("error")).toBe(false);

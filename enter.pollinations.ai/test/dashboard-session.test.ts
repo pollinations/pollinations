@@ -7,7 +7,7 @@ import economicsApp from "../../operations/dashboards/economics/web/worker/index
 import kpiApp from "../../operations/dashboards/kpi/worker/index";
 import { createObservabilityApp } from "../../operations/dashboards/observability/src/app";
 import { createPollinationsAuth } from "../../packages/auth/src/server";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -88,37 +88,10 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
             headers: { Cookie: enterCookie, Accept: "text/html" },
         },
     );
-    expect(authorization.status).toBe(302);
-    let callbackUrl = new URL(
-        authorization.headers.get("Location") || "",
-        ENTER,
+    const callbackUrl = await confirmDashboardAccount(
+        authorization,
+        enterCookie,
     );
-    if (app === apps[0]) {
-        expect(callbackUrl.pathname).toBe("/app/sign-in");
-        expect(callbackUrl.searchParams.get("prompt")).toBe("select_account");
-        const confirmed = await SELF.fetch(
-            `${ENTER}/api/auth/oauth2/continue`,
-            {
-                method: "POST",
-                headers: {
-                    Cookie: enterCookie,
-                    Origin: ENTER,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    selected: true,
-                    oauth_query: callbackUrl.searchParams.toString(),
-                }),
-            },
-        );
-        expect(confirmed.status).toBe(200);
-        const result = (await confirmed.json()) as {
-            redirect: boolean;
-            url: string;
-        };
-        expect(result.redirect).toBe(true);
-        callbackUrl = new URL(result.url);
-    }
     expect(callbackUrl.origin).toBe(app.origin);
     expect(callbackUrl.pathname).toBe("/auth/callback");
     const callback = await auth.handle(
@@ -130,7 +103,7 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
     return callback;
 }
 
-test("all three apps use real identity OAuth and keep sign-out independent", async ({
+test("all three apps confirm the account and keep sign-out independent", async ({
     sessionToken,
     mocks,
 }) => {

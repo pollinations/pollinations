@@ -155,8 +155,8 @@ export function createAuth(
         loginPage: "/app/sign-in",
         selectAccount: {
             page: "/app/sign-in",
-            // Only clients that explicitly request account confirmation stop here.
-            shouldRedirect: () => false,
+            // Confirm the existing session before signing in to a dashboard.
+            shouldRedirect: () => true,
         },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so

@@ -5,6 +5,8 @@ on:
     - cron: '0 * * * *'  # Run every hour
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   close-discarded:
     runs-on: ubuntu-latest

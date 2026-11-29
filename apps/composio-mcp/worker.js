@@ -1,6 +1,6 @@
 import { withMcpUsageHeaders } from "../../shared/mcp-usage.ts";
 import {
-    COMPOSIO_TOOL_CALL_COST,
+    COMPOSIO_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
 } from "../../shared/registry/mcp.ts";
@@ -238,7 +238,7 @@ function routerUsage(payload, status) {
             : 1
         : 0;
     return {
-        cost: units * COMPOSIO_TOOL_CALL_COST,
+        cost: units * COMPOSIO_TOOL_CALL_PRICE,
         tool: payload.params.name,
         status,
         adjustmentId: COMPOSIO_TOOL_CALL_RATE,

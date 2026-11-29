@@ -8,6 +8,7 @@ import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
+    COMPUTER_MCP_MAX_BODY_BYTES,
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
@@ -525,7 +526,29 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test("routes Computer with the authenticated user and bills the flat call rate", async () => {
+test("rejects oversized streamed Computer requests before parsing JSON", async () => {
+    const { key } = await createTestApiKey();
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/computer",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: new Blob([
+                new Uint8Array(COMPUTER_MCP_MAX_BODY_BYTES + 1),
+            ]).stream(),
+        },
+    );
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+        error: { code: "PAYLOAD_TOO_LARGE" },
+    });
+});
+
+test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
     });
@@ -540,7 +563,7 @@ test("routes Computer with the authenticated user and bills the flat call rate",
                 "x-pollinations-user-github": "1+spoofed",
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify(MCP_REQUEST),
+            body: new Blob([JSON.stringify(MCP_REQUEST)]).stream(),
         },
     );
 

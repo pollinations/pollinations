@@ -1,6 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
-import type { AuthUser } from "@shared/auth/api-key.ts";
+import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { withByopMarkup } from "@shared/billing/markup.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import {
@@ -8,6 +9,7 @@ import {
     parseMcpUsageHeaders,
 } from "@shared/mcp-usage.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { limit } from "@shared/rate-limit.ts";
 import {
     getMcpPricingInfo,
     getMcpServerDefinition,
@@ -38,8 +40,13 @@ function requestForMcp(
     agentRun: AgentRunClaims | undefined,
 ): Request {
     const headers = new Headers(request.headers);
-    if (server.forwardAuthorization !== true) {
-        headers.delete("authorization");
+    // Gen accepts the key as a Bearer token, X-API-Key or ?key=. Servers that
+    // call Gen for the caller get it as a Bearer token; others get no key.
+    const key = extractApiKey(request);
+    headers.delete("authorization");
+    headers.delete("x-api-key");
+    if (server.forwardAuthorization === true && key) {
+        headers.set("authorization", `Bearer ${key}`);
     }
     headers.delete("cookie");
     headers.delete(MCP_USER_ID_HEADER);
@@ -65,6 +72,7 @@ function requestForMcp(
     url.protocol = "https:";
     url.host = "mcp.internal";
     url.pathname = "/";
+    url.searchParams.delete("key");
     return new Request(url, {
         method: request.method,
         headers,
@@ -187,7 +195,10 @@ export const mcpRoutes = new Hono<Env>()
             c.req.method === "POST"
                 ? await c.req.raw
                       .clone()
-                      .json<{ method?: unknown } | null>()
+                      .json<{
+                          method?: unknown;
+                          params?: { name?: unknown };
+                      } | null>()
                       .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
@@ -205,13 +216,36 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
-        // A tool's cost is known only from its receipt, so a tool call needs a
-        // spendable balance up front. Initialization and discovery stay free.
+        // A tool call needs its fixed price up front, or a positive balance
+        // when its cost is known only from the receipt. Free tools,
+        // initialization and discovery need no balance.
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
         ) {
-            await requireAccountFunds(c, 0);
+            const tool = message.params?.name;
+            const prices = server.toolCallPrices ?? {};
+            const price =
+                typeof tool === "string" && Object.hasOwn(prices, tool)
+                    ? prices[tool]
+                    : undefined;
+            // Repo searches are free; this caps what one account can cost us.
+            if (server.id === "repo" && tool === "search_code") {
+                await limit(
+                    c,
+                    c.env.REPO_SEARCH_RATE_LIMITER,
+                    `user:${user.id}`,
+                    60,
+                );
+            }
+            if (price !== 0)
+                await requireAccountFunds(
+                    c,
+                    withByopMarkup(
+                        price ?? 0,
+                        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+                    ),
+                );
         }
         const binding = c.env[server.binding] as Fetcher;
 

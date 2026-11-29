@@ -84,7 +84,7 @@
         "@cloudflare/vite-plugin": "^1.64.0",
         "@cloudflare/vitest-plugin": "^1.4.3",
         "@drizzle-team/brocli": "^0.11.0",
-        "@hono/node-server": "^1.19.6",
+        "@hono/node-server": "^2.1.11",
         "@tailwindcss/vite": "^4.1.17",
         "@tanstack/router-plugin": "^1.139.3",
         "@types/node": "^24.10.1",

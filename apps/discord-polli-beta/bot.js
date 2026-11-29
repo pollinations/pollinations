@@ -10,6 +10,7 @@
 //   POLLINATIONS_API_KEY       sk_ key of the account that pays for answers
 //   POLLI_BETA_CHANNEL_IDS     comma-separated test channel IDs
 //   POLLINATIONS_BASE_URL      optional, default https://gen.pollinations.ai
+import { writeFileSync } from "node:fs";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
     chatMessages,
@@ -50,17 +51,24 @@ async function ask(messages) {
     return body.choices?.[0]?.message?.content?.trim() || "(no answer)";
 }
 
-async function answerIn(thread, client) {
+// Answers `trigger` with the thread so far as context. Without a trigger it
+// answers a new thread's starter message. History is fetched before the
+// trigger, so each reply answers its own message even when several arrive
+// close together.
+async function answerIn(thread, client, trigger) {
     await thread.sendTyping();
     const [starter, history] = await Promise.all([
         thread.fetchStarterMessage().catch(() => null),
-        thread.messages.fetch({ limit: HISTORY_LIMIT }),
+        thread.messages.fetch({ limit: HISTORY_LIMIT, before: trigger?.id }),
     ]);
     const messages = chatMessages({
         threadName: thread.name,
         starter: starter ?? undefined,
-        // Oldest first, without Discord's own notices ("thread created", pins).
-        history: [...history.values()].filter((m) => !m.system).reverse(),
+        history: [
+            // Oldest first, without Discord's notices ("thread created", pins).
+            ...[...history.values()].filter((m) => !m.system).reverse(),
+            ...(trigger ? [trigger] : []),
+        ],
         botId: client.user.id,
     });
     let reply;
@@ -73,6 +81,17 @@ async function answerIn(thread, client) {
     }
     for (const part of splitReply(reply))
         await thread.send({ content: part, allowedMentions: NO_PINGS });
+}
+
+// One answer at a time per thread, in message order, so each answer sees the
+// replies to earlier questions.
+const queues = new Map();
+function inOrder(threadId, task) {
+    const run = (queues.get(threadId) ?? Promise.resolve()).then(task);
+    const tail = run.catch(() => {});
+    queues.set(threadId, tail);
+    tail.then(() => queues.get(threadId) === tail && queues.delete(threadId));
+    return run;
 }
 
 async function isReplyToMe(message, client) {
@@ -111,7 +130,9 @@ export function start() {
                 )
                     return;
                 if (mentioned || (await isReplyToMe(message, client)))
-                    await answerIn(channel, client);
+                    await inOrder(channel.id, () =>
+                        answerIn(channel, client, message),
+                    );
                 return;
             }
             // In a test channel: a mention opens a thread for the conversation.
@@ -120,18 +141,20 @@ export function start() {
                     name: threadName(message.cleanContent),
                     autoArchiveDuration: 60,
                 });
-                await answerIn(thread, client);
+                await inOrder(thread.id, () => answerIn(thread, client));
             }
         } catch (error) {
             console.error("polli-beta message failed:", error);
         }
     });
 
-    client.once(Events.ClientReady, (ready) =>
+    client.once(Events.ClientReady, (ready) => {
+        // The container healthcheck waits for this file.
+        writeFileSync("/tmp/ready", "");
         console.log(
             `Polli Beta online as ${ready.user.tag} in ${CHANNELS.size} channel(s)`,
-        ),
-    );
+        );
+    });
     return client.login(process.env.DISCORD_TOKEN);
 }
 

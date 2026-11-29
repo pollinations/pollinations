@@ -22,7 +22,8 @@ export function chatMessages({ threadName, starter, history, botId }) {
         content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
     });
     return [
-        { role: "system", content: `Discord thread: ${threadName}` },
+        // The title comes from a member's message, so it stays user content.
+        { role: "user", content: `Discord thread title: ${threadName}` },
         ...(starter ? [fromPerson(starter)] : []),
         ...history
             .slice(-HISTORY_LIMIT)

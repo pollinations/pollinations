@@ -6,9 +6,11 @@ cleanup() { rm -rf "$ROOT"; }
 trap cleanup EXIT
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/polli-container-deploy.sh"
 BIN="$ROOT/bin"
-mkdir -p "$ROOT/repo/apps/polli" "$BIN"
+mkdir -p "$ROOT/repo/apps/polli" "$ROOT/repo/apps/discord-polli-beta/secrets" "$BIN"
 cp "$(dirname "$SCRIPT")/../../../apps/polli/compose.yaml" "$ROOT/repo/apps/polli/compose.yaml"
-touch "$ROOT/repo/apps/polli/Dockerfile" "$ROOT/repo/apps/polli/Dockerfile.visual-studio" "$ROOT/repo/apps/polli/seccomp_profile.json"
+cp "$(dirname "$SCRIPT")/../../../apps/discord-polli-beta/compose.yaml" "$ROOT/repo/apps/discord-polli-beta/compose.yaml"
+touch "$ROOT/repo/apps/polli/Dockerfile" "$ROOT/repo/apps/polli/Dockerfile.visual-studio" "$ROOT/repo/apps/polli/seccomp_profile.json" \
+  "$ROOT/repo/apps/discord-polli-beta/Dockerfile" "$ROOT/repo/apps/discord-polli-beta/secrets/env.json"
 git -C "$ROOT/repo" init -q
 git -C "$ROOT/repo" config user.email test@example.invalid
 git -C "$ROOT/repo" config user.name test
@@ -22,6 +24,7 @@ set -euo pipefail
 printf '%s\n' "$*" >>"$MOCK_LOG"
 if [[ "$1" == compose ]]; then
   [[ "$*" == *"releases/$SHA "* && "$*" == *" up "* && "${FAIL_NEW:-}" == 1 ]] && exit 1
+  [[ "$*" == *"releases/$SHA/beta "* && "$*" == *" up "* && "${FAIL_BETA:-}" == 1 ]] && exit 1
 fi
 [[ "$1" == images ]] && printf '%s\n' "${MOCK_IMAGES:-}"
 [[ "$1 ${2:-}" == "image rm" && "$3" == "${FAIL_RM:-}" ]] && exit 1
@@ -38,6 +41,10 @@ MOCK
 cat >"$BIN/systemctl" <<'MOCK'
 #!/usr/bin/env bash
 exit 3
+MOCK
+cat >"$BIN/sops" <<'MOCK'
+#!/usr/bin/env bash
+printf 'DISCORD_TOKEN=test\nPOLLINATIONS_API_KEY=test\nPOLLI_BETA_CHANNEL_IDS=1\n'
 MOCK
 cat >"$BIN/flock" <<'MOCK'
 #!/usr/bin/env bash
@@ -172,5 +179,28 @@ removed=$(grep -c '^image rm ' "$ROOT/commands")
 [[ "$removed" == 2 ]] || { cat "$ROOT/commands" >&2; echo "expected 2 image removals, got $removed" >&2; exit 1; }
 grep -qx "image rm polli-visual-studio:$OLDER" "$ROOT/commands"
 ! grep -q 'image prune' "$ROOT/commands"
+
+# A failed Beta update leaves Polli live on the new release, rolls Beta back to
+# the previous release's own Beta and env, never runs Polli's rollback, and
+# still fails the run.
+runtime="$ROOT/runtime-beta-failure"
+mkdir -p "$runtime/runtime" "$runtime/releases/$OLD/beta"
+touch "$runtime/runtime/.env" "$runtime/releases/$OLD/compose.yaml" \
+  "$runtime/releases/$OLD/beta/compose.yaml" "$runtime/releases/$OLD/beta/beta.env"
+printf 'polli-container-v1\n' >"$runtime/runtime/.container-ready"
+ln -s "$runtime/releases/$OLD" "$runtime/current"
+: >"$ROOT/commands"
+set +e
+FAIL_NEW=0 FAIL_BETA=1 run_deploy "$runtime" 2>"$ROOT/stderr"
+status=$?
+set -e
+[[ "$status" -ne 0 ]] || { echo "expected Beta failure to fail the run" >&2; exit 1; }
+grep -q "Polli Beta failed to start" "$ROOT/stderr"
+[[ "$(readlink "$runtime/current")" == "$runtime/releases/$SHA" ]] || { echo "Beta failure moved Polli off the new release" >&2; exit 1; }
+! grep -q -- "--project-directory $runtime/releases/$OLD " "$ROOT/commands" || { echo "Beta failure rolled back Polli" >&2; exit 1; }
+grep "POLLI_BETA_IMAGE=polli-beta:$OLD" "$ROOT/commands" | grep -Fq -- "--project-directory $runtime/releases/$OLD/beta " ||
+  { cat "$ROOT/commands" >&2; echo "Beta was not rolled back to the previous release" >&2; exit 1; }
+[[ "$(stat -c %a "$runtime/releases/$SHA/beta/beta.env" 2>/dev/null || stat -f %Lp "$runtime/releases/$SHA/beta/beta.env")" == 600 ]]
+grep -qx 'POLLI_BETA_CHANNEL_IDS=1' "$runtime/releases/$SHA/beta/beta.env"
 
 echo "polli container deployment tests passed"

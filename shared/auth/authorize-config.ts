@@ -36,6 +36,12 @@ export const DEFAULT_CONSENT_BUDGET = 5;
 export const DEFAULT_CONSENT_EXPIRY_DAYS = 7;
 /** The most budget a link can pre-fill; the user can raise it by hand. */
 export const MAX_LINK_CONSENT_BUDGET = 10;
+/**
+ * The longest key lifetime a link can pre-fill. A phished `?expiry=36500`
+ * otherwise yields a key the user must notice and shorten by hand, while the
+ * budget beside it is already capped for the same reason.
+ */
+export const MAX_LINK_CONSENT_EXPIRY_DAYS = 90;
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
 
@@ -179,7 +185,13 @@ export function getAuthorizeInitialPermissions({
             0,
             Math.min(budget ?? DEFAULT_CONSENT_BUDGET, MAX_LINK_CONSENT_BUDGET),
         ),
-        expiryDays: expiry ?? DEFAULT_CONSENT_EXPIRY_DAYS,
+        expiryDays: Math.max(
+            0,
+            Math.min(
+                expiry ?? DEFAULT_CONSENT_EXPIRY_DAYS,
+                MAX_LINK_CONSENT_EXPIRY_DAYS,
+            ),
+        ),
         accountPermissions: getPreselectedConsentPermissions(permissions),
     };
 }

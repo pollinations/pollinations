@@ -12,6 +12,7 @@ import {
     getGrantedOAuthScope,
     getPreselectedConsentPermissions,
     MAX_LINK_CONSENT_BUDGET,
+    MAX_LINK_CONSENT_EXPIRY_DAYS,
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
 import { parseAuthorizeRedirectUrl } from "@shared/auth/redirect-uri.ts";
@@ -183,6 +184,21 @@ describe("getAuthorizeInitialPermissions", () => {
     it("never pre-fills a negative budget", () => {
         expect(
             getAuthorizeInitialPermissions({ budget: -5 }).pollenBudget,
+        ).toBe(0);
+    });
+
+    it("caps the key lifetime a link can pre-fill", () => {
+        expect(
+            getAuthorizeInitialPermissions({ expiry: 36_500 }).expiryDays,
+        ).toBe(MAX_LINK_CONSENT_EXPIRY_DAYS);
+        expect(getAuthorizeInitialPermissions({ expiry: 3 }).expiryDays).toBe(
+            3,
+        );
+    });
+
+    it("never pre-fills a negative key lifetime", () => {
+        expect(
+            getAuthorizeInitialPermissions({ expiry: -5 }).expiryDays,
         ).toBe(0);
     });
 

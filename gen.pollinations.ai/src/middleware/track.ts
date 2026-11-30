@@ -447,10 +447,12 @@ export const track = (eventType: EventType) =>
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
+                        // Without a hold (a free model, an agent's own
+                        // price) the usual Quest-then-Paid order applies.
                         modelPaidOnly: requiresPaidBalance(
                             c.env,
                             billingModel.definition.paidOnly,
-                            Boolean(servedHold),
+                            true,
                         ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
                         walletHoldId: servedHold?.id,

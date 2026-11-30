@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import type { UserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -32,6 +33,12 @@ const BYTES_PER_TOKEN = 4;
 // Answer size assumed when a request sets no limit. Nothing is sent upstream,
 // so a longer answer overruns its hold, up to the model's own maximum.
 export const ASSUMED_OUTPUT_TOKENS = 16_384;
+// An attached image bills a bounded number of tokens whatever its file size.
+const IMAGE_TOKENS = 4096;
+// Set aside for a request whose cost is not known before it runs, or all
+// that is left when the balance is smaller. Every request holds something,
+// so a balance bounds how many can run at once.
+export const UNSIZED_HOLD = 0.25;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",
@@ -49,6 +56,7 @@ const MEDIA_INPUT_UNITS = new Set([
     "promptVideoTokens",
     "promptVideoSeconds",
 ]);
+const IMAGE_UNIT = "promptImageTokens";
 const OUTPUT_CAP_PARAMETERS = ["max_tokens", "max_completion_tokens"] as const;
 
 function positiveInteger(value: unknown): number | undefined {
@@ -57,7 +65,11 @@ function positiveInteger(value: unknown): number | undefined {
         : undefined;
 }
 
-function isTextOnly(request: RequestData): boolean {
+const isImagePart = (part: unknown) =>
+    (part as { type?: unknown } | null)?.type === "image_url";
+
+/** Text and attached images, which the request's size says enough about. */
+function isSizable(request: RequestData): boolean {
     if (
         // Rejected predicted output is billed at the output rate.
         (request as { prediction?: unknown }).prediction ||
@@ -79,7 +91,9 @@ function isTextOnly(request: RequestData): boolean {
                 typeof message.content === "string" ||
                 (Array.isArray(message.content) &&
                     message.content.every(
-                        (part) => (part as { type?: unknown })?.type === "text",
+                        (part) =>
+                            (part as { type?: unknown })?.type === "text" ||
+                            isImagePart(part),
                     ))),
     );
 }
@@ -106,10 +120,16 @@ export function textAttemptCost(
         definition?.category !== "text" ||
         definition.billing ||
         definition.outputModalities?.some((modality) => modality !== "text") ||
-        !isTextOnly(request)
+        !isSizable(request)
     )
         return undefined;
 
+    // Images count by number: a base64 image is megabytes for a few tokens.
+    let images = 0;
+    const text = JSON.stringify(request, (_key, value) => {
+        if (!isImagePart(value)) return value;
+        images++;
+    });
     let inputRate = 0;
     let outputRate = 0;
     for (const sheet of priceSheets(definition)) {
@@ -122,7 +142,8 @@ export function textAttemptCost(
                 (billedUnit && billedUnit !== "token")
             )
                 return undefined;
-            if (INPUT_UNITS.has(unit)) inputRate = Math.max(inputRate, rate);
+            if (INPUT_UNITS.has(unit) || (images && unit === IMAGE_UNIT))
+                inputRate = Math.max(inputRate, rate);
             else if (OUTPUT_UNITS.has(unit))
                 outputRate = Math.max(outputRate, rate);
             else if (!MEDIA_INPUT_UNITS.has(unit)) return undefined;
@@ -150,7 +171,7 @@ export function textAttemptCost(
     );
     // A provider rejects input beyond the context window instead of billing it.
     const inputTokens = Math.min(
-        Buffer.byteLength(JSON.stringify(request)) / BYTES_PER_TOKEN,
+        Buffer.byteLength(text) / BYTES_PER_TOKEN + images * IMAGE_TOKENS,
         context,
     );
     const choices = positiveInteger(request.n) ?? 1;
@@ -163,15 +184,17 @@ const roundUp = (amount: number) => {
 };
 
 /**
- * Sets `cost` aside from the first wallet that can pay it, Quest first.
- * Returns undefined when nothing needs holding: a zero cost, or Paid funds
- * starting a request whose cost is not known before it runs. The Quest
- * balance never pays for such a request.
+ * Sets `cost` aside from the first wallet that can pay it, Quest first, by
+ * the same rule for both. A request whose cost is not known before it runs
+ * sets UNSIZED_HOLD aside instead, or what is left of a smaller balance.
+ * Returns undefined only when the cost is zero. `balances` is for routes
+ * without the balance middleware.
  */
 export async function reserveFunds(
     c: Context<Env>,
     paidOnly: boolean,
     cost: number | undefined,
+    balances?: UserBalance,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (cost !== undefined && cost <= 0)) return;
@@ -183,26 +206,29 @@ export async function reserveFunds(
 
     // Balances admission already read, so skipping a bucket costs no D1 call.
     // Only a top-up during the request makes them stale, which refuses early.
-    // Sandbox and MCP routes have no balance middleware, so they skip nothing.
+    // Sandbox and MCP routes have no balance middleware and pass `balances`.
     const admitted = (c.var.balance as typeof c.var.balance | undefined)
         ?.balanceCheckResult?.balances;
-    const balance = (bucket: HoldBucket) => admitted?.[`v1:meter:${bucket}`];
-    if (cost === undefined) {
-        const pack =
-            balance("pack") ??
-            (await c.var.balance.getBalance(userId)).packBalance;
-        if (!questOnly && pack > 0) return;
-        throw walletHoldRefused(c, { questOnly });
-    }
-    const amount = roundUp(
-        withByopMarkup(cost, Boolean(apiKey?.byopMarkupApplies)),
-    );
+    const balance = (bucket: HoldBucket) =>
+        admitted?.[`v1:meter:${bucket}`] ??
+        (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
+    const amount =
+        cost === undefined
+            ? UNSIZED_HOLD
+            : roundUp(withByopMarkup(cost, Boolean(apiKey?.byopMarkupApplies)));
+    const holds = buckets.map((bucket) => ({ bucket, amount }));
+    // An unsized request can also take all that is left of a smaller balance.
+    if (cost === undefined)
+        for (const bucket of buckets) {
+            const left = balance(bucket) ?? 0;
+            if (left > 0 && left < amount) holds.push({ bucket, amount: left });
+        }
     const db = drizzle(c.env.DB);
-    for (const bucket of buckets) {
-        if ((balance(bucket) ?? amount) < amount) continue;
+    for (const hold of holds) {
+        if ((balance(hold.bucket) ?? hold.amount) < hold.amount) continue;
         const id = crypto.randomUUID();
-        if (await reserveWalletHold(db, { id, userId, bucket, amount }))
-            return { id, bucket, amount };
+        if (await reserveWalletHold(db, { id, userId, ...hold }))
+            return { id, ...hold };
     }
     throw walletHoldRefused(c, { questOnly, needed: amount });
 }

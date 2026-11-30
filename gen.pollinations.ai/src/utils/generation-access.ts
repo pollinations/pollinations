@@ -183,8 +183,11 @@ export async function requireModelAttemptAccess(
 }
 
 /**
- * A key with a budget reserves the same amount its wallet just set aside. If
- * the key cannot cover it, the wallet hold goes back before the refusal.
+ * A key with a budget reserves what its wallet just set aside. For an attempt
+ * priced only after it runs, a key with less left gives what it has, down to
+ * the attempt's least cost: the key budget limits the user's spending, the
+ * wallet hold limits ours. If the key cannot cover it, the wallet hold goes
+ * back before the refusal.
  */
 async function reserveKeyBudgetForHold(
     c: Context<Env>,
@@ -198,7 +201,21 @@ async function reserveKeyBudgetForHold(
         typeof c.var.auth.apiKey?.pollenBalance !== "number"
     )
         return;
-    c.var.balance.apiKeyBudgetEstimate = hold.amount;
+    const cost = c.var.attemptCost?.(candidate);
+    const keyLeft = c.var.auth.apiKey.pollenBalance;
+    c.var.balance.apiKeyBudgetEstimate =
+        typeof cost === "number"
+            ? hold.amount
+            : Math.min(
+                  hold.amount,
+                  Math.max(
+                      keyLeft,
+                      withByopMarkup(
+                          cost?.atLeast ?? 0,
+                          Boolean(c.var.auth.apiKey.byopMarkupApplies),
+                      ),
+                  ),
+              );
     try {
         await reserveApiKeyBudget(c.var, c.env);
     } catch (error) {

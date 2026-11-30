@@ -602,6 +602,76 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeGreaterThan(0);
     });
 
+    it.each([
+        ["POST", "/v1/chat/completions", false],
+        ["POST", "/v1/chat/completions", true],
+        ["POST", "/text", false],
+        ["POST", "/text", true],
+        ["GET", "/text/hello", false],
+        ["POST", "/v1/responses", false],
+        ["POST", "/v1/responses", true],
+        ["POST", "/v1/messages", false],
+        ["POST", "/v1/messages", true],
+        ["POST", "/alpha/decisions", false],
+        ["POST", "/v1/systemone", false],
+    ] as const)(
+        "sizes %s %s (stream: %s) before it reaches a provider",
+        async (method, path, stream) => {
+            // Every route sets its text estimate: the route for its entry check
+            // and a streamed request's hold, the shared run for its own hold.
+            // Without it, the request would take the last of this balance and run.
+            const { key } = await account({ tier: 0.00000001 });
+            const providerCalls: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+                const url = new Request(input).url;
+                // Usage events are not provider calls.
+                if (!url.includes("/v0/events")) providerCalls.push(url);
+                return new Response("unavailable", { status: 503 });
+            });
+            const decision =
+                path.includes("decisions") || path.includes("systemone");
+            const body = decision
+                ? {
+                      state: "hello",
+                      questions: {
+                          paid: { type: "noul", instructions: "Is it paid?" },
+                      },
+                  }
+                : path === "/v1/responses"
+                  ? { model: TEXT_MODEL, input: "hello" }
+                  : path === "/v1/messages"
+                    ? {
+                          model: TEXT_MODEL,
+                          max_tokens: 100,
+                          messages: [{ role: "user", content: "hello" }],
+                      }
+                    : request();
+            if (stream) Object.assign(body, { stream: true });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    `https://gen.pollinations.ai${path}${method === "GET" ? `?model=${TEXT_MODEL}` : ""}`,
+                    {
+                        method,
+                        headers: {
+                            authorization: `Bearer ${key}`,
+                            "content-type": "application/json",
+                        },
+                        ...(method === "POST" && {
+                            body: JSON.stringify(body),
+                        }),
+                    },
+                ),
+                holdEnv(),
+                ctx,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(ctx);
+            expect(text).toContain("set aside");
+            expect(providerCalls, text).toEqual([]);
+        },
+    );
+
     it("holds and charges the Paid balance when there is no Quest balance", async () => {
         const pack = holdFor(request()) * 1.5;
         const { key, userId } = await account({ pack });
@@ -673,6 +743,27 @@ describe("priced media and tools", () => {
         };
         const started = (results: PromiseSettledResult<void>[]) =>
             results.filter((r) => r.status === "fulfilled").length;
+
+        it("keeps the usual hold however small the key's budget", async () => {
+            const balances = { tier: UNSIZED_HOLD, pack: 0 };
+            const { userId } = await account(balances);
+            const results = await Promise.allSettled(
+                Array.from({ length: 20 }, () => {
+                    const c = attemptContext(
+                        userId,
+                        { pollenBalance: 0.001 },
+                        {
+                            "v1:meter:tier": balances.tier,
+                            "v1:meter:pack": balances.pack,
+                        },
+                    );
+                    (c.var as { attemptCost?: unknown }).attemptCost = () =>
+                        undefined;
+                    return reserveAttemptFunds(c, candidate);
+                }),
+            );
+            expect(started(results)).toBe(1);
+        });
 
         it("runs one at a time on a Quest balance smaller than the hold, the whole balance set aside", async () => {
             const balances = { tier: 0.1, pack: 0 };

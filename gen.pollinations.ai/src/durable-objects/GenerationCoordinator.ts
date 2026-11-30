@@ -366,6 +366,11 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
+            // Waiters learn whose request a failure ran for, so one who only
+            // joined it can tell another account's refusal from its own.
+            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
+                ?.requestId;
+            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {

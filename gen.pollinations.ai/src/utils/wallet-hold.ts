@@ -238,15 +238,8 @@ export async function reserveFunds(
     const priced = (amount: number) =>
         roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
-    // A key with less budget than the usual hold sets aside what it has
-    // left, as a smaller balance does below.
-    const keyLeft = apiKey?.pollenBalance;
-    const usual =
-        typeof keyLeft === "number" && keyLeft > 0
-            ? Math.min(UNSIZED_HOLD, keyLeft)
-            : UNSIZED_HOLD;
     const amount =
-        typeof cost === "number" ? priced(cost) : Math.max(usual, least);
+        typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
     const holds = buckets.map((bucket) => ({ bucket, amount }));
     // An unsized request can also take all that is left of a smaller balance.
     if (typeof cost !== "number")

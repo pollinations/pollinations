@@ -60,7 +60,12 @@ export type GenerationOutcome =
     | { status: "uncached"; body: string; headers: [string, string][] }
     | { status: "cached" }
     | { status: "generated" }
-    | { status: "failed"; error: GenerationErrorSnapshot };
+    | {
+          status: "failed";
+          error: GenerationErrorSnapshot;
+          /** The request the failed run executed for. */
+          ranFor?: string;
+      };
 
 export type AsyncJobRecord = {
     /** All accounts that actually submitted this identical request. */
@@ -271,7 +276,11 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             outcome = await run();
             // A shared run ends with its first caller's refusal. A caller who
             // only joined it runs once more, on its own account.
-            if (outcome.status === "failed" && outcome.error.httpStatus === 402)
+            if (
+                outcome.status === "failed" &&
+                outcome.error.httpStatus === 402 &&
+                outcome.ranFor !== job.requestId
+            )
                 outcome = await run();
         } catch (error) {
             const rpcError = error as Error & {

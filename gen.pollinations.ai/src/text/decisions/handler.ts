@@ -10,7 +10,6 @@ import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../../fallback.ts";
 import { requireModelAttemptAccess } from "../../utils/generation-access.ts";
-import { textAttemptCost } from "../../utils/wallet-hold.ts";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
@@ -31,9 +30,6 @@ export async function generateDecision(c: Context<Env>): Promise<Response> {
     ) as CreateDecisionRequest;
 
     syncTextEnvironment(c.env);
-    c.set("attemptCost", ({ definition }) =>
-        textAttemptCost(definition, { state, questions }),
-    );
     return withModelFallbackResponse(
         c.var.model,
         async (candidate) => {

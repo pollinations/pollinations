@@ -5,6 +5,7 @@ import {
 } from "@shared/billing/deduction.ts";
 import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -65,14 +66,30 @@ export async function checkBalance(
         model.definition.paidOnly,
         reservesAttempts,
     );
-    const requestPrice = balance.requestPrice?.(model);
+    // A route that sets each attempt's cost aside checks the same estimate
+    // here, so a refusal comes before the request joins a shared run; the
+    // hold still decides. Live voice holds nothing and checks the model's
+    // usual price instead.
+    const estimate = reservesAttempts
+        ? vars.attemptCost?.({
+              id: model.resolved,
+              definition: model.definition,
+              communityEndpoint:
+                  model.resolved === vars.model.resolved
+                      ? vars.model.communityEndpoint
+                      : undefined,
+          })
+        : undefined;
     const estimatedCost = withByopMarkup(
-        requestPrice ??
-            getEstimatedPrice(
-                await getModelStats(env.KV, log),
-                model.resolved,
-                model.definition,
-            ),
+        reservesAttempts
+            ? typeof estimate === "number"
+                ? estimate
+                : (estimate?.atLeast ?? 0)
+            : getEstimatedPrice(
+                  await getModelStats(env.KV, log),
+                  model.resolved,
+                  model.definition,
+              ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
     const userId = auth.user.id;
@@ -85,7 +102,6 @@ export async function checkBalance(
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
-                requestPrice === undefined &&
                 !isFlatRateModel(model.definition),
         },
     );
@@ -139,7 +155,7 @@ export async function reserveApiKeyBudget(
         amount - reserved,
     );
     if (!reservation.ok) {
-        throw keyReservationFailed({ var: vars, env });
+        throw keyReservationFailed({ var: vars, env }, amount);
     }
     vars.balance.apiKeyReservation = {
         apiKeyId,
@@ -163,6 +179,33 @@ export async function requireModelAttemptAccess(
     }
     await enforceModelRateLimit(c, candidate);
     await reserveAttemptFunds(c, candidate);
+    await reserveKeyBudgetForHold(c, candidate);
+}
+
+/**
+ * A key with a budget reserves the same amount its wallet just set aside. If
+ * the key cannot cover it, the wallet hold goes back before the refusal.
+ */
+async function reserveKeyBudgetForHold(
+    c: Context<Env>,
+    candidate: FallbackCandidate,
+): Promise<void> {
+    const hold = c.var.walletHolds?.get(candidate);
+    const userId = hold && c.var.auth?.user?.id;
+    if (
+        !hold ||
+        !userId ||
+        typeof c.var.auth.apiKey?.pollenBalance !== "number"
+    )
+        return;
+    c.var.balance.apiKeyBudgetEstimate = hold.amount;
+    try {
+        await reserveApiKeyBudget(c.var, c.env);
+    } catch (error) {
+        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+        c.var.walletHolds?.delete(candidate);
+        throw error;
+    }
 }
 
 export async function releaseApiKeyBudgetReservation(

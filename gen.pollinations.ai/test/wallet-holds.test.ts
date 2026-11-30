@@ -428,9 +428,10 @@ describe("text requests through the gateway", () => {
         const results = await Promise.all(
             Array.from({ length: 100 }, () => chat(key, prompt())),
         );
-        expect(results.map(({ status }) => status)).toEqual(
-            Array(100).fill(402),
-        );
+        // A chat caller gets the refusal as the answer, never a provider call.
+        expect(
+            results.filter(({ text }) => text.includes("set aside")),
+        ).toHaveLength(100);
         expect(dispatched).toHaveLength(0);
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: tier,
@@ -455,7 +456,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier });
         const dispatched = mockProvider(async () => completion(1));
         const result = await chat(key, prompt);
-        expect(result.status, result.text).toBe(402);
+        expect(result.text).toContain("set aside");
         expect(dispatched).toHaveLength(0);
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: tier,
@@ -479,7 +480,7 @@ describe("text requests through the gateway", () => {
         const results = await Promise.all(
             Array.from({ length: total }, () =>
                 chat(key, request()).then((result) => {
-                    if (result.status !== 200) {
+                    if (result.text.includes("set aside")) {
                         refused++;
                         if (dispatched.length + refused >= total) release();
                     }
@@ -488,8 +489,9 @@ describe("text requests through the gateway", () => {
             ),
         );
         expect(dispatched).toHaveLength(5);
-        expect(results.filter(({ status }) => status === 200)).toHaveLength(5);
-        expect(results.filter(({ status }) => status === 402)).toHaveLength(15);
+        const isRefusal = (text: string) => text.includes("set aside");
+        expect(results.filter(({ text }) => !isRefusal(text))).toHaveLength(5);
+        expect(results.filter(({ text }) => isRefusal(text))).toHaveLength(15);
         expect(await heldTotal(userId)).toBe(0);
         const { tierBalance } = await getUserBalance(db, userId);
         expect(tierBalance).toBeGreaterThanOrEqual(0);

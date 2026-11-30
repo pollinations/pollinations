@@ -1,4 +1,5 @@
 import type { BalanceCheckResult } from "@shared/billing/balance.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { getRoutePath } from "@shared/util.ts";
 import type { Context } from "hono";
@@ -151,6 +152,36 @@ async function createJob(
     return { job, ...(body !== undefined && { body }) };
 }
 
+/**
+ * A balance refusal from the detached executor comes back as the same
+ * refusal, so the route presents it as it would its own (the text notice).
+ */
+function paymentRefusal(
+    error: GenerationErrorSnapshot,
+): PaymentRequiredError | undefined {
+    if (error.httpStatus !== 402) return undefined;
+    try {
+        const { error: body } = JSON.parse(
+            new TextDecoder().decode(error.body),
+        ) as {
+            error?: { message?: unknown; code?: unknown; fixUrl?: unknown };
+        };
+        if (
+            typeof body?.message !== "string" ||
+            typeof body.code !== "string" ||
+            typeof body.fixUrl !== "string"
+        )
+            return undefined;
+        return new PaymentRequiredError(
+            body.code as PaymentRequiredError["errorCode"],
+            body.message,
+            body.fixUrl,
+        );
+    } catch {
+        return undefined;
+    }
+}
+
 /** Replays an error response already handled by the detached executor. */
 function replayFailedResponse(error: GenerationErrorSnapshot): Response {
     const status =
@@ -197,12 +228,12 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 .some((part) =>
                     /^respond-async(?:\s*;.*)?$/i.test(part.trim()),
                 );
-        const bodyStream =
+        const bodyStream = () =>
             body &&
             (new Response(body as Uint8Array<ArrayBuffer>).body ?? undefined);
         if (asyncRequested) {
             try {
-                const status = await stub.submit(job, bodyStream);
+                const status = await stub.submit(job, bodyStream());
                 if (c.var.track) c.var.track.detachedExecutionTracked = true;
                 const url = `${getPublicOrigin(c)}/v1/jobs/${name}`;
                 return c.json({ id: name, status, status_url: url }, 202, {
@@ -232,10 +263,16 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         try {
             // A Response body is a byte stream, which RPC streams with flow
             // control instead of serializing it into the 32 MiB-capped call.
-            outcome = (await stub.startAndWait(
-                job,
-                bodyStream,
-            )) as GenerationOutcome;
+            const run = async () =>
+                (await stub.startAndWait(
+                    job,
+                    bodyStream(),
+                )) as GenerationOutcome;
+            outcome = await run();
+            // A shared run ends with its first caller's refusal. A caller who
+            // only joined it runs once more, on its own account.
+            if (outcome.status === "failed" && outcome.error.httpStatus === 402)
+                outcome = await run();
         } catch (error) {
             const rpcError = error as Error & {
                 durableObjectReset?: boolean;
@@ -262,6 +299,8 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         }
         if (outcome?.status === "failed") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;
+            const refusal = paymentRefusal(outcome.error);
+            if (refusal) throw refusal;
             return replayFailedResponse(outcome.error);
         }
         // A fresh generation was already tracked and billed inside the

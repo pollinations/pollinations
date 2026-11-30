@@ -439,7 +439,9 @@ it.each([
             if (redirect) link.searchParams.set("redirect", redirect);
             expect(text).toContain(`[Raise the key budget](<${link}>)`);
             expect(text).not.toContain("$0.0007");
-            expect(text).toContain("$0.001");
+            expect(text).toMatch(
+                /This request needs (?:about )?\$0\.\d+ set aside\./,
+            );
             expect(text).not.toContain("/quests?");
         }
         await waitOnExecutionContext(ctx);

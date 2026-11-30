@@ -1,107 +1,78 @@
 # FAQ
 
-## 🪷 What is Pollen?
+## What can I make, and where should I start? {#what-can-i-create-with-pollen}
 
-Pollen is the prepaid credit used by the Pollinations API. **$1 ≈ 1 Pollen**; a generation spends Pollen according to the selected model's price and usage.
+Open [Play](https://pollinations.ai/play) to make an image, video, or audio clip, or ask a decision model to choose between options. You can also [try a community app](https://pollinations.ai/apps).
 
-Pollen stays inside your Pollinations wallet. It is not transferable between accounts or redeemable outside Pollinations.
+Through the API you can also generate text, edit images, transcribe speech, use realtime voice, create embeddings, and generate 3D models. Browse the [models](https://enter.pollinations.ai/models) or make your first request with the [API quick start](https://gen.pollinations.ai/docs#tag/quick-start).
 
-## 🧩 Is Pollinations a coding tool or app builder?
+## Can I try Pollinations without a credit card?
 
-No. Pollinations provides infrastructure that you connect to your own application:
+Yes. Create an account and earn credit through [Quests](https://enter.pollinations.ai/quests). The first API key quest credits your Quest balance automatically when you qualify.
 
-- **Generation APIs** for text, image, video, audio, realtime, embeddings, and 3D.
-- **Managed agents** built from a prompt, a base model, and optional Pollinations tools.
-- **Community models** for developers who operate compatible model endpoints.
-- **Pollinations Pay**, also called BYOP, so each app user can fund their own requests.
+The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md) also offers free, rate-limited text and image generation without an account.
 
-You build and host the application. Pollinations provides model access, account authorization, and billing.
+## How do Quests work?
 
-## 🛒 How do I get Pollen?
+Open [Quests](https://enter.pollinations.ai/quests) for current tasks, amounts, and your progress. Select **Ready to claim** to collect earned credit.
 
-- **Buy Pollen** from the [Pollen dashboard](https://enter.pollinations.ai/pollen) through Stripe Checkout.
-- **Complete Quests** and claim eligible rewards from the [Quests dashboard](https://enter.pollinations.ai/quests).
-- **Earn from an app** by enabling Developer earnings on its App Key. Users pay a 25% markup on that app's model usage, which is credited to the developer.
-- **Publish a community model** with a price. The model owner receives 75% of the Pollen spent on it.
+For a [GitHub contribution quest](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md), anyone can start without reserving the issue. Several people can submit solutions. The author of the selected pull request can claim the credit after it merges. For an app quest, enter the quest number on the [app submission form](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml) and claim after the catalog pull request merges.
 
-## 🆓 Can I try Pollinations without a credit card?
+## How do I add or earn credit? {#how-do-i-add-or-earn-credit #how-do-i-get-pollen}
 
-Yes. Create an account, complete eligible Quests, and claim the rewards to receive Quest Pollen. Available Quests and rewards are shown in the [Quests dashboard](https://enter.pollinations.ai/quests).
+- Buy a top-up in [Credits](https://enter.pollinations.ai/pollen).
+- Complete [Quests](https://enter.pollinations.ai/quests).
+- Enable developer earnings on your [App Key](https://enter.pollinations.ai/keys?tab=app) to earn from usage through your app.
+- [Publish a model](https://gen.pollinations.ai/docs#tag/publish-a-model) with a price to earn when people use it.
 
-## 🎯 How do Quests work?
+## What does it cost, and where can I see what I spent? {#how-much-does-a-generation-cost #what-is-pollen #what-payment-options-are-available}
 
-Quests reward eligible account activity and community contributions.
+Pollinations is prepaid. Depending on the model, you might pay per token, image, or second. [Models](https://enter.pollinations.ai/models) shows rates in US dollars. [Activity](https://enter.pollinations.ai/activity) shows what you spent by model or API key.
 
-- Browse the dashboard for current requirements, progress, and rewards.
-- Claim completed rewards from the dashboard; past qualifying activity may count.
-- Contribution quests are labeled GitHub issues with a stated reward. Multiple contributors may submit solutions without claiming the issue first. The author of the selected merged PR can claim the reward afterward.
-- A quest that asks for an app is completed through the app submission form: enter the quest number in its Quest field, and the submitter can claim the reward once the app is approved.
+Top-ups are one-time purchases with no subscription. Stripe Checkout shows the payment methods available to you. You can enable automatic top-ups in [Credits](https://enter.pollinations.ai/pollen) with a supported saved payment method.
 
-Quest availability and reward amounts can change, so the dashboard and the linked issue are the source of truth.
+## What are Quest and Paid balances? {#what-are-quest-and-paid-balances #how-does-my-pollen-wallet-work}
 
-## 👛 How does my Pollen wallet work?
+Quests earn **Quest balance**. Top-ups add **Paid balance**. Earnings from apps and models go to the same balance type the caller used. Credit cannot be transferred between accounts or redeemed outside Pollinations.
 
-Your wallet has two balances:
+Each request charges one balance. For most models, Quest balance pays when it covers the final cost. Otherwise, available Paid balance pays the whole charge. Paid-only models always use Paid balance.
 
-- **Quest Pollen**: earned from Quests and eligible developer rewards.
-- **Paid Pollen**: purchased through Stripe and eligible developer rewards.
+## Why was my request refused when I still have credit?
 
-Every request is charged to one balance, never split across both:
+One eligible balance must cover the estimate before a request can start. A **Quest balance only** key can spend only Quest credit. If your key has a budget, the estimate must fit its remaining budget too. Follow the link in the error to [edit your key](https://enter.pollinations.ai/keys) or [top up your account balance](https://enter.pollinations.ai/pollen).
 
-- A regular model uses Quest Pollen when that balance can cover the estimated charge; otherwise it uses Paid Pollen.
-- A paid-only model requires Paid Pollen.
-- The final cost can exceed the estimate and make the selected balance negative.
+The final charge can exceed the estimate or the key's budget and can take a balance below zero.
 
-Developer rewards are credited to the matching balance type used by the paying user.
+## Which API key should I use?
 
-## 💰 How much does a generation cost?
+Keep your personal Secret Key (`sk_`) on your server. For a browser or mobile app, use [Pollinations Connect](https://gen.pollinations.ai/docs#tag/pollinations-pay). Each user approves a budget, expiry, models, and permissions. Your app receives a scoped `sk_` for their requests. Users can edit or revoke access in [Keys](https://enter.pollinations.ai/keys).
 
-Prices depend on the model and may use tokens, images, seconds, or another model-specific unit. Check the live [model catalog](https://enter.pollinations.ai/models) or [`GET /v1/models`](https://gen.pollinations.ai/v1/models) instead of relying on a hardcoded model list or price.
+Connect works without an App Key. Register a publishable App Key (`pk_`) to show your app's name at consent, attribute usage to it, or enable developer earnings.
 
-## 🎨 What can I create with Pollen?
+## Who pays when someone uses my app? {#what-is-pollinations-pay}
 
-Pollinations supports text, images and image edits, video, speech and audio, transcription, realtime conversations, embeddings, and 3D generation. Availability and capabilities differ by model; use the live model catalog to choose one for your task.
+With [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay), users approve a spending limit and pay for their requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
 
-## 🔑 Which API key should I use?
+## Can I host my app or run code here? {#is-pollinations-a-coding-tool-or-app-builder}
 
-- **Personal Secret Key (`sk_`)**: use on a trusted server for your own model usage. It can have a Pollen budget, expiry, model restrictions, and account permissions. Do not ship a personal Secret Key in browser or mobile code.
-- **App Key (`pk_`)**: a publishable OAuth client identifier for Pollinations Connect. It identifies your app and its redirect URIs; it is not the generation credential. After user consent, your app receives a scoped, user-authorized `sk_` for API calls.
+Publish a static site for free at `<name>.pollinations.app` with [Sites](https://gen.pollinations.ai/docs#tag/sites). If you need a Linux machine to install software or run a process, open a [Sandbox](https://enter.pollinations.ai/sandboxes) over SSH or in VS Code. Runtime is prepaid. Pausing stops further runtime charges.
 
-All traffic remains subject to platform abuse protection and any model-specific constraints.
+<a name="can-i-build-an-agent-bring-my-own-model-or-list-my-app-can-i-build-my-own-agent-can-i-bring-my-own-model"></a>
 
-## 🔌 What is Pollinations Pay?
+## Can I build an agent, publish a model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
 
-Pollinations Pay, also called BYOP (Bring Your Own Pollen), lets users authorize an application to spend Pollen from their own wallet.
+Open [My listings](https://enter.pollinations.ai/my-models) and choose what you want to build or publish.
 
-For app developers:
+- **Agent** — Create a [prompt or code agent](https://gen.pollinations.ai/docs#tag/publish-an-agent), then copy its model ID from the listing. Callers pay for the models and tools the agent uses.
+- **Model** — [Register an endpoint](https://gen.pollinations.ai/docs#tag/publish-a-model) you operate for text, images, video, transcription, speech, or embeddings. A priced public model earns you 75% of what users spend on it, as Pollinations credit.
+- **App** — Submit your app for review to appear in the [app catalog](https://pollinations.ai/apps).
 
-1. Create an App Key. Web apps must register their exact redirect URIs.
-2. Use the OAuth authorization-code flow with PKCE, or the device flow for headless clients.
-3. Call the API with the scoped user key returned after consent.
-4. Optionally enable Developer earnings, which adds a disclosed 25% markup to that app's traffic.
+Link GitHub to create agents or model listings. You can keep them private or [request publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) to make them public.
 
-Users choose the budget, expiry, models, and account permissions they approve. They can edit or revoke issued keys from the dashboard.
+## Who can see my uploaded files?
 
-Read the [Pollinations Pay guide](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) for the complete integration.
+Anyone with the file URL can open it. Untagged uploads stay out of public galleries. Adding a tag publishes the file to that tag's gallery. Storage is temporary, so download anything you want to keep. If you send a file to an externally hosted community model, its operator receives it. See [Media storage](https://gen.pollinations.ai/docs#tag/media-storage) and the [Privacy Policy](https://pollinations.ai/privacy).
 
-## 🤖 Can I build my own agent?
+## Where can I get help?
 
-Yes. A managed agent combines a system prompt, a Pollinations base model, and optional built-in Pollinations tools. Create one in [My listings](https://enter.pollinations.ai/my-models), then call its registered `owner/name` ID through the normal text-generation API.
-
-An agent listing has no owner-set price, but the caller pays for its base model and any generations performed by tools. A linked GitHub username is required to create an agent. Private agents are owner-only; publishing requires community publisher access. Read [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for setup details.
-
-## 🧩 Can I bring my own model?
-
-Yes. Register a compatible text, image, or transcription provider from [My listings](https://enter.pollinations.ai/my-models?tab=models) or the `/account/my-models` API. A linked GitHub username is required. Private models are owner-only; public publishing requires community publisher access. Read [Publish a Model](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md) for setup details.
-
-Public community models can set prices and compatible fallback models. Pollinations monitors public text and image endpoints and credits 75% of the Pollen spent on them to the owner.
-
-## 💳 What payment options are available?
-
-Paid Pollen is available as a one-time purchase through Stripe Checkout. Stripe displays the payment methods and local pricing available for the buyer's region and checkout session. Pollinations does not currently require a monthly subscription.
-
-You can also configure automatic top-up from the Pollen dashboard after adding a supported default payment method.
-
-## 🆘 Where can I get help?
-
-Use [Discord](https://discord.gg/k9F7SyTgqn) for community help, email [hello@pollinations.ai](mailto:hello@pollinations.ai) for general support, or email [billing@pollinations.ai](mailto:billing@pollinations.ai) for billing questions.
+Ask the community on [Discord](https://discord.gg/k9F7SyTgqn) or email [hello@pollinations.ai](mailto:hello@pollinations.ai). For a purchase question, email [billing@pollinations.ai](mailto:billing@pollinations.ai) or read the [refund policy](https://pollinations.ai/refunds).

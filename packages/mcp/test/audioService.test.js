@@ -5,6 +5,7 @@ import {
     audioTools,
     changeVoice,
     isolateSpeech,
+    separateStems,
     transcribeAudio,
 } from "../src/services/audioService.js";
 
@@ -225,6 +226,57 @@ test("changeVoice sends the target voice and returns the gateway link", async (t
     assert.equal(result.content[0].name, "Voice-changed audio");
 });
 
+test("separateStems sends the stem variation and returns the ZIP link", async (t) => {
+    const [, , shape, run] = audioTools.find(
+        ([name]) => name === "separateStems",
+    );
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        assert.equal(
+            url,
+            "https://gen.pollinations.ai/alpha/audio/stem-separation",
+        );
+        assert.equal(init.method, "POST");
+        assert.equal(init.headers.Authorization, "Bearer sk_test");
+        return new Response(new Uint8Array([7, 8]), {
+            headers: {
+                "Content-Type": "application/zip",
+                Link: '<https://media.pollinations.ai/stems>; rel="enclosure"',
+            },
+        });
+    };
+
+    const args = z.object(shape).parse({
+        source: SOURCE,
+        stem_variation_id: "two_stems_v1",
+    });
+    const result = await run(args, CONTEXT);
+
+    assert.equal(calls[1].init.body.get("file").size, 3);
+    assert.equal(calls[1].init.body.get("stem_variation_id"), "two_stems_v1");
+    assert.equal(calls[1].init.body.get("model"), null);
+    assert.deepEqual(result.content[0], {
+        type: "resource_link",
+        uri: "https://media.pollinations.ai/stems",
+        name: "Separated stems",
+        mimeType: "application/zip",
+    });
+    assert.throws(() =>
+        z.object(shape).parse({ source: SOURCE, stem_variation_id: "four" }),
+    );
+});
+
 test("speech transforms fail when the gateway returns no stored link", async (t) => {
     const originalFetch = globalThis.fetch;
     t.after(() => {
@@ -251,6 +303,10 @@ test("speech transforms fail when the gateway returns no stored link", async (t)
 test("speech transforms require an API key", async () => {
     await assert.rejects(
         changeVoice({ source: SOURCE, voice: "alloy" }, {}),
+        /API key|Authorization|token/i,
+    );
+    await assert.rejects(
+        separateStems({ source: SOURCE }, {}),
         /API key|Authorization|token/i,
     );
 });

@@ -19,7 +19,6 @@ import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
 import type { BalanceVariables } from "../middleware/balance.ts";
 import type { LoggerVariables } from "../middleware/logger.ts";
-import type { RequestData } from "../text/types.ts";
 import { walletHoldRefused } from "./refusals.ts";
 
 export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
@@ -48,9 +47,8 @@ const OUTPUT_UNITS = new Set([
     "completionTextTokens",
     "completionReasoningTokens",
 ]);
-// Billed only for media inputs, which a bounded request cannot contain.
+// Billed for attached audio, video and files.
 const MEDIA_INPUT_UNITS = new Set([
-    "promptImageTokens",
     "promptAudioTokens",
     "promptAudioSeconds",
     "promptVideoTokens",
@@ -58,6 +56,31 @@ const MEDIA_INPUT_UNITS = new Set([
 ]);
 const IMAGE_UNIT = "promptImageTokens";
 const OUTPUT_CAP_PARAMETERS = ["max_tokens", "max_completion_tokens"] as const;
+// Responses requests name their answer limit differently.
+const OUTPUT_LIMITS = [...OUTPUT_CAP_PARAMETERS, "max_output_tokens"] as const;
+const SIZED_CATEGORIES = new Set(["text", "decision"]);
+const IMAGE_PARTS = new Set(["image_url", "input_image"]);
+// Audio, video and files bill by length, which their bytes show only when
+// sent inline. One sent by link or file id may fill the context window.
+const MEDIA_PARTS = new Set([
+    "input_audio",
+    "audio_url",
+    "video_url",
+    "input_video",
+    "file",
+    "input_file",
+]);
+const LINKED = /"(?:file_id|file_url)"|"https?:\/\//;
+
+/** A cost known before the request runs, or the least it will bill. */
+export type AttemptCost = number | { atLeast: number } | undefined;
+
+type SizedRequest = {
+    n?: unknown;
+    prediction?: unknown;
+    web_search_options?: unknown;
+    tools?: unknown[];
+} & { [key in (typeof OUTPUT_LIMITS)[number]]?: unknown };
 
 function positiveInteger(value: unknown): number | undefined {
     return typeof value === "number" && Number.isSafeInteger(value) && value > 0
@@ -65,38 +88,16 @@ function positiveInteger(value: unknown): number | undefined {
         : undefined;
 }
 
-const isImagePart = (part: unknown) =>
-    (part as { type?: unknown } | null)?.type === "image_url";
-
-/** Text and attached images, which the request's size says enough about. */
-function isSizable(request: RequestData): boolean {
-    if (
-        // Rejected predicted output is billed at the output rate.
-        (request as { prediction?: unknown }).prediction ||
-        request.web_search_options ||
-        request.audio ||
-        request.modalities?.some((modality) => modality !== "text")
-    )
-        return false;
-    if (
-        request.tools?.some(
-            (tool) => (tool as { type?: unknown })?.type !== "function",
-        )
-    )
-        return false;
-    return request.messages.every(
-        (message) =>
-            !message.audio &&
-            (message.content == null ||
-                typeof message.content === "string" ||
-                (Array.isArray(message.content) &&
-                    message.content.every(
-                        (part) =>
-                            (part as { type?: unknown })?.type === "text" ||
-                            isImagePart(part),
-                    ))),
+/** Charges a request's size cannot show: search, built-in tools, rejected predicted output. */
+const billsExtras = (request: SizedRequest) =>
+    Boolean(
+        request.prediction ||
+            request.web_search_options ||
+            request.tools?.some(
+                (tool) =>
+                    (tool as { type?: unknown } | null)?.type !== "function",
+            ),
     );
-}
 
 /** Every price sheet the model can bill at, so a hold covers the highest. */
 function priceSheets(definition: ModelDefinition) {
@@ -106,32 +107,45 @@ function priceSheets(definition: ModelDefinition) {
 }
 
 /**
- * What a text attempt is expected to bill at most, on any provider, or
- * undefined when its size says nothing about its cost. An estimate that stops
- * abuse, not a ceiling: unusually dense input or an answer longer than
- * assumed overruns it, and the account then goes negative once. Rates are
- * the customer price.
+ * What a text or decision attempt is expected to bill, sized from
+ * the request alone, at the customer price. Charges its size cannot show
+ * make it `{ atLeast }`. Undefined only when the model bills nothing by the
+ * token. An estimate that stops abuse, not a ceiling: unusually dense input
+ * or an answer longer than assumed overruns it, and the account then goes
+ * negative once, by an amount in proportion to what it set aside.
  */
 export function textAttemptCost(
     definition: ModelDefinition | undefined,
-    request: RequestData,
-): number | undefined {
-    if (
-        definition?.category !== "text" ||
-        definition.billing ||
-        definition.outputModalities?.some((modality) => modality !== "text") ||
-        !isSizable(request)
-    )
+    body: object,
+): AttemptCost {
+    const request = body as SizedRequest;
+    if (!definition || !SIZED_CATEGORIES.has(definition.category))
         return undefined;
 
     // Images count by number: a base64 image is megabytes for a few tokens.
+    // Only the conversation holds attachments; tool schemas and every other
+    // field count by their bytes, whatever they are labelled.
     let images = 0;
-    const text = JSON.stringify(request, (_key, value) => {
-        if (!isImagePart(value)) return value;
-        images++;
+    let media = false;
+    let linked = false;
+    const { messages, input, ...rest } = body as Record<string, unknown>;
+    const conversation = JSON.stringify({ messages, input }, (_key, value) => {
+        const type = (value as { type?: unknown } | null)?.type;
+        if (typeof type !== "string") return value;
+        if (IMAGE_PARTS.has(type)) {
+            images++;
+            return undefined;
+        }
+        if (MEDIA_PARTS.has(type)) {
+            media = true;
+            linked ||= LINKED.test(JSON.stringify(value));
+        }
+        return value;
     });
+    const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
+    let extras = billsExtras(request) || Boolean(definition.billing);
     for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;
@@ -142,40 +156,49 @@ export function textAttemptCost(
                 (billedUnit && billedUnit !== "token")
             )
                 return undefined;
-            if (INPUT_UNITS.has(unit) || (images && unit === IMAGE_UNIT))
+            if (
+                INPUT_UNITS.has(unit) ||
+                (images && unit === IMAGE_UNIT) ||
+                (media && MEDIA_INPUT_UNITS.has(unit))
+            )
                 inputRate = Math.max(inputRate, rate);
             else if (OUTPUT_UNITS.has(unit))
                 outputRate = Math.max(outputRate, rate);
-            else if (!MEDIA_INPUT_UNITS.has(unit)) return undefined;
+            else if (unit !== IMAGE_UNIT && !MEDIA_INPUT_UNITS.has(unit))
+                extras = true;
         }
     }
+    // Priced only by the provider's receipt.
+    if (!inputRate && !outputRate) return undefined;
 
-    const context =
-        positiveInteger(definition.contextLength) ?? Number.POSITIVE_INFINITY;
+    const context = positiveInteger(definition.contextLength);
+    if (linked && !context) return undefined;
+    const window = context ?? Number.POSITIVE_INFINITY;
     const capsOutput = definition.supportedParameters?.some((parameter) =>
         (OUTPUT_CAP_PARAMETERS as readonly string[]).includes(parameter),
     );
     const requested = capsOutput
         ? Math.max(
               0,
-              ...OUTPUT_CAP_PARAMETERS.map(
-                  (key) => positiveInteger(request[key]) ?? 0,
-              ),
+              ...OUTPUT_LIMITS.map((key) => positiveInteger(request[key]) ?? 0),
           )
         : 0;
     const outputTokens = Math.min(
         requested || ASSUMED_OUTPUT_TOKENS,
         positiveInteger(definition.maxCompletionTokens) ??
             Number.POSITIVE_INFINITY,
-        context,
+        window,
     );
     // A provider rejects input beyond the context window instead of billing it.
-    const inputTokens = Math.min(
-        Buffer.byteLength(text) / BYTES_PER_TOKEN + images * IMAGE_TOKENS,
-        context,
-    );
+    const inputTokens = linked
+        ? window
+        : Math.min(
+              Buffer.byteLength(text) / BYTES_PER_TOKEN + images * IMAGE_TOKENS,
+              window,
+          );
     const choices = positiveInteger(request.n) ?? 1;
-    return inputTokens * inputRate + outputTokens * choices * outputRate;
+    const cost = inputTokens * inputRate + outputTokens * choices * outputRate;
+    return extras ? { atLeast: cost } : cost;
 }
 
 const roundUp = (amount: number) => {
@@ -186,18 +209,19 @@ const roundUp = (amount: number) => {
 /**
  * Sets `cost` aside from the first wallet that can pay it, Quest first, by
  * the same rule for both. A request whose cost is not known before it runs
- * sets UNSIZED_HOLD aside instead, or what is left of a smaller balance.
- * Returns undefined only when the cost is zero. `balances` is for routes
- * without the balance middleware.
+ * sets aside its least cost or UNSIZED_HOLD, whichever is more, or what is
+ * left of a smaller balance that still covers its least cost. Returns
+ * undefined only when the cost is zero. `balances` is for routes without the
+ * balance middleware.
  */
 export async function reserveFunds(
     c: Context<Env>,
     paidOnly: boolean,
-    cost: number | undefined,
+    cost: AttemptCost,
     balances?: UserBalance,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
-    if (!userId || (cost !== undefined && cost <= 0)) return;
+    if (!userId || (typeof cost === "number" && cost <= 0)) return;
     const apiKey = c.var.auth.apiKey;
     const buckets: HoldBucket[] = [];
     if (!paidOnly) buckets.push("tier");
@@ -212,16 +236,18 @@ export async function reserveFunds(
     const balance = (bucket: HoldBucket) =>
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
+    const priced = (amount: number) =>
+        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
+    const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
-        cost === undefined
-            ? UNSIZED_HOLD
-            : roundUp(withByopMarkup(cost, Boolean(apiKey?.byopMarkupApplies)));
+        typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
     const holds = buckets.map((bucket) => ({ bucket, amount }));
     // An unsized request can also take all that is left of a smaller balance.
-    if (cost === undefined)
+    if (typeof cost !== "number")
         for (const bucket of buckets) {
             const left = balance(bucket) ?? 0;
-            if (left > 0 && left < amount) holds.push({ bucket, amount: left });
+            if (left > 0 && left >= least && left < amount)
+                holds.push({ bucket, amount: left });
         }
     const db = drizzle(c.env.DB);
     for (const hold of holds) {

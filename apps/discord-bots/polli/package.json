@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node bot.js",
-    "test": "node --test context.test.js"
+    "test": "node --test context.test.js status.test.js"
   },
   "dependencies": {
     "discord.js": "^14.22.1"

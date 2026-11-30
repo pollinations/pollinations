@@ -677,6 +677,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("pins Step 5 to StepFun without fallback providers", () => {
+        const resolved = resolveModelConfig(messages, {
+            model: "stepfun/step-5",
+        });
+        expect(resolved.options.model).toBe("stepfun/step-5");
+        expect(resolved.options.provider).toEqual({
+            only: ["stepfun/fp8"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("pins Step 5 Preview to StepFun and its fallback to DeepInfra", () => {
         const primary = resolveModelConfig(messages, {
             model: "stepfun/step-5-preview",

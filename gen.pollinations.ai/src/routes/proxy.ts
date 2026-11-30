@@ -409,6 +409,7 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         }),
         ...(entry.info.pricing_dimensions && {
             pricing_dimensions: entry.info.pricing_dimensions,
+        }),
         ...(entry.info.pricing_adjustments && {
             pricing_adjustments: entry.info.pricing_adjustments,
         }),

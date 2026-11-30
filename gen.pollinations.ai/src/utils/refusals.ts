@@ -215,25 +215,13 @@ export async function requireFunds(
     );
 }
 
-/**
- * The attempt's cost could not be set aside. `needed` is absent when the cost
- * is not known before the attempt runs, which the Quest balance cannot pay for.
- */
+/** The attempt's cost could not be set aside. */
 export function walletHoldRefused(
     c: RefusalContext,
-    { questOnly, needed }: { questOnly: boolean; needed?: number },
+    { questOnly, needed }: { questOnly: boolean; needed: number },
 ): PaymentRequiredError {
     const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
     const quests = fixLink(c, "/quests", { ref: "agent_low_balance_quests" });
-    if (needed === undefined) {
-        return new PaymentRequiredError(
-            "INSUFFICIENT_BALANCE",
-            (link) =>
-                `Quest balance only pays for requests whose cost is known before they run. This request needs the paid balance. ${link("Top up", topUp)}.`,
-            topUp,
-            true,
-        );
-    }
     const funds = questOnly ? "Quest balance" : "available balance";
     return new PaymentRequiredError(
         "INSUFFICIENT_BALANCE",

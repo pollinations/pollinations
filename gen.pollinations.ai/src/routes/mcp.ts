@@ -143,7 +143,7 @@ async function settleUsage(
             // receipt directly instead of inventing a maximum-cost preflight.
             apiKeyReservedAmount: 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
-            modelPaidOnly: requiresPaidBalance(false, Boolean(hold)),
+            modelPaidOnly: requiresPaidBalance(c.env, false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
             walletHoldId: hold?.id,
         });

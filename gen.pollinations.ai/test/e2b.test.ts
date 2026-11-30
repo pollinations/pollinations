@@ -378,7 +378,7 @@ test("with wallet holds on, create sets the lease aside, charges it once and lea
             },
             body: JSON.stringify({ templateID: "base" }),
         }),
-        { ...env },
+        { ...env, QUEST_SPENDING_PAUSED: undefined },
         ctx,
     );
     const body = await created.text();

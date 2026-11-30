@@ -26,6 +26,7 @@ import {
     audioAttemptCost,
     reserveAttemptFunds,
     textAttemptCost,
+    UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
@@ -189,10 +190,10 @@ describe("text attempt cost", () => {
 
     it.each([
         [
-            "image input",
+            "audio input",
             {
                 messages: messages([
-                    { type: "image_url", image_url: { url: "x" } },
+                    { type: "input_audio", input_audio: { data: "x" } },
                 ]),
             },
         ],
@@ -210,6 +211,26 @@ describe("text attempt cost", () => {
         ],
     ])("has no known cost with %s", (_, request) => {
         expect(textAttemptCost(model(), request as never)).toBeUndefined();
+    });
+
+    it("sizes an attached image by a fixed allowance, never by its file size", () => {
+        const vision = model({
+            cost: { promptTextTokens: 1, promptImageTokens: 2 },
+        });
+        const withImage = (url: string) =>
+            textAttemptCost(vision, {
+                messages: messages([
+                    { type: "text", text: "hi" },
+                    { type: "image_url", image_url: { url } },
+                ]),
+            } as never) as number;
+        const small = withImage("https://example.com/a.png");
+        // 4,096 tokens at the image rate, plus a few for the text.
+        expect(small).toBeGreaterThan(8192);
+        expect(small).toBeLessThan(8300);
+        expect(
+            withImage(`data:image/png;base64,${"A".repeat(1_000_000)}`),
+        ).toBe(small);
     });
 
     it.each(["aws", "google", "community"])(
@@ -241,6 +262,7 @@ describe("text requests through the gateway", () => {
     const holdEnv = () =>
         withInlineGenerationCoordinator({
             ...env,
+            QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
     const request = (overrides: Record<string, unknown> = {}) => ({
@@ -447,6 +469,35 @@ describe("text requests through the gateway", () => {
         expect(tierBalance).toBeGreaterThan(0);
     });
 
+    it("lets the Quest balance pay for a question about an image", async () => {
+        const body = request({
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: crypto.randomUUID() },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: "data:image/png;base64,iVBORw0KGgo=",
+                            },
+                        },
+                    ],
+                },
+            ],
+        });
+        const tier = holdFor(body) * 1.5;
+        const { key, userId } = await account({ tier });
+        const dispatched = mockProvider(async () => completion(5));
+        const result = await chat(key, body);
+        expect(result.status, result.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        expect(await heldTotal(userId)).toBe(0);
+        const { tierBalance } = await getUserBalance(db, userId);
+        expect(tierBalance).toBeLessThan(tier);
+        expect(tierBalance).toBeGreaterThan(0);
+    });
+
     it("holds and charges the Paid balance when there is no Quest balance", async () => {
         const pack = holdFor(request()) * 1.5;
         const { key, userId } = await account({ pack });
@@ -504,6 +555,61 @@ describe("priced media and tools", () => {
         expect(await heldTotal(userId)).toBeCloseTo(0.24, 8);
     });
 
+    describe("a request whose cost is not known up front", () => {
+        const unsized = (
+            userId: string,
+            balances: { tier: number; pack: number },
+        ) => {
+            const c = attemptContext(userId, undefined, {
+                "v1:meter:tier": balances.tier,
+                "v1:meter:pack": balances.pack,
+            });
+            (c.var as { attemptCost?: unknown }).attemptCost = () => undefined;
+            return reserveAttemptFunds(c, candidate);
+        };
+        const started = (results: PromiseSettledResult<void>[]) =>
+            results.filter((r) => r.status === "fulfilled").length;
+
+        it("runs one at a time on a Quest balance smaller than the hold, the whole balance set aside", async () => {
+            const balances = { tier: 0.1, pack: 0 };
+            const { userId } = await account(balances);
+            const results = await Promise.allSettled(
+                Array.from({ length: 20 }, () => unsized(userId, balances)),
+            );
+            expect(started(results)).toBe(1);
+            expect(await heldTotal(userId)).toBeCloseTo(0.1, 8);
+        });
+
+        it("runs as many at once as the balance has holds for, Quest or Paid", async () => {
+            for (const balances of [
+                { tier: 4 * UNSIZED_HOLD, pack: 0 },
+                { tier: 0, pack: 4 * UNSIZED_HOLD },
+            ]) {
+                const { userId } = await account(balances);
+                const results = await Promise.allSettled(
+                    Array.from({ length: 20 }, () => unsized(userId, balances)),
+                );
+                expect(started(results)).toBe(4);
+                expect(
+                    results
+                        .filter((r) => r.status === "rejected")
+                        .map((r) => r.reason),
+                ).toEqual(
+                    Array(16).fill(expect.objectContaining({ status: 402 })),
+                );
+            }
+        });
+
+        it("uses a balance that covers the hold before the last of a smaller one", async () => {
+            const balances = { tier: 0.01, pack: 2 * UNSIZED_HOLD };
+            const { userId } = await account(balances);
+            await unsized(userId, balances);
+            const row = await db.get<{ bucket: string }>(sql`
+                SELECT bucket FROM wallet_hold WHERE user_id = ${userId}`);
+            expect(row?.bucket).toBe("pack");
+        });
+    });
+
     it("skips a bucket the admitted balance cannot cover without asking D1", async () => {
         const { userId } = await account({ pack: 1 });
         const prepare = vi.spyOn(env.DB, "prepare");
@@ -552,6 +658,7 @@ describe("priced media and tools", () => {
         const definition = getRegistryModelDefinition(SPEECH_MODEL);
         const speechEnv = withInlineGenerationCoordinator({
             ...env,
+            QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
         /** Resolves once per call the speech provider receives. */

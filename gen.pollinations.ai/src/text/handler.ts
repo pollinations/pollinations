@@ -473,10 +473,11 @@ async function generateTextResponse(
                         requestData,
                     ),
             );
-        // An agent's work is its own model calls, each sized when it runs.
+        // An agent's work is its own model calls, each set aside when it
+        // runs, so the call to the agent itself holds nothing.
         c.set("attemptCost", ({ definition, communityEndpoint }) =>
             communityEndpoint && usesAgentRunToken(communityEndpoint)
-                ? undefined
+                ? 0
                 : textAttemptCost(definition, requestData),
         );
         const { result: completion, candidate } = await withModelFallback(

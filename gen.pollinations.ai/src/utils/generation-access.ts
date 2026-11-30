@@ -37,14 +37,17 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only for attempts whose cost is set aside first.
- * Admission and settlement must use the same policy.
+ * The Quest balance pays only where money is set aside before the provider
+ * runs, which every route does except live voice. Admission and settlement
+ * must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
     reservesAttempts = false,
 ): boolean {
-    return modelPaidOnly || !reservesAttempts;
+    return (
+        modelPaidOnly || env.QUEST_SPENDING_PAUSED === "on" || !reservesAttempts
+    );
 }
 
 export async function checkBalance(
@@ -61,6 +64,7 @@ export async function checkBalance(
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
+        env,
         model.definition.paidOnly,
         reservesAttempts,
     );
@@ -101,25 +105,24 @@ export async function checkBalance(
 /**
  * Wallet and key budget preflight for charges known before execution
  * (sandbox leases, fixed-price tools), or `undefined` when the cost is known
- * only from a receipt. With wallet holds on, the price is reserved and the
- * hold is returned for the charge to settle.
+ * only from a receipt. Money is set aside either way, and the hold is
+ * returned for the charge to settle.
  */
 export async function requireAccountFunds(
     c: Context<Env>,
     price: number | undefined,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
-    const reserves = price !== undefined;
-    await requireFunds(
+    const balances = await requireFunds(
         c,
         withByopMarkup(
             price ?? 0,
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(false, reserves) },
+        { paidOnly: requiresPaidBalance(c.env, false, true) },
     );
-    return reserves ? reserveFunds(c, false, price) : undefined;
+    return reserveFunds(c, false, price, balances);
 }
 
 export async function reserveApiKeyBudget(

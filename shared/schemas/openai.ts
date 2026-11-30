@@ -829,6 +829,7 @@ export const OpenAIModelSchema = z
             .string()
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
+        mcp_servers: ModelInfoSchema.shape.mcp_servers,
         paid_only: z
             .boolean()
             .describe(
@@ -859,6 +860,9 @@ export const OpenAIModelSchema = z
             ),
         tools: z.boolean().optional(),
         reasoning: z.boolean().optional(),
+        alpha: ModelInfoSchema.shape.alpha.describe(
+            "True for experimental models with potential instability; omitted for stable models.",
+        ),
         supports_streaming: z
             .boolean()
             .optional()
@@ -1060,7 +1064,7 @@ const ImageDataSchema = z.object({
     b64_json: z.string().optional(),
     media_type: z.string().optional().meta({
         description:
-            "MIME type, included for URL responses and non-raster output",
+            "MIME type of the returned media, included in both URL and base64 responses.",
     }),
     revised_prompt: z.string().optional(),
 });

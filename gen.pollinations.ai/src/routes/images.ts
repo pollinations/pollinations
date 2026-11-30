@@ -4,8 +4,10 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -346,7 +348,11 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
  * durable execution, which re-checks each model it tries.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
-    c.var.balance.requestPrice = ({ resolved, definition }) => {
+    const quote = (
+        resolved: string,
+        definition: ModelDefinition,
+        communityEndpoint: CommunityEndpointRuntime | undefined,
+    ) => {
         try {
             const json =
                 c.req.method === "POST"
@@ -358,15 +364,7 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
                 parseImageParams(
                     c,
                     json ? { ...json, ...resolveParams(json) } : {},
-                    {
-                        ...c.var.model,
-                        resolved,
-                        definition,
-                        communityEndpoint:
-                            resolved === c.var.model.resolved
-                                ? c.var.model.communityEndpoint
-                                : undefined,
-                    },
+                    { ...c.var.model, resolved, definition, communityEndpoint },
                 ),
             );
         } catch {
@@ -375,12 +373,19 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
-    // Each attempt sets aside its own model's price.
+    c.var.balance.requestPrice = ({ resolved, definition }) =>
+        quote(
+            resolved,
+            definition,
+            resolved === c.var.model.resolved
+                ? c.var.model.communityEndpoint
+                : undefined,
+        );
+    // Each attempt sets aside its own model's price, a community fallback's too.
     c.set(
         "attemptCost",
-        ({ id, definition }) =>
-            definition &&
-            c.var.balance.requestPrice?.({ resolved: id, definition }),
+        ({ id, definition, communityEndpoint }) =>
+            definition && quote(id, definition, communityEndpoint),
     );
     await next();
 });

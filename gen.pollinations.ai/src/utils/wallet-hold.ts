@@ -212,7 +212,7 @@ export async function reserveAttemptFunds(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    if (c.env.WALLET_HOLDS !== "on" || !c.var.auth?.user?.id) return;
+    if (!c.var.auth?.user?.id) return;
     // Another attempt starting means the previous one failed.
     await releaseRequestHolds(c);
     // A free model commits no spend, so it needs no hold.

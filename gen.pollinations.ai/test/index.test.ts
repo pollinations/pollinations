@@ -3157,7 +3157,7 @@ fixtureTest(
 
 fixtureTest(
     "routes GPT Transcribe through Azure with duration usage",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const endpoint =
             "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview";
         const calls: string[] = [];

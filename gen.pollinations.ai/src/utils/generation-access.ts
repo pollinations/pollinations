@@ -37,19 +37,16 @@ type GenerationAccessEnv = {
 };
 
 /**
- * With wallet holds on, the Quest balance pays only for attempts whose cost is
- * set aside first. Admission and settlement must use the same policy.
- * Never lift the Quest pause while wallet holds are off.
+ * The Quest balance pays only for attempts whose cost is set aside first.
+ * Admission and settlement must use the same policy.
  */
 export function requiresPaidBalance(
-    env: Pick<CloudflareBindings, "QUEST_SPENDING_PAUSED" | "WALLET_HOLDS">,
+    env: Pick<CloudflareBindings, "QUEST_SPENDING_PAUSED">,
     modelPaidOnly = false,
     reservesAttempts = false,
 ): boolean {
     return (
-        modelPaidOnly ||
-        env.QUEST_SPENDING_PAUSED === "on" ||
-        (env.WALLET_HOLDS === "on" && !reservesAttempts)
+        modelPaidOnly || env.QUEST_SPENDING_PAUSED === "on" || !reservesAttempts
     );
 }
 
@@ -116,7 +113,7 @@ export async function requireAccountFunds(
     price: number | undefined,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
-    const reserves = c.env.WALLET_HOLDS === "on" && price !== undefined;
+    const reserves = price !== undefined;
     await requireFunds(
         c,
         withByopMarkup(

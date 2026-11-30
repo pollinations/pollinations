@@ -241,7 +241,6 @@ describe("text requests through the gateway", () => {
     const holdEnv = () =>
         withInlineGenerationCoordinator({
             ...env,
-            WALLET_HOLDS: "on",
             QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
@@ -482,7 +481,7 @@ describe("priced media and tools", () => {
             ...(balances && { balance: { balanceCheckResult: { balances } } }),
         };
         return {
-            env: { ...env, WALLET_HOLDS: "on" },
+            env: { ...env },
             var: vars,
             set: (key: string, value: unknown) => {
                 vars[key] = value;
@@ -554,7 +553,6 @@ describe("priced media and tools", () => {
         const definition = getRegistryModelDefinition(SPEECH_MODEL);
         const speechEnv = withInlineGenerationCoordinator({
             ...env,
-            WALLET_HOLDS: "on",
             QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });

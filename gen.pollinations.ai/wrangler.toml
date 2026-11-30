@@ -446,9 +446,6 @@ tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
 [env.staging.vars]
-# The Quest balance pays only for attempts whose cost is set aside first.
-# Production keeps QUEST_SPENDING_PAUSED until this passes the release gate.
-WALLET_HOLDS = "on"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"

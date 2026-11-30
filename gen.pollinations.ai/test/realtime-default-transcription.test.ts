@@ -36,7 +36,7 @@ async function assertDefaultTranscription(fallback: boolean) {
     const { key } = await createTestApiKey({
         name: "live-transcribe-default-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
 
     let upstreamRequest: Request | undefined;

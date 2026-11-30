@@ -30,6 +30,7 @@ import {
     isResponsesFailure,
     normalizeResponsesTerminalEvent,
 } from "@/text/responses/tracking.ts";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 
 const encoder = new TextEncoder();
 
@@ -336,6 +337,34 @@ describe("direct Responses transport", () => {
             store: false,
         });
     });
+
+    it.each([
+        [
+            { message: "Your input exceeds the context window of this model." },
+            400,
+            "context_length_exceeded",
+            false,
+        ],
+        [
+            { message: "Too many tokens, please wait before trying again." },
+            503,
+            "provider_rate_limit",
+            true,
+        ],
+    ] as const)(
+        "classifies a buffered provider error before deciding fallback: %j",
+        async (providerError, status, code, retryable) => {
+            const input = request();
+            const event = JSON.stringify({ type: "error", ...providerError });
+            const error = await callDirectResponses(
+                input,
+                { ...authorizedTarget(input), streamUpstream: true },
+                async () => new Response(`data: ${event}\n\n`),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({ status, errorCode: code });
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
 
     it("preserves the complete raw provider error envelope", async () => {
         const directRequest = request();

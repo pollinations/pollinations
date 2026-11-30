@@ -95,7 +95,7 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import { apiErrorStatus } from "@/text/errors.ts";
+import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
     isResponsesFailure,
@@ -1115,7 +1115,7 @@ function streamError(raw: unknown): StreamError {
         message?: unknown;
     };
     return {
-        status: apiErrorStatus(raw ?? {}, 502),
+        status: classifyTextApiError(raw ?? {}, 502).status,
         code: typeof code === "string" ? code : undefined,
         message: typeof message === "string" ? message : undefined,
     };

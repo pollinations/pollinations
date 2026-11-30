@@ -112,6 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { releaseRequestHolds } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -592,12 +593,14 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })().catch(async (error) => {
-                if (!billingStarted) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                }
-                throw error;
-            }),
+            })()
+                .catch(async (error) => {
+                    if (!billingStarted) {
+                        await releaseApiKeyBudgetReservation(c.var, c.env);
+                    }
+                    throw error;
+                })
+                .finally(() => releaseRequestHolds(c)),
         );
     });
 

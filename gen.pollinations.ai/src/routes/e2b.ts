@@ -352,6 +352,8 @@ async function charge(
             error: error instanceof Error ? error.message : String(error),
         });
     }
+    // Whatever the charge didn't settle goes back.
+    if (hold) await releaseHold(c, hold);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(

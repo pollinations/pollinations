@@ -147,7 +147,7 @@ function isProviderRegionBlock(failure: UpstreamFailure): boolean {
     );
 }
 
-export function upstreamStatus(failure: UpstreamFailure): number | undefined {
+function upstreamStatus(failure: UpstreamFailure): number | undefined {
     const upstream = failure.upstreamStatus;
     if (typeof upstream === "number" && (upstream < 200 || upstream >= 300)) {
         return upstream;

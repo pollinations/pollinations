@@ -323,7 +323,7 @@ describe("Quest text exposure", () => {
         ).toBe(DEFAULT_OUTPUT_LIMIT);
     });
 
-    it("keeps a timed-out attempt's hold across fallbacks and keys", async () => {
+    it("gives a failed attempt's money back and stays within the balance across fallbacks and keys", async () => {
         const first = await questAccount();
         const second = await createTestApiKey({
             userId: first.userId,
@@ -342,9 +342,8 @@ describe("Quest text exposure", () => {
         });
         const firstResult = await chat(first.key, request());
         expect(firstResult.status, firstResult.text).toBe(200);
-        const afterFallback = await openHolds(first.userId);
-        // The provider may still bill the timed-out attempt.
-        expect(afterFallback.open).toBeGreaterThan(0);
+        // The failed primary's hold went back; only the fallback was charged.
+        expect(await openHolds(first.userId)).toMatchObject({ open: 0 });
 
         await chat(second.key, request());
         const { open, charged } = await openHolds(first.userId);

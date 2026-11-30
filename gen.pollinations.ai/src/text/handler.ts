@@ -22,7 +22,7 @@ import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
-    resolveFailedAttemptHold,
+    releaseFailedAttemptHold,
     textAttemptCost,
     withHeldOutputLimit,
 } from "../utils/wallet-hold.ts";
@@ -500,7 +500,7 @@ async function generateTextResponse(
                     }
                     return completion;
                 } catch (error) {
-                    await resolveFailedAttemptHold(c, attempt, error);
+                    await releaseFailedAttemptHold(c, attempt, error);
                     throw error;
                 }
             },

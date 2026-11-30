@@ -310,10 +310,9 @@ export const mcpRoutes = new Hono<Env>()
                                 : String(error),
                     });
                 }
-            } else if (hold) {
-                // An answer without a receipt billed nothing.
-                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
             }
         }
+        // Whatever the receipt didn't charge goes back.
+        if (hold) await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
         return responseForCaller(response);
     });

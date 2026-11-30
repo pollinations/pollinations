@@ -16,11 +16,9 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import type { Env } from "../env.ts";
-import {
-    type FallbackCandidate,
-    isNetworkFailure,
-    upstreamStatus,
-} from "../fallback.ts";
+import type { FallbackCandidate } from "../fallback.ts";
+import type { AuthVariables } from "../middleware/auth.ts";
+import type { BalanceVariables } from "../middleware/balance.ts";
 import type { RequestData } from "../text/types.ts";
 import { walletHoldRefused } from "./refusals.ts";
 
@@ -284,39 +282,32 @@ export function withHeldOutputLimit(
 }
 
 /**
- * A provider refusal releases the hold so a fallback can use the funds. A
- * timeout, network loss or server error may still be billed, so its hold
- * stays open until reconciled.
+ * A failed attempt gives its money back at once, so a fallback can use it.
+ * A failure the provider billed keeps its hold for the request's settlement.
  */
-export async function resolveFailedAttemptHold(
+export async function releaseFailedAttemptHold(
     c: Context<Env>,
     candidate: FallbackCandidate,
     error: unknown,
 ): Promise<void> {
     const hold = c.var.walletHolds?.get(candidate);
     const userId = hold && c.var.auth?.user?.id;
-    if (!hold || !userId) return;
-    // The provider answered and billed; settlement or reconciliation closes it.
-    if ((error as { billedUsage?: unknown })?.billedUsage) return;
-    const status =
-        error instanceof Error && !isNetworkFailure(error)
-            ? upstreamStatus(error)
-            : undefined;
-    if (
-        status !== undefined &&
-        status >= 400 &&
-        status < 500 &&
-        status !== 408 &&
-        status !== 499
-    ) {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-        c.var.walletHolds?.delete(candidate);
+    if (!hold || !userId || (error as { billedUsage?: unknown })?.billedUsage)
         return;
-    }
-    c.get("log").warn(
-        "Wallet hold {holdId} stays open: attempt outcome unknown ({status})",
-        { holdId: hold.id, status: status ?? "no status" },
-    );
+    await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+    c.var.walletHolds?.delete(candidate);
+}
+
+/** After settlement, whatever this request still holds goes back. */
+export async function releaseRequestHolds(c: {
+    env: CloudflareBindings;
+    var: AuthVariables & BalanceVariables;
+}): Promise<void> {
+    const userId = c.var.auth?.user?.id;
+    if (!userId) return;
+    const db = drizzle(c.env.DB);
+    for (const hold of c.var.walletHolds?.values() ?? [])
+        await releaseWalletHold(db, userId, hold.id);
 }
 
 /**

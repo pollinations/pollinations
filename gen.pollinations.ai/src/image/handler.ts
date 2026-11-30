@@ -16,7 +16,7 @@ import {
 } from "../fallback.ts";
 import { UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
-import { resolveFailedAttemptHold } from "../utils/wallet-hold.ts";
+import { releaseFailedAttemptHold } from "../utils/wallet-hold.ts";
 import {
     getRegisteredServers,
     isValidType,
@@ -337,7 +337,7 @@ async function generateMediaWithFallback(
         fallbackCandidates(c.var.model),
         (attempt) =>
             generateAttempt(attempt).catch(async (error) => {
-                await resolveFailedAttemptHold(c, attempt, error);
+                await releaseFailedAttemptHold(c, attempt, error);
                 throw error;
             }),
         c.var.track?.attempts,

@@ -206,15 +206,6 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     }
 
     if (!isBilledUsage || totalPrice == null || totalPrice === 0) {
-        if (walletHoldId && userId) {
-            // A served answer without usage may still have been billed upstream.
-            if (isBilledUsage)
-                await settleWalletHold(db, userId, walletHoldId, 0);
-            else
-                log.warn("Wallet hold {holdId} stays open: no billed usage", {
-                    holdId: walletHoldId,
-                });
-        }
         await reconcileApiKeyBalance(
             db,
             apiKeyId,

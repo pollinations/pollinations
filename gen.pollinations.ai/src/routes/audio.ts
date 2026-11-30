@@ -72,7 +72,7 @@ import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
     audioAttemptCost,
-    resolveFailedAttemptHold,
+    releaseFailedAttemptHold,
 } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import type { SimpleAudioQuery } from "./generation-handlers.ts";
@@ -217,7 +217,7 @@ async function withAudioFallback(
         model,
         (candidate) =>
             attempt(candidate).catch(async (error) => {
-                await resolveFailedAttemptHold(c, candidate, error);
+                await releaseFailedAttemptHold(c, candidate, error);
                 throw error;
             }),
         c.var.track?.attempts,

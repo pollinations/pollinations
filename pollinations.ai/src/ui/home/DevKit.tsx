@@ -175,12 +175,12 @@ const BUILD_FEATURES: Feature[] = [
         color: "var(--polli-color-modality-embedding)",
     },
     {
-        title: "Users pay",
-        chips: ["BYOP", "Earnings"],
+        title: "Pollinations Pay",
         body: (
             <>
-                Your users connect through Pollinations Connect and set a
-                spending limit. <Em>They pay for their own usage.</Em>
+                <Em>Users pay from their balance.</Em> They connect their
+                Pollinations account and set a spending limit. You can opt into
+                developer earnings.
             </>
         ),
         links: [
@@ -263,7 +263,7 @@ const PUBLISH_FEATURES: Feature[] = [
         body: (
             <>
                 Connect your endpoint and <Em>set your price</Em>. Each call
-                adds pollen to your balance.
+                adds to your balance.
             </>
         ),
         links: [
@@ -529,7 +529,8 @@ function PublishCard({ feature }: { feature: Feature }) {
                     className="size-10 shrink-0"
                     style={{ color: feature.color }}
                 />
-                <span className="flex items-center gap-1 text-right text-sm font-semibold text-theme-text-soft">
+                {/* Ink like a link, amber when the card is hovered. */}
+                <span className="flex items-center gap-1 text-right text-sm font-semibold text-theme-text-strong transition-colors [a:hover_&]:text-theme-text-soft">
                     {link.label}
                     <ExternalLinkIcon
                         aria-hidden="true"

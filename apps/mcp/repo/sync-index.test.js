@@ -9,13 +9,13 @@ const ENC = ["ENC", "[AES256_GCM,"].join("");
 test("indexes source, docs and config that AI Search accepts", () => {
     for (const path of [
         "gen.pollinations.ai/src/index.ts",
-        "apps/discord-bots/polli/src/bot.py",
+        "operations/news/scripts/deploy_posts.py",
         "AGENTS.md",
         "shared/registry/text.ts",
-        ".github/workflows/deploy-polli.yml",
-        ".github/scripts/askpolli-run.mjs",
+        ".github/workflows/deploy-polli-beta.yml",
+        ".github/scripts/polli-authorization.mjs",
         "pollinations.ai/src/App.jsx",
-        "apps/discord-bots/polli/Dockerfile",
+        "apps/mcp/ffmpeg/Dockerfile",
         "enter.pollinations.ai/observability/pipes/usage.pipe",
         "gen.pollinations.ai/wrangler.jsonc",
     ])
@@ -62,8 +62,8 @@ test("skips files AI Search rejects or that bury real code", () => {
 test("stores code types AI Search rejects as text and maps them back", () => {
     assert.equal(keyForPath("a/run.mjs"), "a/run.mjs.repo.txt");
     assert.equal(
-        keyForPath("apps/discord-bots/polli/Dockerfile"),
-        "apps/discord-bots/polli/Dockerfile.repo.txt",
+        keyForPath("apps/mcp/ffmpeg/Dockerfile"),
+        "apps/mcp/ffmpeg/Dockerfile.repo.txt",
     );
     assert.equal(keyForPath("a/index.ts"), "a/index.ts");
     assert.equal(pathForKey("a/run.mjs.repo.txt"), "a/run.mjs");

@@ -109,7 +109,7 @@ function keyBudgetRefusal(
             if (cost <= 0)
                 return `${budget < 0 ? left : "This key has no budget left."} ${raise}.`;
             const busy = running
-                ? " Requests already running on this key may hold the rest."
+                ? " Your other requests in progress on this key are using the rest of its budget."
                 : "";
             const shown = isApiResponse ? [budget] : [];
             return `${left} ${needs(c, cost, options, ...shown)}${busy} ${raise}.`;
@@ -205,7 +205,7 @@ function balanceRefusal(
     });
     const { tierBalance, packBalance } = balance;
     const busy =
-        "Requests already running hold the rest of your balance. Wait for them to finish or send a smaller request.";
+        "Your other requests in progress are using the rest of your balance. Wait for them to finish, or send fewer at once.";
     if (questOnly) {
         return new PaymentRequiredError(
             "QUEST_POLLEN_ONLY",

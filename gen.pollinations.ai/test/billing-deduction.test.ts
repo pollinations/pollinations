@@ -537,10 +537,10 @@ describe("billing deduction", () => {
         await expect(reserveApiKeyBudget(vars, env)).rejects.toMatchObject({
             errorCode: "KEY_BUDGET_EXHAUSTED",
             message: expect.stringContaining(
-                "Requests already running on this key may hold the rest.",
+                "Your other requests in progress on this key are using the rest of its budget.",
             ),
             chatMessage: expect.stringContaining(
-                "Requests already running on this key may hold the rest.",
+                "Your other requests in progress on this key are using the rest of its budget.",
             ),
         });
         expect(await getApiKeyBalance(apiKeyId)).toBe(1);

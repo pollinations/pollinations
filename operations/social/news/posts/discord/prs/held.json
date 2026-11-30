@@ -76,26 +76,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
-    },
-    "20883": {
-      "merge_sha": "716d62d43ae2cfa25a30f54c2b0678a636b2a2cf",
-      "merged_at": "2026-11-29T23:40:08Z",
-      "required": []
-    },
-    "20884": {
-      "merge_sha": "b573c54faecaa174ba5919e9f9015252f8422044",
-      "merged_at": "2026-11-29T23:23:57Z",
-      "required": []
-    },
-    "20885": {
-      "merge_sha": "ac2ea78f9fd29879017243b3a2607a0336b02e08",
-      "merged_at": "2026-11-29T23:39:21Z",
-      "required": []
-    },
-    "20887": {
-      "merge_sha": "a61e2b0dbdf6c06cc32444b2b7ad8344ee9c1197",
-      "merged_at": "2026-11-29T23:50:41Z",
-      "required": []
     }
   },
   "production": "62ca0538326a2031c4ba44f93e01ace32f1bd48c",

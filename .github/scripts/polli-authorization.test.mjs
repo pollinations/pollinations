@@ -64,6 +64,52 @@ test("write authorizes all four IDs on each supported event", () => {
     }
 });
 
+test("read authorizes four IDs on issues and PRs", () => {
+    for (const id of writeIds) {
+        assert.equal(
+            invoke({
+                id,
+                mode: "read",
+                event: {
+                    sender: { id, login: "maintainer" },
+                    issue: { number: 1 },
+                    comment: { body: "!askpolli" },
+                },
+            }),
+            true,
+        );
+    }
+});
+
+test("read PR-only IDs authorize PR events and deny issue events", () => {
+    for (const id of prOnlyIds) {
+        assert.equal(
+            invoke({
+                id,
+                mode: "read",
+                event: {
+                    sender: { id, login: "maintainer" },
+                    issue: { number: 1, pull_request: {} },
+                    comment: { body: "!askpolli" },
+                },
+            }),
+            true,
+        );
+        assert.equal(
+            invoke({
+                id,
+                mode: "read",
+                event: {
+                    sender: { id, login: "maintainer" },
+                    issue: { number: 1 },
+                    comment: { body: "!askpolli" },
+                },
+            }),
+            false,
+        );
+    }
+});
+
 test("PR-only IDs cannot write on any PR event", () => {
     const events = [
         [
@@ -96,7 +142,27 @@ test("PR-only IDs cannot write on any PR event", () => {
     }
 });
 
-test("rejects malformed identities and other modes", () => {
+test("PR-only IDs cannot read issue opened or assigned events", () => {
+    for (const id of prOnlyIds) {
+        for (const action of ["opened", "assigned"]) {
+            assert.equal(
+                invoke({
+                    id,
+                    mode: "read",
+                    eventName: "issues",
+                    event: {
+                        sender: { id, login: "maintainer" },
+                        action,
+                        issue: { number: 1, title: "!askpolli", body: null },
+                    },
+                }),
+                false,
+            );
+        }
+    }
+});
+
+test("rejects malformed identities and cross-mode commands", () => {
     assert.equal(
         invoke({
             event: {
@@ -131,7 +197,28 @@ test("rejects malformed identities and other modes", () => {
         }),
         false,
     );
-    assert.equal(invoke({ mode: "read" }), false);
+    assert.equal(
+        invoke({
+            mode: "write",
+            event: {
+                sender: { id: writeIds[0], login: "maintainer" },
+                issue: { number: 1 },
+                comment: { body: "!askpolli" },
+            },
+        }),
+        false,
+    );
+    assert.equal(
+        invoke({
+            mode: "read",
+            event: {
+                sender: { id: writeIds[0], login: "maintainer" },
+                issue: { number: 1 },
+                comment: { body: "!polli" },
+            },
+        }),
+        false,
+    );
     assert.equal(
         invoke({
             event: {

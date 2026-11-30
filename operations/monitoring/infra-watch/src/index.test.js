@@ -243,13 +243,14 @@ const sample = (failed, accounts, affected = accounts) => ({
     failing_callers: accounts,
     overall_affected: affected,
 });
-const routeSample = (failed) => ({
+const routeSample = (failed, finalFailures = failed) => ({
     is_rollup: 0,
     id: "a/model",
     provider: "azure",
     fallback: 0,
     attempts: 100,
     failures: failed,
+    final_failures: finalFailures,
 });
 
 it("shows configured fallback routes even when they receive no eligible attempts", async () => {
@@ -280,10 +281,13 @@ it("shows configured fallback routes even when they receive no eligible attempts
     await watch().check();
     const [card] = posted();
     expect(card.text).toContain(
-        `Fallback 1 · ${getRegistryModelDefinition(first).provider} · No attempts`,
+        `🔴 Primary · ${getRegistryModelDefinition(model).provider}`,
     );
     expect(card.text).toContain(
-        `Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
+        `⚪ Fallback 1 · ${getRegistryModelDefinition(first).provider} · No attempts`,
+    );
+    expect(card.text).toContain(
+        `⚪ Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
     );
 });
 
@@ -292,14 +296,14 @@ it("appends five-minute model measurements to the original Discord card through 
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;
     const time = vi.spyOn(Date, "now").mockReturnValue(start);
     world.rows = BAD;
-    world.modelSample = [sample(25, 1), routeSample(40)];
+    world.modelSample = [sample(25, 1), routeSample(40, 25)];
     await stub.check();
     const [opening] = posted();
     expect(opening.users).toEqual([]);
     expect(opening.text).toContain("25 out of 100 requests failed");
     expect(opening.text).toContain("1 out of 8 accounts hit");
 
-    world.modelSample = [sample(60, 4), routeSample(75)];
+    world.modelSample = [sample(60, 4), routeSample(75, 60)];
     for (let minute = 1; minute <= 5; minute++) {
         time.mockReturnValue(start + minute * MINUTE);
         await healthyGpuPools();

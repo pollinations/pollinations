@@ -533,8 +533,20 @@ const sample = {
     callers: 9,
     failing_callers: 2,
     routes: [
-        { provider: "azure", fallback: false, attempts: 40, failures: 15 },
-        { provider: "aws", fallback: true, attempts: 15, failures: 5 },
+        {
+            provider: "azure",
+            fallback: false,
+            attempts: 40,
+            failures: 15,
+            finalFailures: 0,
+        },
+        {
+            provider: "aws",
+            fallback: true,
+            attempts: 15,
+            failures: 5,
+            finalFailures: 5,
+        },
         { provider: "openai", fallback: true, attempts: 0, failures: 0 },
     ],
 };
@@ -542,23 +554,55 @@ const sample = {
 test("model cards show one short line per measure and every configured route", () => {
     const incident = opened({ timeline: [sample], affectedAccounts: 2 });
     const card = renderCard("model:a/model", incident, { now: 63 * MIN });
-    assert.equal(card.color, 0xd85a30);
+    assert.equal(card.color, 0xe24b4a);
     assert.equal(card.ping, true);
     assert.deepEqual(card.text.split("\n"), [
-        "**🟠 OPEN · a/model**",
+        "**🔴 OPEN · a/model**",
         "Detected <t:3600:t> (<t:3600:R>)",
         "2 unique accounts hit overall",
         "",
         "**5-minute updates**",
         "Server errors · excludes 4xx",
         "",
-        "**<t:3600:t> · Detected**",
+        "**🔴 <t:3600:t> · Detected**",
         "5 out of 40 requests failed",
         "2 out of 9 accounts hit",
-        "Primary · azure · 15 out of 40 failed",
-        "Fallback 1 · aws · 5 out of 15 failed",
-        "Fallback 2 · openai · No attempts",
+        "🟡 Primary · azure · 15 out of 40 failed",
+        "🔴 Fallback 1 · aws · 5 out of 15 failed",
+        "⚪ Fallback 2 · openai · No attempts",
     ]);
+});
+
+test("a rescued interval stays yellow and a clean interval goes green, while past customer impact keeps the open header red", () => {
+    const rescued = {
+        ...sample,
+        failures: 0,
+        failing_callers: 0,
+        routes: [
+            sample.routes[0],
+            { ...sample.routes[1], failures: 0, finalFailures: 0 },
+        ],
+    };
+    const clean = {
+        ...rescued,
+        at: 65 * MIN,
+        from: 60 * MIN,
+        state: "Confirming recovery",
+        routes: [{ ...sample.routes[0], failures: 0, finalFailures: 0 }],
+    };
+    const card = (affectedAccounts) =>
+        renderCard(
+            "model:a/model",
+            opened({
+                timeline: [rescued, clean],
+                affectedAccounts,
+            }),
+        );
+    assert.match(card(0).text, /🟡 OPEN/);
+    assert.match(card(2).text, /🔴 OPEN/);
+    assert.match(card(2).text, /🟡 <t:3600:t> · Detected/);
+    assert.match(card(2).text, /🟢 Fallback 1 · aws/);
+    assert.match(card(2).text, /🟢 <t:3900:t> · Confirming recovery/);
 });
 
 test("routes with exclusively excluded responses differ from unused routes", () => {
@@ -601,6 +645,7 @@ test("recovery is green even after heavy losses and preserves the original menti
     );
     assert.equal(card.color, 0x639922);
     assert.equal(card.ping, false);
+    assert.match(card.text, /🔴 <t:3600:t> · Detected/);
     assert.match(card.text, /🟢 RECOVERED · a\/model/);
     assert.match(
         card.text,

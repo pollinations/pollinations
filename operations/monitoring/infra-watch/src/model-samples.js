@@ -27,6 +27,7 @@ function sampleRoutes(model, rows) {
                 fallback: index > 0,
                 attempts: 0,
                 failures: 0,
+                finalFailures: 0,
                 excluded: 0,
             },
         ]),
@@ -39,12 +40,14 @@ function sampleRoutes(model, rows) {
             id,
             attempts: 0,
             failures: 0,
+            finalFailures: 0,
             excluded: 0,
         };
         route.provider = row.provider;
         route.fallback = fallback;
         route.attempts += Number(row.attempts);
         route.failures += Number(row.failures);
+        route.finalFailures += Number(row.final_failures);
         route.excluded += Number(row.excluded ?? 0);
         routes.set(id, route);
     }
@@ -95,7 +98,8 @@ function modelTrend(sample, previous, confirming, kind) {
 export async function measureModel(incident, model, now, tinybird, confirming) {
     const minute = Math.floor(now / MINUTE) * MINUTE;
     const opened = Math.floor(incident.openedAt / MINUTE) * MINUTE;
-    const first = opened - SAMPLE_MS;
+    // Include the full window that triggered the opening alert in overall impact.
+    const incidentFrom = opened - 15 * MINUTE;
     const latest =
         opened + Math.floor((minute - opened) / SAMPLE_MS) * SAMPLE_MS;
     incident.timeline ??= [];
@@ -122,7 +126,7 @@ export async function measureModel(incident, model, now, tinybird, confirming) {
                 model,
                 from,
                 at,
-                first,
+                incidentFrom,
                 tinybird,
             );
             incident.affectedAccounts = overallAffected;
@@ -142,7 +146,7 @@ export async function measureModel(incident, model, now, tinybird, confirming) {
             };
         } catch (error) {
             console.error(`model sample ${model}: ${error.message}`);
-            incident.affectedAccounts = null;
+            // Keep the last verified impact while the new measurement is unavailable.
         }
         timeline.push(sample);
         if (timeline.length > MAX_SAMPLES) {

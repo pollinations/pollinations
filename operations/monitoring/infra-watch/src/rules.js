@@ -606,6 +606,7 @@ export const COLOR = {
     EARLY_ERRORS: RED,
 };
 const GREEN = 0x639922;
+const NEUTRAL = 0x95a5a6;
 // Early errors that are neither sustained nor a large share of requests.
 const calm = (incident) =>
     incident.kind === "EARLY_ERRORS" && incident.info.severe === false;
@@ -625,6 +626,7 @@ const BADGE = {
     [COLOR.DEGRADED]: "🟠",
     [COLOR.PRIMARY_WEAK]: "🟡",
     [GREEN]: "🟢",
+    [NEUTRAL]: "⚪",
 };
 
 // While the AI is writing a line, the card ends with this.
@@ -840,6 +842,14 @@ const percent = (x) => (x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
 const EMBED_DESCRIPTION_LIMIT = 4096;
 const localTime = (at) => `<t:${unix(at)}:t>`;
 
+// A route's failed attempt may be retried. Only final failures reach callers.
+function impactBadge(finalFailures, providerFailed, attempts) {
+    if (finalFailures > 0) return "🔴";
+    if (providerFailed && finalFailures === 0) return "🟡";
+    if (!providerFailed && attempts > 0) return "🟢";
+    return "⚪";
+}
+
 function sampleBlock(sample, previous) {
     const {
         at,
@@ -860,7 +870,9 @@ function sampleBlock(sample, previous) {
         from != null && at - from < 5 * 60_000
             ? `${localTime(from)}–${localTime(at)}`
             : localTime(at);
-    lines.push(`**${time} · ${state}**`);
+    const providerFailed = routes?.some((route) => route.failures > 0);
+    const badge = impactBadge(failures, providerFailed, requests);
+    lines.push(`**${badge} ${time} · ${state}**`);
     if (requests == null) {
         lines.push("Request and account counts unavailable");
     } else {
@@ -877,7 +889,12 @@ function sampleBlock(sample, previous) {
             count = route.excluded
                 ? `${route.excluded} excluded (4xx)`
                 : "No attempts";
-        lines.push(`${role} · ${route.provider} · ${count}`);
+        const badge = impactBadge(
+            route.finalFailures,
+            route.failures > 0,
+            route.attempts,
+        );
+        lines.push(`${badge} ${role} · ${route.provider} · ${count}`);
     }
     return lines.join("\n");
 }
@@ -885,15 +902,23 @@ function sampleBlock(sample, previous) {
 function modelCard(model, incident) {
     const { openedAt, closedAt, affectedAccounts, timeline = [] } = incident;
     const closed = closedAt != null;
-    const color = closed ? GREEN : statusColor(incident);
+    const lastCountUnavailable = timeline.at(-1)?.requests == null;
+    const color = closed
+        ? GREEN
+        : affectedAccounts > 0 || timeline.some((sample) => sample.failures > 0)
+          ? RED
+          : lastCountUnavailable
+            ? NEUTRAL
+            : COLOR.PRIMARY_WEAK;
     const timing = closed
         ? `Detected ${localTime(openedAt)} · Recovered ${localTime(closedAt)}\nLasted ${duration(closedAt - openedAt)}`
         : `Detected ${localTime(openedAt)} (<t:${unix(openedAt)}:R>)`;
     const header = [
         `**${BADGE[color]} ${closed ? "RECOVERED" : "OPEN"} · ${model}**`,
         timing,
-        affectedAccounts != null
-            ? `${affectedAccounts} unique ${affectedAccounts === 1 ? "account" : "accounts"} hit overall`
+        affectedAccounts != null &&
+        (!lastCountUnavailable || affectedAccounts > 0)
+            ? `${lastCountUnavailable ? "At least " : ""}${affectedAccounts} unique ${affectedAccounts === 1 ? "account" : "accounts"} hit overall`
             : "Overall account impact unavailable",
         "",
         "**5-minute updates**",

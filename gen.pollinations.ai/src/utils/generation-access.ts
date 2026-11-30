@@ -20,6 +20,11 @@ import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
+import {
+    reserveAttemptFunds,
+    reserveFunds,
+    type WalletHold,
+} from "./wallet-hold.ts";
 
 type GenerationAccessVariables = AuthVariables &
     BalanceVariables &
@@ -31,12 +36,19 @@ type GenerationAccessEnv = {
     Variables: GenerationAccessVariables;
 };
 
-/** Admission and settlement must use the same wallet policy during the incident. */
+/**
+ * The Quest balance pays only where money is set aside before the provider
+ * runs, which every route does except live voice. Admission and settlement
+ * must use the same policy.
+ */
 export function requiresPaidBalance(
     env: Pick<CloudflareBindings, "QUEST_SPENDING_PAUSED">,
     modelPaidOnly = false,
+    reservesAttempts = false,
 ): boolean {
-    return env.QUEST_SPENDING_PAUSED === "on" || modelPaidOnly;
+    return (
+        modelPaidOnly || env.QUEST_SPENDING_PAUSED === "on" || !reservesAttempts
+    );
 }
 
 export async function checkBalance(
@@ -46,11 +58,17 @@ export async function checkBalance(
         ModelVariables["model"],
         "resolved" | "definition"
     > = vars.model,
+    /** Every provider call on this route reserves its cost first. */
+    reservesAttempts = false,
 ): Promise<void> {
     const { auth, balance, log } = vars;
     if (!auth.user?.id) return;
 
-    const isPaidOnly = requiresPaidBalance(env, model.definition.paidOnly);
+    const isPaidOnly = requiresPaidBalance(
+        env,
+        model.definition.paidOnly,
+        reservesAttempts,
+    );
     const requestPrice = balance.requestPrice?.(model);
     const estimatedCost = withByopMarkup(
         requestPrice ??
@@ -87,19 +105,25 @@ export async function checkBalance(
 
 /**
  * Wallet and key budget preflight for charges known before execution
- * (sandbox leases) or only after it (MCP tool receipts, price 0).
+ * (sandbox leases, fixed-price tools), or `undefined` when the cost is known
+ * only from a receipt. Money is set aside either way, and the hold is
+ * returned for the charge to settle.
  */
 export async function requireAccountFunds(
     c: Context<Env>,
-    price: number,
-): Promise<void> {
+    price: number | undefined,
+): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
-    await requireFunds(
+    const balances = await requireFunds(
         c,
-        price,
+        withByopMarkup(
+            price ?? 0,
+            Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+        ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(c.env) },
+        { paidOnly: requiresPaidBalance(c.env, false, true) },
     );
+    return reserveFunds(c, false, price, balances);
 }
 
 export async function reserveApiKeyBudget(
@@ -133,13 +157,16 @@ export async function requireModelAttemptAccess(
     candidate: FallbackCandidate,
 ): Promise<void> {
     if (candidate.definition && c.var.model.requested.includes(",")) {
-        await checkBalance(c.var, c.env, {
-            resolved: candidate.id,
-            definition: candidate.definition,
-        });
+        await checkBalance(
+            c.var,
+            c.env,
+            { resolved: candidate.id, definition: candidate.definition },
+            true,
+        );
         await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate);
+    await reserveAttemptFunds(c, candidate);
 }
 
 export async function releaseApiKeyBudgetReservation(
@@ -182,10 +209,11 @@ export const apiKeyBudgetReservation = createMiddleware<GenerationAccessEnv>(
 export async function requireGenerationAccess(
     vars: GenerationAccessVariables,
     env: CloudflareBindings,
+    reservesAttempts = false,
 ): Promise<void> {
     vars.auth.requireUser();
     vars.auth.requireModelAccess();
-    await checkBalance(vars, env);
+    await checkBalance(vars, env, vars.model, reservesAttempts);
 }
 
 /**
@@ -198,7 +226,7 @@ async function requireListAccess(
     env: CloudflareBindings,
 ): Promise<void> {
     if (!vars.model.requested.includes(",")) {
-        return requireGenerationAccess(vars, env);
+        return requireGenerationAccess(vars, env, true);
     }
     vars.auth.requireUser();
     vars.auth.requireModelAccess();
@@ -212,7 +240,7 @@ async function requireListAccess(
     let refusal: unknown;
     for (const model of listed) {
         try {
-            return await checkBalance(vars, env, model);
+            return await checkBalance(vars, env, model, true);
         } catch (error) {
             if (!(error instanceof PaymentRequiredError)) throw error;
             refusal ??= error;

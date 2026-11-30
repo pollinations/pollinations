@@ -357,14 +357,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1.25),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1.25),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
 
         expect(vars.balance.balanceCheckResult?.balances).toEqual({
             "v1:meter:tier": 1,
@@ -735,14 +741,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
     });
 
     it("discards a Tinybird average that is wildly above the defined per-request price", async () => {
@@ -797,7 +809,12 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, fakeStatsEnv(33.3433, "vendouple/zimage"));
+        await checkBalance(
+            vars,
+            fakeStatsEnv(33.3433, "vendouple/zimage"),
+            undefined,
+            true,
+        );
     });
 
     it("402s community flat-rate preflight against the defined price, not Tinybird", async () => {

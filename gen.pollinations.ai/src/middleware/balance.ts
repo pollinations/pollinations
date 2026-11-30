@@ -7,8 +7,10 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { WalletHolds } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
@@ -18,6 +20,9 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
+    walletHolds?: WalletHolds;
+    /** What one provider attempt is set to cost, when the route can tell before it runs. */
+    attemptCost?: (candidate: FallbackCandidate) => number | undefined;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;

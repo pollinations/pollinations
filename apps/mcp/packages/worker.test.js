@@ -602,6 +602,26 @@ test("Packagist expands the minified list, ranks non-semver and patch tags and m
     assert.equal(pinned.suggest, undefined);
 });
 
+test("Packagist without a stable release does not return a branch", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            packages: {
+                "acme/pkg": [
+                    { version: "dev-main", version_normalized: "dev-main" },
+                    {
+                        version: "2.0.0-beta1",
+                        version_normalized: "2.0.0.0-beta1",
+                    },
+                ],
+            },
+        }),
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "packagist", name: "acme/pkg" }),
+        /No stable release/,
+    );
+});
+
 test("Go lookup uses @latest without a version and escapes capitals in path and version", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

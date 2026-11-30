@@ -125,10 +125,12 @@ export async function lookup({ ecosystem, name, version }) {
                   .filter((v) =>
                       /^\d+(\.\d+){3}(-patch\d*)?$/.test(v.version_normalized),
                   )
-                  .sort(byNewest)[0] || versions[0];
+                  .sort(byNewest)[0];
         if (!selected)
             throw new Error(
-                `Packagist version ${version} not found for ${name}`,
+                version
+                    ? `Packagist version ${version} not found for ${name}`
+                    : `No stable release for ${name}; request an exact version`,
             );
         return {
             ecosystem,

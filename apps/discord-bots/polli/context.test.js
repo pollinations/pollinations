@@ -32,7 +32,7 @@ test("images past Discord's ten-file batch stay as links", () => {
     );
     assert.equal(images.length, 10);
     assert.ok(!text.includes(urls[0]));
-    assert.match(text, /image10/);
+    assert.ok(text.includes(urls[10]));
 });
 
 test("the model's own links to an attached image are dropped, so it shows once", () => {

@@ -1,7 +1,4 @@
 const WRITE_USER_IDS = new Set([5099901, 36901823, 158852059, 74301576]);
-const PR_ONLY_USER_IDS = new Set([
-    34513273, 204561696, 182555207, 189873015, 228371309,
-]);
 
 function validId(value) {
     return (
@@ -16,7 +13,7 @@ function commandIn(value, command) {
     );
 }
 
-function commandTarget(eventName, event, command) {
+function hasCommand(eventName, event, command) {
     if (!event || typeof event !== "object") return null;
 
     if (eventName === "issue_comment") {
@@ -25,10 +22,7 @@ function commandTarget(eventName, event, command) {
             typeof event.comment?.body !== "string"
         )
             return null;
-        return {
-            command: commandIn(event.comment.body, command),
-            isPullRequest: Boolean(event.issue.pull_request),
-        };
+        return commandIn(event.comment.body, command);
     }
 
     if (eventName === "pull_request_review_comment") {
@@ -37,10 +31,7 @@ function commandTarget(eventName, event, command) {
             typeof event.comment?.body !== "string"
         )
             return null;
-        return {
-            command: commandIn(event.comment.body, command),
-            isPullRequest: true,
-        };
+        return commandIn(event.comment.body, command);
     }
 
     if (eventName === "pull_request_review") {
@@ -49,10 +40,7 @@ function commandTarget(eventName, event, command) {
             typeof event.review?.body !== "string"
         )
             return null;
-        return {
-            command: commandIn(event.review.body, command),
-            isPullRequest: true,
-        };
+        return commandIn(event.review.body, command);
     }
 
     if (eventName === "issues") {
@@ -64,12 +52,10 @@ function commandTarget(eventName, event, command) {
         ) {
             return null;
         }
-        return {
-            command:
-                commandIn(event.issue.title, command) ||
-                commandIn(event.issue.body ?? "", command),
-            isPullRequest: false,
-        };
+        return (
+            commandIn(event.issue.title, command) ||
+            commandIn(event.issue.body ?? "", command)
+        );
     }
 
     return null;
@@ -96,16 +82,8 @@ export function authorizePolli({
     )
         return false;
 
-    const command =
-        mode === "write" ? "!polli" : mode === "read" ? "!askpolli" : null;
-    if (!command) return false;
+    if (mode !== "write") return false;
+    if (!hasCommand(eventName, event, "!polli")) return false;
 
-    const target = commandTarget(eventName, event, command);
-    if (!target?.command) return false;
-
-    if (mode === "write") return WRITE_USER_IDS.has(event.sender.id);
-    return (
-        WRITE_USER_IDS.has(event.sender.id) ||
-        (target.isPullRequest && PR_ONLY_USER_IDS.has(event.sender.id))
-    );
+    return WRITE_USER_IDS.has(event.sender.id);
 }

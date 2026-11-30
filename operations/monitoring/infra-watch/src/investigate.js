@@ -155,9 +155,9 @@ const TOOL_SPECS = [
     },
 ];
 
-// Every outage gets AI lines: when it opens, changes and closes. A sign-up
-// burst is about one email domain's accounts, not an outage.
-export const investigates = (kind) => kind !== "SIGNUP_BURST";
+// Model cards use measured timeline entries. Sign-up bursts use account facts.
+export const investigates = (kind) =>
+    !["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));
@@ -410,25 +410,6 @@ export async function ask(
             }
         }
     });
-}
-
-// A closed incident's footprint over up to 24 hours: its requests and those
-// that ended in a server error, its callers (accounts) and those that got
-// one. Null if Tinybird can't say.
-export async function lost(model, minutes, tinybird) {
-    try {
-        const [row] = await pipe(
-            "infra_watch_callers",
-            { model, minutes: Math.min(Math.max(Math.ceil(minutes), 1), 1440) },
-            { fetchImpl: fetch, ...tinybird },
-        );
-        if (!row) return null;
-        const { requests, failures, callers, failing_callers } = row;
-        return { requests, failures, callers, failing_callers };
-    } catch (error) {
-        console.error(`lost: ${error.message}`);
-        return null;
-    }
 }
 
 // Counts AI calls per UTC day; null once the day's limit is used.

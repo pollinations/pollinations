@@ -289,7 +289,7 @@ export const mcpRoutes = new Hono<Env>()
                     60,
                 );
             }
-            if (price !== 0) hold = await requireAccountFunds(c, price, cost);
+            if (price !== 0) hold = await requireAccountFunds(c, price);
         }
         const binding = c.env[server.binding] as Fetcher;
 

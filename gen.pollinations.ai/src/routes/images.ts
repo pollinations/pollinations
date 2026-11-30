@@ -6,7 +6,6 @@
 
 import { UpstreamError } from "@shared/error.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -28,7 +27,7 @@ import {
     generateImageOrVideoResponse,
     parseImageParams,
 } from "@/image/handler.ts";
-import { quoteMediaExposure, quoteMediaRequest } from "@/image/quote.ts";
+import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
@@ -347,19 +346,13 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
  * durable execution, which re-checks each model it tries.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
-    const quote = (
-        {
-            resolved,
-            definition,
-        }: { resolved: string; definition: ModelDefinition },
-        rate: typeof quoteMediaRequest | typeof quoteMediaExposure,
-    ) => {
+    c.var.balance.requestPrice = ({ resolved, definition }) => {
         try {
             const json =
                 c.req.method === "POST"
                     ? (c.req.valid("json" as never) as Record<string, unknown>)
                     : undefined;
-            return rate(
+            return quoteMediaRequest(
                 resolved,
                 definition,
                 parseImageParams(
@@ -382,13 +375,12 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
-    c.var.balance.requestPrice = (model) => quote(model, quoteMediaRequest);
-    // Each attempt reserves the most its own model can bill.
+    // Each attempt sets aside its own model's price.
     c.set(
         "attemptCost",
         ({ id, definition }) =>
             definition &&
-            quote({ resolved: id, definition }, quoteMediaExposure),
+            c.var.balance.requestPrice?.({ resolved: id, definition }),
     );
     await next();
 });

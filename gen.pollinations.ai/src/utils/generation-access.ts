@@ -108,13 +108,12 @@ export async function checkBalance(
 /**
  * Wallet and key budget preflight for charges known before execution
  * (sandbox leases, fixed-price tools), or `undefined` when the cost is known
- * only from a receipt. With wallet holds on, the higher of the price and our
- * `cost` is reserved and the hold is returned for the charge to settle.
+ * only from a receipt. With wallet holds on, the price is reserved and the
+ * hold is returned for the charge to settle.
  */
 export async function requireAccountFunds(
     c: Context<Env>,
     price: number | undefined,
-    cost = 0,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
     const reserves = c.env.WALLET_HOLDS === "on" && price !== undefined;
@@ -127,7 +126,7 @@ export async function requireAccountFunds(
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
         { paidOnly: requiresPaidBalance(c.env, false, reserves) },
     );
-    return reserves ? reserveFunds(c, false, Math.max(price, cost)) : undefined;
+    return reserves ? reserveFunds(c, false, price) : undefined;
 }
 
 export async function reserveApiKeyBudget(

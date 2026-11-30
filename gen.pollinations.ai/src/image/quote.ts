@@ -21,29 +21,6 @@ export function quoteMediaRequest(
     definition: ModelDefinition,
     params: Omit<ImageParams, "model">,
 ): number | undefined {
-    return quoteMediaBilling(model, definition, params)?.price.totalPrice;
-}
-
-/**
- * The most the quoted request commits: the higher of its price and our
- * provider cost, since some models sell below cost.
- */
-export function quoteMediaExposure(
-    model: string,
-    definition: ModelDefinition,
-    params: Omit<ImageParams, "model">,
-): number | undefined {
-    const billing = quoteMediaBilling(model, definition, params);
-    return (
-        billing && Math.max(billing.price.totalPrice, billing.cost.totalCost)
-    );
-}
-
-function quoteMediaBilling(
-    model: string,
-    definition: ModelDefinition,
-    params: Omit<ImageParams, "model">,
-) {
     const input = pricingInputFromParams(params);
     if (definition.billedSecondsFollowReference && input.hasReferenceVideo) {
         return undefined;
@@ -87,9 +64,7 @@ function quoteMediaBilling(
                 return undefined;
         }
     }
-    const billing = bill(usage);
+    const price = bill(usage).price.totalPrice;
     // No listed rate on a paid model: the provider's own units set the charge.
-    return billing.price.totalPrice === 0 && !isFreeModel(definition)
-        ? undefined
-        : billing;
+    return price === 0 && !isFreeModel(definition) ? undefined : price;
 }

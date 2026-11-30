@@ -7,7 +7,6 @@ import {
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import {
-    getCostSheetsForModel,
     getPriceDefinitionForModel,
     isFreeModel,
     type ModelDefinition,
@@ -85,22 +84,19 @@ function isTextOnly(request: RequestData): boolean {
     );
 }
 
-/** Our cost and customer price sheets, so a hold covers whichever is higher. */
-function rateSheets(definition: ModelDefinition) {
-    return [
-        ...getCostSheetsForModel(definition),
-        ...[undefined, ...Object.keys(definition.costVariants ?? {})].map(
-            (variant) => getPriceDefinitionForModel(definition, variant),
-        ),
-    ];
+/** Every price sheet the model can bill at, so a hold covers the highest. */
+function priceSheets(definition: ModelDefinition) {
+    return [undefined, ...Object.keys(definition.costVariants ?? {})].map(
+        (variant) => getPriceDefinitionForModel(definition, variant),
+    );
 }
 
 /**
  * What a text attempt is expected to bill at most, on any provider, or
  * undefined when its size says nothing about its cost. An estimate that stops
  * abuse, not a ceiling: unusually dense input or an answer longer than
- * assumed overruns it, and the account then goes negative once. Rates take
- * the higher of provider cost and customer price.
+ * assumed overruns it, and the account then goes negative once. Rates are
+ * the customer price.
  */
 export function textAttemptCost(
     definition: ModelDefinition | undefined,
@@ -116,7 +112,7 @@ export function textAttemptCost(
 
     let inputRate = 0;
     let outputRate = 0;
-    for (const sheet of rateSheets(definition)) {
+    for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;
             const billedUnit =
@@ -286,7 +282,7 @@ export function audioAttemptCost(
         definition.defaultDuration ??
         definition.maxDuration;
     let fixed = 0;
-    for (const sheet of rateSheets(definition)) {
+    for (const sheet of priceSheets(definition)) {
         let amount = 0;
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;

@@ -435,9 +435,7 @@ async function extendLease(
         idleTimeout = keep?.idleTimeout ?? null;
     }
     const hold =
-        bill.price > 0
-            ? await requireAccountFunds(c, bill.price, bill.cost)
-            : undefined;
+        bill.price > 0 ? await requireAccountFunds(c, bill.price) : undefined;
     const response = await e2b(c.env, c.req.path.slice(E2B_PATH.length), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -728,7 +726,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         Date.parse(sandbox.startedAt)) /
                         1000,
                 );
-                hold = await requireAccountFunds(c, bill.price, bill.cost);
+                hold = await requireAccountFunds(c, bill.price);
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
                 // Never leave an unpaid sandbox running.

@@ -144,6 +144,15 @@ describe("text attempt cost", () => {
         { role: "user", content },
     ];
 
+    it("sets aside the price, not our cost, when a model sells below cost", () => {
+        expect(
+            textAttemptCost(model({ priceMultiplier: 0.5 }), {
+                messages: messages("hi"),
+                max_tokens: 500,
+            }),
+        ).toBe(250);
+    });
+
     it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {

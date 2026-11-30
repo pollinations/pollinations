@@ -1,9 +1,9 @@
 #!/bin/sh
-# Keeps Polli Beta running in the discord-bots-azure sandbox, next to CatGPT
+# Keeps Polli running in the discord-bots-azure sandbox, next to CatGPT
 # and Opposite Prompt in their own folders. Cron runs this every minute; it
 # starts the current release unless it is already running. The deploy
-# (operations/infrastructure/deployment/polli-beta-sandbox-deploy.sh) installs
-# it at /home/user/discord-bots/polli-beta/run-bot.sh.
+# (operations/infrastructure/deployment/polli-sandbox-deploy.sh) installs
+# it at /home/user/discord-bots/polli/run-bot.sh.
 set -eu
 umask 077
 export PATH="$PATH:/usr/local/bin:/usr/bin:/bin"

@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
-            apps/discord-bots/polli-beta/context.js
+            apps/discord-bots/polli/context.js
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v5
         with:

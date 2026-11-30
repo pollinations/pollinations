@@ -147,7 +147,7 @@ describe("billing deduction", () => {
             errorCode: "INSUFFICIENT_BALANCE",
             paidOnly: true,
             message: expect.stringContaining(
-                "This model uses the paid balance only. Your paid balance is empty.",
+                "Your paid balance is empty, and this model uses the paid balance only.",
             ),
         });
     });

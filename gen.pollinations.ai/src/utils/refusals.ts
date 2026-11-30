@@ -107,7 +107,7 @@ function keyBudgetRefusal(
                       ? `This key has ${usd(budget, cost)} left.`
                       : "This key has too little budget left.";
             if (cost <= 0)
-                return `${left} This request's cost is known only after it runs, so the key needs a positive budget. ${raise}.`;
+                return `${budget < 0 ? left : "This key has no budget left."} ${raise}.`;
             const busy = running
                 ? " Requests already running on this key may hold the rest."
                 : "";
@@ -216,7 +216,7 @@ function balanceRefusal(
                 if (free)
                     return `Free requests need a positive Quest balance. ${fix}`;
                 if (cost <= 0)
-                    return `This key only spends Quest balance, and it is empty. ${fix}`;
+                    return `Your Quest balance is empty, and this key only spends Quest balance. ${fix}`;
                 const showBalances = isApiResponse && canViewAccount;
                 const reason = running
                     ? ` ${busy}`
@@ -240,7 +240,7 @@ function balanceRefusal(
                 if (free)
                     return `Free requests need a positive paid balance. ${fix}`;
                 if (cost <= 0)
-                    return `${paidOnlyModel} Your paid balance is empty. ${fix}`;
+                    return `Your paid balance is empty, and this model uses the paid balance only. ${fix}`;
                 const reason = running
                     ? ` ${busy}`
                     : showBalances
@@ -252,8 +252,7 @@ function balanceRefusal(
             const fix = `${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`;
             if (free)
                 return `Free requests need a positive Quest or paid balance. ${fix}`;
-            if (cost <= 0)
-                return `This request's cost is known only after it runs, so it needs a positive balance. ${fix}`;
+            if (cost <= 0) return `Your balance is empty. ${fix}`;
             const reason = running
                 ? ` ${busy}`
                 : showBalances

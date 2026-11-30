@@ -565,9 +565,9 @@ test("model cards show one short line per measure and every configured route", (
         "**🔴 <t:3600:t> · Detected**",
         "5 out of 40 requests failed",
         "2 out of 9 accounts hit",
-        "Primary · azure · 15 out of 40 failed",
-        "Fallback 1 · aws · 5 out of 15 failed",
-        "Fallback 2 · openai · No attempts",
+        "• Primary · azure · 15 out of 40 failed",
+        "• Fallback 1 · aws · 5 out of 15 failed",
+        "• Fallback 2 · openai · No attempts",
     ]);
 });
 

@@ -327,7 +327,7 @@ it("appends five-minute model measurements to the original Discord card through 
     await stub.check();
     const rescued = edits("m1").at(-1).text;
     expect(rescued).toMatch(/🟡 <t:\d+:t> · No customers hit/);
-    expect(rescued).toMatch(/^Primary · azure · 3 out of 100 failed$/m);
+    expect(rescued).toMatch(/^• Primary · azure · 3 out of 100 failed$/m);
 
     world.rows = OK;
     world.modelSample = [sample(0, 0, 4), routeSample(0)];

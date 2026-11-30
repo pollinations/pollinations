@@ -889,7 +889,7 @@ function sampleBlock(sample, previous) {
             count = route.excluded
                 ? `${route.excluded} excluded (4xx)`
                 : "No attempts";
-        lines.push(`${role} · ${route.provider} · ${count}`);
+        lines.push(`• ${role} · ${route.provider} · ${count}`);
     }
     return lines.join("\n");
 }

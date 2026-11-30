@@ -61,6 +61,14 @@ test("a long thread keeps the newest comments within the context budget", () => 
     assert.doesNotMatch(thread, /@user0:/);
 });
 
+test("one very long comment is shortened with an ellipsis", () => {
+    const thread = threadText([
+        { user: { login: "ana" }, body: "x".repeat(20_000) },
+    ]);
+    assert.ok(thread.length < 9_000);
+    assert.ok(thread.endsWith("…"));
+});
+
 test("Polli gets the thread, the changed files and a trimmed diff, then the question", () => {
     const [context, ask] = buildMessages({
         repo: "pollinations/pollinations",

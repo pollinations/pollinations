@@ -27,15 +27,6 @@ export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
 /** Each attempt's hold. */
 export type WalletHolds = Map<FallbackCandidate, WalletHold>;
 
-/** Providers whose text requests are sized before they run. */
-const SIZED_TEXT_PROVIDERS = new Set([
-    "azure",
-    "openai",
-    "ovhcloud",
-    "fireworks",
-    "deepinfra",
-]);
-
 // English text averages about four bytes per token. Dense text can run to
 // one, so a hold may cover as little as a quarter of the input it starts.
 const BYTES_PER_TOKEN = 4;
@@ -105,11 +96,11 @@ function rateSheets(definition: ModelDefinition) {
 }
 
 /**
- * What a text attempt is expected to bill at most, or undefined when its
- * size says nothing about its cost. An estimate that stops abuse, not a
- * ceiling: unusually dense input or an answer longer than assumed overruns
- * it, and the account then goes negative once. Rates take the higher of
- * provider cost and customer price.
+ * What a text attempt is expected to bill at most, on any provider, or
+ * undefined when its size says nothing about its cost. An estimate that stops
+ * abuse, not a ceiling: unusually dense input or an answer longer than
+ * assumed overruns it, and the account then goes negative once. Rates take
+ * the higher of provider cost and customer price.
  */
 export function textAttemptCost(
     definition: ModelDefinition | undefined,
@@ -118,7 +109,6 @@ export function textAttemptCost(
     if (
         definition?.category !== "text" ||
         definition.billing ||
-        !SIZED_TEXT_PROVIDERS.has(definition.provider) ||
         definition.outputModalities?.some((modality) => modality !== "text") ||
         !isTextOnly(request)
     )

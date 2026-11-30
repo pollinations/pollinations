@@ -203,11 +203,26 @@ describe("text attempt cost", () => {
         expect(textAttemptCost(model(), request as never)).toBeUndefined();
     });
 
-    it("has no known cost on a provider outside the sized set", () => {
+    it.each(["aws", "google", "community"])(
+        "sizes a text model served by %s like any other",
+        (provider) => {
+            expect(
+                textAttemptCost(model({ provider } as never), {
+                    messages: messages("hi"),
+                    max_tokens: 500,
+                }),
+            ).toBe(500);
+        },
+    );
+
+    it("has no known cost when the model bills more than text tokens", () => {
         expect(
-            textAttemptCost(model({ provider: "aws" }), {
-                messages: messages("hi"),
-            }),
+            textAttemptCost(
+                model({
+                    cost: { completionTextTokens: 1, completionAudioTokens: 1 },
+                }),
+                { messages: messages("hi") },
+            ),
         ).toBeUndefined();
     });
 });

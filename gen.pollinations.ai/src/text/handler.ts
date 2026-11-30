@@ -1,3 +1,4 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
@@ -472,8 +473,11 @@ async function generateTextResponse(
                         requestData,
                     ),
             );
-        c.set("attemptCost", ({ definition }) =>
-            textAttemptCost(definition, requestData),
+        // An agent's work is its own model calls, each sized when it runs.
+        c.set("attemptCost", ({ definition, communityEndpoint }) =>
+            communityEndpoint && usesAgentRunToken(communityEndpoint)
+                ? undefined
+                : textAttemptCost(definition, requestData),
         );
         const { result: completion, candidate } = await withModelFallback(
             candidates,

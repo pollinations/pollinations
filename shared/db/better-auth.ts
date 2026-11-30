@@ -43,6 +43,9 @@ export const user = sqliteTable("user", {
   tier: text("tier").default("spore").notNull(),
   tierBalance: real("tier_balance"),
   packBalance: real("pack_balance"),
+  questSpendUtcDay: text("quest_spend_utc_day"),
+  questSpendToday: real("quest_spend_today").default(0).notNull(),
+  allowPaidOverflow: integer("allow_paid_overflow", { mode: "boolean" }).default(false).notNull(),
   // NULL: not reviewed; true: Quest spending frozen; false: explicitly cleared.
   // Automatic detection only changes NULL, so it cannot undo a purchase/review.
   questPollenRestricted: integer("quest_pollen_restricted", { mode: "boolean" }),

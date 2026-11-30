@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { user as userTable } from "../db/better-auth.ts";
 import type { BalanceBucket, UserBalance } from "./bucket-selection.ts";
@@ -6,6 +6,9 @@ import type { BalanceBucket, UserBalance } from "./bucket-selection.ts";
 export type { UserBalance } from "./bucket-selection.ts";
 
 export type BalanceCheckResult = {
+    textFunding?: { quest: boolean; paid: boolean };
+    forcePaid?: boolean;
+    questDailyExhausted?: boolean;
     selectedMeterId: string;
     selectedMeterSlug: string;
     balances: Record<string, number>;
@@ -20,6 +23,9 @@ export async function getUserBalance(
             tierBalance: userTable.tierBalance,
             packBalance: userTable.packBalance,
             questPollenRestricted: userTable.questPollenRestricted,
+            allowPaidOverflow: userTable.allowPaidOverflow,
+            questSpentToday: sql<number>`CASE WHEN ${userTable.questSpendUtcDay} = date('now')
+                THEN ${userTable.questSpendToday} ELSE 0 END`,
         })
         .from(userTable)
         .where(eq(userTable.id, userId))
@@ -29,6 +35,10 @@ export async function getUserBalance(
     return {
         tierBalance: user?.tierBalance ?? 0,
         packBalance: user?.packBalance ?? 0,
+        ...(user?.allowPaidOverflow ? { allowPaidOverflow: true } : {}),
+        ...(user?.questSpentToday
+            ? { questSpentToday: user.questSpentToday }
+            : {}),
         ...(user?.questPollenRestricted ? { questPollenRestricted: true } : {}),
     };
 }

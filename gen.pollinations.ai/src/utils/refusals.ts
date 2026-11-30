@@ -7,6 +7,27 @@ import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 
+import { HTTPException } from "hono/http-exception";
+
+export class QuestDailyLimitError extends HTTPException {
+    constructor() {
+        const midnight = new Date();
+        midnight.setUTCHours(24, 0, 0, 0);
+        const seconds = Math.max(
+            1,
+            Math.ceil((midnight.getTime() - Date.now()) / 1000),
+        );
+        super(429, {
+            message:
+                "Your daily Quest Pollen limit has been reached. Retry after 00:00 UTC.",
+            res: new Response(null, {
+                status: 429,
+                headers: { "Retry-After": String(seconds) },
+            }),
+        });
+    }
+}
+
 /** The app to return to after a fix: the key's app, else the page that sent the request. */
 export function appOrigin(
     apiKey: Pick<AuthenticatedApiKey, "metadata"> | undefined,

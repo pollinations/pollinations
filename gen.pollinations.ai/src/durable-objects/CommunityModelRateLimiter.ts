@@ -43,13 +43,29 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
     }
 
     private activeTextSlots = 0;
+    private activeQuestSlots = 0;
 
-    acquireTextSlot(limit: number) {
-        if (this.activeTextSlots >= limit) return null;
+    acquireTextSlot(
+        questLimit: number,
+        totalLimit: number,
+        funding: "quest" | "paid" | "quest-or-paid",
+    ) {
+        if (totalLimit > 0 && this.activeTextSlots >= totalLimit)
+            return { denied: "total" } as const;
+        let paid = funding === "paid";
+        if (!paid && questLimit > 0 && this.activeQuestSlots >= questLimit) {
+            if (funding === "quest") return { denied: "quest" } as const;
+            paid = true;
+        }
         this.activeTextSlots++;
-        return new TextSlot(() => {
-            this.activeTextSlots--;
-        });
+        if (!paid) this.activeQuestSlots++;
+        return {
+            paid,
+            slot: new TextSlot(() => {
+                this.activeTextSlots--;
+                if (!paid) this.activeQuestSlots--;
+            }),
+        };
     }
 
     async check(

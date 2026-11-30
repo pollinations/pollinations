@@ -3,8 +3,13 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import {
+    createBalanceCheckResult,
+    getUserBalance,
+} from "@shared/billing/balance.ts";
 import { handleError } from "@shared/error.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
@@ -17,8 +22,8 @@ import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coo
 
 const pilot = {
     ...env,
-    LOCAL_TEXT_CONCURRENCY_FREE: "2",
-    LOCAL_TEXT_CONCURRENCY_PAID: "200",
+    LOCAL_TEXT_CONCURRENCY_QUEST: "2",
+    LOCAL_TEXT_CONCURRENCY_TOTAL: "200",
 };
 
 function gate() {
@@ -29,40 +34,77 @@ function gate() {
     return { wait, open };
 }
 
+// Use the same auth and balance snapshots as a detached execution. The
+// handler exposes the settlement pin that billing sees after admission.
+function client(
+    userId: string,
+    key: string,
+    textFunding: { quest: boolean; paid: boolean },
+    {
+        optIn = false,
+        questKey = false,
+        onHold,
+    }: {
+        optIn?: boolean;
+        questKey?: boolean;
+        onHold?: () => Promise<void>;
+    } = {},
+) {
+    return new Hono<Env>()
+        .onError(handleError)
+        .use(
+            authFromSnapshot({
+                user: { id: userId, tier: "seed", allowPaidOverflow: optIn },
+                apiKey: { id: key, questPollenOnly: questKey },
+            }),
+        )
+        .use(async (c, next) => {
+            c.set("balance", {
+                getBalance: async () => {
+                    throw new Error("Admission must reuse preflight");
+                },
+                balanceCheckResult: {
+                    ...createBalanceCheckResult({
+                        tierBalance: 10,
+                        packBalance: 10,
+                    }),
+                    textFunding,
+                },
+            });
+            await next();
+        })
+        .get("/", accountTextConcurrency, async (c) => {
+            if (c.req.query("hold")) await onHold?.();
+            if (c.req.query("fail")) throw new HTTPException(502);
+            return c.text(c.var.fundingBucket ?? "normal");
+        });
+}
+
 describe("concurrent text generations per account", () => {
     it.each([
-        ["free", 2],
-        ["paid", 200],
+        ["Quest", 2],
+        ["Paid", 200],
     ] as const)(
-        "shares the configured %s trial limit across keys and isolates other accounts",
-        async (plan, max) => {
+        "shares the %s concurrency limit across keys and isolates other accounts",
+        async (wallet, max) => {
             const full = gate();
             const finish = gate();
             let active = 0;
-            const client = (id: string, key: string) =>
-                new Hono<Env>().onError(handleError).get(
-                    "/",
-                    authFromSnapshot({
-                        user: {
-                            id,
-                            tier: "seed",
-                            hasPurchasedPack: plan === "paid",
-                        },
-                        apiKey: { id: key },
-                    }),
-                    accountTextConcurrency,
-                    async (c) => {
-                        if (c.req.query("hold")) {
-                            if (++active === max) full.open();
-                            await finish.wait;
-                        }
-                        return c.text("done");
-                    },
-                );
+            const textFunding = {
+                quest: wallet === "Quest",
+                paid: wallet === "Paid",
+            };
+            const onHold = async () => {
+                if (++active === max) full.open();
+                await finish.wait;
+            };
             const owner = crypto.randomUUID();
-            const clients = [client(owner, "key-a"), client(owner, "key-b")];
-            const third = client(owner, "third-key");
-            const other = client(crypto.randomUUID(), "other-key");
+            const clients = [
+                client(owner, "key-a", textFunding, { onHold }),
+                client(owner, "key-b", textFunding, { onHold }),
+            ];
+            const third = client(owner, "third-key", textFunding);
+            const other = client(crypto.randomUUID(), "other-key", textFunding);
             const held = Array.from({ length: max }, (_, i) =>
                 clients[i % 2].request("/?hold=1", {}, pilot),
             );
@@ -83,24 +125,89 @@ describe("concurrent text generations per account", () => {
         },
     );
 
+    it("prefers Quest, pins opted-in eligible overflow to Paid, and caps both together", async () => {
+        const owner = crypto.randomUUID();
+        const eligible = { quest: true, paid: true };
+        const questActive = gate();
+        const paidActive = gate();
+        const finish = gate();
+        const limits = {
+            ...pilot,
+            LOCAL_TEXT_CONCURRENCY_QUEST: "1",
+            LOCAL_TEXT_CONCURRENCY_TOTAL: "2",
+        };
+        const holding = (active: ReturnType<typeof gate>) => async () => {
+            active.open();
+            await finish.wait;
+        };
+        const opted = client(owner, "first", eligible, {
+            optIn: true,
+            onHold: holding(questActive),
+        });
+        const questRun = opted.request("/?hold=1", {}, limits);
+        await questActive.wait;
+        const held = [questRun];
+        try {
+            for (const blocked of [
+                client(owner, "no-opt-in", eligible),
+                client(owner, "quest-only-key", eligible, {
+                    optIn: true,
+                    questKey: true,
+                }),
+                client(
+                    owner,
+                    "no-paid-funds",
+                    { quest: true, paid: false },
+                    { optIn: true },
+                ),
+            ]) {
+                const result = await blocked.request("/", {}, limits);
+                expect(result.status).toBe(429);
+                expect(await result.text()).toContain(
+                    "funded with Quest Pollen",
+                );
+            }
+            const overflow = client(owner, "overflow", eligible, {
+                optIn: true,
+                onHold: holding(paidActive),
+            });
+            held.push(overflow.request("/?hold=1", {}, limits));
+            await paidActive.wait;
+            const busy = await opted.request("/", {}, limits);
+            expect(busy.status).toBe(429);
+            expect(await busy.text()).toContain("limit of 2");
+        } finally {
+            finish.open();
+        }
+        const [quest, paid] = await Promise.all(held);
+        expect(await quest.text()).toBe("normal");
+        expect(await paid.text()).toBe("pack");
+        expect(await (await opted.request("/", {}, limits)).text()).toBe(
+            "normal",
+        );
+        const paidOnly = client(owner, "ordinary-paid", {
+            quest: false,
+            paid: true,
+        });
+        expect(await (await paidOnly.request("/", {}, limits)).text()).toBe(
+            "pack",
+        );
+    });
+
     it("replays the account 429 through streamed, detached and adapted text endpoints", async () => {
         using _fetch = vi
             .spyOn(globalThis, "fetch")
             .mockImplementation(async () => Response.json({ data: [] }));
         const caller = await createTestApiKey({ user: { packBalance: 10 } });
-        await env.DB.prepare(
-            "UPDATE user SET has_purchased_pack = 1 WHERE id = ?",
-        )
-            .bind(caller.userId)
-            .run();
         const account = env.COMMUNITY_MODEL_RATE_LIMITER.getByName(
             `text-concurrency:${caller.userId}`,
         ) as DurableObjectStub<CommunityModelRateLimiter>;
-        using held = await account.acquireTextSlot(1);
-        expect(held).not.toBeNull();
+        const admission = await account.acquireTextSlot(1, 1, "paid");
+        using held = admission.slot;
+        expect(held).toBeDefined();
         const bindings = withInlineGenerationCoordinator({
             ...pilot,
-            LOCAL_TEXT_CONCURRENCY_PAID: "1",
+            LOCAL_TEXT_CONCURRENCY_TOTAL: "1",
         } as CloudflareBindings);
         const model = "openai/gpt-5.4-nano";
         const messages = [{ role: "user", content: "hello" }];
@@ -145,36 +252,161 @@ describe("concurrent text generations per account", () => {
         }
     });
 
+    it("settles a mixed wallet's opted-in detached overflow entirely from Paid", async () => {
+        const model = "openai/gpt-5.4-nano";
+        const caller = await createTestApiKey({
+            user: { tierBalance: 10, packBalance: 10 },
+        });
+        await env.DB.prepare(
+            "UPDATE user SET allow_paid_overflow = 1 WHERE id = ?",
+        )
+            .bind(caller.userId)
+            .run();
+        const limiter = env.COMMUNITY_MODEL_RATE_LIMITER.getByName(
+            `text-concurrency:${caller.userId}`,
+        ) as DurableObjectStub<CommunityModelRateLimiter>;
+        using occupied = (await limiter.acquireTextSlot(1, 2, "quest")).slot;
+        expect(occupied).toBeDefined();
+        const db = drizzle(env.DB);
+        const before = await getUserBalance(db, caller.userId);
+        const billed: number[] = [];
+        let generations = 0;
+        using _fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                const request = new Request(input, init);
+                const url = new URL(request.url);
+                if (url.hostname === "portkey.test") {
+                    generations++;
+                    return Response.json({
+                        id: "chatcmpl-1",
+                        object: "chat.completion",
+                        created: 1,
+                        model,
+                        choices: [
+                            {
+                                index: 0,
+                                finish_reason: "stop",
+                                message: {
+                                    role: "assistant",
+                                    content: "hello",
+                                },
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 1000,
+                            completion_tokens: 500,
+                            total_tokens: 1500,
+                        },
+                    });
+                }
+                if (url.searchParams.get("name") === "generation_event_v2") {
+                    for (const line of (await request.text())
+                        .split("\n")
+                        .filter(Boolean)) {
+                        const event = JSON.parse(line);
+                        if (event.isBilledUsage) billed.push(event.totalPrice);
+                    }
+                }
+                return Response.json({ data: [] });
+            });
+        const local = {
+            ...env,
+            LOCAL_TEXT_CONCURRENCY_QUEST: "1",
+            LOCAL_TEXT_CONCURRENCY_TOTAL: "2",
+            PORTKEY_GATEWAY_URL: "https://portkey.test",
+        };
+        const ctx = createExecutionContext();
+        const req = new Request("https://gen.test/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${caller.key}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+        const result = await worker.fetch(
+            req,
+            withInlineGenerationCoordinator(local),
+            ctx,
+        );
+        const responseText = await result.text();
+        await waitOnExecutionContext(ctx);
+        expect(result.status, responseText).toBe(200);
+        expect(generations).toBe(1);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toBeGreaterThan(0);
+        const after = await getUserBalance(db, caller.userId);
+        expect(after.tierBalance).toBe(before.tierBalance);
+        expect(before.packBalance - after.packBalance).toBeCloseTo(
+            billed[0],
+            10,
+        );
+    });
+
     it("recovers a slot when the request drops its RPC lease before normal release", async () => {
         const account = env.COMMUNITY_MODEL_RATE_LIMITER.getByName(
             crypto.randomUUID(),
         ) as DurableObjectStub<CommunityModelRateLimiter>;
-        const abandoned = await account.acquireTextSlot(1);
-        if (!abandoned) throw new Error("Expected a slot");
-        expect(await account.acquireTextSlot(1)).toBeNull();
-        abandoned[Symbol.dispose]();
+        const { slot } = await account.acquireTextSlot(1, 1, "quest");
+        if (!slot) throw new Error("Expected a slot");
+        expect((await account.acquireTextSlot(1, 1, "paid")).denied).toBe(
+            "total",
+        );
+        slot[Symbol.dispose]();
         await vi.waitFor(async () => {
-            using replacement = await account.acquireTextSlot(1);
-            expect(replacement).not.toBeNull();
+            const next = await account.acquireTextSlot(1, 1, "quest");
+            using replacement = next.slot;
+            expect(replacement).toBeDefined();
         });
     });
 
     it("frees a slot when the downstream handler throws", async () => {
-        const app = new Hono<Env>()
-            .use(
-                authFromSnapshot({
-                    user: { id: crypto.randomUUID(), tier: "seed" },
-                }),
-            )
-            .use(accountTextConcurrency)
-            .get("/failure", () => {
-                throw new HTTPException(502);
-            })
-            .get("/success", (c) => c.text("ok"));
-        const bindings = { ...pilot, LOCAL_TEXT_CONCURRENCY_FREE: "1" };
-        expect((await app.request("/failure", {}, bindings)).status).toBe(502);
-        expect((await app.request("/success", {}, bindings)).status).toBe(200);
+        const app = client(crypto.randomUUID(), "key", {
+            quest: true,
+            paid: false,
+        });
+        const bindings = { ...pilot, LOCAL_TEXT_CONCURRENCY_QUEST: "1" };
+        using _fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(new Response("ok"));
+        const ctx = createExecutionContext();
+        expect((await app.request("/?fail=1", {}, bindings, ctx)).status).toBe(
+            502,
+        );
+        await waitOnExecutionContext(ctx);
+        expect((await app.request("/", {}, bindings)).status).toBe(200);
     });
+
+    it.each(["test", "staging", "production"] as const)(
+        "exposes the wallet trial configuration only in local environments (%s)",
+        async (environment) => {
+            const ctx = createExecutionContext();
+            const bindings = {
+                ...pilot,
+                ENVIRONMENT: environment,
+                LOCAL_TEXT_CONCURRENCY_QUEST: "-3",
+                LOCAL_QUEST_DAILY_POLLEN: "2.5",
+            };
+            const response = await worker.fetch(
+                new Request("http://localhost/local/wallet-limits"),
+                bindings,
+                ctx,
+            );
+            expect(response.status).toBe(environment === "test" ? 200 : 404);
+            if (environment === "test") {
+                expect(await response.json()).toEqual({
+                    questConcurrency: 0,
+                    totalConcurrency: 200,
+                    dailyQuestPollen: 2.5,
+                });
+            }
+            await waitOnExecutionContext(ctx);
+        },
+    );
 
     it.each([
         ["development", undefined],
@@ -194,7 +426,7 @@ describe("concurrent text generations per account", () => {
                         {},
                         {
                             ENVIRONMENT: environment,
-                            LOCAL_TEXT_CONCURRENCY_FREE: limit,
+                            LOCAL_TEXT_CONCURRENCY_QUEST: limit,
                         },
                     )
                 ).status,

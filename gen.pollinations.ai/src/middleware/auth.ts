@@ -44,7 +44,7 @@ export type AuthVariables = {
 
 export type GenerationAuthSnapshot = {
     user: Pick<AuthUser, "id" | "tier"> &
-        Partial<Pick<AuthUser, "hasPurchasedPack">>;
+        Partial<Pick<AuthUser, "allowPaidOverflow">>;
     apiKey?: Omit<AuthenticatedApiKey, "rawKey">;
     agentRun?: AgentRunClaims;
 };

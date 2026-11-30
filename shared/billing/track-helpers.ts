@@ -84,6 +84,8 @@ interface DeductionParams {
     apiKeyReservedAmount?: number;
     byopClientKeyId?: string | null;
     modelPaidOnly?: boolean;
+    forcePaid?: boolean;
+    trackDailyQuestSpend?: boolean;
     /** The key can spend only from the Quest balance. */
     questPollenOnly?: boolean;
     communityModelReward?: CommunityModelRewardInput | null;
@@ -187,6 +189,8 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         apiKeyReservedAmount,
         byopClientKeyId,
         modelPaidOnly,
+        forcePaid,
+        trackDailyQuestSpend,
         questPollenOnly,
         communityModelReward: communityModelRewardInput,
     } = params;
@@ -283,8 +287,9 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
                 db,
                 userId,
                 billedPrice,
-                modelPaidOnly,
+                modelPaidOnly || (forcePaid && !questPollenOnly),
                 questPollenOnly,
+                trackDailyQuestSpend,
             );
             payerBucket = deduction.bucket;
             postDeductionPackBalance = deduction.postDeductionPackBalance;
@@ -526,6 +531,7 @@ async function deductUserBalance(
     amount: number,
     modelPaidOnly?: boolean,
     questPollenOnly?: boolean,
+    trackDailyQuestSpend?: boolean,
 ): Promise<{
     bucket: Bucket | null;
     postDeductionPackBalance: number | null;
@@ -545,6 +551,7 @@ async function deductUserBalance(
             amount,
             modelPaidOnly ?? false,
             questPollenOnly ?? false,
+            trackDailyQuestSpend,
         );
         if (!ok) {
             throw new Error(

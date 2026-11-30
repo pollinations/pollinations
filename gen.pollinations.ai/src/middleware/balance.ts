@@ -18,9 +18,15 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
+    /** Paid funding selected before execution. Also used by direct MCP and sandbox calls. */
+    fundingBucket?: "pack";
+    /** Sandbox creation checks available funds and the resulting lease price in one admission. */
+    questDailyExhausted?: boolean;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
+        /** The request's original funding decision, before trying a model list. */
+        admittedBalance?: BalanceCheckResult;
         /** Listed price of this request on the given model, when its options set it; the balance check prefers it to the model's average. */
         requestPrice?: (model: {
             resolved: string;

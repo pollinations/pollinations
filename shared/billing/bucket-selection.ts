@@ -1,4 +1,6 @@
 export type UserBalance = {
+    questSpentToday?: number;
+    allowPaidOverflow?: boolean;
     tierBalance: number;
     packBalance: number;
     questPollenRestricted?: boolean;

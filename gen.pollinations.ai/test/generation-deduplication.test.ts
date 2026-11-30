@@ -118,7 +118,7 @@ function createApp(
             const user = {
                 id: userId,
                 tier: "seed",
-                hasPurchasedPack: true,
+                allowPaidOverflow: true,
             } as const;
             c.set("auth", {
                 user: user as never,
@@ -167,7 +167,7 @@ describe("generation request deduplication", () => {
         const coordinated: string[] = [];
         const bindings = {
             ENVIRONMENT: "test",
-            LOCAL_TEXT_CONCURRENCY_PAID: "1",
+            LOCAL_TEXT_CONCURRENCY_TOTAL: "1",
             GENERATION_COORDINATOR: {
                 getByName(name: string) {
                     coordinated.push(name);
@@ -293,7 +293,7 @@ describe("generation request deduplication", () => {
             ]),
         );
         expect(jobs[0].auth.apiKey).not.toHaveProperty("rawKey");
-        expect(jobs[0].auth.user.hasPurchasedPack).toBe(true);
+        expect(jobs[0].auth.user.allowPaidOverflow).toBe(true);
         expect(jobs[0].requestId).toBe("request-1");
         expect(jobs[0].balanceCheckResult.balances).toEqual({
             "v1:meter:tier": 1,

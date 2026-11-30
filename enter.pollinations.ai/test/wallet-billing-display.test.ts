@@ -17,6 +17,7 @@ import {
     SidebarBalance,
 } from "../frontend/src/components/pollen/pollen-balance.tsx";
 import { PollenPackButtons } from "../frontend/src/components/pollen/pollen-pack-controls.tsx";
+import { WalletOverflow } from "../frontend/src/components/pollen/wallet-overflow.tsx";
 
 vi.hoisted(() => {
     vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } });
@@ -25,6 +26,42 @@ vi.hoisted(() => {
 afterAll(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+});
+
+it("shows active wallet limits and keeps Paid overflow off until enabled", () => {
+    const html = renderToStaticMarkup(
+        createElement(WalletOverflow, {
+            limits: {
+                questConcurrency: 2,
+                totalConcurrency: 5,
+                dailyQuestPollen: 10,
+            },
+            enabled: false,
+            questSpentToday: 3.25,
+        }),
+    );
+    expect(html).toContain("Simultaneous text requests using Quest Pollen: 2");
+    expect(html).toContain(
+        "Simultaneous text requests across both balances: 5",
+    );
+    expect(html).toContain(
+        "Quest Pollen spent today: 3.25 of 10. Resets at 00:00 UTC.",
+    );
+    expect(html).toContain("Use Paid Pollen when Quest limits are reached");
+    expect(html).toContain('aria-checked="false"');
+    const totalOnly = renderToStaticMarkup(
+        createElement(WalletOverflow, {
+            limits: {
+                questConcurrency: 0,
+                totalConcurrency: 5,
+                dailyQuestPollen: 0,
+            },
+            enabled: false,
+            questSpentToday: 3.25,
+        }),
+    );
+    expect(totalOnly).not.toContain("Quest Pollen spent today");
+    expect(totalOnly).not.toContain('role="switch"');
 });
 
 function billing(

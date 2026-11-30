@@ -12,8 +12,9 @@ import type { TextVariables } from "./text/types.ts";
 export type Env = {
     Bindings: CloudflareBindings & {
         LOCAL_TEXT_BURST_LIMITS?: string;
-        LOCAL_TEXT_CONCURRENCY_FREE?: string;
-        LOCAL_TEXT_CONCURRENCY_PAID?: string;
+        LOCAL_TEXT_CONCURRENCY_QUEST?: string;
+        LOCAL_TEXT_CONCURRENCY_TOTAL?: string;
+        LOCAL_QUEST_DAILY_POLLEN?: string;
         CODE_AGENTS?: DispatchNamespace;
         SITES?: DispatchNamespace;
         SITES_HOST_SUFFIX?: string;

@@ -343,6 +343,8 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
 
     if (err instanceof HTTPException) {
         const status = err.status;
+        const retryAfter = err.res?.headers.get("Retry-After");
+        if (retryAfter) c.header("Retry-After", retryAfter);
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
         else {
@@ -478,6 +480,7 @@ function providerRetryAfter(error: UpstreamError): string | undefined {
                 Number(delay[1]) / (delay[2].toLowerCase() === "ms" ? 1000 : 1),
             ),
         );
+    return undefined;
 }
 
 function createUpstreamErrorResponse(

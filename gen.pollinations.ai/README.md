@@ -43,26 +43,30 @@ npm run seed:local
 npm run typecheck
 ```
 
-### Try text limits locally
+### Try wallet limits locally
 
-Run Enter locally with its D1 migrations, then start Gen with trial limits.
-For example, this compares a Free account with 8 slots to a Paid account with 200:
+Apply Enter's local D1 migrations. Then start Gen with sample limits of eight
+simultaneous Quest text calls, 200 total simultaneous text calls per account,
+and 10 Quest Pollen spent per UTC day:
 
 ```bash
-npm run dev -- --var LOCAL_TEXT_CONCURRENCY_FREE:8 --var LOCAL_TEXT_CONCURRENCY_PAID:200
+npm run dev -- --var LOCAL_TEXT_CONCURRENCY_QUEST:8 --var LOCAL_TEXT_CONCURRENCY_TOTAL:200 --var LOCAL_QUEST_DAILY_POLLEN:10 --var LOCAL_TEXT_BURST_LIMITS:true
 ```
 
-Omit a tier's setting to leave its concurrency limit off. The limits apply
-across the account's keys and include streaming generations. A completed pack
-purchase qualifies the account as Paid even after its balance reaches zero.
-With a limit enabled, identical in-flight text requests coalesce within the
-account. Other accounts can start the same generation independently. Completed
-cache entries keep their existing sharing rules.
-Anonymous x402 keys currently belong to a shared holding account.
+Each limit is optional and applies across the account's keys. The daily total
+counts actual Quest debits at settlement and resets at midnight UTC. If the
+limit is reached, already-admitted work can still settle above it. Paid debits
+and uncharged requests do not count toward Quest spending.
 
-To also exercise the arrival-rate check before authentication, append
-`--var LOCAL_TEXT_BURST_LIMITS:true`. It can ask a caller to retry even when
-the account has free slots. These switches apply only in development and tests.
+The wallet owner can enable Paid overflow for new calls when a Quest limit
+is reached. Overflow requires eligible Paid funds and bills the Paid balance.
+Quest-only keys receive a retryable 429 when a Quest limit is reached. Paid calls still count toward the total text
+limit. The separate pre-auth burst check can ask a caller to retry sooner.
+
+With the concurrency trial enabled, in-flight text requests coalesce within
+an account. Completed caches retain their usual sharing rules. Anonymous x402
+keys share their holding account. The trial switches apply only in development
+and tests.
 
 ### Local Development with Service Bindings
 

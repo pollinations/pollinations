@@ -1,4 +1,5 @@
 import type { BalanceCheckResult } from "@shared/billing/balance.ts";
+import { localTextLimits } from "@shared/billing/text-limits.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { getRoutePath } from "@shared/util.ts";
 import type { Context } from "hono";
@@ -16,7 +17,6 @@ import type {
 } from "@/middleware/generation-cache.ts";
 import { hashGenerationCacheIdentity } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import { localTextConcurrencyLimit } from "./text-concurrency.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -99,7 +99,7 @@ function createAuthSnapshot(
             id: user.id,
             tier: user.tier,
             ...((environment === "test" || environment === "development") &&
-                user.hasPurchasedPack && { hasPurchasedPack: true }),
+                user.allowPaidOverflow && { allowPaidOverflow: true }),
         },
         ...(apiKey && { apiKey }),
         ...(auth.agentRun && { agentRun: auth.agentRun }),
@@ -197,10 +197,12 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         // the completed cache key shared and only scope local pilot executions.
         const user = c.var.auth.user;
         const category = c.var.model?.definition.category;
+        const { questConcurrency, totalConcurrency, dailyQuestPollen } =
+            localTextLimits(c.env);
         const scopeByAccount =
             (category === "text" || category === "decision") &&
             user &&
-            localTextConcurrencyLimit(c.env, user.hasPurchasedPack);
+            (questConcurrency || totalConcurrency || dailyQuestPollen);
         const stub = c.env.GENERATION_COORDINATOR.getByName(
             scopeByAccount ? `${name}:${user.id}` : name,
         );

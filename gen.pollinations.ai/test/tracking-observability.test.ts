@@ -2687,7 +2687,7 @@ describe("tracking observability", () => {
                 finish = resolve;
             });
             const app = createSseStreamApp(provider);
-            const bindings = { ...env, LOCAL_TEXT_CONCURRENCY_FREE: "1" };
+            const bindings = { ...env, LOCAL_TEXT_CONCURRENCY_QUEST: "1" };
             const open = (ctx: ExecutionContext) =>
                 app.fetch(
                     new Request(
@@ -2920,7 +2920,8 @@ describe("tracking observability", () => {
             );
             const localBindings = {
                 ...env,
-                LOCAL_TEXT_CONCURRENCY_FREE: "1",
+                LOCAL_TEXT_CONCURRENCY_QUEST: "1",
+                LOCAL_TEXT_CONCURRENCY_TOTAL: "2",
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 OPENROUTER_API_KEY: "test-openrouter-key",
             };

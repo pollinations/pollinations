@@ -46,6 +46,7 @@ import {
     releaseApiKeyBudgetReservation,
     requireGenerationAccess,
     reserveApiKeyBudget,
+    settlementFunding,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
@@ -906,6 +907,7 @@ async function settleRealtimeSession(
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
             byopClientKeyId: tracking.byopClientKeyId,
+            ...settlementFunding(c),
             modelPaidOnly: tracking.modelDefinition.paidOnly,
             questPollenOnly: tracking.questPollenOnly,
         });

@@ -338,6 +338,92 @@ describe("BYOP markup", () => {
         expect(creatorBalances.packBalance).toBeCloseTo(MARKUP_PCT, 10);
     });
 
+    it("keeps the original daily Quest decision across caller-selected fallback attempts", async () => {
+        const settings = {
+            ...fakeStatsEnv(0),
+            ENVIRONMENT: "test",
+            LOCAL_QUEST_DAILY_POLLEN: "10",
+        } as CloudflareBindings;
+        const wallet = {
+            tierBalance: 2,
+            packBalance: 2,
+            questSpentToday: 9,
+            allowPaidOverflow: false,
+        };
+        const apiKey = { questPollenOnly: false };
+        const vars = {
+            auth: {
+                user: { id: "daily-fallback" },
+                apiKey,
+            },
+            balance: {
+                getBalance: async () => wallet,
+                requestPrice: () => 0.2,
+            },
+            model: testModel(),
+            log: fakeLog(),
+        } as unknown as Parameters<typeof checkBalance>[0];
+        await checkBalance(vars, settings);
+        wallet.questSpentToday = 10;
+        await checkBalance(
+            vars,
+            settings,
+            vars.model,
+            vars.balance.balanceCheckResult,
+        );
+        expect(vars.balance.balanceCheckResult?.textFunding).toEqual({
+            quest: true,
+            paid: true,
+        });
+        await expect(checkBalance(vars, settings)).rejects.toMatchObject({
+            status: 429,
+        });
+        const free = {
+            ...vars.model,
+            definition: {
+                ...vars.model.definition,
+                cost: {},
+                costVariants: undefined,
+                billing: undefined,
+            },
+        };
+        await checkBalance(vars, settings, free);
+        expect(vars.balance.balanceCheckResult?.textFunding).toEqual({
+            quest: true,
+            paid: false,
+        });
+        await expect(
+            checkBalance(
+                vars,
+                settings,
+                vars.model,
+                vars.balance.balanceCheckResult,
+            ),
+        ).rejects.toMatchObject({ status: 429 });
+        wallet.allowPaidOverflow = true;
+        await checkBalance(vars, settings);
+        expect(vars.balance.balanceCheckResult).toMatchObject({
+            textFunding: { quest: false, paid: true },
+            forcePaid: true,
+        });
+        // A pricier candidate cannot fall back to the Quest balance pinned out of this execution.
+        wallet.tierBalance = 10;
+        vars.balance.requestPrice = () => 3;
+        await expect(
+            checkBalance(
+                vars,
+                settings,
+                vars.model,
+                vars.balance.balanceCheckResult,
+            ),
+        ).rejects.toMatchObject({ status: 402 });
+        vars.balance.requestPrice = () => 0.2;
+        apiKey.questPollenOnly = true;
+        await expect(checkBalance(vars, settings)).rejects.toMatchObject({
+            status: 429,
+        });
+    });
+
     it("allows regular preflight when one bucket is above the model estimate", async () => {
         const vars = {
             auth: {

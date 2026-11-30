@@ -17,6 +17,7 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
+import { localTextLimits } from "@shared/billing/text-limits.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
@@ -268,6 +269,13 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)
     .all("/api/docs/*", redirectLegacyDocs)
+    .get("/local/wallet-limits", (c) => {
+        if (c.env.ENVIRONMENT !== "development" && c.env.ENVIRONMENT !== "test")
+            return notFound();
+        return c.json(localTextLimits(c.env), 200, {
+            "Cache-Control": "no-store",
+        });
+    })
     .all("/api", () => notFound())
     .all("/api/*", () => notFound())
     // Account calls reach Enter's D1, so they share gen's edge limit: one IP

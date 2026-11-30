@@ -13,9 +13,11 @@ import { sessionTokenRoutes } from "./routes/session-token.ts";
 import { statusNoticeRoutes } from "./routes/status-notice.ts";
 import { stripeRoutes } from "./routes/stripe.ts";
 import { unsubscribeRoutes } from "./routes/unsubscribe.ts";
+import { walletOverflowRoutes } from "./routes/wallet-overflow.ts";
 import { x402KeysRoutes } from "./routes/x402-keys.ts";
 
 export const frontendApi = new Hono<Env>()
+    .route("/local/wallet-overflow", walletOverflowRoutes)
     .route("/stripe", stripeRoutes)
     .route("/x402/keys", x402KeysRoutes)
     .route("/app-lookup", appLookupRoutes)

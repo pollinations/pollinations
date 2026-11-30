@@ -20,6 +20,10 @@ import {
     PollenBalance,
 } from "../components/pollen";
 import { CheckoutConfirmation } from "../components/pollen/checkout-confirmation.tsx";
+import {
+    fetchWalletOverflow,
+    WalletOverflow,
+} from "../components/pollen/wallet-overflow.tsx";
 import { BALANCE_PATH } from "../hooks/use-account-balance.ts";
 import { checkoutNotice, checkoutReturnSearch } from "../lib/top-up-search.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
@@ -45,6 +49,7 @@ export const Route = createFileRoute("/_dashboard/pollen")({
         }
     },
     loader: () => ({
+        overflow: fetchWalletOverflow().catch(() => "unavailable" as const),
         billing: apiClient.stripe.billing
             .$get()
             .then((r) => (r.ok ? r.json() : null))
@@ -66,7 +71,7 @@ function PollenPage() {
     const { balance, earnings } = useDeferredValue(
         DashboardRoute.useLoaderData(),
     );
-    const { billing } = useDeferredValue(Route.useLoaderData());
+    const { billing, overflow } = useDeferredValue(Route.useLoaderData());
 
     return (
         <>
@@ -92,6 +97,17 @@ function PollenPage() {
                             <LoadError onRetry={retry} paths={[BALANCE_PATH]}>
                                 Couldn’t load your balance.
                             </LoadError>
+                        )
+                    }
+                </Await>
+                <Await promise={overflow} fallback={null}>
+                    {(state) =>
+                        state === "unavailable" ? (
+                            <LoadError onRetry={reloadWallet}>
+                                Couldn’t load wallet limits.
+                            </LoadError>
+                        ) : (
+                            state && <WalletOverflow {...state} />
                         )
                     }
                 </Await>

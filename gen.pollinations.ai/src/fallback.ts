@@ -14,6 +14,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { QuestDailyLimitError } from "./utils/refusals.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
 export function formatFallbackTarget(index: number): string {
@@ -377,7 +378,7 @@ export async function withModelFallback<
         candidate: Candidate,
     ) => boolean = isRetryableFallbackError,
 ): Promise<{ result: T; candidate: Candidate; index: number }> {
-    let refusal: PaymentRequiredError | undefined;
+    let refusal: PaymentRequiredError | QuestDailyLimitError | undefined;
     let failure: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
         const statuses = candidate.definition?.fallbackOnStatuses;
@@ -394,7 +395,11 @@ export async function withModelFallback<
         try {
             await beforeAttempt?.(candidate);
         } catch (error) {
-            if (!(error instanceof PaymentRequiredError)) throw error;
+            if (
+                !(error instanceof PaymentRequiredError) &&
+                !(error instanceof QuestDailyLimitError)
+            )
+                throw error;
             refusal ??= error;
             continue;
         }

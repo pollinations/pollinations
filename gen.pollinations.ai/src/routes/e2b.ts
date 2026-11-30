@@ -49,7 +49,10 @@ import {
 import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
-import { requireAccountFunds } from "@/utils/generation-access.ts";
+import {
+    requireAccountFunds,
+    settlementFunding,
+} from "@/utils/generation-access.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -329,6 +332,7 @@ async function charge(
             // requireAccountFunds checked the key budget; nothing was reserved.
             apiKeyReservedAmount: 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
+            ...settlementFunding(c),
             modelPaidOnly: false,
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
         });

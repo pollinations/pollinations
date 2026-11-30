@@ -466,6 +466,26 @@ describe("billing deduction", () => {
         });
     });
 
+    it("records concurrent Quest debits on their UTC settlement day, including overshoot", async () => {
+        const userId = await createUser({ tierBalance: 30, packBalance: 10 });
+        await db
+            .update(userTable)
+            .set({ questSpendUtcDay: "2000-01-01", questSpendToday: 99 })
+            .where(eq(userTable.id, userId));
+        expect((await getUserBalance(db, userId)).questSpentToday ?? 0).toBe(0);
+        await Promise.all([
+            atomicDeductUserBalance(db, userId, 7, false, true, true),
+            atomicDeductUserBalance(db, userId, 5, false, true, true),
+            atomicDeductUserBalance(db, userId, 3, true, false, true),
+            atomicDeductUserBalance(db, userId, 0, false, false, true),
+        ]);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: 18,
+            packBalance: 7,
+            questSpentToday: 12,
+        });
+    });
+
     it("handles concurrent regular deductions without lost updates", async () => {
         const userId = await createUser({ tierBalance: 20, packBalance: 40 });
 

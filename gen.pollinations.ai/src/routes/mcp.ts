@@ -33,7 +33,10 @@ import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
-import { requireAccountFunds } from "@/utils/generation-access.ts";
+import {
+    requireAccountFunds,
+    settlementFunding,
+} from "@/utils/generation-access.ts";
 
 function requestForMcp(
     request: Request,
@@ -138,6 +141,7 @@ async function settleUsage(
             // receipt directly instead of inventing a maximum-cost preflight.
             apiKeyReservedAmount: 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
+            ...settlementFunding(c),
             modelPaidOnly: false,
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
         });

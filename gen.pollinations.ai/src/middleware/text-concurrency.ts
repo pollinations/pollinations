@@ -1,37 +1,47 @@
+import { localTextLimits } from "@shared/billing/text-limits.ts";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
-import { apiKeyBudgetReservation } from "../utils/generation-access.ts";
-
-export function localTextConcurrencyLimit(env: Env["Bindings"], paid: boolean) {
-    if (env.ENVIRONMENT !== "development" && env.ENVIRONMENT !== "test")
-        return 0;
-    const limit = Number(
-        paid
-            ? env.LOCAL_TEXT_CONCURRENCY_PAID
-            : env.LOCAL_TEXT_CONCURRENCY_FREE,
-    );
-    return Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
-}
+import {
+    apiKeyBudgetReservation,
+    textFundingEligibility,
+} from "../utils/generation-access.ts";
 
 export const accountTextConcurrency = createMiddleware<Env>(async (c, next) => {
-    const user = c.var.auth?.user;
-    if (!user) return next();
-    const limit = localTextConcurrencyLimit(c.env, user.hasPurchasedPack);
-    if (!limit) return next();
-
+    const { questConcurrency, totalConcurrency } = localTextLimits(c.env);
+    if (!questConcurrency && !totalConcurrency) return next();
+    const user = c.var.auth.requireUser();
+    const { quest, paid } = textFundingEligibility(c);
+    // Prefer Quest when both wallets can fund this request. Only the account
+    // owner's opt-in and an eligible key allow a saturated Quest lane to spill.
+    const canSpendPaid = paid && !c.var.auth.apiKey?.questPollenOnly;
+    const funding =
+        !quest && canSpendPaid
+            ? "paid"
+            : canSpendPaid && user.allowPaidOverflow
+              ? "quest-or-paid"
+              : "quest";
     const account = c.env.COMMUNITY_MODEL_RATE_LIMITER.getByName(
         `text-concurrency:${user.id}`,
     ) as DurableObjectStub<CommunityModelRateLimiter>;
-    const slot = await account.acquireTextSlot(limit);
-    if (!slot) {
+    const admission = await account.acquireTextSlot(
+        questConcurrency,
+        totalConcurrency,
+        funding,
+    );
+    if (!admission.slot) {
+        const questFull = admission.denied === "quest";
+        const limit = questFull ? questConcurrency : totalConcurrency;
+        const fundingLabel = questFull ? " funded with Quest Pollen" : "";
         c.header("Retry-After", "1");
         throw new HTTPException(429, {
-            message: `Your account has reached its limit of ${limit} simultaneous text generation${limit === 1 ? "" : "s"} across all keys. Wait for a generation to finish, then retry with backoff.`,
+            message: `Your account has reached its limit of ${limit} simultaneous text generation${limit === 1 ? "" : "s"}${fundingLabel} across all keys. Wait for one to finish, then retry with backoff.`,
         });
     }
+    const { slot } = admission;
+    if (admission.paid) c.set("fundingBucket", "pack");
 
     const release = async () => {
         try {

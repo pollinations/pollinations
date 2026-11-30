@@ -40,6 +40,7 @@ export async function atomicDeductUserBalance(
     amount: number,
     isPaidOnly = false,
     questPollenOnly = false,
+    trackDailyQuestSpend = false,
 ): Promise<{
     ok: boolean;
     bucket: Bucket | null;
@@ -57,6 +58,17 @@ export async function atomicDeductUserBalance(
         };
     }
 
+    // The counter and debit share the same bucket decision and atomic update.
+    const recordQuestSpend = trackDailyQuestSpend
+        ? sql`
+        quest_spend_today = CASE WHEN (SELECT bucket FROM decision) = 'tier'
+            THEN ROUND((CASE WHEN quest_spend_utc_day = date('now')
+                THEN quest_spend_today ELSE 0 END) + ${amount}, ${POLLEN_BILLING_PRECISION})
+            ELSE quest_spend_today END,
+        quest_spend_utc_day = CASE WHEN (SELECT bucket FROM decision) = 'tier'
+            THEN date('now') ELSE quest_spend_utc_day END,
+    `
+        : sql``;
     const row = await db.get<{
         bucket: Bucket;
         tierBalance: number | null;
@@ -79,7 +91,7 @@ export async function atomicDeductUserBalance(
             WHERE id = ${userId}
         )
         UPDATE ${userTable}
-        SET
+        SET ${recordQuestSpend}
             tier_balance = CASE
                 WHEN (SELECT bucket FROM decision) = 'tier'
                     THEN ROUND(COALESCE(tier_balance, 0) - ${amount}, ${POLLEN_BILLING_PRECISION})

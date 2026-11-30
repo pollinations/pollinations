@@ -10,7 +10,7 @@ import { getUserBalance } from "@shared/billing/balance.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -363,6 +363,59 @@ test("create pays the lease up front and hides the sandbox from other users", as
     });
     expect(killed.status).toBe(204);
     expect(e2b.sandboxes).toEqual([]);
+});
+
+test("daily Quest spending stops new leases and pays opted-in overflow entirely from Paid", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    const db = drizzle(env.DB);
+    const bindings = {
+        ...env,
+        ENVIRONMENT: "test",
+        LOCAL_QUEST_DAILY_POLLEN: "10",
+    } as CloudflareBindings;
+    const create = async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.test/alpha/e2b/v2/sandboxes", {
+                method: "POST",
+                headers: {
+                    "x-api-key": owner.key,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ templateID: "base" }),
+            }),
+            bindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    };
+    await db
+        .update(user)
+        .set({
+            packBalance: 2,
+            questSpendUtcDay: sql`date('now')`,
+            questSpendToday: 9.9999,
+        })
+        .where(eq(user.id, owner.userId));
+    expect((await create()).status).toBe(201);
+    const after = await getUserBalance(db, owner.userId);
+    expect(after.questSpentToday).toBeCloseTo(9.9999 + LEASE_300S, 8);
+    const refused = await create();
+    expect(refused.status).toBe(429);
+    expect(await refused.text()).toContain("daily Quest Pollen");
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(e2b.sandboxes).toHaveLength(1);
+    await db
+        .update(user)
+        .set({ allowPaidOverflow: true })
+        .where(eq(user.id, owner.userId));
+    expect((await create()).status).toBe(201);
+    const paid = await getUserBalance(db, owner.userId);
+    expect(paid.packBalance).toBeCloseTo(2 - LEASE_300S, 8);
+    expect(paid.tierBalance).toBe(after.tierBalance);
+    expect(paid.questSpentToday).toBe(after.questSpentToday);
 });
 
 test("a lease that runs out pauses the sandbox unless the caller asks E2B to kill it", async () => {

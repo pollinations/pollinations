@@ -6,6 +6,10 @@ import {
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+    getModels,
+    getRegistryModelDefinition,
+} from "../../../../shared/registry/registry.ts";
 import { DAILY_LIMIT } from "./investigate.js";
 import {
     PURCHASED_SQL,
@@ -20,6 +24,7 @@ const GREEN = 0x639922;
 // A closed outage card: it ends with its summary.
 const over = (w) => w.text.includes("### ⏱️");
 const KEY = "model:a/model";
+const MINUTE = 60_000;
 const row = (ok, total, model = "a/model") => ({
     model,
     is_rollup: 1,
@@ -90,19 +95,12 @@ async function fake(input, init = {}) {
                 ? world.catalog
                 : (world.shown ?? world.catalog),
         );
-    if (url.pathname.endsWith("/infra_watch_callers.json")) {
-        await sleep(world.tinybirdDelay);
-        return Response.json({
-            data: [
-                {
-                    requests: 40,
-                    failures: 30,
-                    callers: 3,
-                    failing_callers: world.failingCallers,
-                    top_caller_failures: 12,
-                },
-            ],
-        });
+    if (url.pathname.endsWith("/infra_watch_model_sample.json")) {
+        const params = Object.fromEntries(url.searchParams);
+        world.sampleReads.push(params);
+        if (!world.modelSample)
+            return new Response("unavailable", { status: 503 });
+        return Response.json({ data: world.modelSample });
     }
     if (url.pathname.endsWith("/infra_watch_legacy.json")) {
         world.legacyReads++;
@@ -200,8 +198,8 @@ beforeEach(async () => {
         freshness: [],
         aiGate: null,
         aiDelay: 0,
-        tinybirdDelay: 0,
-        failingCallers: 3,
+        modelSample: [sample(25, 2), routeSample(40)],
+        sampleReads: [],
         receipt: true,
         fails: () => false,
         delay: () => 0,
@@ -236,45 +234,146 @@ const edits = (id) =>
         (w) => w.ok && w.method === "PATCH" && w.path.endsWith(`/${id}`),
     );
 
-it("labels cached caller counts when a newer status read reports final success", async () => {
-    const stub = watch();
-    world.rows = BAD;
-    await stub.check();
-    await settle(stub);
-    const sampledAt = (await stored(stub, "state")).open[KEY].enriched.at;
+// Tinybird reports final request counts and route-attempt counts separately.
+const sample = (failed, accounts, affected = accounts) => ({
+    is_rollup: 1,
+    attempts: 100,
+    failures: failed,
+    callers: 8,
+    failing_callers: accounts,
+    overall_affected: affected,
+});
+const routeSample = (failed) => ({
+    is_rollup: 0,
+    id: "a/model",
+    provider: "azure",
+    fallback: 0,
+    attempts: 100,
+    failures: failed,
+});
 
-    world.rows = [
-        row(10, 10),
+it("shows configured fallback routes even when they receive no eligible attempts", async () => {
+    const model = getModels().find(
+        (id) => getRegistryModelDefinition(id).fallbacks?.length >= 2,
+    );
+    const [first, second] = getRegistryModelDefinition(model).fallbacks;
+    world.catalog = [{ name: model }];
+    world.rows = [row(10, 40, model)];
+    world.modelSample = [
+        sample(20, 2),
         {
-            ...row(5, 10),
-            is_rollup: 0,
-            provider: "openrouter",
-            fallback_used: false,
+            ...routeSample(20),
+            id: model,
+            provider: getRegistryModelDefinition(model).provider,
         },
         {
-            ...row(5, 5),
+            id: second,
+            provider: getRegistryModelDefinition(second).provider,
+            fallback: 1,
             is_rollup: 0,
-            provider: "deepinfra",
-            fallback_used: true,
+            attempts: 0,
+            failures: 0,
+            excluded: 7,
         },
     ];
-    world.failingCallers = 0;
-    await stub.check();
-    await settle(stub);
 
-    const incident = (await stored(stub, "state")).open[KEY];
-    expect(incident.enriched.at).toBe(sampledAt);
-    const text = edits("m1").at(-1).text;
-    expect(text).toMatch(/FINAL\s+100\.0% of 10 reqs 15m/);
-    expect(text).toMatch(/CALLERS\s+3 of 3 failing/);
-    expect(text).toContain(
-        `Caller counts: separate 15m sample, checked <t:${Math.round(sampledAt / 1000)}:f>`,
+    await watch().check();
+    const [card] = posted();
+    expect(card.text).toContain(
+        `Primary · ${getRegistryModelDefinition(model).provider}`,
+    );
+    expect(card.text).toContain(
+        `Fallback 1 · ${getRegistryModelDefinition(first).provider} · No attempts`,
+    );
+    expect(card.text).toContain(
+        `Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
     );
 });
 
+it("appends five-minute model measurements to the original Discord card through recovery", async () => {
+    const stub = watch();
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    world.rows = BAD;
+    world.modelSample = [sample(25, 1), routeSample(40)];
+    await stub.check();
+    const [opening] = posted();
+    expect(opening.users).toEqual([]);
+    expect(opening.text).toContain("25 out of 100 requests failed");
+    expect(opening.text).toContain("1 out of 8 accounts hit");
+
+    world.modelSample = [sample(60, 4), routeSample(75)];
+    for (let minute = 1; minute <= 5; minute++) {
+        time.mockReturnValue(start + minute * MINUTE);
+        await healthyGpuPools();
+        await stub.check();
+    }
+    expect(world.sampleReads).toHaveLength(2);
+    expect(world.sampleReads[1].window_from).toBe(
+        world.sampleReads[0].window_until,
+    );
+    expect(
+        Number(world.sampleReads[1].window_until) -
+            Number(world.sampleReads[1].window_from),
+    ).toBe(300);
+    const worse = edits("m1").at(-1).text;
+    expect(worse).toContain("Worsening");
+    expect(worse).toContain("60 out of 100 requests failed");
+    expect(worse).toContain("4 out of 8 accounts hit");
+
+    world.modelSample = [sample(0, 0, 4), routeSample(3)];
+    time.mockReturnValue(start + 10 * MINUTE);
+    await healthyGpuPools();
+    await stub.check();
+    const rescued = edits("m1").at(-1).text;
+    expect(rescued).toMatch(/🟡 <t:\d+:t> · No customers hit/);
+    expect(rescued).toMatch(/^• Primary · azure · 3 out of 100 failed$/m);
+
+    world.rows = OK;
+    world.modelSample = [sample(0, 0, 4), routeSample(0)];
+    for (let minute = 11; minute <= 10 + RECOVER_CHECKS; minute++) {
+        time.mockReturnValue(start + minute * MINUTE);
+        await healthyGpuPools();
+        await stub.check();
+    }
+    const card = edits("m1");
+    expect(card.some((w) => w.text.includes("Confirming recovery"))).toBe(true);
+    expect(card.at(-1).color).toBe(GREEN);
+    expect(card.at(-1).text).toContain("RECOVERED");
+    expect(card.at(-1).text).toContain("0 out of 8 accounts hit");
+    expect(card.at(-1).text).toContain("4 unique accounts hit");
+    expect(posted()).toHaveLength(1);
+    expect(world.answers).toBe(0);
+});
+
+it("retries an unavailable measurement at the same bounds after a restart", async () => {
+    const stub = watch();
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    world.rows = BAD;
+    world.modelSample = null;
+    await stub.check();
+    expect(posted()[0].text).toContain("unavailable");
+    const firstRead = world.sampleReads[0];
+
+    await evictDurableObject(stub);
+    time.mockReturnValue(start + MINUTE);
+    world.modelSample = [sample(25, 2), routeSample(40)];
+    await stub.check();
+    expect(world.sampleReads[1]).toEqual(firstRead);
+    const updated = edits("m1").at(-1).text;
+    expect(updated).toContain("25 out of 100 requests failed");
+    expect(updated).not.toContain("unavailable");
+    expect(posted()).toHaveLength(1);
+});
+
+const burst = (failures) => [
+    { minute: "2026-11-30 10:12:00", failures, ok: 1000 },
+];
+
 it("never edits a closed card back to open", async () => {
     const stub = watch();
-    world.rows = BAD;
+    world.early = burst(30);
     world.aiDelay = 50;
     // The opening line's edit is slow: still on its way when the card closes.
     let slowed = false;
@@ -285,8 +384,8 @@ it("never edits a closed card back to open", async () => {
     };
     await stub.check();
     await sleep(150);
-    world.rows = OK;
-    await checks(stub, RECOVER_CHECKS);
+    world.early = [];
+    await stub.check();
     await settle(stub);
 
     const card = edits("m1");
@@ -296,9 +395,16 @@ it("never edits a closed card back to open", async () => {
     expect(card.at(-1).text).toContain("Line 1.");
 });
 
-it("keeps a card green when a late line lands while another closes", async () => {
+it("keeps a card closed when a late line lands while another closes", async () => {
     const stub = watch();
-    world.rows = [row(10, 40), row(10, 40, "b/model")];
+    world.early = burst(30);
+    world.payments = [
+        {
+            kind: "not_credited",
+            at: "2026-11-30 10:12:00",
+            reason: "pack missing",
+        },
+    ];
     // The opening lines stay on their way until the first card closes.
     let release;
     world.aiGate = new Promise((resolve) => {
@@ -307,17 +413,17 @@ it("keeps a card green when a late line lands while another closes", async () =>
     world.seen = (w) => w.path.endsWith("/m1") && over(w) && release();
     await stub.check();
     // No budget left for closing lines, so each close is the card's last
-    // edit; the second close's slow Tinybird read lets the first card's late
-    // line land before the check saves its state.
+    // edit. Hold the second Discord edit so the late line can race it.
     await runInDurableObject(stub, (_, state) =>
         state.storage.put("ai", {
             day: new Date().toISOString().slice(0, 10),
             count: DAILY_LIMIT,
         }),
     );
-    world.tinybirdDelay = 100;
-    world.rows = [row(40, 40), row(40, 40, "b/model")];
-    await checks(stub, RECOVER_CHECKS);
+    world.delay = (w) => (w.path.endsWith("/m2") && over(w) ? 100 : 0);
+    world.early = [];
+    world.payments = [];
+    await stub.check();
     await settle(stub);
     await checks(stub, 2);
 
@@ -334,12 +440,6 @@ it("opens a new card when a close was edited but never saved", async () => {
     world.rows = BAD;
     await stub.check();
     await settle(stub);
-    await runInDurableObject(stub, (_, state) =>
-        state.storage.put("ai", {
-            day: new Date().toISOString().slice(0, 10),
-            count: DAILY_LIMIT,
-        }),
-    );
     world.rows = OK;
     await checks(stub, RECOVER_CHECKS - 1);
     // The closing check turns the card green, then fails to save its state.
@@ -352,35 +452,32 @@ it("opens a new card when a close was edited but never saved", async () => {
     });
     const failure = await stub.check().catch((error) => error);
     expect(failure.message).toContain("storage unavailable");
-    expect(over(edits("m1").at(-1))).toBe(true);
+    expect(edits("m1").at(-1).text).toContain("RECOVERED");
 
     await evictDurableObject(stub);
     world.rows = BAD;
     await stub.check();
     await settle(stub);
     const card = edits("m1");
-    expect(card.slice(card.findIndex(over)).every(over)).toBe(true);
-    // The new failure got its own card, which says it broke again.
+    const closed = card.findIndex((w) => w.text.includes("RECOVERED"));
+    expect(closed).toBeGreaterThanOrEqual(0);
+    expect(card.slice(closed).every((w) => w.text.includes("RECOVERED"))).toBe(
+        true,
+    );
+    // The new failure gets its own card.
     expect((await stored(stub, "state")).open[KEY].messageId).toBe("m2");
     const posts = world.writes.filter((w) => w.ok && w.method === "POST");
     expect(posts).toHaveLength(2);
-    expect(posts[1].text).toContain("AGAIN");
+    expect(posts[1].text).toContain("Detected");
 });
 
-// A card opened with one failing caller, then several fail, read on the
-// next check. `also` runs in the object first, e.g. to break its storage.
+// Non-model incidents still move to the bottom for a severe escalation.
 const worsen = async (stub, also = () => {}) => {
-    world.rows = BAD;
-    world.failingCallers = 1;
+    world.early = burst(30);
     await stub.check();
     await settle(stub);
-    world.failingCallers = 3;
-    await runInDurableObject(stub, async (_, state) => {
-        const saved = await state.storage.get("state");
-        saved.open[KEY].enriched.at = 0;
-        await state.storage.put("state", saved);
-        also(state);
-    });
+    world.early = burst(300);
+    await runInDurableObject(stub, (_, state) => also(state));
 };
 const posted = () => world.writes.filter((w) => w.ok && w.method === "POST");
 const deleted = () =>
@@ -399,7 +496,7 @@ it("moves a worsened card to the bottom with its ping and lines", async () => {
     expect(posts[0].users).toEqual([]);
     expect(posts[1].users).toHaveLength(2);
     expect(posts[1].text).toContain("Line 1.");
-    expect((await stored(stub, "state")).open[KEY].messageId).toBe("m2");
+    expect((await stored(stub, "state")).open.early.messageId).toBe("m2");
     expect((await stored(stub, "lines:m2")).lines).toHaveLength(1);
     // The next check deletes the old card, then its lines.
     await stub.check();
@@ -427,7 +524,7 @@ it("pings a worsened card once when its post has no readable receipt", async () 
     await checks(stub, 3);
     await settle(stub);
     expect(posted()).toHaveLength(2);
-    expect((await stored(stub, "state")).open[KEY].messageId).toBe("m1");
+    expect((await stored(stub, "state")).open.early.messageId).toBe("m1");
 });
 
 it("keeps a worsened card's lines when the move's save fails", async () => {
@@ -449,21 +546,21 @@ it("keeps a worsened card's lines when the move's save fails", async () => {
     // The old card stayed until a move was saved, and the saved one carries
     // its line. The card the failed save left behind goes, then the old one.
     expect(posted().at(-1).text).toContain("Line 1.");
-    expect((await stored(stub, "state")).open[KEY].messageId).toBe("m3");
+    expect((await stored(stub, "state")).open.early.messageId).toBe("m3");
     expect((await stored(stub, "lines:m3")).lines).toHaveLength(1);
     expect(deleted()).toEqual(["m2", "m1"]);
 });
 
 it("drops a line lost in a restart instead of checking forever", async () => {
     const stub = watch();
-    world.rows = BAD;
+    world.early = burst(30);
     await stub.check();
     await settle(stub);
     // A restart while a line was on its way: the saved flag survives, the
     // task doesn't. The stale text forces the next check to edit the card.
     await runInDurableObject(stub, async (_, state) => {
         const saved = await state.storage.get("state");
-        saved.open[KEY].text = "stale";
+        saved.open.early.text = "stale";
         await state.storage.put("state", saved);
         await state.storage.put("lines:m1", {
             lines: [],
@@ -494,14 +591,13 @@ it("opens a card only with a readable receipt", async () => {
     expect(world.writes.some((w) => w.path.endsWith("/undefined"))).toBe(false);
 });
 
-// Opens and closes a card; Discord takes the green card with "checking why…"
-// but not the last edit, with the closing line.
+// Discord refuses the recovery edit until the next check retries it.
 async function closeWithFailedEdit(stub) {
     world.rows = BAD;
     await stub.check();
     await settle(stub);
     world.rows = OK;
-    world.fails = (w) => over(w) && !w.text.includes(CHECKING);
+    world.fails = (w) => w.text.includes("RECOVERED");
     await checks(stub, RECOVER_CHECKS);
     await settle(stub);
 }
@@ -509,23 +605,19 @@ async function closeWithFailedEdit(stub) {
 it("retries a closed card's last edit until Discord takes it", async () => {
     const stub = watch();
     await closeWithFailedEdit(stub);
-    expect(edits("m1").at(-1).text).toContain(CHECKING);
+    expect(
+        world.writes.some((w) => !w.ok && w.text.includes("RECOVERED")),
+    ).toBe(true);
 
     world.fails = () => false;
     await stub.check();
     await settle(stub);
     const last = edits("m1").at(-1);
-    // Closed, it keeps its status, in the colour of what it cost: 30 of 40
-    // requests failed, red.
-    expect(last.color).toBe(0xe24b4a);
-    expect(last.text).toContain("DEGRADED: a/model");
-    expect(last.text.split("\n").at(-1)).toBe(
-        "### ⏱️ under 1 min · 👥 3/3 users hit · 📉 30/40 requests failed (75%)",
-    );
+    expect(last.color).toBe(GREEN);
+    expect(last.text).toContain("RECOVERED");
+    expect(last.text).toContain("2 unique accounts hit");
     expect(last.text).not.toContain(CHECKING);
-    expect(last.text).toContain("Line 2.");
-    // The opening line was written while degraded, the closing one closed.
-    expect(last.text).toMatch(/🟠 <t:\d+:t> Line 1\.\n🟢 <t:\d+:t> Line 2\./);
+    expect(last.text).not.toContain("%");
 
     // Delivered: later checks leave the card alone and forget it.
     const count = edits("m1").length;
@@ -881,7 +973,9 @@ it("posts a sign-up card Discord refused, even after its burst ended", async () 
 
     const posts = world.writes.filter((w) => w.ok && w.method === "POST");
     expect(posts).toHaveLength(1);
-    expect(posts[0].text).toContain("QUEST POLLEN RESTRICTED: domain farm.com");
+    expect(posts[0].text).toContain(
+        "QUEST BALANCE RESTRICTED: domain farm.com",
+    );
     expect(edits("m1").at(-1).text).toContain("ENDED: domain farm.com");
     expect((await stored(stub, "state")).unposted).toEqual({});
 });
@@ -1163,7 +1257,7 @@ it("opens an early-errors card on the first bad minute with a ping, keeps it whi
     await stub.check();
     await settle(stub);
     expect(await early()).toBeUndefined();
-    // Like a model card: it keeps its box, and ends on a green AI line under
+    // The early-error card keeps its box and ends on a green AI line under
     // the red opening one.
     const last = edits(card.messageId).at(-1);
     expect(over(last)).toBe(true);

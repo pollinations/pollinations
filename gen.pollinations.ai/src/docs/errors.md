@@ -25,6 +25,10 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `500` | Internal server error |
 | `502` / `503` | Upstream provider failed or is unavailable; safe to retry |
 
+### Text input size and provider capacity
+
+If a provider reports that the input exceeds the model’s context window, the request returns `400 context_length_exceeded`. Shorten the input before resubmitting. A confirmed temporary provider rate limit allows the configured fallback to run. If the final attempt is throttled, the request returns `503 provider_rate_limit`. Reduce concurrency and retry with backoff. The `Retry-After` header carries the provider’s delay when available. These codes apply to HTTP errors before streaming begins. Messages uses its protocol’s `invalid_request_error` and `overloaded_error` types.
+
 ### Budget and balance errors
 
 Requests refused before generation incur no charge. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.

@@ -183,7 +183,9 @@ export async function reserveFunds(
 
     // Balances admission already read, so skipping a bucket costs no D1 call.
     // Only a top-up during the request makes them stale, which refuses early.
-    const admitted = c.var.balance.balanceCheckResult?.balances;
+    // Sandbox and MCP routes have no balance middleware, so they skip nothing.
+    const admitted = (c.var.balance as typeof c.var.balance | undefined)
+        ?.balanceCheckResult?.balances;
     const balance = (bucket: HoldBucket) => admitted?.[`v1:meter:${bucket}`];
     if (cost === undefined) {
         const pack =

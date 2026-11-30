@@ -365,6 +365,35 @@ test("create pays the lease up front and hides the sandbox from other users", as
     expect(e2b.sandboxes).toEqual([]);
 });
 
+test("with wallet holds on, create sets the lease aside, charges it once and leaves nothing held", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    const ctx = createExecutionContext();
+    const created = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/e2b/v2/sandboxes", {
+            method: "POST",
+            headers: {
+                "x-api-key": owner.key,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({ templateID: "base" }),
+        }),
+        { ...env, WALLET_HOLDS: "on", QUEST_SPENDING_PAUSED: undefined },
+        ctx,
+    );
+    const body = await created.text();
+    await waitOnExecutionContext(ctx);
+    expect(created.status, body).toBe(201);
+    expect(await questPollen(owner.userId)).toBeCloseTo(10 - LEASE_300S, 8);
+    expect(e2b.leases()).toHaveLength(1);
+    const held = await env.DB.prepare(
+        "SELECT COUNT(*) AS holds FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(owner.userId)
+        .first<{ holds: number }>();
+    expect(held?.holds).toBe(0);
+});
+
 test("a lease that runs out pauses the sandbox unless the caller asks E2B to kill it", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();

@@ -478,7 +478,8 @@ describe("priced media and tools", () => {
         const vars: Record<string, unknown> = {
             auth: { user: { id: userId }, apiKey },
             attemptCost: () => 0.04,
-            balance: { balanceCheckResult: balances && { balances } },
+            // Sandbox and MCP routes run without the balance middleware.
+            ...(balances && { balance: { balanceCheckResult: { balances } } }),
         };
         return {
             env: { ...env, WALLET_HOLDS: "on" },

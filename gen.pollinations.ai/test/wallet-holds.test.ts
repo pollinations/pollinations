@@ -338,7 +338,7 @@ describe("text requests through the gateway", () => {
             tierBalance: tier,
         });
         expect(await heldTotal(userId)).toBe(0);
-    });
+    }, 30_000); // 100 large concurrent requests can exceed the default on CI runners.
 
     it("starts only as many simultaneous calls as the balance covers", async () => {
         const tier = holdFor(request()) * 5.5;

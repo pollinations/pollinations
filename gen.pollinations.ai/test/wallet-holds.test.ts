@@ -470,10 +470,15 @@ describe("text requests through the gateway", () => {
 
 describe("priced media and tools", () => {
     /** One request's context; each attempt of a real request shares one. */
-    function attemptContext(userId: string, apiKey?: Record<string, unknown>) {
+    function attemptContext(
+        userId: string,
+        apiKey?: Record<string, unknown>,
+        balances?: Record<string, number>,
+    ) {
         const vars: Record<string, unknown> = {
             auth: { user: { id: userId }, apiKey },
             attemptCost: () => 0.04,
+            balance: { balanceCheckResult: balances && { balances } },
         };
         return {
             env: { ...env, WALLET_HOLDS: "on" },
@@ -498,6 +503,23 @@ describe("priced media and tools", () => {
             results.filter((r) => r.status === "rejected").map((r) => r.reason),
         ).toEqual(Array(14).fill(expect.objectContaining({ status: 402 })));
         expect(await heldTotal(userId)).toBeCloseTo(0.24, 8);
+    });
+
+    it("skips a bucket the admitted balance cannot cover without asking D1", async () => {
+        const { userId } = await account({ pack: 1 });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        await reserveAttemptFunds(
+            attemptContext(userId, undefined, {
+                "v1:meter:tier": 0,
+                "v1:meter:pack": 1,
+            }),
+            candidate,
+        );
+        const inserts = prepare.mock.calls.filter(([query]) =>
+            query.includes("INSERT INTO wallet_hold"),
+        );
+        expect(inserts).toHaveLength(1);
+        expect(await heldTotal(userId)).toBeCloseTo(0.04, 8);
     });
 
     it("holds the app fee along with the price", async () => {

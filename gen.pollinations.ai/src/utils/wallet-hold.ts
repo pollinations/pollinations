@@ -181,9 +181,15 @@ export async function reserveFunds(
     if (!apiKey?.questPollenOnly) buckets.push("pack");
     const questOnly = !buckets.includes("pack");
 
+    // Balances admission already read, so skipping a bucket costs no D1 call.
+    // Only a top-up during the request makes them stale, which refuses early.
+    const admitted = c.var.balance.balanceCheckResult?.balances;
+    const balance = (bucket: HoldBucket) => admitted?.[`v1:meter:${bucket}`];
     if (cost === undefined) {
-        const { packBalance } = await c.var.balance.getBalance(userId);
-        if (!questOnly && packBalance > 0) return;
+        const pack =
+            balance("pack") ??
+            (await c.var.balance.getBalance(userId)).packBalance;
+        if (!questOnly && pack > 0) return;
         throw walletHoldRefused(c, { questOnly });
     }
     const amount = roundUp(
@@ -191,6 +197,7 @@ export async function reserveFunds(
     );
     const db = drizzle(c.env.DB);
     for (const bucket of buckets) {
+        if ((balance(bucket) ?? amount) < amount) continue;
         const id = crypto.randomUUID();
         if (await reserveWalletHold(db, { id, userId, bucket, amount }))
             return { id, bucket, amount };

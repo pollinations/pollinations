@@ -1035,9 +1035,9 @@ test("model listings expose is_specialized so agents can tell specialist models 
     expect(list.data.length).toBeGreaterThan(0);
     for (const model of list.data) {
         expect(model.is_specialized, model.id).toEqual(
-                registry.resolve(model.id)?.info.is_specialized || undefined,
-      );
-  }
+            registry.resolve(model.id)?.info.is_specialized || undefined,
+        );
+    }
     const specializedModels = list.data.filter((model) => model.is_specialized);
     expect(specializedModels.length).toBeGreaterThan(0);
     // A decision model answers with choices, not free text — it must be flagged.

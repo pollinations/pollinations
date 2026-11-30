@@ -32,6 +32,19 @@ test("comments on a PR target the PR; issue comments target the issue", () => {
     });
 });
 
+test("deleted authors become @ghost instead of crashing the answer", () => {
+    const [context] = buildMessages({
+        repo: "pollinations/pollinations",
+        target: { number: 11, isPull: false },
+        item: { title: "Old bug", user: null, body: "Body" },
+        comments: [{ user: null, body: "A note from a deleted account" }],
+        asker: "elliot",
+        question: "what changed?",
+    });
+    assert.match(context.content, /Author: @ghost/);
+    assert.match(context.content, /@ghost: A note from a deleted account/);
+});
+
 test("Polli gets the thread, the changed files and a trimmed diff, then the question", () => {
     const [context, ask] = buildMessages({
         repo: "pollinations/pollinations",

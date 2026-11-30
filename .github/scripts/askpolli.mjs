@@ -39,11 +39,11 @@ export function buildMessages({
 }) {
     const kind = target.isPull ? "pull request" : "issue";
     const thread = comments
-        .map((c) => `@${c.user.login}: ${c.body}`)
+        .map((c) => `@${c.user?.login ?? "ghost"}: ${c.body}`)
         .join("\n\n---\n\n");
     const parts = [
         `This question comes from GitHub, ${kind} ${repo}#${target.number}, not Discord. Answer in GitHub Markdown; normal links are fine.`,
-        `Title: ${item.title}\nAuthor: @${item.user.login}\n\n${item.body ?? ""}`,
+        `Title: ${item.title}\nAuthor: @${item.user?.login ?? "ghost"}\n\n${item.body ?? ""}`,
         thread && `Comments so far:\n\n${thread}`,
         files?.length &&
             `Changed files:\n${files.map((f) => `${f.filename} (+${f.additions} -${f.deletions})`).join("\n")}`,
@@ -129,7 +129,7 @@ export async function run(env) {
         repo,
         target,
         item,
-        comments: comments.filter((c) => c.user.type !== "Bot"),
+        comments: comments.filter((c) => c.user?.type !== "Bot"),
         files,
         diff,
         asker: event.sender.login,

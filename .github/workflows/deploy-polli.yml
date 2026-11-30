@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/polli/**"
+      - "apps/discord-bots/polli/**"
       - "operations/infrastructure/deployment/deploy.sh"
       - "operations/infrastructure/deployment/polli-container-deploy.sh"
       - ".github/workflows/deploy-polli.yml"
@@ -36,10 +36,10 @@ jobs:
           POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
         run: bash operations/infrastructure/deployment/polli-container-deploy.sh "$GITHUB_SHA"
 
-      - name: Deploy apps/polli (legacy)
+      - name: Deploy apps/discord-bots/polli (legacy)
         if: vars.POLLI_CONTAINER_DEPLOY_ENABLED != 'true'
         env:
           POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
           POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
           POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: operations/infrastructure/deployment/deploy.sh apps/polli
+        run: operations/infrastructure/deployment/deploy.sh apps/discord-bots/polli

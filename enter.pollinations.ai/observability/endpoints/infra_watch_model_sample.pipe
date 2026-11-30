@@ -1,0 +1,57 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    Model incident card counts for a fixed UTC interval [window_from, window_until).
+    Count final 5xx responses against accounts and requests and all 5xx attempts
+    against their route. Exclude 4xx from health denominators, as the model alert does.
+    Return only counts; incident-wide account impact is deduplicated across windows.
+
+NODE infra_watch_model_sample_node
+SQL >
+    %
+    SELECT
+        1 AS is_rollup,
+        '' AS id,
+        '' AS provider,
+        0 AS fallback,
+        sum(account_requests) AS attempts,
+        sum(account_failures) AS failures,
+        countIf(account_requests > 0) AS callers,
+        countIf(account_failures > 0) AS failing_callers,
+        countIf(incident_failures > 0) AS overall_affected,
+        0 AS excluded
+    FROM (
+        SELECT
+            user_id,
+            countIf(start_time >= toDateTime({{UInt32(window_from, required=True)}})) AS account_requests,
+            countIf(start_time >= toDateTime({{UInt32(window_from, required=True)}}) AND response_status >= 500) AS account_failures,
+            countIf(response_status >= 500) AS incident_failures
+        FROM generation_event_v2
+        WHERE start_time >= toDateTime({{UInt32(incident_from, required=True)}})
+          AND start_time < toDateTime({{UInt32(window_until, required=True)}})
+          AND resolved_model_requested = {{String(model, required=True)}}
+          AND (start_time >= toDateTime({{UInt32(window_from, required=True)}}) OR response_status >= 500)
+          AND is_final AND NOT private_model
+          AND (response_status < 400 OR response_status >= 500)
+        GROUP BY user_id
+    )
+    UNION ALL
+    SELECT
+        0 AS is_rollup,
+        if(private_route, 'private', model_used) AS id,
+        if(private_route, 'private', model_provider_used) AS provider,
+        fallback_used AS fallback,
+        countIf(response_status < 400 OR response_status >= 500) AS attempts,
+        countIf(response_status >= 500) AS failures,
+        0 AS callers,
+        0 AS failing_callers,
+        0 AS overall_affected,
+        countIf(response_status >= 400 AND response_status < 500) AS excluded
+    FROM generation_event_v2
+    WHERE start_time >= toDateTime({{UInt32(window_from, required=True)}})
+      AND start_time < toDateTime({{UInt32(window_until, required=True)}})
+      AND resolved_model_requested = {{String(model, required=True)}}
+      AND NOT private_model
+    GROUP BY id, provider, fallback
+
+TYPE endpoint

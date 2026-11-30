@@ -143,7 +143,10 @@ export type BillingAdjustmentRule = BillingRateDefinition & {
 export type BillingRules = {
     adjustments?: BillingAdjustmentRule[];
     /** Complete provider charge, including tools, when token details cannot reproduce it. */
-    resolveTotalCost?: (output: unknown) => number | undefined;
+    resolveTotalCost?: (
+        output: unknown,
+        input?: PricingInput,
+    ) => number | undefined;
 };
 
 // Per-rule billing breakdown, returned in parallel to the numeric usage maps.
@@ -236,6 +239,8 @@ export type ModelDefinition = {
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
+    /** Reserved for one account: to every other caller the model doesn't exist, as with a private community endpoint. */
+    ownerUserId?: string;
     /** Change when the same request starts producing different media, so old cached results are not served. */
     cacheVersion?: string;
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
@@ -245,6 +250,8 @@ export type ModelDefinition = {
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
+    minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Models with image input: effective accepted reference images
@@ -256,6 +263,12 @@ export type ModelDefinition = {
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
     supportsJsonMode?: boolean;
+    /** False when the fallback cannot return requested log probabilities. */
+    supportsLogprobs?: boolean;
+    /** False when the fallback's Chat adapter cannot forward verbosity. */
+    supportsChatVerbosity?: boolean;
+    /** False when the fallback only supports automatic prompt caching. */
+    supportsExplicitPromptCache?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };
@@ -497,7 +510,7 @@ function rateAgainst(
     };
 
     // Opt-in provider totals include search; adjustments remain an informational breakdown.
-    const reportedCost = svc.billing?.resolveTotalCost?.(output);
+    const reportedCost = svc.billing?.resolveTotalCost?.(output, input);
 
     return {
         cost: reportedCost === undefined ? cost : { totalCost: reportedCost },

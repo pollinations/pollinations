@@ -413,7 +413,7 @@ describe("gen worker routing", () => {
             "/docs/polli-skill.md",
             "/docs/polli-tasks.md",
             "/docs/llm.txt",
-            "/docs/llm.txt?section=byop",
+            "/docs/llm.txt?section=pollinations-pay",
             "/docs/llm.txt?section=publish-an-agent",
             "/docs/llm.txt?section=publish-a-model",
             "/docs/llm.txt?section=sandboxes",

@@ -6,7 +6,6 @@ import {
     DAILY_LIMIT,
     evidence,
     investigates,
-    lost,
     MAX_LINE,
     MAX_TOOL_CALLS,
     MODEL,
@@ -37,15 +36,11 @@ const degraded = {
     info: { kind: "DEGRADED", model: "a/model", success: 0.8, nonClient: 100 },
 };
 
-test("every outage is investigated; a sign-up burst is not", () => {
-    for (const kind of [
-        "DEGRADED",
-        "PLATFORM_DROP",
-        "GEN_DOWN",
-        "EARLY_ERRORS",
-    ])
+test("model cards and sign-up bursts use deterministic updates", () => {
+    for (const kind of ["PLATFORM_DROP", "GEN_DOWN", "EARLY_ERRORS"])
         assert.equal(investigates(kind), true);
-    assert.equal(investigates("SIGNUP_BURST"), false);
+    for (const kind of ["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"])
+        assert.equal(investigates(kind), false);
 });
 
 test("a platform alert's evidence is the alert, without Stripe ids", () => {
@@ -421,22 +416,4 @@ test("at most DAILY_LIMIT investigations per UTC day", () => {
         day: "2026-10-31",
         count: 1,
     });
-});
-
-test("lost counts an incident's failed requests over up to 24 hours", async () => {
-    const { seen, fetchImpl } = tinybird([
-        { requests: 900, failures: 37, failing_callers: 5, callers: 40 },
-    ]);
-    const tb = { tinybirdToken: "tb_test", fetchImpl };
-    assert.deepEqual(await lost("a/model", 135, tb), {
-        requests: 900,
-        failures: 37,
-        callers: 40,
-        failing_callers: 5,
-    });
-    assert.equal(seen[0].url.pathname, "/v0/pipes/infra_watch_callers.json");
-    assert.equal(seen[0].url.searchParams.get("minutes"), "135");
-    await lost("a/model", 5000, tb);
-    assert.equal(seen[1].url.searchParams.get("minutes"), "1440");
-    assert.equal(await lost("a/model", 60, {}), null);
 });

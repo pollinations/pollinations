@@ -12,7 +12,7 @@ PR gist:
 
 Use exact model values from announcements when present, and the summary for billing context. A field ending in `Tokens` can represent one image or character; use explicit units from the catalog or summary, and omit a rate if its unit is unknown. A scheduled change has not happened yet. Missing values are unknown; do not invent them.
 
-The post is a Discord card. Its Area, Work type, PR number and author are shown separately, so never repeat them.
+The post is a Discord card. Its Area, PR number and author are shown separately, so never repeat them.
 
 - Announce this PR even when it is small or internal. Pick the key change and at most two supporting details; do not list everything.
 - First line: a plain headline of at most 70 characters naming the change. No markdown, no emoji, no ending period.

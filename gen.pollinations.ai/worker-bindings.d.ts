@@ -51,7 +51,6 @@ interface CloudflareBindings {
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;
     DB: D1Database;
-    QUEST_SPENDING_PAUSED?: string;
     ENVIRONMENT:
         | "local"
         | "production"

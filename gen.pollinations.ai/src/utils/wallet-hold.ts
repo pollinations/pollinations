@@ -123,10 +123,13 @@ export function textAttemptCost(
         return undefined;
 
     // Images count by number: a base64 image is megabytes for a few tokens.
+    // Only the conversation holds attachments; tool schemas and every other
+    // field count by their bytes, whatever they are labelled.
     let images = 0;
     let media = false;
     let linked = false;
-    const text = JSON.stringify(request, (_key, value) => {
+    const { messages, input, ...rest } = body as Record<string, unknown>;
+    const conversation = JSON.stringify({ messages, input }, (_key, value) => {
         const type = (value as { type?: unknown } | null)?.type;
         if (typeof type !== "string") return value;
         if (IMAGE_PARTS.has(type)) {
@@ -139,6 +142,7 @@ export function textAttemptCost(
         }
         return value;
     });
+    const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
     let extras = billsExtras(request) || Boolean(definition.billing);

@@ -212,6 +212,24 @@ describe("text attempt cost", () => {
         expect(huge.atLeast).toBeGreaterThan(250_000);
     });
 
+    it("counts text in a tool's schema by its bytes, even when labelled as an image", () => {
+        const input = model({ cost: { promptTextTokens: 1 } });
+        const hidden = {
+            type: "image_url",
+            image_url: { url: "x".repeat(1_000_000) },
+        };
+        const sized = textAttemptCost(input, {
+            messages: messages("hi"),
+            tools: [
+                {
+                    type: "function",
+                    function: { name: "f", parameters: { hidden } },
+                },
+            ],
+        }) as number;
+        expect(sized).toBeGreaterThan(250_000);
+    });
+
     it("sizes inline audio by its bytes, and media sent by link as filling the context window", () => {
         const listener = model({
             contextLength: 1_000_000,

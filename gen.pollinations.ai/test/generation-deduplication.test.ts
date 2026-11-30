@@ -4,6 +4,7 @@ import {
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
 import { type ErrorVariables, handleError } from "@shared/error.ts";
+import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +22,7 @@ import {
     type GenerationJobHead,
 } from "@/middleware/generation-deduplication.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { ModelVariables } from "@/middleware/model.ts";
 
 const testLog = {
     getChild: () => testLog,
@@ -37,7 +39,8 @@ type TestEnv = {
         RequestIdVariables &
         AuthVariables &
         BalanceVariables &
-        GenerationCacheVariables & {
+        GenerationCacheVariables &
+        ModelVariables & {
             track: { streamRequested: boolean };
             formData?: FormData;
         };
@@ -85,6 +88,7 @@ function createApp(
     adapter: GenerationCacheAdapter,
     stream = false,
     executorBody?: string,
+    userId = "user-1",
 ) {
     let preflights = 0;
     let originHits = 0;
@@ -106,10 +110,20 @@ function createApp(
             });
             c.set("track", { streamRequested: stream });
             if (executorBody) c.set("generationRequestBody", executorBody);
+            c.set("model", {
+                requested: "openai/gpt-5.4-nano",
+                resolved: "openai/gpt-5.4-nano",
+                definition: getRegistryModelDefinition("openai/gpt-5.4-nano"),
+            });
+            const user = {
+                id: userId,
+                tier: "seed",
+                hasPurchasedPack: true,
+            } as const;
             c.set("auth", {
-                user: { id: "user-1", tier: "seed" } as never,
+                user: user as never,
                 apiKey: { id: "key-1", rawKey: "pk-secret" },
-                requireUser: () => ({ id: "user-1", tier: "seed" }) as never,
+                requireUser: () => user as never,
                 requireModelAccess: () => {},
             });
             await next();
@@ -144,6 +158,53 @@ describe("generation request deduplication", () => {
         vi.restoreAllMocks();
     });
 
+    it("scopes an in-flight 429 to its account while the completed cache stays shared", async () => {
+        const cache = new Map<string, string>();
+        const app = (id: string) =>
+            createApp(createAdapter(cache), false, undefined, id).app;
+        const busyAccount = app("busy");
+        const otherAccount = app("other");
+        const coordinated: string[] = [];
+        const bindings = {
+            ENVIRONMENT: "test",
+            LOCAL_TEXT_CONCURRENCY_PAID: "1",
+            GENERATION_COORDINATOR: {
+                getByName(name: string) {
+                    coordinated.push(name);
+                    return {
+                        async startAndWait(head: GenerationJobHead) {
+                            if (name === coordinated[0])
+                                return {
+                                    status: "failed",
+                                    error: {
+                                        httpStatus: 429,
+                                        headers: [["retry-after", "1"]],
+                                        body: new TextEncoder().encode("busy"),
+                                    },
+                                };
+                            cache.set(head.cache.key, "generated");
+                            return { status: "generated" };
+                        },
+                    };
+                },
+            },
+        } as unknown as CloudflareBindings;
+        const request = (target: typeof busyAccount) =>
+            target.fetch(
+                new Request("https://gen.test/generate"),
+                bindings,
+                executionContext(),
+            );
+        expect((await request(busyAccount)).status).toBe(429);
+        expect((await request(busyAccount)).status).toBe(429);
+        expect(await (await request(otherAccount)).text()).toBe("generated");
+        expect(coordinated).toHaveLength(3);
+        expect(coordinated[1]).toBe(coordinated[0]);
+        expect(coordinated[2]).not.toBe(coordinated[0]);
+        expect(await (await request(busyAccount)).text()).toBe("generated");
+        expect(coordinated).toHaveLength(3);
+    });
+
     it("authorizes every caller but starts one detached generation", async () => {
         const cache = new Map<string, string>();
         const jobs: GenerationJob[] = [];
@@ -176,6 +237,7 @@ describe("generation request deduplication", () => {
             }),
         );
         const bindings = {
+            ENVIRONMENT: "test",
             GENERATION_COORDINATOR: { getByName: () => coordinator },
         } as unknown as CloudflareBindings;
         const request = () =>
@@ -231,6 +293,7 @@ describe("generation request deduplication", () => {
             ]),
         );
         expect(jobs[0].auth.apiKey).not.toHaveProperty("rawKey");
+        expect(jobs[0].auth.user.hasPurchasedPack).toBe(true);
         expect(jobs[0].requestId).toBe("request-1");
         expect(jobs[0].balanceCheckResult.balances).toEqual({
             "v1:meter:tier": 1,

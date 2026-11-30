@@ -166,6 +166,7 @@ export type TrackVariables = {
         resolvedModelRequested: string;
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
+        releaseTextSlot?: () => Promise<void>;
         overrideResponseTracking: (response: Response) => void;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
@@ -403,6 +404,8 @@ export const track = (eventType: EventType) =>
                     pricingInput,
                     c.get("error"),
                 );
+                if (c.var.track.releaseTextSlot)
+                    await c.var.track.releaseTextSlot();
                 if (responseTracking.cacheHit) {
                     await releaseApiKeyBudgetReservation(c.var, c.env);
                     return;
@@ -584,6 +587,8 @@ export const track = (eventType: EventType) =>
                     await triggerAutoTopUp(c.env, userId, log);
                 }
             })().catch(async (error) => {
+                if (c.var.track.releaseTextSlot)
+                    await c.var.track.releaseTextSlot();
                 if (!billingStarted) {
                     await releaseApiKeyBudgetReservation(c.var, c.env);
                 }

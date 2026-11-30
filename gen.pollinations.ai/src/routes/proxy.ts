@@ -21,6 +21,7 @@ import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
 import { textAdmission } from "../middleware/text-admission.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
+import { textExecutionAdmission } from "../middleware/text-concurrency.ts";
 import {
     formatOpenAIImageResponse,
     handleImageGeneration,
@@ -257,7 +258,7 @@ const chatCompletionHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateChatCompletion,
 );
 
@@ -271,7 +272,7 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textCache,
     every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateDecision,
 );
 
@@ -296,7 +297,7 @@ const responsesHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateCreateResponse,
 );
 
@@ -988,7 +989,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
+        textExecutionAdmission,
         generateTextContent,
     )
     .get(
@@ -1030,7 +1031,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
+        textExecutionAdmission,
         generateSimpleText,
     )
     .get(

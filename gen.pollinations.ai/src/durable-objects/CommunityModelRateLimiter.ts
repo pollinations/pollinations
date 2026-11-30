@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, RpcTarget } from "cloudflare:workers";
 
 const MINUTE_MS = 60_000;
 // Avoid waking high-RPM buckets immediately after they refill.
@@ -10,6 +10,26 @@ type RateLimitState = {
     updatedAt: number;
 };
 
+// The runtime disposes the lease when its request disconnects, including a
+// Worker termination before the normal completion path can release the slot.
+class TextSlot extends RpcTarget {
+    #release: (() => void) | undefined;
+
+    constructor(release: () => void) {
+        super();
+        this.#release = release;
+    }
+
+    release(): void {
+        this.#release?.();
+        this.#release = undefined;
+    }
+
+    [Symbol.dispose](): void {
+        this.release();
+    }
+}
+
 /** A persistent token bucket per named policy and identity. */
 export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings> {
     private state: RateLimitState | null = null;
@@ -19,6 +39,16 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
         ctx.blockConcurrencyWhile(async () => {
             this.state =
                 (await ctx.storage.get<RateLimitState>("state")) ?? null;
+        });
+    }
+
+    private activeTextSlots = 0;
+
+    acquireTextSlot(limit: number) {
+        if (this.activeTextSlots >= limit) return null;
+        this.activeTextSlots++;
+        return new TextSlot(() => {
+            this.activeTextSlots--;
         });
     }
 

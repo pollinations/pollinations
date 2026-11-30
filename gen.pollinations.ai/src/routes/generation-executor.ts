@@ -37,6 +37,7 @@ import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
 import { apiKeyBudgetReservation } from "@/utils/generation-access.ts";
 import { handleStemSeparation } from "../audio/stem-separation.ts";
+import { textExecutionAdmission } from "../middleware/text-concurrency.ts";
 import {
     handleSimpleAudio,
     handleSpeech,
@@ -89,7 +90,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textExecutionCache,
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateDecision,
 );
 
@@ -117,7 +118,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateChatCompletion,
 );
 
@@ -134,7 +135,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateCreateResponse,
 );
 
@@ -157,7 +158,7 @@ generationExecutorRoutes.post(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateTextContent,
 );
 
@@ -168,7 +169,7 @@ generationExecutorRoutes.get(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
-    apiKeyBudgetReservation,
+    textExecutionAdmission,
     generateSimpleText,
 );
 

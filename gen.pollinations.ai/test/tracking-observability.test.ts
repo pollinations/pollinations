@@ -64,6 +64,7 @@ import {
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
+import { accountTextConcurrency } from "../src/middleware/text-concurrency.ts";
 import {
     type GenerationModelEntry,
     resetGenerationModelRegistryCache,
@@ -233,7 +234,7 @@ function createTrackedResponseApp(
 // used to assert that endTime/responseTime cover the whole stream duration
 // rather than just time-to-first-byte.
 function createSseStreamApp(
-    chunkDelayMs: number,
+    chunkDelayMs: number | Promise<void>,
     model: ModelVariables["model"] = {
         requested: "openai/gpt-5.4-nano",
         resolved: "openai/gpt-5.4-nano",
@@ -260,7 +261,8 @@ function createSseStreamApp(
         c.set("model", model);
         await next();
     });
-    app.post("/v1/chat/completions", track("generate.text"), async (c) => {
+    app.use("*", track("generate.text"), accountTextConcurrency);
+    app.on(["GET", "POST"], "/v1/chat/completions", async (c) => {
         const candidate = {
             id: model.resolved,
             definition: model.definition,
@@ -317,9 +319,11 @@ function createSseStreamApp(
         const body = new ReadableStream<Uint8Array>({
             async start(controller) {
                 for (const chunk of chunks) {
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, chunkDelayMs),
-                    );
+                    if (typeof chunkDelayMs === "number")
+                        await new Promise((resolve) =>
+                            setTimeout(resolve, chunkDelayMs),
+                        );
+                    else await chunkDelayMs;
                     controller.enqueue(encoder.encode(chunk));
                 }
                 controller.close();
@@ -2674,6 +2678,53 @@ describe("tracking observability", () => {
         });
     });
 
+    it.each(["GET", "POST"])(
+        "keeps the %s slot while tracking a disconnected stream, then releases it after EOF",
+        async (method) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+            let finish!: () => void;
+            const provider = new Promise<void>((resolve) => {
+                finish = resolve;
+            });
+            const app = createSseStreamApp(provider);
+            const bindings = { ...env, LOCAL_TEXT_CONCURRENCY_FREE: "1" };
+            const open = (ctx: ExecutionContext) =>
+                app.fetch(
+                    new Request(
+                        "https://gen.test/v1/chat/completions?stream=true",
+                        {
+                            method,
+                            ...(method === "POST" && {
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ stream: true }),
+                            }),
+                        },
+                    ),
+                    bindings,
+                    ctx,
+                );
+            const streamCtx = createExecutionContext();
+            const stream = await open(streamCtx);
+            expect(stream.status).toBe(200);
+            if (!stream.body) throw new Error("Expected a streamed response");
+            const disconnected = stream.body.cancel();
+            const deniedCtx = createExecutionContext();
+            try {
+                expect((await open(deniedCtx)).status).toBe(429);
+            } finally {
+                finish();
+            }
+            await disconnected;
+            await waitOnExecutionContext(streamCtx);
+            await waitOnExecutionContext(deniedCtx);
+            const reopenedCtx = createExecutionContext();
+            const reopened = await open(reopenedCtx);
+            expect(reopened.status).toBe(200);
+            await reopened.text();
+            await waitOnExecutionContext(reopenedCtx);
+        },
+    );
+
     it("captures endTime at stream completion so responseTime covers the whole request", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -2867,11 +2918,13 @@ describe("tracking observability", () => {
                     return Response.json({ data: [] });
                 },
             );
-            const bindings = withInlineGenerationCoordinator({
+            const localBindings = {
                 ...env,
+                LOCAL_TEXT_CONCURRENCY_FREE: "1",
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 OPENROUTER_API_KEY: "test-openrouter-key",
-            });
+            };
+            const bindings = withInlineGenerationCoordinator(localBindings);
             const ctx = createExecutionContext();
             const prompt = `opening error ${crypto.randomUUID()}`;
             const request = () =>

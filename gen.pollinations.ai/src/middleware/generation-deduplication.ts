@@ -16,6 +16,7 @@ import type {
 } from "@/middleware/generation-cache.ts";
 import { hashGenerationCacheIdentity } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import { localTextConcurrencyLimit } from "./text-concurrency.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -85,6 +86,7 @@ type DeduplicationEnv = {
 
 function createAuthSnapshot(
     auth: AuthVariables["auth"],
+    environment: CloudflareBindings["ENVIRONMENT"],
 ): GenerationAuthSnapshot {
     const user = auth.requireUser();
     let apiKey: GenerationAuthSnapshot["apiKey"];
@@ -93,7 +95,12 @@ function createAuthSnapshot(
         apiKey = persistedApiKey;
     }
     return {
-        user: { id: user.id, tier: user.tier },
+        user: {
+            id: user.id,
+            tier: user.tier,
+            ...((environment === "test" || environment === "development") &&
+                user.hasPurchasedPack && { hasPurchasedPack: true }),
+        },
         ...(apiKey && { apiKey }),
         ...(auth.agentRun && { agentRun: auth.agentRun }),
     };
@@ -143,7 +150,7 @@ async function createJob(
             }),
             headers: [...headers.entries()],
         },
-        auth: createAuthSnapshot(c.var.auth),
+        auth: createAuthSnapshot(c.var.auth, c.env.ENVIRONMENT),
         requestId: c.get("requestId"),
         balanceCheckResult,
         apiKeyBudgetEstimate: c.var.balance.apiKeyBudgetEstimate,
@@ -186,7 +193,17 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             cache.adapter.storage,
             cache.key,
         );
-        const stub = c.env.GENERATION_COORDINATOR.getByName(name);
+        // A busy account cannot own another account's in-flight result. Keep
+        // the completed cache key shared and only scope local pilot executions.
+        const user = c.var.auth.user;
+        const category = c.var.model?.definition.category;
+        const scopeByAccount =
+            (category === "text" || category === "decision") &&
+            user &&
+            localTextConcurrencyLimit(c.env, user.hasPurchasedPack);
+        const stub = c.env.GENERATION_COORDINATOR.getByName(
+            scopeByAccount ? `${name}:${user.id}` : name,
+        );
         const { job, body } = await createJob(c, cache.adapter, cache.key);
         const asyncRequested =
             cache.adapter.storage === "media" &&

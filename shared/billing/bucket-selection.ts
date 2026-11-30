@@ -2,6 +2,8 @@ export type UserBalance = {
     tierBalance: number;
     packBalance: number;
     questPollenRestricted?: boolean;
+    /** The user has bought Pollen at least once. */
+    hasPaid?: boolean;
 };
 
 export type BalanceBucket = "tier" | "pack";

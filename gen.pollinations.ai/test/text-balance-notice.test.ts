@@ -819,10 +819,14 @@ describe("Quest-funded cost estimate", () => {
         expect(bodies).toHaveLength(0);
     });
 
-    it("doesn't limit a paying account with leftover Quest balance", async () => {
+    it("doesn't limit an account that has bought Pollen before", async () => {
         const caller = await createTestApiKey({
-            user: { tierBalance: 5, packBalance: 100 },
+            user: { tierBalance: 5, packBalance: 0 },
         });
+        await drizzle(env.DB)
+            .update(user)
+            .set({ lastPackPollen: 10 })
+            .where(eq(user.id, caller.userId));
         let answer = () => {};
         const bodies = mockProvider(
             new Promise((resolve) => {

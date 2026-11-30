@@ -20,6 +20,8 @@ export async function getUserBalance(
             tierBalance: userTable.tierBalance,
             packBalance: userTable.packBalance,
             questPollenRestricted: userTable.questPollenRestricted,
+            // Set by every Stripe purchase, and backfilled for earlier ones.
+            lastPackPollen: userTable.lastPackPollen,
         })
         .from(userTable)
         .where(eq(userTable.id, userId))
@@ -30,6 +32,7 @@ export async function getUserBalance(
         tierBalance: user?.tierBalance ?? 0,
         packBalance: user?.packBalance ?? 0,
         ...(user?.questPollenRestricted ? { questPollenRestricted: true } : {}),
+        ...(user?.lastPackPollen != null ? { hasPaid: true } : {}),
     };
 }
 

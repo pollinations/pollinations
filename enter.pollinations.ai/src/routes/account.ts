@@ -977,6 +977,12 @@ async function respondDetailedUsage(
 
 // Response schemas for OpenAPI documentation
 const profileResponseSchema = z.object({
+    accountType: z
+        .enum(["free", "paid"])
+        .optional()
+        .describe(
+            "Paid after the account first buys a Pollen pack. Requires account:profile.",
+        ),
     githubUsername: z.string().nullable().describe("GitHub username if linked"),
     image: z
         .string()
@@ -1206,7 +1212,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Profile",
             description:
-                "Returns your account profile. GitHub username, profile image, and community model access are always returned. Name and email are returned only when the API key has `account:profile`.",
+                "Returns your account profile. GitHub username, profile image, and community model access are always returned. Account type, name and email are returned only when the API key has `account:profile`.",
             responses: {
                 200: {
                     description: "User profile",
@@ -1230,6 +1236,7 @@ export const accountRoutes = new Hono<Env>()
                 .select({
                     githubId: userTable.githubId,
                     githubUsername: userTable.githubUsername,
+                    hasPurchasedPack: userTable.hasPurchasedPack,
                     image: userTable.image,
                     name: userTable.name,
                     email: userTable.email,
@@ -1250,6 +1257,9 @@ export const accountRoutes = new Hono<Env>()
                     isCommunityEndpointOwnerAllowed(profile),
                 discordAvailable: Boolean(discordConfigFromEnv(c.env)),
                 ...(includeProfilePII && {
+                    accountType: profile.hasPurchasedPack
+                        ? ("paid" as const)
+                        : ("free" as const),
                     name: profile.name ?? null,
                     email: profile.email ?? null,
                 }),

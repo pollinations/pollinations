@@ -212,10 +212,11 @@ describe("x402 prepaid API keys", () => {
         expect(keyBalance.status).toBe(200);
         expect(await keyBalance.json()).toEqual({ balance: 0.5 });
         const account = await env.DB.prepare(
-            "SELECT pack_balance FROM user WHERE id = ?",
+            "SELECT pack_balance, has_purchased_pack FROM user WHERE id = ?",
         )
             .bind(owner.user_id)
-            .first<{ pack_balance: number }>();
+            .first<{ pack_balance: number; has_purchased_pack: number }>();
+        expect(account?.has_purchased_pack).toBe(1);
         expect(account?.pack_balance).toBe((owner.pack_balance ?? 0) + 0.5);
 
         const listKeys = await SELF.fetch(

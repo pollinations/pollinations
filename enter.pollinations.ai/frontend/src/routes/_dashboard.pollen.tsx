@@ -63,14 +63,29 @@ function PollenPage() {
     const router = useRouter();
     // Balance and billing both come from loaders; rerun them once credited.
     const reloadWallet = () => void router.invalidate();
-    const { balance, earnings } = useDeferredValue(
+    const { balance, earnings, profile } = useDeferredValue(
         DashboardRoute.useLoaderData(),
     );
     const { billing } = useDeferredValue(Route.useLoaderData());
 
     return (
         <>
-            <Section title="Balances">
+            <Section
+                title="Balances"
+                action={
+                    <Await promise={profile} fallback={null}>
+                        {(details) =>
+                            details?.accountType && (
+                                <span className="text-sm text-theme-text-muted">
+                                    {details.accountType === "paid"
+                                        ? "Paid account"
+                                        : "Free account"}
+                                </span>
+                            )
+                        }
+                    </Await>
+                }
+            >
                 <Await
                     promise={balance}
                     fallback={<CardLoading className="h-52 sm:h-56" />}

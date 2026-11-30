@@ -205,13 +205,14 @@ export function audioAttemptCost(
 }
 
 /**
- * Gates every request admitted while the account has usable Quest balance,
- * since the ladder may charge it there: refuses when the estimated cost
- * exceeds the Quest and paid balances together, and allows 30 such requests
- * a minute and 2 at once per account. The balance only drops when a request
- * settles, so the in-flight limit is what bounds concurrent spending. `cost`
- * includes any app markup, and is undefined when only the provider's receipt
- * prices the request; those need a paid balance, as in #20935.
+ * Gates requests from accounts with usable Quest balance: refuses when the
+ * estimated cost exceeds the Quest and paid balances together. Requests that
+ * depend on Quest credit, because the paid balance alone doesn't cover their
+ * estimate, are also limited to 30 a minute and 2 at once per account; the
+ * balance only drops when a request settles, so the in-flight limit is what
+ * bounds concurrent spending. `cost` includes any app markup, and is
+ * undefined when only the provider's receipt prices the request; those need a
+ * paid balance, as in #20935.
  */
 export async function requireQuestFunds(
     c: Context<Env>,
@@ -226,6 +227,8 @@ export async function requireQuestFunds(
         : Math.max(0, balance.packBalance);
     if (cost === undefined ? paid <= 0 : cost > quest + paid)
         throw questFundsRefused(c, cost);
+    // Paid users are not limited.
+    if (cost === undefined || paid >= cost) return;
     // Fallback attempts keep the slot the first one took.
     if (c.var.questSlot) return;
     const userId = c.var.auth.requireUser().id;

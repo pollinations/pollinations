@@ -819,6 +819,28 @@ describe("Quest-funded cost estimate", () => {
         expect(bodies).toHaveLength(0);
     });
 
+    it("doesn't limit a paying account with leftover Quest balance", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 5, packBalance: 100 },
+        });
+        let answer = () => {};
+        const bodies = mockProvider(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        const running = Array.from({ length: 3 }, (_, i) =>
+            chat(caller.key, {
+                model,
+                messages: [{ role: "user", content: `request ${i}` }],
+            }),
+        );
+        await vi.waitFor(() => expect(bodies).toHaveLength(3));
+        answer();
+        for (const { status, text } of await Promise.all(running))
+            expect(status, text).toBe(200);
+    });
+
     it("lets the Quest balance pay for 30 requests a minute per account", async () => {
         const caller = await createTestApiKey({
             user: { tierBalance: 5, packBalance: 0 },

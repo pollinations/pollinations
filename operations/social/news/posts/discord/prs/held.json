@@ -77,16 +77,6 @@
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
-    "20889": {
-      "merge_sha": "ccaeb81166e9d139fb1beb6c634ad553e39b1eb5",
-      "merged_at": "2026-11-30T04:16:11Z",
-      "required": []
-    },
-    "20892": {
-      "merge_sha": "7a656f8b5fc687ecfaf779e529817c78a48e5218",
-      "merged_at": "2026-11-30T07:16:39Z",
-      "required": []
-    },
     "20895": {
       "merge_sha": "56bca336cbe9696e140a4539e89dc1e4e85ec66e",
       "merged_at": "2026-11-30T11:51:02Z",
@@ -103,21 +93,6 @@
       "required": [
         "deploy-cloudflare-production.yml:Deploy apps/repo-mcp"
       ]
-    },
-    "20898": {
-      "merge_sha": "8a313b80fa92b51d847d403f7afb9b8146b926a1",
-      "merged_at": "2026-11-30T11:48:37Z",
-      "required": []
-    },
-    "20899": {
-      "merge_sha": "3313e24d5d3b2741227457053bb403e5c41dd64d",
-      "merged_at": "2026-11-30T12:11:06Z",
-      "required": []
-    },
-    "20907": {
-      "merge_sha": "b2d05a88c06565263effc27d98bcd89f5e2377ea",
-      "merged_at": "2026-11-30T12:45:16Z",
-      "required": []
     }
   },
   "production": "075b7c60ca1bf754467db7007da91115b4a00294",

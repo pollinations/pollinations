@@ -50,12 +50,21 @@ export const withoutToolCalls = (text) =>
 // text to be attached instead; the bot never downloads other hosts' URLs.
 const HOSTED_IMAGE =
     /!\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)(?:\n\n)?/g;
+// A labelled link or a bare URL to a media.pollinations.ai file.
+const HOSTED_LINK =
+    /\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)|<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?/g;
 export function splitImages(text) {
-    const images = [...text.matchAll(HOSTED_IMAGE)].map((match) => match[1]);
-    return {
-        text: text.replace(HOSTED_IMAGE, "").trim(),
-        images: [...new Set(images)].slice(0, 10),
-    };
+    const images = [
+        ...new Set([...text.matchAll(HOSTED_IMAGE)].map((match) => match[1])),
+    ].slice(0, 10);
+    // The model sometimes links an attached image itself ([see it](url)), and
+    // Discord would preview that link too; the attachment stays the only copy.
+    const rest = text
+        .replace(HOSTED_IMAGE, "")
+        .replace(HOSTED_LINK, (link, labelled, bare) =>
+            images.includes(labelled ?? bare) ? "" : link,
+        );
+    return { text: rest.trim(), images };
 }
 
 // Splits a reply into Discord-sized messages, at paragraph or line breaks

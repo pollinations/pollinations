@@ -10,7 +10,6 @@
 //   POLLINATIONS_API_KEY       sk_ key of the account that pays for answers
 //   POLLI_BETA_CHANNEL_IDS     comma-separated test channel IDs
 //   POLLINATIONS_BASE_URL      optional, default https://gen.pollinations.ai
-import { writeFileSync } from "node:fs";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
     chatMessages,
@@ -176,13 +175,12 @@ export function start() {
         }
     });
 
-    client.once(Events.ClientReady, (ready) => {
-        // The container healthcheck waits for this file.
-        writeFileSync("/tmp/ready", "");
+    // The sandbox deploy waits for this line in bot.log.
+    client.once(Events.ClientReady, (ready) =>
         console.log(
             `Polli Beta online as ${ready.user.tag} in ${CHANNELS.size} channel(s)`,
-        );
-    });
+        ),
+    );
     return client.login(process.env.DISCORD_TOKEN);
 }
 

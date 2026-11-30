@@ -264,5 +264,5 @@ export async function releaseQuestSlot(
 /** For routes that charge before responding, so nothing settles in `track`. */
 export const questSlotUntilResponse = createMiddleware<Env>(async (c, next) => {
     await next();
-    await releaseQuestSlot(c.var, c.env);
+    c.executionCtx.waitUntil(releaseQuestSlot(c.var, c.env));
 });

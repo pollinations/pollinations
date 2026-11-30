@@ -21,6 +21,8 @@ export type ApiKeyBudgetReservation = {
 export type BalanceVariables = {
     /** The request holds a Quest-funded slot; see `src/utils/quest-funds.ts`. */
     questSlot?: string;
+    /** The most one provider attempt can bill, when the route can tell before it runs. */
+    attemptCost?: (candidate: FallbackCandidate) => number | undefined;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
@@ -29,8 +31,6 @@ export type BalanceVariables = {
             resolved: string;
             definition: ModelDefinition;
         }) => number | undefined;
-        /** The most one provider attempt can bill, when the route can tell before it runs. */
-        attemptCost?: (candidate: FallbackCandidate) => number | undefined;
         apiKeyBudgetEstimate?: number;
         apiKeyReservation?: ApiKeyBudgetReservation;
     };

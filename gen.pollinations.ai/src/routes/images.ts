@@ -384,8 +384,12 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
     };
     c.var.balance.requestPrice = (model) => quote(model, quoteMediaRequest);
     // The Quest check takes the most each attempt's own model can bill.
-    c.var.balance.attemptCost = ({ id, definition }) =>
-        definition && quote({ resolved: id, definition }, quoteMediaExposure);
+    c.set(
+        "attemptCost",
+        ({ id, definition }) =>
+            definition &&
+            quote({ resolved: id, definition }, quoteMediaExposure),
+    );
     await next();
 });
 

@@ -117,8 +117,8 @@ async function requireQuestAttemptFunds(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    const { balance } = c.var;
-    const userId = c.var.auth.user?.id;
+    // Handlers also run without auth, as in tests.
+    const userId = c.var.auth?.user?.id;
     // A free model commits no spend.
     if (!userId || (candidate.definition && isFreeModel(candidate.definition)))
         return;
@@ -126,13 +126,13 @@ async function requireQuestAttemptFunds(
     const estimates = [
         candidate,
         { ...candidate, definition: c.var.model?.definition },
-    ].map((option) => balance.attemptCost?.(option));
+    ].map((option) => c.var.attemptCost?.(option));
     const estimate = estimates.includes(undefined)
         ? undefined
         : Math.max(...(estimates as number[]));
     await requireQuestFunds(
         c,
-        await balance.getBalance(userId),
+        await c.var.balance.getBalance(userId),
         estimate === undefined
             ? undefined
             : withByopMarkup(

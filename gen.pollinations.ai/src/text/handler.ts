@@ -472,8 +472,9 @@ async function generateTextResponse(
                         requestData,
                     ),
             );
-        c.var.balance.attemptCost = ({ definition }) =>
-            textAttemptCost(definition, requestData);
+        c.set("attemptCost", ({ definition }) =>
+            textAttemptCost(definition, requestData),
+        );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             async (attempt) => {

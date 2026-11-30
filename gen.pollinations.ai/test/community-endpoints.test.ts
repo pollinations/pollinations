@@ -3339,7 +3339,7 @@ for (const api of ["chat_completions", "responses"] as const) {
 
 fixtureTest(
     "routes Chat and adapted Responses through an exact community Chat URL with its saved token",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `openai-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -4393,7 +4393,7 @@ fixtureTest(
 
 fixtureTest(
     "stores large inline chat media once per user and sends their URLs upstream",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `vision-${crypto.randomUUID().slice(0, 8)}`;
         await insertCommunityEndpoints({
@@ -5310,7 +5310,7 @@ fixtureTest(
 
 fixtureTest(
     "streams chat completions through a registered community endpoint",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `stream-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -5409,7 +5409,7 @@ fixtureTest(
 
 fixtureTest(
     "routes simple text requests through a registered community endpoint",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `simple-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -6326,7 +6326,7 @@ fixtureTest(
 
 fixtureTest(
     "lets a non-allowlisted user probe an upstream and register a private model but blocks publishing",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `denied-${crypto.randomUUID().slice(0, 8)}`;
         const privateModelName = `${modelName}-private`;
@@ -7473,7 +7473,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         await maturePendingCommunityEndpoint(registered.id);
 
         const caller = await createTestApiKey({
-            user: { tierBalance: 100, packBalance: 0 },
+            user: { tierBalance: 100, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
         const coordinatedEnv = withInlineGenerationCoordinator(env);
@@ -7728,7 +7728,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
 
 fixtureTest(
     "registers an OpenAI-compatible transcription endpoint and bills it through transcription APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `stt-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -7951,7 +7951,7 @@ fixtureTest(
 
 fixtureTest(
     "registers an OpenAI-compatible embedding endpoint and bills it through embeddings APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `embed-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -10861,7 +10861,7 @@ fixtureTest(
 
 fixtureTest(
     "retries a failed community image endpoint against its fallback",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const {
             primaryModelId,
             fallbackModelId,
@@ -10920,7 +10920,7 @@ fixtureTest(
 
 fixtureTest(
     "tries every declared image fallback and bills the model that served",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const suffix = crypto.randomUUID().slice(0, 8);
         const owners = ["one", "two", "three"].map(
             (label) => `chain-${label}-${suffix}`,

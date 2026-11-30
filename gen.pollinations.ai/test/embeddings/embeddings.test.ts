@@ -465,7 +465,7 @@ describe("POST /v1/embeddings", () => {
     }
 
     test("keeps the Azure large quote during exact-model OpenAI recovery", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable(
@@ -598,7 +598,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("keeps the Azure small quote during exact-model OpenAI recovery", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable(
@@ -845,7 +845,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("supports Azure OpenAI text-embedding-3-small", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");
@@ -908,7 +908,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("supports Azure OpenAI text-embedding-3-large", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");
@@ -960,7 +960,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("supports Cohere Embed v4 through Azure", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
@@ -1020,7 +1020,7 @@ describe("POST /v1/embeddings", () => {
         ["image", "network"],
     ] as const)(
         "rescues Cohere %s embeddings after %s failure through global AWS without changing the quote",
-        async ([modality, failure], { apiKey, mocks }) => {
+        async ([modality, failure], { paidApiKey: apiKey, mocks }) => {
             await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
             mocks.cohereAzure.state.failPrimary = failure;
             const input =
@@ -1092,7 +1092,7 @@ describe("POST /v1/embeddings", () => {
 
     test.for([null, "", "bad", "-1", "1.5"])(
         "rejects invalid Bedrock embedding usage %s without charging",
-        async (usage, { apiKey, mocks }) => {
+        async (usage, { paidApiKey: apiKey, mocks }) => {
             await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
             mocks.cohereAzure.state.failPrimary = true;
             mocks.cohereAzure.state.bedrockUsage = usage;
@@ -1116,7 +1116,7 @@ describe("POST /v1/embeddings", () => {
     );
 
     test("passes Cohere query input_type through Azure", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
@@ -1145,7 +1145,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("supports Cohere combined text and image embeddings through Azure", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
@@ -1336,7 +1336,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("rejects text-embedding-3-small dimensions above its model limit", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");
@@ -1380,7 +1380,10 @@ describe("POST /v1/embeddings", () => {
         await wait();
     });
 
-    test("rejects unsupported Cohere dimensions", async ({ apiKey, mocks }) => {
+    test("rejects unsupported Cohere dimensions", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
         await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
         const { response, wait } = await fetchWorker("/v1/embeddings", {
             method: "POST",
@@ -1402,7 +1405,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("rejects multimodal input for Azure OpenAI embeddings", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");
@@ -1433,7 +1436,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("rejects Gemini task hints for Azure OpenAI embeddings", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");
@@ -1457,7 +1460,7 @@ describe("POST /v1/embeddings", () => {
     });
 
     test("rejects Cohere input_type for other providers", async ({
-        apiKey,
+        paidApiKey: apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "tinybirdStats", "azureOpenAI");

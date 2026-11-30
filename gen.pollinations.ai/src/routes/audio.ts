@@ -4091,8 +4091,9 @@ async function generateAudioFromSpeechRequest(
             log,
         });
     };
-    c.var.balance.attemptCost = ({ definition }) =>
-        audioAttemptCost(definition, request);
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, request),
+    );
     return withAudioFallback(c, attempt, eligibleModel);
 }
 
@@ -4236,8 +4237,9 @@ export async function handleSpeechWithTimestamps(
         });
     }
     const safeInput = await applySafetyToInput(c, input, safe);
-    c.var.balance.attemptCost = ({ definition }) =>
-        audioAttemptCost(definition, { input });
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, { input }),
+    );
     return withAudioFallback(c, (candidate) =>
         generateElevenLabsSpeechWithTimestamps({
             modelName: candidate.id as ElevenLabsTtsModelName,

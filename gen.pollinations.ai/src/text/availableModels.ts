@@ -1618,6 +1618,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
     },
     {
+        name: "inclusionai/ling-3.2-air",
+        config: portkeyConfig["inclusionai/ling-3.2-air"],
+    },
+    {
         name: "inclusionai/ling-3.1-flash",
         config: portkeyConfig["inclusionai/ling-3.1-flash"],
         transform: separateNovitaReasoning,

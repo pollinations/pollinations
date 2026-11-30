@@ -1,5 +1,8 @@
 import type { BalanceCheckResult } from "@shared/billing/balance.ts";
-import { localTextLimits } from "@shared/billing/text-limits.ts";
+import {
+    localPaidHoldsEnabled,
+    localTextLimits,
+} from "@shared/billing/text-limits.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { getRoutePath } from "@shared/util.ts";
 import type { Context } from "hono";
@@ -200,9 +203,12 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         const { questConcurrency, totalConcurrency, dailyQuestPollen } =
             localTextLimits(c.env);
         const scopeByAccount =
-            (category === "text" || category === "decision") &&
             user &&
-            (questConcurrency || totalConcurrency || dailyQuestPollen);
+            (localPaidHoldsEnabled(c.env) ||
+                ((category === "text" || category === "decision") &&
+                    (questConcurrency ||
+                        totalConcurrency ||
+                        dailyQuestPollen)));
         const stub = c.env.GENERATION_COORDINATOR.getByName(
             scopeByAccount ? `${name}:${user.id}` : name,
         );

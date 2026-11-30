@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
+import { getPaidWalletAvailability } from "@shared/billing/paid-holds.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     apikey as apiKeyTable,
@@ -246,6 +247,41 @@ async function waitForTinybirdRequests(
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
 }
+
+test("checks the unknown-cost Paid hold before connecting and admits exactly 0.50 despite a higher median", async () => {
+    const upstream = mockRealtimeProvider(undefined, 3);
+    const bindings = { ...env, LOCAL_PAID_POLLEN_HOLDS: "true" };
+    const connect = (key: string) =>
+        fetchWorkerWithContext(
+            "/v1/realtime?model=openai/gpt-realtime-2.1",
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
+                },
+            },
+            bindings,
+        );
+    const tooLow = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0.49 },
+    });
+    const refused = await connect(tooLow.key);
+    expect(refused.response.status).toBe(402);
+    expect(upstream.maybeServer).toBeUndefined();
+    const exact = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0.5 },
+    });
+    const { response, ctx } = await connect(exact.key);
+    expect(response.status).toBe(101);
+    expect(
+        await getPaidWalletAvailability(drizzle(env.DB), exact.userId),
+    ).toEqual({ balance: 0.5, available: 0, held: 0.5 });
+    const socket = (response as WebSocketResponse).webSocket;
+    socket?.accept();
+    upstream.server.accept();
+    socket?.close();
+    await waitOnExecutionContext(ctx);
+});
 
 async function openPaidRealtimeSession({
     name,

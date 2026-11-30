@@ -1,7 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
-import { withByopMarkup } from "@shared/billing/markup.ts";
+import { isDefinitePaidRefusal } from "@shared/billing/paid-holds.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -34,6 +34,7 @@ import { auth } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    releasePaidHold,
     requireAccountFunds,
     settlementFunding,
 } from "@/utils/generation-access.ts";
@@ -286,14 +287,7 @@ export const mcpRoutes = new Hono<Env>()
                     60,
                 );
             }
-            if (price !== 0)
-                await requireAccountFunds(
-                    c,
-                    withByopMarkup(
-                        price ?? 0,
-                        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-                    ),
-                );
+            if (price !== 0) await requireAccountFunds(c, price ?? 0, true);
         }
         const binding = c.env[server.binding] as Fetcher;
 
@@ -314,6 +308,8 @@ export const mcpRoutes = new Hono<Env>()
                                 : String(error),
                     });
                 }
+            } else if (isDefinitePaidRefusal(response.status)) {
+                await releasePaidHold(c);
             }
         }
         return responseForCaller(response);

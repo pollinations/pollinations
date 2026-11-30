@@ -146,6 +146,11 @@ describe("docs routes", () => {
             "seed=:seed",
         );
         expect(requestExampleErrors(schema)).toEqual([]);
+        expect(
+            Object.keys(schema.paths).filter((path) =>
+                path.startsWith("/local/"),
+            ),
+        ).toEqual([]);
     });
 
     it("accepts validation and upstream details on a 400", async () => {

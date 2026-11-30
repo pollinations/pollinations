@@ -1,4 +1,6 @@
 import { env, SELF } from "cloudflare:test";
+import { reservePaidWallet } from "@shared/billing/paid-holds.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { expect } from "vitest";
 import { walletOverflowRoutes } from "../src/routes/wallet-overflow.ts";
 import { mintAccountToken, test } from "./fixtures.ts";
@@ -18,7 +20,7 @@ test("only the owner's dashboard cookie can read and change overflow", async ({
             body: JSON.stringify(body),
         });
     const get = () => SELF.fetch(url, { headers: cookie });
-    expect(await (await get()).json()).toEqual({
+    expect(await (await get()).json()).toMatchObject({
         enabled: false,
         questSpentToday: 0,
     });
@@ -44,7 +46,7 @@ test("only the owner's dashboard cookie can read and change overflow", async ({
         (await patch(headers, { enabled: true, userId: "another-user" }))
             .status,
     ).toBe(400);
-    expect(await (await get()).json()).toEqual({
+    expect(await (await get()).json()).toMatchObject({
         enabled: false,
         questSpentToday: 0,
     });
@@ -52,7 +54,7 @@ test("only the owner's dashboard cookie can read and change overflow", async ({
         const updated = await patch(headers, { enabled });
         expect(updated.status).toBe(200);
         expect(await updated.json()).toEqual({ enabled });
-        expect(await (await get()).json()).toEqual({
+        expect(await (await get()).json()).toMatchObject({
             enabled,
             questSpentToday: 0,
         });
@@ -67,6 +69,10 @@ test("wallet spending uses today's UTC ledger and ignores yesterday's total", as
         headers,
     });
     const { user } = await session.json<{ user: { id: string } }>();
+    await env.DB.prepare("UPDATE user SET pack_balance = 5 WHERE id = ?")
+        .bind(user.id)
+        .run();
+    await reservePaidWallet(drizzle(env.DB), user.id, "wallet-test-hold", 1.25);
     for (const [modifier, expected] of [
         ["+0 day", 3.25],
         ["-1 day", 0],
@@ -80,6 +86,7 @@ test("wallet spending uses today's UTC ledger and ignores yesterday's total", as
         expect(await response.json()).toEqual({
             enabled: false,
             questSpentToday: expected,
+            paid: { balance: 5, held: 1.25, available: 3.75 },
         });
     }
 });

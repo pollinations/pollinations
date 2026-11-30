@@ -77,6 +77,20 @@ function keyBudgetLink(c: RefusalContext): string {
     });
 }
 
+/** Concurrent callers need an HTTP refusal before a generation or stream starts. */
+export class PaidHoldRequiredError extends PaymentRequiredError {}
+
+export function insufficientPaidHold(c: RefusalContext, required: number) {
+    const url = fixLink(c, "/top-up", { ref: "paid_wallet_hold" });
+    return new PaidHoldRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) =>
+            `This request needs ${required} available Paid Pollen before it can start. Other running requests may be holding funds. Wait for them to finish or ${link("top up", url)}.`,
+        url,
+        true,
+    );
+}
+
 export function keyReservationFailed(c: RefusalContext): PaymentRequiredError {
     const url = keyBudgetLink(c);
     return new PaymentRequiredError(
@@ -92,7 +106,12 @@ export async function requireFunds(
     c: RefusalContext,
     cost: number,
     loadBalance: () => Promise<UserBalance>,
-    { paidOnly = false, free = false, realtimeMedian = false } = {},
+    {
+        paidOnly = false,
+        free = false,
+        realtimeMedian = false,
+        minimumPaid = 0,
+    } = {},
 ): Promise<UserBalance> {
     const apiKey = c.var.auth?.apiKey;
     const budget = apiKey?.pollenBalance;
@@ -167,6 +186,17 @@ export async function requireFunds(
     const balance = await loadBalance();
     const questOnly = apiKey?.questPollenOnly ?? false;
     const spendable = questOnly ? { ...balance, packBalance: 0 } : balance;
+    if (minimumPaid && !free && !questOnly) {
+        // Paid work is admitted against an actual hold before dispatch. The
+        // median remains the funding check for Quest and finite key budgets.
+        if (spendable.packBalance >= minimumPaid) return balance;
+        if (
+            !paidOnly &&
+            canCoverEstimatedCharge({ ...spendable, packBalance: 0 }, cost)
+        )
+            return balance;
+        throw insufficientPaidHold(c, minimumPaid);
+    }
     if (canCoverEstimatedCharge(spendable, cost, paidOnly)) return balance;
 
     const canViewAccount = hasAccountPermission(apiKey, "usage");

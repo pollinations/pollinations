@@ -7,6 +7,7 @@ import {
 } from "cloudflare:test";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { getPaidWalletAvailability } from "@shared/billing/paid-holds.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
@@ -416,6 +417,47 @@ test("daily Quest spending stops new leases and pays opted-in overflow entirely 
     expect(paid.packBalance).toBeCloseTo(2 - LEASE_300S, 8);
     expect(paid.tierBalance).toBe(after.tierBalance);
     expect(paid.questSpentToday).toBe(after.questSpentToday);
+});
+
+test("a Paid sandbox lease releases the hold on a missing template and reconciles its actual price on success", async () => {
+    const upstream = stubE2b();
+    const { key, userId } = await createTestApiKey({
+        accountPermissions: ["machines"],
+        user: { tierBalance: 0, packBalance: 0.5 },
+    });
+    const bindings = { ...env, LOCAL_PAID_POLLEN_HOLDS: "true" };
+    const create = async (templateID: string) => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.test/alpha/e2b/v2/sandboxes", {
+                method: "POST",
+                headers: {
+                    "x-api-key": key,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ templateID }),
+            }),
+            bindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    };
+    expect((await create("missing")).status).toBe(400);
+    const db = drizzle(env.DB);
+    expect(await getPaidWalletAvailability(db, userId)).toEqual({
+        balance: 0.5,
+        available: 0.5,
+        held: 0,
+    });
+    expect((await create("base")).status).toBe(201);
+    expect(upstream.sandboxes).toHaveLength(1);
+    const wallet = await getPaidWalletAvailability(db, userId);
+    expect(wallet.held).toBe(0);
+    expect(wallet.balance).toBeCloseTo(0.5 - LEASE_300S, 8);
+    expect(wallet.available).toBe(wallet.balance);
+    expect((await create("base")).status).toBe(402);
+    expect(upstream.sandboxes).toHaveLength(1);
 });
 
 test("a lease that runs out pauses the sandbox unless the caller asks E2B to kill it", async () => {

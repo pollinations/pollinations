@@ -1,4 +1,6 @@
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { isDefinitePaidRefusal } from "@shared/billing/paid-holds.ts";
+import { localPaidHoldsEnabled } from "@shared/billing/text-limits.ts";
 import {
     handleBalanceDeduction,
     type MarkupResolution,
@@ -44,8 +46,10 @@ import { RealtimeUsageSchema } from "@/schemas/realtime.ts";
 import { generateRandomId } from "@/util.ts";
 import {
     releaseApiKeyBudgetReservation,
+    releasePaidHold,
     requireGenerationAccess,
     reserveApiKeyBudget,
+    reserveGenerationPaidHold,
     settlementFunding,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
@@ -854,6 +858,7 @@ async function settleRealtimeSession(
             await handleBalanceDeduction({
                 db: drizzle(c.env.DB),
                 isBilledUsage: false,
+                ...settlementFunding(c),
                 userId: tracking.identity.userId,
                 apiKeyId: tracking.identity.apiKeyId,
                 apiKeyPollenBalance: tracking.apiKeyPollenBalance,
@@ -878,6 +883,7 @@ async function settleRealtimeSession(
             await handleBalanceDeduction({
                 db: drizzle(c.env.DB),
                 isBilledUsage: false,
+                ...settlementFunding(c),
                 userId: tracking.identity.userId,
                 apiKeyId: tracking.identity.apiKeyId,
                 apiKeyPollenBalance: tracking.apiKeyPollenBalance,
@@ -1589,13 +1595,23 @@ export async function handleRealtimeWebSocket(
         communityEndpoint: c.var.model.communityEndpoint,
     });
     const tracking = await createRealtimeBillingContext(c);
-    async function startAdapter(connect: () => Response) {
+    async function reserveRealtime() {
         await reserveApiKeyBudget(c.var, c.env);
+        try {
+            await reserveGenerationPaidHold(c);
+        } catch (error) {
+            await releaseApiKeyBudgetReservation(c.var, c.env);
+            throw error;
+        }
         tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
+    }
+    async function startAdapter(connect: () => Response) {
+        await reserveRealtime();
         try {
             return connect();
         } catch (error) {
             await releaseApiKeyBudgetReservation(c.var, c.env);
+            await releasePaidHold(c);
             throw error;
         }
     }
@@ -1637,6 +1653,8 @@ export async function handleRealtimeWebSocket(
     const candidates = fallbackCandidates(c.var.model).filter(
         ({ id }) => id === model || id === directRoute,
     );
+    const holdsEnabled = localPaidHoldsEnabled(c.env);
+    if (holdsEnabled) await reserveRealtime();
     let upstream: WebSocket;
     let deployment: string;
     try {
@@ -1653,8 +1671,11 @@ export async function handleRealtimeWebSocket(
             };
         }
     } catch (error) {
+        await releaseApiKeyBudgetReservation(c.var, c.env);
         if (!(error instanceof UpstreamError) || !error.upstreamStatus)
             throw error;
+        if (isDefinitePaidRefusal(error.upstreamStatus))
+            await releasePaidHold(c);
         return new Response(error.responseBody, {
             status: error.upstreamStatus,
             headers: {
@@ -1666,12 +1687,12 @@ export async function handleRealtimeWebSocket(
         });
     }
 
-    await reserveApiKeyBudget(c.var, c.env);
-    tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
+    if (!holdsEnabled) await reserveRealtime();
     try {
         return proxyRealtimeWebSockets(c, upstream, tracking, deployment);
     } catch (error) {
         await releaseApiKeyBudgetReservation(c.var, c.env);
+        await releasePaidHold(c);
         closeSocket(upstream, 1011, "Unable to start realtime session");
         throw error;
     }

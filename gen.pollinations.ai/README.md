@@ -50,7 +50,7 @@ simultaneous Quest text calls, 200 total simultaneous text calls per account,
 and 10 Quest Pollen spent per UTC day:
 
 ```bash
-npm run dev -- --var LOCAL_TEXT_CONCURRENCY_QUEST:8 --var LOCAL_TEXT_CONCURRENCY_TOTAL:200 --var LOCAL_QUEST_DAILY_POLLEN:10 --var LOCAL_TEXT_BURST_LIMITS:true
+npm run dev -- --var LOCAL_TEXT_CONCURRENCY_QUEST:4 --var LOCAL_TEXT_CONCURRENCY_TOTAL:200 --var LOCAL_QUEST_DAILY_POLLEN:10 --var LOCAL_TEXT_BURST_LIMITS:true --var LOCAL_PAID_POLLEN_HOLDS:true
 ```
 
 Each limit is optional and applies across the account's keys. The daily total
@@ -62,6 +62,16 @@ The wallet owner can enable Paid overflow for new calls when a Quest limit
 is reached. Overflow requires eligible Paid funds and bills the Paid balance.
 Quest-only keys receive a retryable 429 when a Quest limit is reached. Paid calls still count toward the total text
 limit. The separate pre-auth burst check can ask a caller to retry sooner.
+
+Paid requests hold at least 0.50 Paid Pollen from the shared wallet before
+provider execution. Known higher prices increase the hold. Unknown-price work,
+including open-ended realtime sessions, starts with the minimum and can
+settle above it, even if that takes the balance below zero. The provider's
+actual usage determines the charge. A hold with an unresolved outcome
+continues to reduce available funds until reconciled.
+
+Use the [quote-only URLs](src/docs/errors.md) to preview the required Paid
+hold with the same request parameters before starting a generation.
 
 With the concurrency trial enabled, in-flight text requests coalesce within
 an account. Completed caches retain their usual sharing rules. Anonymous x402

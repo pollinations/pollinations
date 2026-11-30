@@ -158,52 +158,62 @@ describe("generation request deduplication", () => {
         vi.restoreAllMocks();
     });
 
-    it("scopes an in-flight 429 to its account while the completed cache stays shared", async () => {
-        const cache = new Map<string, string>();
-        const app = (id: string) =>
-            createApp(createAdapter(cache), false, undefined, id).app;
-        const busyAccount = app("busy");
-        const otherAccount = app("other");
-        const coordinated: string[] = [];
-        const bindings = {
-            ENVIRONMENT: "test",
-            LOCAL_TEXT_CONCURRENCY_TOTAL: "1",
-            GENERATION_COORDINATOR: {
-                getByName(name: string) {
-                    coordinated.push(name);
-                    return {
-                        async startAndWait(head: GenerationJobHead) {
-                            if (name === coordinated[0])
-                                return {
-                                    status: "failed",
-                                    error: {
-                                        httpStatus: 429,
-                                        headers: [["retry-after", "1"]],
-                                        body: new TextEncoder().encode("busy"),
-                                    },
-                                };
-                            cache.set(head.cache.key, "generated");
-                            return { status: "generated" };
-                        },
-                    };
+    it.each([
+        { LOCAL_TEXT_CONCURRENCY_TOTAL: "1" },
+        { LOCAL_PAID_POLLEN_HOLDS: "true" },
+    ])(
+        "scopes a refusal to its account while the completed cache stays shared (%o)",
+        async (policy) => {
+            const cache = new Map<string, string>();
+            const app = (id: string) =>
+                createApp(createAdapter(cache), false, undefined, id).app;
+            const busyAccount = app("busy");
+            const otherAccount = app("other");
+            const coordinated: string[] = [];
+            const bindings = {
+                ENVIRONMENT: "test",
+                ...policy,
+                GENERATION_COORDINATOR: {
+                    getByName(name: string) {
+                        coordinated.push(name);
+                        return {
+                            async startAndWait(head: GenerationJobHead) {
+                                if (name === coordinated[0])
+                                    return {
+                                        status: "failed",
+                                        error: {
+                                            httpStatus: 429,
+                                            headers: [["retry-after", "1"]],
+                                            body: new TextEncoder().encode(
+                                                "busy",
+                                            ),
+                                        },
+                                    };
+                                cache.set(head.cache.key, "generated");
+                                return { status: "generated" };
+                            },
+                        };
+                    },
                 },
-            },
-        } as unknown as CloudflareBindings;
-        const request = (target: typeof busyAccount) =>
-            target.fetch(
-                new Request("https://gen.test/generate"),
-                bindings,
-                executionContext(),
+            } as unknown as CloudflareBindings;
+            const request = (target: typeof busyAccount) =>
+                target.fetch(
+                    new Request("https://gen.test/generate"),
+                    bindings,
+                    executionContext(),
+                );
+            expect((await request(busyAccount)).status).toBe(429);
+            expect((await request(busyAccount)).status).toBe(429);
+            expect(await (await request(otherAccount)).text()).toBe(
+                "generated",
             );
-        expect((await request(busyAccount)).status).toBe(429);
-        expect((await request(busyAccount)).status).toBe(429);
-        expect(await (await request(otherAccount)).text()).toBe("generated");
-        expect(coordinated).toHaveLength(3);
-        expect(coordinated[1]).toBe(coordinated[0]);
-        expect(coordinated[2]).not.toBe(coordinated[0]);
-        expect(await (await request(busyAccount)).text()).toBe("generated");
-        expect(coordinated).toHaveLength(3);
-    });
+            expect(coordinated).toHaveLength(3);
+            expect(coordinated[1]).toBe(coordinated[0]);
+            expect(coordinated[2]).not.toBe(coordinated[0]);
+            expect(await (await request(busyAccount)).text()).toBe("generated");
+            expect(coordinated).toHaveLength(3);
+        },
+    );
 
     it("authorizes every caller but starts one detached generation", async () => {
         const cache = new Map<string, string>();

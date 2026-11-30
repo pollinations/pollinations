@@ -6,6 +6,10 @@ import {
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import type { AuthUser } from "@shared/auth/api-key.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    getPaidWalletAvailability,
+    reservePaidWallet,
+} from "@shared/billing/paid-holds.ts";
 import { selectCommunityModelReward } from "@shared/billing/track-helpers.ts";
 import {
     COMMUNITY_MODEL_REWARD_RATE,
@@ -200,12 +204,14 @@ function createTrackedResponseApp(
     eventType: "generate.image" | "generate.text" | "generate.audio",
     result: Response | Error,
     model: ModelName = "openai/gpt-5.4-nano",
+    paidHold?: string,
 ) {
     const app = new Hono<Env>();
 
     app.use("*", requestId());
     app.use("*", logger);
     app.use("*", async (c, next) => {
+        if (paidHold) c.set("paidHold", { id: paidHold, amount: 0.5 });
         c.set("auth", {
             user: trackingUser,
             requireUser: () => trackingUser,
@@ -2416,6 +2422,38 @@ describe("tracking observability", () => {
             expect(balanceAfter.packBalance).toBeCloseTo(
                 balanceBefore.packBalance - totalCost,
             );
+        },
+    );
+
+    it.each([429, 502, 503, 504] as const)(
+        "releases a Paid hold only on a confirmed upstream refusal (%s)",
+        async (status) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+            const db = drizzle(env.DB);
+            await db
+                .update(userTable)
+                .set({ packBalance: 1 })
+                .where(eq(userTable.id, trackingUser.id));
+            const id = crypto.randomUUID();
+            await reservePaidWallet(db, trackingUser.id, id, 0.5);
+            const ctx = createExecutionContext();
+            const app = createTrackedResponseApp(
+                "generate.text",
+                UpstreamError.fromProvider(status, {
+                    responseBody: "upstream failure",
+                }),
+                "openai/gpt-5.4-nano",
+                id,
+            );
+            await app.fetch(
+                new Request("https://gen.test/upstream"),
+                { ...env, LOCAL_PAID_POLLEN_HOLDS: "true" },
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(
+                (await getPaidWalletAvailability(db, trackingUser.id)).held,
+            ).toBe(status === 429 ? 0 : 0.5);
         },
     );
 

@@ -17,6 +17,7 @@ import {
     computeDevCredit,
     MARKUP_PCT,
 } from "./markup.ts";
+import { releasePaidWallet, settlePaidWallet } from "./paid-holds.ts";
 import { roundPollenLedgerAmount } from "./precision.ts";
 
 const log = getLogger(["track", "helpers"]);
@@ -85,6 +86,8 @@ interface DeductionParams {
     byopClientKeyId?: string | null;
     modelPaidOnly?: boolean;
     forcePaid?: boolean;
+    paidHoldId?: string;
+    questAdmitted?: boolean;
     trackDailyQuestSpend?: boolean;
     /** The key can spend only from the Quest balance. */
     questPollenOnly?: boolean;
@@ -190,6 +193,8 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         byopClientKeyId,
         modelPaidOnly,
         forcePaid,
+        paidHoldId,
+        questAdmitted,
         trackDailyQuestSpend,
         questPollenOnly,
         communityModelReward: communityModelRewardInput,
@@ -206,6 +211,8 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     }
 
     if (!isBilledUsage || totalPrice == null || totalPrice === 0) {
+        if (paidHoldId && userId)
+            await releasePaidWallet(db, userId, paidHoldId);
         await reconcileApiKeyBalance(
             db,
             apiKeyId,
@@ -228,6 +235,8 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     // partial reward. The reward input follows the endpoint that actually
     // served the request, so a fallback owned by somebody else is still billed.
     if (communityModelRewardInput?.userId === userId) {
+        if (paidHoldId && userId)
+            await releasePaidWallet(db, userId, paidHoldId);
         await reconcileApiKeyBalance(
             db,
             apiKeyId,
@@ -283,14 +292,41 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
 
     try {
         if (userId) {
-            const deduction = await deductUserBalance(
-                db,
-                userId,
-                billedPrice,
-                modelPaidOnly || (forcePaid && !questPollenOnly),
-                questPollenOnly,
-                trackDailyQuestSpend,
-            );
+            let deduction: Awaited<ReturnType<typeof deductUserBalance>>;
+            if (paidHoldId) {
+                const debit = await settlePaidWallet(
+                    db,
+                    userId,
+                    paidHoldId,
+                    billedPrice,
+                );
+                if (!debit) {
+                    // A terminal hold cannot debit the payer, reconcile the key, or pay rewards twice.
+                    return {
+                        markup: null,
+                        communityModelReward: null,
+                        payerBucket: null,
+                        postDeductionPackBalance: null,
+                        lastPackPollen: null,
+                        billedPrice: 0,
+                    };
+                }
+                deduction = {
+                    bucket: "pack" as const,
+                    postDeductionBalance: debit.packBalance,
+                    postDeductionPackBalance: debit.packBalance,
+                    lastPackPollen: debit.lastPackPollen,
+                };
+            } else {
+                deduction = await deductUserBalance(
+                    db,
+                    userId,
+                    billedPrice,
+                    modelPaidOnly || (forcePaid && !questPollenOnly),
+                    questPollenOnly || questAdmitted,
+                    trackDailyQuestSpend,
+                );
+            }
             payerBucket = deduction.bucket;
             postDeductionPackBalance = deduction.postDeductionPackBalance;
             lastPackPollen = deduction.lastPackPollen;

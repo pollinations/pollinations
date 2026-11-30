@@ -1,4 +1,5 @@
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { getPaidWalletAvailability } from "@shared/billing/paid-holds.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
@@ -24,13 +25,16 @@ export const walletOverflowRoutes = new Hono<Env>()
         return next();
     })
     .get("/", async (c) => {
-        const wallet = await getUserBalance(
-            drizzle(c.env.DB),
-            c.var.auth.requireUser().id,
-        );
+        const db = drizzle(c.env.DB);
+        const userId = c.var.auth.requireUser().id;
+        const [wallet, paid] = await Promise.all([
+            getUserBalance(db, userId),
+            getPaidWalletAvailability(db, userId),
+        ]);
         return c.json({
             enabled: wallet.allowPaidOverflow ?? false,
             questSpentToday: wallet.questSpentToday ?? 0,
+            paid,
         });
     })
     .patch(

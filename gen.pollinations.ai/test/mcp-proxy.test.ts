@@ -7,6 +7,7 @@ import {
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { getPaidWalletAvailability } from "@shared/billing/paid-holds.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
     MCP_SERVERS,
@@ -490,6 +491,75 @@ test("proxies FFmpeg without caller credentials and bills reported usage", async
     });
 });
 
+test("receipt-billed tools share the Paid hold floor and release the unused amount after settlement", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 0.7 },
+    });
+    const run = async () => {
+        const ctx = createExecutionContext();
+        const request = new Request("https://gen.test/mcp/ffmpeg", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${key}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        });
+        const response = await worker.fetch(
+            request,
+            { ...env, LOCAL_PAID_POLLEN_HOLDS: "true" } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    };
+    expect((await run()).status).toBe(200);
+    expect(await getPaidWalletAvailability(drizzle(env.DB), userId)).toEqual({
+        balance: 0.45,
+        available: 0.45,
+        held: 0,
+    });
+    const refused = await run();
+    expect(refused.status).toBe(402);
+    expect(await refused.text()).toContain("available Paid Pollen");
+});
+
+test.for([
+    [429, 0],
+    [502, 0.5],
+    [503, 0.5],
+    [504, 0.5],
+] as const)(
+    "a receiptless MCP response %s leaves the appropriate hold",
+    async ([status, held]) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0.5 },
+        });
+        const bindings = {
+            ...env,
+            LOCAL_PAID_POLLEN_HOLDS: "true",
+            FFMPEG_MCP: { fetch: async () => new Response(null, { status }) },
+        } as unknown as CloudflareBindings;
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.test/mcp/ffmpeg", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(MCP_REQUEST),
+            }),
+            bindings,
+            ctx,
+        );
+        expect(response.status).toBe(status);
+        await waitOnExecutionContext(ctx);
+        expect(
+            await getPaidWalletAvailability(drizzle(env.DB), userId),
+        ).toEqual({ balance: 0.5, held, available: 0.5 - held });
+    },
+);
 test("bills Visuals' reported browser time from Quest Pollen", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 1 },

@@ -17,7 +17,11 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
-import { localTextLimits } from "@shared/billing/text-limits.ts";
+import {
+    localPaidHoldsEnabled,
+    localTextLimits,
+    PAID_REQUEST_HOLD,
+} from "@shared/billing/text-limits.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
@@ -61,6 +65,7 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import { paidHoldPreviews } from "./routes/paid-hold-preview.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
@@ -269,12 +274,22 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)
     .all("/api/docs/*", redirectLegacyDocs)
+    .route("/local/paid-hold", paidHoldPreviews)
     .get("/local/wallet-limits", (c) => {
         if (c.env.ENVIRONMENT !== "development" && c.env.ENVIRONMENT !== "test")
             return notFound();
-        return c.json(localTextLimits(c.env), 200, {
-            "Cache-Control": "no-store",
-        });
+        return c.json(
+            {
+                ...localTextLimits(c.env),
+                paidRequestHold: localPaidHoldsEnabled(c.env)
+                    ? PAID_REQUEST_HOLD
+                    : 0,
+            },
+            200,
+            {
+                "Cache-Control": "no-store",
+            },
+        );
     })
     .all("/api", () => notFound())
     .all("/api/*", () => notFound())

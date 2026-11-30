@@ -3,7 +3,17 @@ type LocalLimitBindings = {
     LOCAL_TEXT_CONCURRENCY_QUEST?: string;
     LOCAL_TEXT_CONCURRENCY_TOTAL?: string;
     LOCAL_QUEST_DAILY_POLLEN?: string;
+    LOCAL_PAID_POLLEN_HOLDS?: string;
 };
+
+export const PAID_REQUEST_HOLD = 0.5;
+
+export function localPaidHoldsEnabled(env: LocalLimitBindings): boolean {
+    return (
+        (env.ENVIRONMENT === "development" || env.ENVIRONMENT === "test") &&
+        env.LOCAL_PAID_POLLEN_HOLDS === "true"
+    );
+}
 
 function positiveCount(value: string | undefined): number {
     const limit = Number(value);

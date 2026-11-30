@@ -13,6 +13,11 @@ import {
     getFundedUserBalance,
     INTERNAL_AUTOMATION_USER_ID,
 } from "@shared/billing/internal-automation.ts";
+import {
+    getPaidWalletAvailability,
+    releasePaidWallet,
+    reservePaidWallet,
+} from "@shared/billing/paid-holds.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import {
     apikey as apiKeyTable,
@@ -58,6 +63,62 @@ async function getApiKeyBalance(apiKeyId: string) {
 }
 
 describe("billing deduction", () => {
+    it("atomically admits shared Paid holds, protects them from Quest spending, and settles actual usage once", async () => {
+        const payer = await createUser({ tierBalance: 0.1, packBalance: 1 });
+        const requests = Array.from({ length: 100 }, () => crypto.randomUUID());
+        const admissions = await Promise.all(
+            requests.map((id) => reservePaidWallet(db, payer, id, 0.5)),
+        );
+        expect(admissions.filter(Boolean)).toHaveLength(2);
+        const [first, second] = requests.filter((_, i) => admissions[i]);
+        expect(await getPaidWalletAvailability(db, payer)).toEqual({
+            balance: 1,
+            held: 1,
+            available: 0,
+        });
+        const mixed = await handleBalanceDeduction({
+            db,
+            userId: payer,
+            isBilledUsage: true,
+            totalPrice: 0.2,
+            questAdmitted: true,
+        });
+        expect(mixed.payerBucket).toBe("tier");
+        expect(await reservePaidWallet(db, payer, first, 0.6)).toBeUndefined();
+        await releasePaidWallet(db, payer, second);
+        await releasePaidWallet(db, payer, second);
+        expect(await reservePaidWallet(db, payer, first, 0.75)).toBe(0.75);
+        // Even the unheld 0.25 is paid money the Quest execution never reserved.
+        const other = await handleBalanceDeduction({
+            db,
+            userId: payer,
+            isBilledUsage: true,
+            totalPrice: 0.15,
+            questAdmitted: true,
+        });
+        expect(other.payerBucket).toBe("tier");
+        const receipt = {
+            db,
+            userId: payer,
+            paidHoldId: first,
+            isBilledUsage: true,
+            totalPrice: 1.2,
+        };
+        const charged = await Promise.all([
+            handleBalanceDeduction(receipt),
+            handleBalanceDeduction(receipt),
+        ]);
+        expect(charged.map((row) => row.billedPrice).sort()).toEqual([0, 1.2]);
+        expect(await getPaidWalletAvailability(db, payer)).toEqual({
+            balance: -0.2,
+            held: 0,
+            available: 0,
+        });
+        expect((await getUserBalance(db, payer)).tierBalance).toBe(-0.25);
+        await releasePaidWallet(db, payer, first);
+        expect(await reservePaidWallet(db, payer, second, 0.5)).toBeUndefined();
+    });
+
     it("freezes previously earned Quest Pollen at preflight and settlement, preserving paid usage and manual clears", async () => {
         const userId = await createUser({ tierBalance: 35.5, packBalance: 2 });
         // The flag is applied after the wallet was funded, as in the backfill.

@@ -42,6 +42,16 @@ Requests refused before generation incur no charge. Read `error.message` for the
 
 For text output, budget errors can appear as a chat reply with zero usage. Structured JSON and audio requests retain the HTTP error.
 
+### Local wallet trial
+
+The local wallet shows the account's simultaneous Quest-funded text request limit, total text concurrency limit when configured, and Quest Pollen spent toward the daily allowance. The spending day resets at 00:00 UTC. The owner can enable **Use Paid Pollen when Quest limits are reached** in the wallet. This lets an eligible request continue on Paid Pollen after a Quest limit is reached. Quest-only keys remain restricted to Quest Pollen.
+
+Each Paid-funded request in the trial requires a temporary hold of at least 0.50 Paid Pollen. When a maximum charge can be estimated, larger requests and higher-priced models can require a larger hold. Open-ended work with no known maximum uses the minimum hold. Each simultaneous request needs its own available funds. If the available Paid balance cannot cover the hold, admission fails with `402 INSUFFICIENT_BALANCE`. Wait for earlier requests to settle, or add enough Paid Pollen to cover the new request.
+
+Settlement charges actual billable usage and releases any unused hold. A charge can exceed the hold and take the Paid balance below zero.
+
+To preview a hold in the local trial, prefix a supported generation path with `/local/paid-hold` and send the same method, credentials, and input. For example, `POST /local/paid-hold/v1/chat/completions` returns `{"paidPollenHold": 0.5}` for a request quoted at the minimum. A preview returns the required amount in Pollen without starting generation or reserving funds. The same prefix supports `/v1/responses`, `/v1/images/generations`, `/v1/audio/speech`, `/image/{prompt}`, `/video/{prompt}`, `/audio/{text}`, and `/3d/{prompt}` (GET).
+
 A realtime provider can return its own HTTP status and body when it refuses a WebSocket upgrade. Browsers hide this response from the WebSocket client.
 
 ### Output token limits and billing

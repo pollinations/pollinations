@@ -378,50 +378,56 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
     await next();
 });
 
+/** Normalize the same dimensions for a price preview and actual generation. */
+export async function normalizeOpenAIImageSize(c: Context<Env>) {
+    const body = c.req.valid("json" as never) as CreateImageRequest &
+        Record<string, unknown>;
+
+    if (c.var.model.resolved === HOTSHOT_XL_MODEL) {
+        if (body.stream === true || body.aspect_ratio !== undefined) {
+            throw new UpstreamError(400, {
+                message:
+                    "Hotshot-XL does not support streaming or aspect_ratio.",
+            });
+        }
+        // Use the model's fixed size when the client omits the schema's
+        // generic 1024x1024 default. Keep explicitly requested sizes.
+        if ((await c.req.json<CreateImageRequest>()).size === undefined) {
+            body.size = "auto";
+        }
+    }
+
+    // OpenAI-style aspect_ratio is an optional convenience when no custom
+    // size was specified. Explicit non-default size remains authoritative.
+    const aspectSizes: Record<string, string> = {
+        "16:9": "1536x864",
+        "9:16": "864x1536",
+        "1:1": "1024x1024",
+        "4:3": "1152x864",
+        "3:4": "864x1152",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536",
+    };
+    const model = c.var.model.resolved;
+    const ratio = body.aspect_ratio;
+    const ratioSize =
+        (model === "openai/gpt-image-2.6-flare" ||
+            (model === "openai/gpt-image-2.6-sunburst" &&
+                body.output_format === "gif")) &&
+        typeof ratio === "string" &&
+        body.size === "1024x1024"
+            ? aspectSizes[ratio]
+            : undefined;
+    // The generation handler resolves size again after the cache middleware,
+    // so persist the effective size instead of only changing this local copy.
+    if (ratioSize) body.size = ratioSize;
+    return body;
+}
+
 /** Normalize the generation body and hash the parts that shape the file. */
 export const prepareOpenAIImageGeneration = createMiddleware<Env>(
     async (c, next) => {
-        const body = c.req.valid("json" as never) as CreateImageRequest &
-            Record<string, unknown>;
-
-        if (c.var.model.resolved === HOTSHOT_XL_MODEL) {
-            if (body.stream === true || body.aspect_ratio !== undefined) {
-                throw new UpstreamError(400, {
-                    message:
-                        "Hotshot-XL does not support streaming or aspect_ratio.",
-                });
-            }
-            // Use the model's fixed size when the client omits the schema's
-            // generic 1024x1024 default. Keep explicitly requested sizes.
-            if ((await c.req.json<CreateImageRequest>()).size === undefined) {
-                body.size = "auto";
-            }
-        }
-
-        // OpenAI-style aspect_ratio is an optional convenience when no custom
-        // size was specified. Explicit non-default size remains authoritative.
-        const aspectSizes: Record<string, string> = {
-            "16:9": "1536x864",
-            "9:16": "864x1536",
-            "1:1": "1024x1024",
-            "4:3": "1152x864",
-            "3:4": "864x1152",
-            "3:2": "1536x1024",
-            "2:3": "1024x1536",
-        };
-        const model = c.var.model.resolved;
-        const ratio = body.aspect_ratio;
-        const ratioSize =
-            (model === "openai/gpt-image-2.6-flare" ||
-                (model === "openai/gpt-image-2.6-sunburst" &&
-                    body.output_format === "gif")) &&
-            typeof ratio === "string" &&
-            body.size === "1024x1024"
-                ? aspectSizes[ratio]
-                : undefined;
-        // The generation handler resolves size again after the cache middleware,
-        // so persist the effective size instead of only changing this local copy.
-        if (ratioSize) body.size = ratioSize;
+        const body = await normalizeOpenAIImageSize(c);
         const resolved = resolveParams(body);
         const safePrompt = await applySafetyToInput(
             c,

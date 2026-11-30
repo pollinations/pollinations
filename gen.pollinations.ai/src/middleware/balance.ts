@@ -20,6 +20,7 @@ export type ApiKeyBudgetReservation = {
 export type BalanceVariables = {
     /** Paid funding selected before execution. Also used by direct MCP and sandbox calls. */
     fundingBucket?: "pack";
+    paidHold?: { id: string; amount: number };
     /** Sandbox creation checks available funds and the resulting lease price in one admission. */
     questDailyExhausted?: boolean;
     balance: {

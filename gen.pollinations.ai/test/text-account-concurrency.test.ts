@@ -7,6 +7,7 @@ import {
     createBalanceCheckResult,
     getUserBalance,
 } from "@shared/billing/balance.ts";
+import { getPaidWalletAvailability } from "@shared/billing/paid-holds.ts";
 import { handleError } from "@shared/error.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -271,6 +272,7 @@ describe("concurrent text generations per account", () => {
         const before = await getUserBalance(db, caller.userId);
         const billed: number[] = [];
         let generations = 0;
+        let heldAtDispatch: number | undefined;
         using _fetch = vi
             .spyOn(globalThis, "fetch")
             .mockImplementation(async (input, init) => {
@@ -278,6 +280,12 @@ describe("concurrent text generations per account", () => {
                 const url = new URL(request.url);
                 if (url.hostname === "portkey.test") {
                     generations++;
+                    const active = await env.DB.prepare(
+                        "SELECT amount FROM paid_wallet_hold WHERE user_id = ? AND charged IS NULL",
+                    )
+                        .bind(caller.userId)
+                        .first<{ amount: number }>();
+                    heldAtDispatch = active?.amount;
                     return Response.json({
                         id: "chatcmpl-1",
                         object: "chat.completion",
@@ -314,6 +322,7 @@ describe("concurrent text generations per account", () => {
             ...env,
             LOCAL_TEXT_CONCURRENCY_QUEST: "1",
             LOCAL_TEXT_CONCURRENCY_TOTAL: "2",
+            LOCAL_PAID_POLLEN_HOLDS: "true",
             PORTKEY_GATEWAY_URL: "https://portkey.test",
         };
         const ctx = createExecutionContext();
@@ -326,6 +335,7 @@ describe("concurrent text generations per account", () => {
             body: JSON.stringify({
                 model,
                 messages: [{ role: "user", content: crypto.randomUUID() }],
+                max_tokens: 100,
             }),
         });
         const result = await worker.fetch(
@@ -337,8 +347,15 @@ describe("concurrent text generations per account", () => {
         await waitOnExecutionContext(ctx);
         expect(result.status, responseText).toBe(200);
         expect(generations).toBe(1);
+        expect(heldAtDispatch).toBeGreaterThanOrEqual(0.5);
         expect(billed).toHaveLength(1);
         expect(billed[0]).toBeGreaterThan(0);
+        const receipt = await env.DB.prepare(
+            "SELECT charged FROM paid_wallet_hold WHERE user_id = ?",
+        )
+            .bind(caller.userId)
+            .all<{ charged: number }>();
+        expect(receipt.results).toEqual([{ charged: billed[0] }]);
         const after = await getUserBalance(db, caller.userId);
         expect(after.tierBalance).toBe(before.tierBalance);
         expect(before.packBalance - after.packBalance).toBeCloseTo(
@@ -381,6 +398,165 @@ describe("concurrent text generations per account", () => {
         expect((await app.request("/", {}, bindings)).status).toBe(200);
     });
 
+    it("holds a disconnected Paid stream across keys until recorded usage settles", async () => {
+        const first = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0.5 },
+        });
+        const second = await createTestApiKey({ userId: first.userId });
+        const db = drizzle(env.DB);
+        const model = "openai/gpt-5.4-nano";
+        const bindings = {
+            ...env,
+            LOCAL_PAID_POLLEN_HOLDS: "true",
+            PORTKEY_GATEWAY_URL: "https://portkey.test",
+        };
+        const gate = Promise.withResolvers<void>();
+        const encoder = new TextEncoder();
+        const event = (chunk: object) =>
+            encoder.encode(
+                `data: ${JSON.stringify({ id: "completion", object: "chat.completion.chunk", model, created: 1, ...chunk })}\n\n`,
+            );
+        let calls = 0;
+        using _fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                if (
+                    new URL(new Request(input, init).url).hostname !==
+                    "portkey.test"
+                )
+                    return Response.json({ data: [] });
+                calls++;
+                return new Response(
+                    new ReadableStream({
+                        async start(controller) {
+                            controller.enqueue(
+                                event({
+                                    choices: [
+                                        { index: 0, delta: { content: "hi" } },
+                                    ],
+                                }),
+                            );
+                            await gate.promise;
+                            controller.enqueue(
+                                event({
+                                    choices: [],
+                                    usage: {
+                                        prompt_tokens: 5,
+                                        completion_tokens: 1,
+                                        total_tokens: 6,
+                                    },
+                                }),
+                            );
+                            controller.enqueue(
+                                encoder.encode("data: [DONE]\n\n"),
+                            );
+                            controller.close();
+                        },
+                    }),
+                    { headers: { "content-type": "text/event-stream" } },
+                );
+            });
+        const start = (key: string, ctx: ExecutionContext) =>
+            worker.fetch(
+                new Request("https://gen.test/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model,
+                        stream: true,
+                        max_tokens: 50,
+                        messages: [
+                            { role: "user", content: crypto.randomUUID() },
+                        ],
+                    }),
+                }),
+                bindings,
+                ctx,
+            );
+        const ctx = createExecutionContext();
+        const retryCtx = createExecutionContext();
+        try {
+            const response = await start(first.key, ctx);
+            expect(response.status).toBe(200);
+            if (!response.body) throw new Error("Expected SSE body");
+            const disconnected = response.body.cancel();
+            const refused = await start(second.key, retryCtx);
+            expect(refused.status, await refused.text()).toBe(402);
+            expect(calls).toBe(1);
+            expect(await getPaidWalletAvailability(db, first.userId)).toEqual({
+                balance: 0.5,
+                held: 0.5,
+                available: 0,
+            });
+            gate.resolve();
+            await disconnected;
+        } finally {
+            gate.resolve();
+            await waitOnExecutionContext(ctx);
+            await waitOnExecutionContext(retryCtx);
+        }
+        const wallet = await getPaidWalletAvailability(db, first.userId);
+        expect(wallet.held).toBe(0);
+        expect(wallet.available).toBeGreaterThan(0);
+        expect(wallet.available).toBeLessThan(0.5);
+    });
+
+    it("previews the Paid hold for a generation without funds, a debit, or an upstream call", async () => {
+        const caller = await createTestApiKey({
+            user: { packBalance: 0, tierBalance: 0 },
+        });
+        const bindings = { ...env, LOCAL_PAID_POLLEN_HOLDS: "true" };
+        const ctx = createExecutionContext();
+        const base = "https://gen.test/local/paid-hold";
+        const headers = {
+            authorization: `Bearer ${caller.key}`,
+            "content-type": "application/json",
+        };
+        const chat = () =>
+            new Request(`${base}/v1/chat/completions`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    messages: [{ role: "user", content: "Hello" }],
+                    max_tokens: 12,
+                }),
+            });
+        const response = await worker.fetch(chat(), bindings, ctx);
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(await response.json()).toEqual({ paidPollenHold: 0.5 });
+        const video = await worker.fetch(
+            new Request(
+                base +
+                    "/video/clouds?model=google/veo-3.1-fast&duration=8&resolution=1080p&audio=true",
+                { headers },
+            ),
+            bindings,
+            ctx,
+        );
+        expect(video.status, await video.clone().text()).toBe(200);
+        expect(
+            (await video.json<{ paidPollenHold: number }>()).paidPollenHold,
+        ).toBeGreaterThan(0.5);
+        expect(
+            await env.DB.prepare(
+                "SELECT COUNT(*) AS n FROM paid_wallet_hold WHERE user_id = ?",
+            )
+                .bind(caller.userId)
+                .first("n"),
+        ).toBe(0);
+        const disabled = await worker.fetch(
+            chat(),
+            { ...bindings, ENVIRONMENT: "production" },
+            ctx,
+        );
+        expect(disabled.status).toBe(404);
+        await waitOnExecutionContext(ctx);
+    });
+
     it.each(["test", "staging", "production"] as const)(
         "exposes the wallet trial configuration only in local environments (%s)",
         async (environment) => {
@@ -390,6 +566,7 @@ describe("concurrent text generations per account", () => {
                 ENVIRONMENT: environment,
                 LOCAL_TEXT_CONCURRENCY_QUEST: "-3",
                 LOCAL_QUEST_DAILY_POLLEN: "2.5",
+                LOCAL_PAID_POLLEN_HOLDS: "true",
             };
             const response = await worker.fetch(
                 new Request("http://localhost/local/wallet-limits"),
@@ -402,6 +579,7 @@ describe("concurrent text generations per account", () => {
                     questConcurrency: 0,
                     totalConcurrency: 200,
                     dailyQuestPollen: 2.5,
+                    paidRequestHold: 0.5,
                 });
             }
             await waitOnExecutionContext(ctx);

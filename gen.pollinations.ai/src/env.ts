@@ -15,6 +15,7 @@ export type Env = {
         LOCAL_TEXT_CONCURRENCY_QUEST?: string;
         LOCAL_TEXT_CONCURRENCY_TOTAL?: string;
         LOCAL_QUEST_DAILY_POLLEN?: string;
+        LOCAL_PAID_POLLEN_HOLDS?: string;
         CODE_AGENTS?: DispatchNamespace;
         SITES?: DispatchNamespace;
         SITES_HOST_SUFFIX?: string;

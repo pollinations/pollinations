@@ -32,15 +32,21 @@ it("shows active wallet limits and keeps Paid overflow off until enabled", () =>
     const html = renderToStaticMarkup(
         createElement(WalletOverflow, {
             limits: {
-                questConcurrency: 2,
+                questConcurrency: 4,
                 totalConcurrency: 5,
                 dailyQuestPollen: 10,
+                paidRequestHold: 0.5,
             },
             enabled: false,
             questSpentToday: 3.25,
+            paid: { balance: 5, held: 1.25, available: 3.75 },
         }),
     );
-    expect(html).toContain("Simultaneous text requests using Quest Pollen: 2");
+    expect(html).toContain("Simultaneous text requests using Quest Pollen: 4");
+    expect(html).toContain("Local trial");
+    expect(html).toContain("reserves at least 0.50 Pollen");
+    expect(html).toContain("5 balance · 1.25 held · 3.75 available");
+    expect(html).toContain("below zero");
     expect(html).toContain(
         "Simultaneous text requests across both balances: 5",
     );
@@ -55,12 +61,15 @@ it("shows active wallet limits and keeps Paid overflow off until enabled", () =>
                 questConcurrency: 0,
                 totalConcurrency: 5,
                 dailyQuestPollen: 0,
+                paidRequestHold: 0,
             },
             enabled: false,
             questSpentToday: 3.25,
+            paid: { balance: 5, held: 1.25, available: 3.75 },
         }),
     );
     expect(totalOnly).not.toContain("Quest Pollen spent today");
+    expect(totalOnly).not.toContain("reserves at least");
     expect(totalOnly).not.toContain('role="switch"');
 });
 

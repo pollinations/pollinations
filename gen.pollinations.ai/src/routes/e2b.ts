@@ -11,6 +11,7 @@ import {
 } from "@shared/auth/api-key.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { isDefinitePaidRefusal } from "@shared/billing/paid-holds.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
@@ -50,6 +51,7 @@ import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
+    releasePaidHold,
     requireAccountFunds,
     settlementFunding,
 } from "@/utils/generation-access.ts";
@@ -407,7 +409,6 @@ async function extendLease(
         ? azureLeaseEnd(until)
         : Math.min(until, runEnd(sandbox, now));
     const bill = lease(sandbox, Math.max(0, endAt - paidUntil) / 1000);
-    if (bill.price > 0) await requireAccountFunds(c, bill.price);
     const azure = isAzureSandbox(sandbox.sandboxID);
     if (azure && sandbox.state === "paused" && idleTimeout === undefined) {
         const keep = await drizzle(c.env.DB)
@@ -422,6 +423,7 @@ async function extendLease(
             .get();
         idleTimeout = keep?.idleTimeout ?? null;
     }
+    if (bill.price > 0) await requireAccountFunds(c, bill.price);
     const response = await e2b(c.env, c.req.path.slice(E2B_PATH.length), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -431,6 +433,7 @@ async function extendLease(
         }),
     });
     if (response.ok && bill.price > 0) await charge(c, bill, startTime);
+    else if (isDefinitePaidRefusal(response.status)) await releasePaidHold(c);
     return relay(response);
 }
 
@@ -662,7 +665,12 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             const idle = idleTimeoutOf(idleTimeout, until);
             // An empty wallet cannot pay for any lease.
             await requireAccountFunds(c, 0);
-            await requireCapacity(c);
+            try {
+                await requireCapacity(c);
+            } catch (error) {
+                await releasePaidHold(c);
+                throw error;
+            }
 
             const upstream = azure ? azureE2b : e2b;
             const response = await upstream(
@@ -689,7 +697,11 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     }),
                 },
             );
-            if (!response.ok) return new Response(response.body, response);
+            if (!response.ok) {
+                if (isDefinitePaidRefusal(response.status))
+                    await releasePaidHold(c);
+                return new Response(response.body, response);
+            }
             const created = await response.json<CreatedSandbox>();
 
             // The template sets the size, so the price is known only now.
@@ -711,9 +723,15 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
                 // Never leave an unpaid sandbox running.
-                await e2b(c.env, `/sandboxes/${created.sandboxID}`, {
-                    method: "DELETE",
-                });
+                const stopped = await e2b(
+                    c.env,
+                    `/sandboxes/${created.sandboxID}`,
+                    {
+                        method: "DELETE",
+                    },
+                );
+                if (stopped.ok || stopped.status === 404)
+                    await releasePaidHold(c);
                 throw error;
             }
             await charge(c, bill, startTime);

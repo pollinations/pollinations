@@ -16,6 +16,7 @@ export const createDocsRoutes = (apiRouter: Hono<Env>) => {
         })
         .get("/open-api/generate-schema", async (c, next) => {
             const handler = openAPIRouteHandler(apiRouter, {
+                exclude: /^\/local(?:\/|$)/,
                 documentation: {
                     info: {
                         title: "Pollinations Account API",

@@ -17,6 +17,7 @@ import {
     responsesToChatCompletion,
     responsesToChatStream,
 } from "../text/responses/chatResponse.ts";
+import { PaidHoldRequiredError } from "../utils/refusals.ts";
 
 // Text routes answer these errors as a chat reply with a link to fix them.
 // Set one false to return the plain HTTP error instead. JSON and audio
@@ -36,7 +37,8 @@ function noticeMessage(c: Context<Env>): string | undefined {
     if (
         TEXT_BALANCE_NOTICE_ENABLED &&
         c.res.status === 402 &&
-        error instanceof PaymentRequiredError
+        error instanceof PaymentRequiredError &&
+        !(error instanceof PaidHoldRequiredError)
     )
         return `${error.chatMessage}\n\n${NOT_YOUR_ACCOUNT}`;
     if (

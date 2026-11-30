@@ -792,6 +792,7 @@ let generationSchemaPromise: Promise<OpenApiSchema> | undefined;
 
 function getGenerationSchema(genApp: Hono<Env>): Promise<OpenApiSchema> {
     generationSchemaPromise ??= generateSpecs(genApp, {
+        exclude: /^\/local(?:\/|$)/,
         documentation: generationDocumentation(),
     }).then((schema) => transformGenerationSchema(schema as OpenApiSchema));
     return generationSchemaPromise;

@@ -10,7 +10,15 @@ import {
 } from "@shared/billing/deduction.ts";
 import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
-import { localTextLimits } from "@shared/billing/text-limits.ts";
+import {
+    releasePaidWallet,
+    reservePaidWallet,
+} from "@shared/billing/paid-holds.ts";
+import {
+    localPaidHoldsEnabled,
+    localTextLimits,
+    PAID_REQUEST_HOLD,
+} from "@shared/billing/text-limits.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -25,11 +33,16 @@ import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import {
+    insufficientPaidHold,
     keyReservationFailed,
     QuestDailyLimitError,
     requireFunds,
 } from "@/utils/refusals.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
+import {
+    getPaidRequestHoldQuote,
+    paidHoldForCost,
+} from "./paid-request-hold.ts";
 
 type GenerationAccessVariables = AuthVariables &
     BalanceVariables &
@@ -49,15 +62,18 @@ function checkedFunding(
     paidOnly: boolean,
     free: boolean,
     dailyExhausted: boolean,
+    minimumPaid = 0,
 ) {
     if (free) return { textFunding: { quest: true, paid: false } };
     const paid =
         !questOnly &&
-        canCoverEstimatedCharge(
-            { ...wallet, tierBalance: 0 },
-            estimate,
-            paidOnly,
-        );
+        (minimumPaid
+            ? wallet.packBalance >= minimumPaid
+            : canCoverEstimatedCharge(
+                  { ...wallet, tierBalance: 0 },
+                  estimate,
+                  paidOnly,
+              ));
     const quest =
         !paidOnly &&
         canCoverEstimatedCharge({ ...wallet, packBalance: 0 }, estimate);
@@ -89,8 +105,42 @@ export function settlementFunding(c: {
         forcePaid:
             c.var.fundingBucket === "pack" ||
             c.var.balance?.balanceCheckResult?.forcePaid === true,
+        paidHoldId: c.var.paidHold?.id,
+        questAdmitted: localPaidHoldsEnabled(c.env) && !c.var.paidHold,
         trackDailyQuestSpend: localTextLimits(c.env).dailyQuestPollen > 0,
     };
+}
+
+async function acquirePaidHold(c: Context<Env>, required: number) {
+    const current = c.var.paidHold;
+    if (current && current.amount >= required) return;
+    const userId = c.var.auth.requireUser().id;
+    const id = c.var.requestId;
+    const amount = await reservePaidWallet(
+        drizzle(c.env.DB),
+        userId,
+        id,
+        required,
+    );
+    if (amount === undefined) throw insufficientPaidHold(c, required);
+    c.set("paidHold", { id, amount });
+    c.set("fundingBucket", "pack");
+}
+
+export async function releasePaidHold(c: {
+    var: AuthVariables & BalanceVariables;
+    env: CloudflareBindings;
+}) {
+    const hold = c.var.paidHold;
+    const userId = c.var.auth.user?.id;
+    if (hold && userId)
+        await releasePaidWallet(drizzle(c.env.DB), userId, hold.id);
+}
+
+export async function reserveGenerationPaidHold(c: Context<Env>) {
+    if (!localPaidHoldsEnabled(c.env) || !settlementFunding(c).forcePaid)
+        return;
+    await acquirePaidHold(c, await getPaidRequestHoldQuote(c));
 }
 
 export async function checkBalance(
@@ -128,6 +178,7 @@ export async function checkBalance(
             return pinnedPaid ? { ...wallet, tierBalance: 0 } : wallet;
         },
         {
+            minimumPaid: localPaidHoldsEnabled(env) ? PAID_REQUEST_HOLD : 0,
             paidOnly: isPaidOnly,
             free,
             realtimeMedian:
@@ -142,6 +193,7 @@ export async function checkBalance(
         model.definition.category === "text" ||
         model.definition.category === "decision";
     const localFunding =
+        localPaidHoldsEnabled(env) ||
         limits.dailyQuestPollen > 0 ||
         (text && (limits.questConcurrency > 0 || limits.totalConcurrency > 0));
     // Recheck a caller-listed candidate's own price, using the day limit
@@ -158,6 +210,7 @@ export async function checkBalance(
               Boolean(isPaidOnly),
               free,
               dailyExhausted,
+              localPaidHoldsEnabled(env) ? PAID_REQUEST_HOLD : 0,
           )
         : undefined;
     balance.balanceCheckResult = {
@@ -180,23 +233,38 @@ export async function checkBalance(
  */
 export async function requireAccountFunds(
     c: Context<Env>,
-    price: number,
+    basePrice: number,
+    includeMarkup = localPaidHoldsEnabled(c.env),
 ): Promise<void> {
+    const price = withByopMarkup(
+        basePrice,
+        includeMarkup && !!c.var.auth.apiKey?.byopMarkupApplies,
+    );
     const userId = c.var.auth.requireUser().id;
-    const wallet = await requireFunds(c, price, async () => {
-        const balance = await getFundedUserBalance(
-            drizzle(c.env.DB),
-            c.env.DB,
-            userId,
-        );
-        return c.var.fundingBucket === "pack"
-            ? { ...balance, tierBalance: 0 }
-            : balance;
-    });
+    const minimumPaid = localPaidHoldsEnabled(c.env)
+        ? paidHoldForCost(price)
+        : 0;
+    const wallet = await requireFunds(
+        c,
+        price,
+        async () => {
+            const balance = await getFundedUserBalance(
+                drizzle(c.env.DB),
+                c.env.DB,
+                userId,
+            );
+            return c.var.fundingBucket === "pack"
+                ? { ...balance, tierBalance: 0 }
+                : balance;
+        },
+        { minimumPaid },
+    );
     const daily = localTextLimits(c.env).dailyQuestPollen;
-    if (!daily) return;
+    const holds = localPaidHoldsEnabled(c.env);
+    if (!daily && !holds) return;
     const exhausted =
-        c.var.questDailyExhausted ?? (wallet.questSpentToday ?? 0) >= daily;
+        c.var.questDailyExhausted ??
+        (daily > 0 && (wallet.questSpentToday ?? 0) >= daily);
     c.set("questDailyExhausted", exhausted);
     if (
         checkedFunding(
@@ -206,9 +274,11 @@ export async function requireAccountFunds(
             false,
             false,
             exhausted,
+            minimumPaid,
         ).forcePaid
     ) {
         c.set("fundingBucket", "pack");
+        if (holds) await acquirePaidHold(c, minimumPaid);
     }
 }
 
@@ -255,6 +325,7 @@ export async function requireModelAttemptAccess(
             balance.admittedBalance,
         );
         await reserveApiKeyBudget(c.var, c.env);
+        await reserveGenerationPaidHold(c);
     }
     await enforceModelRateLimit(c, candidate);
 }
@@ -280,14 +351,15 @@ export async function releaseApiKeyBudgetReservation(
     vars.balance.apiKeyReservation = undefined;
 }
 
-export const apiKeyBudgetReservation = createMiddleware<GenerationAccessEnv>(
+export const apiKeyBudgetReservation = createMiddleware<Env>(
     async (c, next) => {
         // A caller's list reserves as each model is tried, so a reservation
         // that fails skips only that model.
-        if (!c.var.model.requested.includes(",")) {
-            await reserveApiKeyBudget(c.var, c.env);
-        }
         try {
+            if (!c.var.model.requested.includes(",")) {
+                await reserveApiKeyBudget(c.var, c.env);
+            }
+            await reserveGenerationPaidHold(c);
             await next();
         } catch (error) {
             await releaseApiKeyBudgetReservation(c.var, c.env);

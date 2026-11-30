@@ -5,6 +5,7 @@ import {
     LOW_BALANCE_SHARE,
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { isDefinitePaidRefusal } from "@shared/billing/paid-holds.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -105,6 +106,7 @@ import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
 import {
     releaseApiKeyBudgetReservation,
+    releasePaidHold,
     settlementFunding,
 } from "@/utils/generation-access.ts";
 import {
@@ -410,6 +412,7 @@ export const track = (eventType: EventType) =>
                 if (c.var.track.releaseTextSlot)
                     await c.var.track.releaseTextSlot();
                 if (responseTracking.cacheHit) {
+                    await releasePaidHold(c);
                     await releaseApiKeyBudgetReservation(c.var, c.env);
                     return;
                 }
@@ -449,6 +452,12 @@ export const track = (eventType: EventType) =>
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         ...settlementFunding(c),
+                        ...(!responseTracking.isBilledUsage &&
+                            !confirmedUnbilledRefusal(
+                                c.var.error,
+                                responseTracking.responseStatus,
+                                attempts,
+                            ) && { paidHoldId: undefined }),
                         modelPaidOnly: billingModel.definition.paidOnly,
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
                         // A private endpoint only earns a reward when it backs
@@ -1867,6 +1876,30 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
  * served path too, and counting them as client errors would hide a model whose
  * every request is rate limited.
  */
+// A final refusal cannot rule out provider work on an earlier, timed-out route.
+function confirmedUnbilledRefusal(
+    error: unknown,
+    status: number,
+    attempts: FallbackAttempt[],
+) {
+    const finalStatus =
+        error instanceof UpstreamError
+            ? (error.upstreamStatus ?? status)
+            : status;
+    return (
+        isDefinitePaidRefusal(finalStatus) &&
+        attempts.every(
+            (attempt) =>
+                attempt.settled ||
+                isDefinitePaidRefusal(
+                    attempt.error instanceof UpstreamError
+                        ? (attempt.error.upstreamStatus ?? attempt.error.status)
+                        : failedAttemptStatus(attempt.error),
+                ),
+        )
+    );
+}
+
 function failedAttemptStatus(error: unknown): number {
     const failure = error as
         | { status?: unknown; upstreamStatus?: unknown }

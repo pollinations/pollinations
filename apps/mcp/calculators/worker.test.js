@@ -793,6 +793,29 @@ test("check_digit validates published test numbers", async (t) => {
         { valid: false, expected: "82" },
     );
 
+    // 00, 01 and 99 are congruent to valid pairs modulo 97, but ISO 13616
+    // only issues check digits 02-98. The canonical pair here is 97.
+    for (const value of [
+        "DE00485025511669636559",
+        "DE01485025511669636559",
+        "DE99485025511669636559",
+    ]) {
+        assert.deepEqual(
+            await call(client, "check_digit", { scheme: "iban", value }),
+            { valid: false, expected: "97" },
+            value,
+        );
+    }
+    assert.equal(
+        (
+            await call(client, "check_digit", {
+                scheme: "iban",
+                value: "DE97485025511669636559",
+            })
+        ).valid,
+        true,
+    );
+
     // ISBN-10 modulo 11, where the check character may be X.
     assert.equal(
         (

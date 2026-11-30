@@ -224,7 +224,7 @@ If you need to add variables in the future, edit the `templating.list` array in 
 ## Workflow
 
 1. **Edit the dashboard JSON** in `provisioning/dashboards/` (Grafana refuses UI saves of provisioned dashboards)
-2. **Run `npm test`** in `operations/observability`
+2. **Run `npm test`** in `operations/dashboards/observability`
 3. **Deploy** through `.github/workflows/deploy-applications.yml` from `production`; Grafana loads the files on start
 
 ---

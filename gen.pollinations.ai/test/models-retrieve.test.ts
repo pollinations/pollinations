@@ -1027,7 +1027,7 @@ test("model listings expose pricing adjustments so agents can see Gemini surchar
 });
 
 test("model listings expose flat_rate so agents can tell per-image from per-unit prices", async () => {
-    type ListedModel = { id: string; flat_rate?: boolean; alpha?: boolean; };
+    type ListedModel = { id: string; flat_rate?: boolean; alpha?: boolean };
     const list = (await (await fetchWorker("/v1/models")).json()) as {
         data: ListedModel[];
     };
@@ -1037,9 +1037,9 @@ test("model listings expose flat_rate so agents can tell per-image from per-unit
         expect(model.flat_rate, model.id).toEqual(
             registry.resolve(model.id)?.info.flat_rate || undefined,
         );
-      expect(model.alpha, model.id).toEqual(
-        registry.resolve(model.id)?.info.alpha || undefined,
-      );
+        expect(model.alpha, model.id).toEqual(
+          registry.resolve(model.id)?.info.alpha || undefined,
+        );
     }
     const flatRateModels = list.data.filter((model) => model.flat_rate);
     expect(flatRateModels.length).toBeGreaterThan(0);
@@ -1057,7 +1057,7 @@ test("model listings expose flat_rate so agents can tell per-image from per-unit
     const alphaResponse = await fetchWorker(
         `/v1/models/${encodeURIComponent(first.id)}`,
     );
-  expect(alphaResponse.status, first.id).toBe(200);
-  const alphaRetrieved = (await alphaResponse.json()) as ListedModel;
-  expect(alphaRetrieved.alpha, first.id).toBe(true);
+    expect(alphaResponse.status, first.id).toBe(200);
+    const alphaRetrieved = (await alphaResponse.json()) as ListedModel;
+    expect(alphaRetrieved.alpha, first.id).toBe(true);
 });

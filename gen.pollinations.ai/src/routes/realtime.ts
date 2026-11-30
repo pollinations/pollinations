@@ -45,6 +45,7 @@ import { generateRandomId } from "@/util.ts";
 import {
     releaseApiKeyBudgetReservation,
     requireGenerationAccess,
+    requiresPaidBalance,
     reserveApiKeyBudget,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
@@ -906,7 +907,10 @@ async function settleRealtimeSession(
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
             byopClientKeyId: tracking.byopClientKeyId,
-            modelPaidOnly: tracking.modelDefinition.paidOnly,
+            modelPaidOnly: requiresPaidBalance(
+                c.env,
+                tracking.modelDefinition.paidOnly,
+            ),
             questPollenOnly: tracking.questPollenOnly,
         });
         c.var.balance.apiKeyReservation = undefined;

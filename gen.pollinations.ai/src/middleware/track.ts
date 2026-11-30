@@ -103,7 +103,10 @@ import {
 } from "@/text/responses/tracking.ts";
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import { releaseApiKeyBudgetReservation } from "@/utils/generation-access.ts";
+import {
+    releaseApiKeyBudgetReservation,
+    requiresPaidBalance,
+} from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
@@ -442,7 +445,10 @@ export const track = (eventType: EventType) =>
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
-                        modelPaidOnly: billingModel.definition.paidOnly,
+                        modelPaidOnly: requiresPaidBalance(
+                            c.env,
+                            billingModel.definition.paidOnly,
+                        ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
                         // A private endpoint only earns a reward when it backs
                         // its owner's public listing. Cross-owner private

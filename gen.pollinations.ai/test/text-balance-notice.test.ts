@@ -35,6 +35,38 @@ describe("text balance notice", () => {
     const enabled = TEXT_BALANCE_NOTICE_ENABLED;
 
     it.each([false, true])(
+        "blocks Quest spending during the global pause, quest-only=%s",
+        async (questPollenOnly) => {
+            const caller = await createTestApiKey({
+                user: {
+                    tierBalance: 100,
+                    packBalance: questPollenOnly ? 5 : 0,
+                },
+                questPollenOnly,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    `https://gen.pollinations.ai/text/hello?model=${model}&json=true`,
+                    {
+                        headers: { Authorization: `Bearer ${caller.key}` },
+                    },
+                ),
+                { ...env, QUEST_SPENDING_PAUSED: "on" },
+                ctx,
+            );
+            expect(response.status, await response.text()).toBe(402);
+            await waitOnExecutionContext(ctx);
+            expect(
+                await getUserBalance(drizzle(env.DB), caller.userId),
+            ).toEqual({
+                tierBalance: 100,
+                packBalance: questPollenOnly ? 5 : 0,
+            });
+        },
+    );
+
+    it.each([false, true])(
         "refuses locked Quest spending through the authenticated text route, quest-only=%s",
         async (questPollenOnly) => {
             const caller = await createTestApiKey();

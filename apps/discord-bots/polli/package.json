@@ -1,15 +1,16 @@
 {
-  "name": "polli",
+  "name": "pollinations-discord-polli",
+  "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node bot.js",
+    "test": "node --test context.test.js"
+  },
   "dependencies": {
-    "@colbymchenry/codegraph": "1.6.0",
-    "@tailwindcss/postcss": "4.1.14",
-    "esbuild": "0.25.9",
-    "lucide-react": "0.544.0",
-    "playwright": "1.62.0",
-    "postcss": "8.5.28",
-    "react": "19.1.1",
-    "react-dom": "19.1.1",
-    "tailwindcss": "4.1.14"
+    "discord.js": "^14.22.1"
   }
 }

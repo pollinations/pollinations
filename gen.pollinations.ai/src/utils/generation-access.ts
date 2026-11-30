@@ -41,13 +41,10 @@ type GenerationAccessEnv = {
  * Admission and settlement must use the same policy.
  */
 export function requiresPaidBalance(
-    env: Pick<CloudflareBindings, "QUEST_SPENDING_PAUSED">,
     modelPaidOnly = false,
     reservesAttempts = false,
 ): boolean {
-    return (
-        modelPaidOnly || env.QUEST_SPENDING_PAUSED === "on" || !reservesAttempts
-    );
+    return modelPaidOnly || !reservesAttempts;
 }
 
 export async function checkBalance(
@@ -64,7 +61,6 @@ export async function checkBalance(
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
-        env,
         model.definition.paidOnly,
         reservesAttempts,
     );
@@ -121,7 +117,7 @@ export async function requireAccountFunds(
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(c.env, false, reserves) },
+        { paidOnly: requiresPaidBalance(false, reserves) },
     );
     return reserves ? reserveFunds(c, false, price) : undefined;
 }

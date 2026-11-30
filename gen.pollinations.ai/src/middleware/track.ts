@@ -448,7 +448,6 @@ export const track = (eventType: EventType) =>
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
                         modelPaidOnly: requiresPaidBalance(
-                            c.env,
                             billingModel.definition.paidOnly,
                             Boolean(servedHold),
                         ),

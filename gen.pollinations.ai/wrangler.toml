@@ -272,7 +272,6 @@ tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
 [env.production.vars]
-QUEST_SPENDING_PAUSED = "on"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
 BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"

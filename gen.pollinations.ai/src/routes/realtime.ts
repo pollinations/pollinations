@@ -908,7 +908,6 @@ async function settleRealtimeSession(
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
             byopClientKeyId: tracking.byopClientKeyId,
             modelPaidOnly: requiresPaidBalance(
-                c.env,
                 tracking.modelDefinition.paidOnly,
             ),
             questPollenOnly: tracking.questPollenOnly,

@@ -241,7 +241,6 @@ describe("text requests through the gateway", () => {
     const holdEnv = () =>
         withInlineGenerationCoordinator({
             ...env,
-            QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
     const request = (overrides: Record<string, unknown> = {}) => ({
@@ -553,7 +552,6 @@ describe("priced media and tools", () => {
         const definition = getRegistryModelDefinition(SPEECH_MODEL);
         const speechEnv = withInlineGenerationCoordinator({
             ...env,
-            QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
         /** Resolves once per call the speech provider receives. */

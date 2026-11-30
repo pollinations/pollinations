@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     chatMessages,
+    hourlyLimit,
     splitImages,
     splitReply,
     threadName,
@@ -115,4 +116,15 @@ test("thread names use the question's first line, shortened", () => {
     assert.equal(threadName("Why 402?\nmore"), "Why 402?");
     assert.equal(threadName("x".repeat(100)).length, 80);
     assert.equal(threadName("   "), "Question for Polli");
+});
+
+test("each person gets at most the hourly limit, and the hour rolls", () => {
+    let now = 0;
+    const allowed = hourlyLimit(2, () => now);
+    assert.deepEqual(
+        [allowed("ana"), allowed("ana"), allowed("ana"), allowed("bo")],
+        [true, true, false, true],
+    );
+    now = 3_600_001;
+    assert.equal(allowed("ana"), true);
 });

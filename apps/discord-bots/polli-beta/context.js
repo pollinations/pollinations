@@ -67,6 +67,18 @@ export function splitImages(text) {
     return { text: rest.trim(), images };
 }
 
+// Allows each id at most `limit` calls in any rolling hour.
+export function hourlyLimit(limit, now = () => Date.now()) {
+    const calls = new Map();
+    return (id) => {
+        const hourAgo = now() - 3_600_000;
+        const recent = (calls.get(id) ?? []).filter((at) => at > hourAgo);
+        if (recent.length >= limit) return false;
+        calls.set(id, [...recent, now()]);
+        return true;
+    };
+}
+
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.
 export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {

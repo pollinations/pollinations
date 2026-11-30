@@ -1,35 +1,32 @@
 #!/usr/bin/env node
-// Polli Beta on Discord: a thin layer over the hosted `polli-beta` agent, run
-// next to the current Polli for testing. It answers only in the listed test
-// channels, behaves like the current Polli (a mention opens a thread; inside
-// its threads it answers mentions and replies to itself), and sends the
+// Polli on Discord: a thin layer over the hosted `polli` agent. A mention in
+// any server channel it can read opens a thread; inside a thread it answers
+// mentions, and in its own threads also replies to itself. It sends the
 // thread as context. Behaviour and tools live in apps/agents/polli/agent.json.
+// Runs in the discord-bots-azure sandbox (deploy: polli-beta-sandbox-deploy.sh).
 //
 // Environment:
-//   DISCORD_TOKEN              Polli Beta's bot token (Message Content intent on)
+//   DISCORD_TOKEN              Polli's bot token (Message Content intent on)
 //   POLLINATIONS_API_KEY       sk_ key of the account that pays for answers
-//   POLLI_BETA_CHANNEL_IDS     comma-separated test channel IDs
 //   POLLINATIONS_BASE_URL      optional, default https://gen.pollinations.ai
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import {
     chatMessages,
     HISTORY_LIMIT,
+    hourlyLimit,
     splitImages,
     splitReply,
     threadName,
     withoutToolCalls,
 } from "./context.js";
 
-const MODEL = "community/pollinations-ai/polli-beta";
+const MODEL = "community/pollinations-ai/polli";
 const BASE_URL = (
     process.env.POLLINATIONS_BASE_URL || "https://gen.pollinations.ai"
 ).replace(/\/+$/, "");
-const CHANNELS = new Set(
-    (process.env.POLLI_BETA_CHANNEL_IDS ?? "")
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-);
+// Each answer costs a model run plus tool calls; cap how many one person gets.
+const ANSWERS_PER_HOUR = 10;
+const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
 
@@ -57,7 +54,7 @@ async function ask(messages) {
 
 // Answers `trigger` with the thread so far as context. People's messages after
 // the trigger are left out, so each reply answers its own message even when
-// several arrive close together. Polli Beta's own replies are all kept: answers
+// several arrive close together. Polli's own replies are all kept: answers
 // run one at a time per thread, so they answer earlier messages.
 async function answerIn(thread, client, trigger) {
     await thread.sendTyping();
@@ -80,9 +77,8 @@ async function answerIn(thread, client, trigger) {
     try {
         reply = await ask(messages);
     } catch (error) {
-        console.error("polli-beta request failed:", error.message);
-        reply =
-            "Polli Beta couldn't answer that just now. Try again in a moment.";
+        console.error("polli request failed:", error.message);
+        reply = "Polli couldn't answer that just now. Try again in a moment.";
     }
     const { text, images } = splitImages(reply);
     for (const part of splitReply(text))
@@ -99,7 +95,7 @@ async function answerIn(thread, client, trigger) {
             })),
         });
     } catch (error) {
-        console.error("polli-beta attachment failed:", error.message);
+        console.error("polli attachment failed:", error.message);
         await thread.send({
             content: images.join("\n"),
             allowedMentions: NO_PINGS,
@@ -125,11 +121,7 @@ async function isReplyToMe(message, client) {
 }
 
 export function start() {
-    for (const name of [
-        "DISCORD_TOKEN",
-        "POLLINATIONS_API_KEY",
-        "POLLI_BETA_CHANNEL_IDS",
-    ])
+    for (const name of ["DISCORD_TOKEN", "POLLINATIONS_API_KEY"])
         if (!process.env[name]) throw new Error(`${name} is required`);
 
     const client = new Client({
@@ -142,43 +134,53 @@ export function start() {
     });
 
     client.on(Events.MessageCreate, async (message) => {
-        if (message.author.bot || message.mentions.everyone) return;
-        const mentioned = message.mentions.users.has(client.user.id);
+        if (message.author.bot || message.mentions.everyone || !message.guild)
+            return;
+        // Discord suggests the bot's own role (@Polli) as often as the bot
+        // itself; either one counts as a mention.
+        const mentioned =
+            message.mentions.users.has(client.user.id) ||
+            message.mentions.roles.some(
+                (role) => role.tags?.botId === client.user.id,
+            );
         const channel = message.channel;
         try {
-            // Inside a thread Polli Beta opened in a test channel.
-            if (channel.isThread()) {
-                if (
-                    !CHANNELS.has(channel.parentId) ||
-                    channel.ownerId !== client.user.id
-                )
-                    return;
-                if (mentioned || (await isReplyToMe(message, client)))
-                    await inOrder(channel.id, () =>
-                        answerIn(channel, client, message),
-                    );
+            const answering = channel.isThread()
+                ? mentioned ||
+                  (channel.ownerId === client.user.id &&
+                      (await isReplyToMe(message, client)))
+                : mentioned;
+            if (!answering) return;
+            if (!allowed(message.author.id)) {
+                await message.reply({
+                    content: `You've reached Polli's limit of ${ANSWERS_PER_HOUR} answers an hour. Try again a bit later.`,
+                    allowedMentions: NO_PINGS,
+                });
                 return;
             }
-            // In a test channel: a mention opens a thread for the conversation.
-            if (CHANNELS.has(channel.id) && mentioned) {
-                const thread = await message.startThread({
-                    name: threadName(message.cleanContent),
-                    autoArchiveDuration: 60,
-                });
-                // The trigger is the thread's starter, sent as `starter`.
-                await inOrder(thread.id, () =>
-                    answerIn(thread, client, message),
+            // Inside a thread: answer there.
+            if (channel.isThread()) {
+                await inOrder(channel.id, () =>
+                    answerIn(channel, client, message),
                 );
+                return;
             }
+            // In a channel: a mention opens a thread for the conversation.
+            const thread = await message.startThread({
+                name: threadName(message.cleanContent),
+                autoArchiveDuration: 60,
+            });
+            // The trigger is the thread's starter, sent as `starter`.
+            await inOrder(thread.id, () => answerIn(thread, client, message));
         } catch (error) {
-            console.error("polli-beta message failed:", error);
+            console.error("polli message failed:", error);
         }
     });
 
     // The sandbox deploy waits for this line in bot.log.
     client.once(Events.ClientReady, (ready) =>
         console.log(
-            `Polli Beta online as ${ready.user.tag} in ${CHANNELS.size} channel(s)`,
+            `Polli online as ${ready.user.tag} in ${ready.guilds.cache.size} server(s)`,
         ),
     );
     return client.login(process.env.DISCORD_TOKEN);

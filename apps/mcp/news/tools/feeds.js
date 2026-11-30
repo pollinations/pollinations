@@ -5,7 +5,22 @@ import { getText } from "../fetch.js";
 
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
-const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+const text = (value) => {
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) return value.map(text).filter(Boolean).join(" ");
+    if (value && typeof value === "object") {
+        const parts = [];
+        const own = text(value["#text"]);
+        if (own) parts.push(own);
+        for (const [key, child] of Object.entries(value)) {
+            if (key === "#text" || key.startsWith("@_")) continue;
+            const part = text(child);
+            if (part) parts.push(part);
+        }
+        return parts.join(" ");
+    }
+    return undefined;
+};
 const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,

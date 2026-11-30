@@ -265,6 +265,12 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
     );
     assert.equal(namespaced.entries[0].published, "2026-10-24");
     assert.equal(namespaced.entries[0].summary, "Full summary");
+    const xhtml = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title><entry><title>E</title><summary type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Hello <b>world</b></p></div></summary></entry></feed>',
+        "https://example.com",
+        10,
+    );
+    assert.equal(xhtml.entries[0].summary, "Hello world");
     assert.deepEqual(
         parseFeed(
             "<rss><channel><title>Empty</title></channel></rss>",
@@ -283,6 +289,28 @@ test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     ]) {
         assert.throws(() => parseFeed(xml, "https://example.com", 10));
     }
+});
+
+test("history_on_this_day reports the full count before the limit", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            selected: Array.from({ length: 5 }, (_, index) => ({
+                text: `entry ${index}`,
+                year: 2000 + index,
+                pages: [],
+            })),
+        }),
+    );
+    const c = await client();
+    const result = await c.callTool({
+        name: "history_on_this_day",
+        arguments: { month: 1, day: 15, limit: 2 },
+    });
+    assert.equal(result.isError, undefined);
+    const parsed = JSON.parse(result.content[0].text);
+    assert.equal(parsed.total, 5);
+    assert.equal(parsed.items.length, 2);
+    await c.close();
 });
 
 test("caller URL policy rejects credentials, localhost, IPs, and unsafe redirect hops", async (t) => {

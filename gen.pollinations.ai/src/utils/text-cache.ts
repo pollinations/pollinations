@@ -6,7 +6,8 @@
 
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { refreshR2ObjectTtl } from "@shared/r2-storage.ts";
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
+import { putGenerationResult, refreshR2ObjectTtl } from "@shared/r2-storage.ts";
 import {
     parseSafeFeatures,
     SAFETY_HEADER_NAME,
@@ -16,8 +17,11 @@ import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { parseBooleanLike } from "@/util.ts";
 
-// Parameters to exclude from cache key (auth + cache control)
-const EXCLUDED_PARAMS = ["key", "no-cache"];
+// Parameters to exclude from cache key (auth + cache control). "stream" is
+// excluded because the streaming distinction is already captured by
+// STREAM_CACHE_VERSION below: an explicit "stream": false (or null, or a
+// ?stream=false query) must not fork the entry and bill a second generation.
+const EXCLUDED_PARAMS = ["key", "no-cache", "stream"];
 const CACHED_HEADER_NAMES = new Set([
     "x-fallback-target",
     "x-model-used",
@@ -28,11 +32,12 @@ const CACHED_HEADER_PREFIXES = ["x-usage-", "x-moderation-", "x-safety-"];
 const SAFETY_CACHE_VERSION = "bedrock-input-v1";
 // Part of every stream key since #16911; changing it orphans all cached streams.
 const STREAM_CACHE_VERSION = "stream-output-v1";
+// Older Chat entries can contain partial completions marked as failed.
+const CHAT_COMPLETION_CACHE_VERSION = "chat-completion-v2";
 
 /**
  * Streams are not coordinated, so skipping their write only drops the cache
- * entry. Non-streaming results must still be written: the generation
- * coordinator delivers them by reading this entry back.
+ * entry. Cacheable non-streaming results are delivered through R2.
  */
 function isStreamingErrorResponse(
     response: Response,
@@ -50,7 +55,8 @@ function isStreamingErrorResponse(
         try {
             const event = JSON.parse(line.slice("data:".length).trim());
             return Boolean(
-                event && typeof event === "object" && "error" in event,
+                (event && typeof event === "object" && "error" in event) ||
+                    chatCompletionChoiceError(event),
             );
         } catch {
             return false;
@@ -110,7 +116,8 @@ export async function generateCacheKey(
             const bodyObj = JSON.parse(bodyText);
             hasBodySafe = Object.hasOwn(bodyObj, "safe");
             usesSafety ||= hasActiveSafety(bodyObj.safe);
-            streams ||= parseBooleanLike(bodyObj.stream) === true;
+            // JSON requests select response format from the body, not the query.
+            streams = parseBooleanLike(bodyObj.stream) === true;
             const filteredBody: Record<string, unknown> = {};
             for (const [key, value] of Object.entries(bodyObj)) {
                 if (!EXCLUDED_PARAMS.includes(key.toLowerCase())) {
@@ -141,6 +148,8 @@ export async function generateCacheKey(
         parts.push(SAFETY_CACHE_VERSION);
     }
     if (streams) parts.push(STREAM_CACHE_VERSION);
+    if (url.pathname === "/v1/chat/completions")
+        parts.push(CHAT_COMPLETION_CACHE_VERSION);
     if (partition) parts.push(`partition:${partition}`);
 
     // Generate a hash of all parts using Web Crypto API
@@ -153,6 +162,14 @@ export async function generateCacheKey(
     return Array.from(new Uint8Array(hashBuffer))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
+}
+
+/** Headers describing the result can be shared with every joined caller. */
+export function isTextResultHeader(name: string): boolean {
+    return (
+        CACHED_HEADER_NAMES.has(name) ||
+        CACHED_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix))
+    );
 }
 
 /**
@@ -168,12 +185,7 @@ export function prepareMetadata(response: Response): Record<string, string> {
     };
     for (const [name, value] of response.headers.entries()) {
         const lowerName = name.toLowerCase();
-        if (
-            CACHED_HEADER_NAMES.has(lowerName) ||
-            CACHED_HEADER_PREFIXES.some((prefix) =>
-                lowerName.startsWith(prefix),
-            )
-        ) {
+        if (isTextResultHeader(lowerName)) {
             metadata[`header_${lowerName}`] = value;
         }
     }
@@ -295,15 +307,23 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                         completeResponse.set(chunk, offset);
                         offset += chunk.byteLength;
                     }
+                    chunks = [];
 
                     if (isStreamingErrorResponse(response, completeResponse)) {
                         resolveWrite();
                         return;
                     }
 
-                    await c.env.TEXT_BUCKET.put(cacheKey, completeResponse, {
-                        customMetadata: prepareMetadata(response),
-                    });
+                    await putGenerationResult(
+                        c.env.TEXT_BUCKET,
+                        cacheKey,
+                        completeResponse,
+                        {
+                            customMetadata: prepareMetadata(response),
+                        },
+                        "TEXT_BUCKET",
+                        c.var.requestId,
+                    );
                     log?.info(
                         "[TEXT-CACHE] Streaming response cached successfully ({size} bytes)",
                         { size: totalSize },
@@ -311,8 +331,6 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                     resolveWrite();
                 } catch (error) {
                     rejectWrite(error);
-                } finally {
-                    chunks = [];
                 }
             })();
         },

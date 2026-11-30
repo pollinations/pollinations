@@ -27,10 +27,10 @@ import {
     ask,
     evidence,
     investigates,
-    lost,
     pipe,
     toolsFor,
 } from "./investigate.js";
+import { measureModel } from "./model-samples.js";
 import { dueProbes, FORGET_MS, pool, probe, recordProbe } from "./probes.js";
 import { holdDomains, sweepDomains } from "./quest-restrictions.js";
 import {
@@ -60,9 +60,6 @@ import {
 
 const PUBLIC = "https://gen.pollinations.ai";
 const UPSTREAM = "https://gen.myceli.ai";
-// Who is failing and the main error, for an open model incident, are read
-// from Tinybird at most this often.
-const ENRICH_EVERY_MS = 5 * 60 * 1000;
 // A change gets a new AI line at most this often, and a card at most this
 // many lines: the opening one, a few changes, and the closing one.
 const NOTE_EVERY_MS = 30 * 60 * 1000;
@@ -322,12 +319,10 @@ export class Watch extends DurableObject {
             ? { retry: {}, complete: true }
             : await this.retireReviews(saved, records);
         const open = { ...saved.open };
-        const closed = { ...saved.closed };
         for (const [name, record] of records) {
             const key = record.closed?.key;
             if (key && open[key]?.messageId === name.slice("lines:".length)) {
                 delete open[key];
-                closed[key] = record.closed.incident.closedAt;
             }
         }
         // A legacy bridge's open card is judged against the medians it
@@ -360,9 +355,14 @@ export class Watch extends DurableObject {
                 found[key] ??= incident.info;
         const unposted = { ...saved.unposted };
         for (const [key, info] of Object.entries(unposted)) found[key] ??= info;
-        const next = step({ ...saved, open, closed }, found, now, data.recent);
+        const next = step({ ...saved, open }, found, now, data.recent);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
-        const tools = toolsFor(data, tinybird);
+        // step emits no action while a model is waiting for confirmed recovery.
+        // Its timeline still needs the five-minute checks during that period.
+        const changed = new Set(next.actions.map(({ key }) => key));
+        for (const key of Object.keys(next.state.open))
+            if (modelOf(key) && !changed.has(key))
+                next.actions.push({ key, type: "update" });
         let ai = await this.ctx.storage.get("ai");
         const reserve = () => {
             const reserved = allow(ai, now);
@@ -403,14 +403,16 @@ export class Watch extends DurableObject {
         for (const action of next.actions) {
             const { key } = action;
             const model = modelOf(key);
+            const incident = action.incident ?? next.state.open[key];
+            if (model)
+                await measureModel(
+                    incident,
+                    model,
+                    now,
+                    tinybird,
+                    (next.state.clears[key] ?? 0) > 0,
+                );
             if (action.type === "close") {
-                const incident = action.incident;
-                if (model)
-                    incident.lost = await lost(
-                        model,
-                        (now - incident.openedAt) / 60_000 + 15,
-                        tinybird,
-                    );
                 const id = incident.messageId;
                 const closing = investigates(incident.kind) && reserve();
                 // With a closing line to come, the card closes with
@@ -434,10 +436,6 @@ export class Watch extends DurableObject {
                 if (closing) notes.push({ key, id, moment: "closed" });
                 continue;
             }
-
-            const incident = next.state.open[key];
-            if (model)
-                await this.enrich(incident, tools, now, action.type === "open");
 
             if (action.type === "open") {
                 incident.pinged = pings(incident);
@@ -473,6 +471,20 @@ export class Watch extends DurableObject {
                         moment: "open",
                         info: incident.info,
                     });
+                continue;
+            }
+
+            if (model) {
+                const card = renderCard(key, incident, { now });
+                if (card.text !== incident.text) {
+                    if (
+                        await this.writes(() =>
+                            update(this.env, incident.messageId, card),
+                        )
+                    )
+                        incident.text = card.text;
+                    else failed++;
+                }
                 continue;
             }
 
@@ -730,7 +742,7 @@ export class Watch extends DurableObject {
             },
         );
         // Every probe refused (401 or 402) means our key, not the models:
-        // revoked, out of pollen or over its budget. Those probes don't
+        // revoked, out of balance or over its budget. Those probes don't
         // count, so the models stay due and the cycle fails until it works.
         if (
             probes.length > 1 &&
@@ -912,27 +924,6 @@ export class Watch extends DurableObject {
         }
     }
 
-    // Who is failing and the main error, refreshed at most every
-    // ENRICH_EVERY_MS. At opening, also the card's frozen start.
-    async enrich(incident, tools, now, opening) {
-        const { model } = incident.info;
-        if (opening || now - (incident.enriched?.at ?? 0) >= ENRICH_EVERY_MS) {
-            const [spread, errors] = await Promise.all([
-                tools.caller_spread({ model }),
-                tools.recent_errors({ model }),
-            ]);
-            if (spread.error) console.error(`callers: ${spread.error}`);
-            incident.enriched = {
-                at: now,
-                callers: spread.error ? null : spread,
-                errorKind: errors.groups?.[0]?.error_kind ?? null,
-            };
-        }
-        const { callers, errorKind } = incident.enriched;
-        incident.info = { ...incident.info, callers, errorKind };
-        if (opening) incident.start = incident.info;
-    }
-
     // A closed card's last edit, run inside the write queue. Once Discord has
     // it, the record is marked done; a later check deletes it.
     async finish(id) {
@@ -960,10 +951,7 @@ export class Watch extends DurableObject {
         try {
             const apiKey = this.env.POLLINATIONS_API_KEY;
             if (!apiKey) throw new Error("POLLINATIONS_API_KEY missing");
-            const footprint = closing && {
-                down: duration(lasted(incident)),
-                lost: incident.lost,
-            };
+            const footprint = closing && { down: duration(lasted(incident)) };
             const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
             const previous = record.lines.map((l) => l.text);
             text = await ask(

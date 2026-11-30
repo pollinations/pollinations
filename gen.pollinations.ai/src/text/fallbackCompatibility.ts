@@ -4,6 +4,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 
+import { requestsAudioOutput } from "./requestUtils.ts";
 import { isGoogleSearchTool } from "./transforms/createGeminiToolsTransform.ts";
 
 function forcesToolChoice(toolChoice: unknown): boolean {
@@ -60,6 +61,17 @@ function hasToolHistory(value: unknown): boolean {
     );
 }
 
+function hasPromptCacheBreakpoint(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(hasPromptCacheBreakpoint);
+    if (!value || typeof value !== "object") return false;
+    const item = value as Record<string, unknown>;
+    return (
+        item.prompt_cache_breakpoint != null ||
+        item.cache_control != null ||
+        hasPromptCacheBreakpoint(item.content)
+    );
+}
+
 function requestsStructuredOutput(format: unknown): boolean {
     return (
         !!format &&
@@ -85,6 +97,11 @@ export function textCapabilityError(
     communityEndpoint?: CommunityEndpointRuntime,
 ): string | undefined {
     if (!definition) return;
+    if (
+        requestsAudioOutput(request) &&
+        !definition.outputModalities?.includes("audio")
+    )
+        return "This model does not support audio output";
     if (
         definition.search === false &&
         Array.isArray(request.tools) &&
@@ -153,6 +170,26 @@ export function supportsTextFallbackRequest(
         typeof voice === "string" &&
         definition?.voices &&
         !definition.voices.includes(voice)
+    )
+        return false;
+    const include = request.include;
+    if (
+        definition?.supportsLogprobs === false &&
+        (request.logprobs === true ||
+            request.top_logprobs != null ||
+            (Array.isArray(include) &&
+                include.includes("message.output_text.logprobs")))
+    )
+        return false;
+    if (
+        definition?.supportsChatVerbosity === false &&
+        request.verbosity != null
+    )
+        return false;
+    if (
+        definition?.supportsExplicitPromptCache === false &&
+        (request.prompt_cache_options != null ||
+            hasPromptCacheBreakpoint(request.messages ?? request.input))
     )
         return false;
     return textCapabilityError(definition, request) === undefined;

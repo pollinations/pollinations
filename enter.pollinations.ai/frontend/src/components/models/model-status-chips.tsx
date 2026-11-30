@@ -218,25 +218,17 @@ export const ModelRateValue: FC<{
 export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
     if (value == null) return null;
 
-    const tooltipLabel = `Limit per user: ${value} requests per minute.`;
+    const tooltipLabel = `Pollinations allows ${value} requests per minute per account for this model. Provider capacity can limit requests sooner.`;
     return (
         <Tooltip
             triggerAs="span"
-            content={
-                <span>
-                    Limit per user:{" "}
-                    <strong className="font-semibold text-theme-text-strong">
-                        {value} requests per minute
-                    </strong>
-                    .
-                </span>
-            }
+            content={tooltipLabel}
             ariaLabel={tooltipLabel}
             className="pointer-events-auto shrink-0"
             tapEnabled
             displayContents
         >
-            <ModelRateValue value={value} unit="RPM" />
+            <ModelRateValue value={value} unit="RPM/account" />
         </Tooltip>
     );
 };

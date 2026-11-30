@@ -62,6 +62,16 @@ const getCatalogModelPrices = () =>
         ...getModel3dModelsInfo(),
     ]);
 
+test("catalog rows distinguish the model's account limit from provider capacity", () => {
+    const [sample] = getTextModelsInfo();
+    const [model] = getModelPricesFromCatalog([
+        { ...sample, per_user_rpm: 0.5 },
+    ]);
+    const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+    expect(markup).toContain("0.5 requests per minute per account");
+    expect(markup).toContain("Provider capacity can limit requests sooner.");
+});
+
 test("health indicators show the current reliability sample", () => {
     for (const [status, label] of [
         [

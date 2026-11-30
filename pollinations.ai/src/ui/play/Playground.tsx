@@ -142,6 +142,7 @@ type PlaygroundModel = MediaModelMetadata & {
     supportedEndpoints: string[];
     voices: string[];
     paidOnly: boolean;
+    perUserRpm?: number | null;
     free: boolean;
     publisher?: string;
     addedDate?: number;
@@ -188,7 +189,11 @@ const TASKS = WORKSPACES.flatMap((workspace) =>
 type Task = (typeof TASKS)[number];
 
 function playgroundModel(
-    model: ModelInfo & AudioCatalogMetadata & { added_date?: number },
+    model: ModelInfo &
+        AudioCatalogMetadata & {
+            added_date?: number;
+            per_user_rpm?: number | null;
+        },
 ): PlaygroundModel | null {
     const id = model.id ?? model.name;
     if (!id || !model.category) return null;
@@ -214,6 +219,7 @@ function playgroundModel(
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
+        perUserRpm: model.per_user_rpm,
         free: hasFreePricing(model),
         addedDate: model.added_date,
         publisher: model.publisher,

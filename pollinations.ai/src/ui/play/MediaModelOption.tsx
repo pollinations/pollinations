@@ -13,6 +13,7 @@ export function MediaModelOption({
     model: {
         title: string;
         paidOnly: boolean;
+        perUserRpm?: number | null;
         publisher?: string;
         addedDate?: number;
     };
@@ -31,6 +32,14 @@ export function MediaModelOption({
                     </Chip>
                 )}
             </span>
+            {model.perUserRpm != null && (
+                <span
+                    className="shrink-0 text-xs font-normal tabular-nums text-theme-text-muted"
+                    title="Pollinations limits requests per minute per account for this model. Provider capacity can limit requests sooner."
+                >
+                    {model.perUserRpm} RPM/account
+                </span>
+            )}
             {showPricing && (
                 <span className="inline-flex shrink-0 items-center text-xs font-normal tabular-nums text-theme-text-muted">
                     <span

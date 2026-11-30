@@ -3,6 +3,24 @@ import { describe, expect, it, vi } from "vitest";
 import { MediaModelOption } from "./MediaModelOption";
 
 describe("model dropdown option", () => {
+    it.each([0.5, 30, null, undefined])(
+        "shows a model's account limit only when configured (%s)",
+        (perUserRpm) => {
+            const html = renderToStaticMarkup(
+                <MediaModelOption
+                    model={{ title: "Test", paidOnly: false, perUserRpm }}
+                />,
+            );
+            if (perUserRpm == null) {
+                expect(html).not.toContain("RPM/account");
+            } else {
+                expect(html).toContain(`${perUserRpm} RPM/account`);
+                expect(html).toContain(
+                    "Provider capacity can limit requests sooner.",
+                );
+            }
+        },
+    );
     it("shows New only during the first seven days after the catalog date", () => {
         const now = Date.UTC(2026, 10, 20);
         const cutoff = Date.UTC(2026, 10, 13);

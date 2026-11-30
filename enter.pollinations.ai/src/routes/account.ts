@@ -149,13 +149,13 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            "Pollen budget cap. Publishable keys accept only null, omission, or 0 and always use 0; secret keys use null for unlimited",
+            "Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0.",
         ),
     questPollenOnly: z
         .boolean()
         .optional()
         .describe(
-            "Spend only Quest Pollen, never paid Pollen. Requests stop when Quest Pollen runs out. Keys created by a Quest Pollen only key are always Quest Pollen only",
+            "Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction.",
         ),
     accountPermissions: z
         .array(z.enum(CONSENT_PERMISSIONS))
@@ -274,7 +274,7 @@ async function grantFromCallerKey(
     if (typeof callerKey.pollenBalance !== "number") return 0;
     if (grant.pollenBudget === null) {
         deny(
-            "An API key with a pollen budget can only grant a budget, taken from its own",
+            "An API key with a budget can only grant a budget, taken from its own",
         );
     }
     if (budgetToReserve <= 0) return 0;
@@ -727,7 +727,7 @@ const dailyUsageRecordSchema = z.object({
         .string()
         .nullable()
         .describe(
-            "Billing source: 'tier' = Quest Pollen balance, 'pack' = paid balance",
+            "Billing source: 'tier' = Quest balance, 'pack' = paid balance",
         ),
     requests: z.number().describe("Number of requests"),
     cost_usd: z.number().describe("Total cost in USD"),
@@ -797,7 +797,7 @@ const developerEarningsRowSchema = z.object({
         ),
     entity_id: z
         .string()
-        .describe("Earning entity id (BYOP app key or community model)"),
+        .describe("Earning entity ID (App Key or community model)"),
     entity_name: z.string().describe("Earning entity display name"),
     source: z
         .enum(["byop_markup", "community_model"])
@@ -820,11 +820,11 @@ const developerEarningsRowSchema = z.object({
         .describe("Developer credit earned from paid-balance spend"),
     tier_earned: z
         .number()
-        .describe("Developer credit earned from Quest Pollen spend"),
+        .describe("Developer credit earned from Quest balance spend"),
     cost_usd: z
         .number()
         .describe(
-            "Reward basis total for the bucket; BYOP rows use payer charge, community model rows use model price",
+            "Reward basis total for the bucket. App earnings use the charge to the user. Community model earnings use the model price.",
         ),
     reward_rate: z.number().describe("Average reward or markup rate applied"),
 });
@@ -1010,23 +1010,23 @@ const accountBalanceSchema = z.object({
     total: z
         .number()
         .describe(
-            "Quest Pollen + paid Pollen the account can spend on a regular model. Paid-only models spend `paid` alone, so use that field for them rather than this total.",
+            "Sum of the available Quest and paid balances. For a regular model, one eligible balance must cover the request estimate on its own. Paid-only models use only the paid balance.",
         ),
     tier: z
         .number()
         .describe(
-            "Spendable Quest pollen, never below 0; zero while restricted",
+            "Spendable Quest balance, never below 0; zero while restricted",
         ),
-    paid: z.number().describe("Paid Pollen remaining, never below 0"),
+    paid: z.number().describe("Paid balance remaining, never below 0"),
     heldTier: z
         .number()
         .optional()
-        .describe("Locked Quest pollen, excluded from total and tier"),
+        .describe("Locked Quest balance, excluded from total and tier"),
     questPollenRestricted: z
         .boolean()
         .optional()
         .describe(
-            "Whether Quest pollen spending is locked until a purchase or account review",
+            "Whether Quest balance spending is locked until a purchase or account review",
         ),
 });
 
@@ -1034,12 +1034,12 @@ const balanceResponseSchema = z.object({
     balance: z
         .number()
         .describe(
-            "Pollen remaining for this caller. Budgeted API keys see the key's remaining budget here, not the account total. Sessions and unbudgeted keys see the account total (Quest Pollen + paid).",
+            "Balance remaining for this caller, in US dollars. Budgeted API keys see the key's remaining budget here, not the account total. Sessions and unbudgeted keys see the account total (Quest balance + paid balance).",
         ),
     accountBalance: accountBalanceSchema
         .optional()
         .describe(
-            "Full account balances. Included only when the caller can view account usage (dashboard session or `account:usage`). Omitted for budgeted keys that lack that permission so the account wallet is not leaked.",
+            "Quest and paid balances. Visible to dashboard sessions and keys with `account:usage`.",
         ),
 });
 
@@ -1127,7 +1127,7 @@ const usageRecordSchema = z.object({
         .string()
         .nullable()
         .describe(
-            "Billing source: 'tier' = Quest Pollen balance, 'pack' = paid balance",
+            "Billing source: 'tier' = Quest balance, 'pack' = paid balance",
         ),
     input_text_tokens: z.number().describe("Number of input text tokens"),
     input_cached_tokens: z
@@ -1486,10 +1486,10 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Balance",
             description:
-                "Returns the pollen balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
+                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
             responses: {
                 200: {
-                    description: "Pollen balance",
+                    description: "Balance",
                     content: {
                         "application/json": {
                             schema: resolver(balanceResponseSchema),
@@ -1526,7 +1526,7 @@ export const accountRoutes = new Hono<Env>()
                 // Same helper the billing path uses, so a bucket that has gone
                 // negative is clamped here exactly as it is when spending is
                 // authorized — a raw tier + pack sum would under-report the
-                // Pollen the account can actually spend.
+                // Balance the account can actually spend.
                 const balances = await getFundedUserBalance(
                     drizzle(c.env.DB),
                     c.env.DB,
@@ -1850,7 +1850,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Developer Earnings",
             description:
-                "Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups across BYOP apps and community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.",
+                "Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups for apps using Pollinations Pay and for community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.",
             responses: {
                 200: {
                     description: "Earnings buckets and additive totals",
@@ -1971,7 +1971,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a pollen budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
+                'Create a new API key. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
@@ -2157,7 +2157,7 @@ export const accountRoutes = new Hono<Env>()
             if (earningsEnabled !== undefined && key.prefix !== "pk") {
                 throw new HTTPException(400, {
                     message:
-                        "BYOP earnings can only be enabled on publishable app keys",
+                        "Developer earnings can only be enabled on App Keys",
                 });
             }
             for (const uri of redirectUris ?? []) {
@@ -2179,7 +2179,7 @@ export const accountRoutes = new Hono<Env>()
             ) {
                 throw new HTTPException(403, {
                     message:
-                        "A Quest Pollen only key can only edit Quest Pollen only keys",
+                        "A Quest-balance-only key can only edit Quest-balance-only keys",
                 });
             }
 
@@ -2473,12 +2473,12 @@ export const accountRoutes = new Hono<Env>()
                                         .number()
                                         .nullable()
                                         .describe(
-                                            "Remaining pollen budget for this key, null = unlimited (uses user balance)",
+                                            "Remaining budget for this key in US dollars, null = unlimited (uses user balance)",
                                         ),
                                     questPollenOnly: z
                                         .boolean()
                                         .describe(
-                                            "Whether this key spends only Quest Pollen, never paid Pollen",
+                                            "Whether this key spends only the Quest balance, never the paid balance",
                                         ),
                                     userId: z
                                         .string()
@@ -2491,24 +2491,24 @@ export const accountRoutes = new Hono<Env>()
                                             clientKeyId: z
                                                 .string()
                                                 .describe(
-                                                    "Publishable app key (client id) that minted this key via the BYOP authorize flow.",
+                                                    "App Key ID associated with this user-authorized key.",
                                                 ),
                                             name: z
                                                 .string()
                                                 .nullable()
                                                 .describe(
-                                                    "Display name of the BYOP app.",
+                                                    "Display name of the app.",
                                                 ),
                                             appUser: z
                                                 .string()
                                                 .nullable()
                                                 .describe(
-                                                    "User id of the app account that owns the BYOP app key.",
+                                                    "User ID of the account that owns the App Key.",
                                                 ),
                                         })
                                         .nullable()
                                         .describe(
-                                            "BYOP app attribution for keys minted through the BYOP authorize flow. Server-attested; null for non-BYOP keys.",
+                                            "Server-attested app attribution for user-authorized keys. Null when the key has no associated App Key.",
                                         ),
                                 }),
                             ),

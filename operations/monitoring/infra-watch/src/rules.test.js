@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    CHECKING,
     COMMUNITY_FAILURES,
     COMMUNITY_STUCK_MS,
     CONFIRM_CHECKS,
@@ -214,20 +213,14 @@ test("a hovering model keeps one card open instead of flapping", () => {
     assert.ok(!actions.includes("open") && !actions.includes("close"));
 });
 
-test("a model failing again within the hour opens a new card marked AGAIN", () => {
+test("a model failing again after recovery opens a fresh incident", () => {
     let r = step({}, degraded(), 0);
     for (let i = 1; i <= RECOVER_CHECKS; i++)
         r = step(r.state, {}, i * MIN, healthy);
-    const closedAt = RECOVER_CHECKS * MIN;
-    r = step(r.state, degraded(), closedAt + 20 * MIN);
+    const nextStart = (RECOVER_CHECKS + 20) * MIN;
+    r = step(r.state, degraded(), nextStart);
     assert.equal(r.actions[0].type, "open");
-    assert.equal(r.state.open["model:a/model"].again, closedAt);
-    // Past the hour, it's a fresh problem.
-    let late = step({}, degraded(), 0);
-    for (let i = 1; i <= RECOVER_CHECKS; i++)
-        late = step(late.state, {}, i * MIN, healthy);
-    late = step(late.state, degraded(), closedAt + 90 * MIN);
-    assert.equal(late.state.open["model:a/model"].again, null);
+    assert.equal(r.state.open["model:a/model"].openedAt, nextStart);
 });
 
 test("gen down needs 3 checks in a row, then closes as soon as gen is back", () => {
@@ -344,11 +337,17 @@ test("early errors fail on any minute of 25+ failed requests in the window", () 
     );
     assert.deepEqual(earlyErrors(bursts).early, {
         kind: "EARLY_ERRORS",
+        severe: true,
         worst: 232,
+        worstOk: null,
+        worstSeconds: null,
         route: "/*",
         bursts: 2,
+        minutes: [":21", ":32"],
         failures: 318,
+        ok: 0,
         d1: 314,
+        r2: 0,
         firstAt: Date.UTC(2026, 10, 8, 15, 21),
         lastAt: Date.UTC(2026, 10, 8, 15, 32),
     });
@@ -378,6 +377,50 @@ test("early errors open on their first check, ping, and close once clean", () =>
     assert.equal(closed.text.split("\n").at(-1), "### ⏱️ 12 min");
 });
 
+// 23 Nov 2026: a 6-second blip at 00:48, then at 13:02 the first of nine bad
+// minutes, each with the requests served in it.
+const sized = (time, failures, ok, error_seconds) => ({
+    ...minute(time, failures),
+    ok,
+    error_seconds,
+    window_ok: 18_000,
+});
+test("a lone small burst is orange and pings nobody; a large or sustained one is red and pings", () => {
+    const blip = step({}, earlyErrors([sized("00:48", 29, 592, 6)]), 1);
+    const card = renderCard("early", blip.state.open.early, { now: 1 });
+    assert.equal(card.ping, false);
+    assert.equal(card.color, 0xd85a30);
+    const text = plain(card.text);
+    assert.ok(text.includes("29 reqs failed in 1 min"));
+    assert.ok(text.includes("5% of requests, in 6 s"));
+    assert.ok(text.includes("1 min of 30, 29 failed (<1%)"));
+    assert.doesNotMatch(text, /AT /);
+
+    // One minute losing a fifth of its requests is severe at once.
+    const large = earlyErrors([sized("13:02", 145, 600, 9)]).early;
+    assert.equal(large.severe, true);
+    // So are three small ones in the window, shown with their rhythm.
+    const sustained = earlyErrors([
+        sized("13:02", 30, 600, 5),
+        sized("13:04", 30, 600, 5),
+        sized("13:06", 30, 600, 5),
+    ]).early;
+    assert.equal(sustained.severe, true);
+    const r = step({}, { early: sustained }, 1);
+    const red = renderCard("early", r.state.open.early, { now: 1 });
+    assert.ok(red.ping);
+    assert.equal(red.color, 0xe24b4a);
+    assert.ok(plain(red.text).includes(":02 :04 :06"));
+});
+
+test("a small burst that turns severe pings, and one that only doubles while small does not", () => {
+    const at = (worst, severe) =>
+        snapshot({ kind: "EARLY_ERRORS", info: { worst, severe } });
+    assert.equal(escalates(at(29, false), at(60, false)), false);
+    assert.equal(escalates(at(29, false), at(40, true)), true);
+    assert.match(noteworthy(at(29, false), at(40, true)), /sustained/);
+});
+
 test("a payments card lists at most three payments", () => {
     const rows = ["01", "02", "03", "04", "05"].map((m) =>
         unpaid(`pi_${m}`, `2026-11-08 10:${m}:00`),
@@ -391,13 +434,35 @@ test("a payments card lists at most three payments", () => {
     assert.ok(text.includes("+2 more payments"));
 });
 
-test("early errors not mostly from the database are named as such", () => {
-    const r = step({}, earlyErrors([minute("15:21", 40, 10, "/api/x")]), 1);
+test("the generation route alone does not establish why a request failed", () => {
+    const r = step(
+        {},
+        earlyErrors([minute("15:21", 40, 10, "/internal/generation/:id")]),
+        1,
+    );
     const text = plain(
         renderCard("early", r.state.open.early, { now: 1 }).text,
     );
-    assert.ok(text.includes("FAILING: requests before any model"));
+    assert.ok(text.includes("FAILING: requests without a model label"));
     assert.ok(text.includes("10 database, 30 other"));
+    assert.doesNotMatch(text, /R2|sign-in|billing/);
+});
+
+test("confirmed R2 writes name the generation result failure and preserve mixed counts", () => {
+    const rows = [
+        { ...minute("11:26", 66, 3), r2_failures: 60 },
+        {
+            ...minute("11:27", 147, 0, "/internal/generation/:id"),
+            r2_failures: 147,
+        },
+    ];
+    const r = step({}, earlyErrors(rows), 1);
+    const text = plain(
+        renderCard("early", r.state.open.early, { now: 1 }).text,
+    );
+    assert.ok(text.includes("FAILING: R2 failed to save generation results"));
+    assert.ok(text.includes("207 R2, 3 database, 3 other"));
+    assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
 test("an early-errors burst pings again only once it doubles the worst one pinged", () => {
@@ -436,57 +501,6 @@ test("one hostname down, then both down: no false close", () => {
     assert.ok(r.state.open.gen);
 });
 
-// --- what counts as a change -----------------------------------------------
-
-const look = (kind, extra = {}) => ({
-    kind,
-    info: { success: 0.6, routes: [], callers: null, ...extra },
-});
-
-test("the same problem with similar numbers is not a change", () => {
-    const before = snapshot(look("DEGRADED", { success: 0.6 }));
-    const after = snapshot(look("DEGRADED", { success: 0.7 }));
-    assert.equal(noteworthy(before, after), null);
-});
-
-test("a new status, failing route, error kind, big move or more callers is", () => {
-    const base = look("DEGRADED", {
-        routes: [
-            { provider: "fireworks", fallback: false, ok: 2, attempts: 10 },
-        ],
-        errorKind: "overloaded",
-        callers: { callers: 9, failing_callers: 1 },
-    });
-    const before = snapshot(base);
-    const changed = (kind, extra) =>
-        noteworthy(before, snapshot(look(kind, { ...base.info, ...extra })));
-    assert.match(changed("PRIMARY_WEAK", {}), /status/);
-    assert.match(
-        changed("DEGRADED", {
-            routes: [
-                ...base.info.routes,
-                { provider: "deepinfra", fallback: true, ok: 0, attempts: 8 },
-            ],
-        }),
-        /routes/,
-    );
-    assert.match(changed("DEGRADED", { errorKind: "rate_limited" }), /error/);
-    assert.match(changed("DEGRADED", { success: 0.35 }), /success/);
-    assert.match(
-        changed("DEGRADED", { callers: { callers: 9, failing_callers: 4 } }),
-        /callers/,
-    );
-});
-
-test("it pings again only when it gets worse for callers", () => {
-    const at = (kind, failing) => ({ kind, failingCallers: failing });
-    assert.equal(escalates(at("PRIMARY_WEAK", 0), at("DEGRADED", 5)), true);
-    assert.equal(escalates(at("DEGRADED", 1), at("DEGRADED", 3)), true);
-    assert.equal(escalates(at("PRIMARY_WEAK", 0), at("DEGRADED", 1)), false);
-    assert.equal(escalates(at("DEGRADED", 4), at("DEGRADED", 6)), false);
-    assert.equal(escalates(at("DEGRADED", 4), at("PRIMARY_WEAK", 0)), false);
-});
-
 // --- the card --------------------------------------------------------------
 
 const opened = (extra = {}) => {
@@ -504,159 +518,178 @@ const opened = (extra = {}) => {
     return {
         kind: "DEGRADED",
         openedAt: 60 * MIN,
-        again: null,
         start: info,
         info,
         ...extra,
     };
 };
 
-test("an open card: the box, then 'open since', then the AI lines", () => {
-    const card = renderCard("model:a/model", opened(), {
-        now: 60 * MIN,
-        checking: true,
-    });
-    assert.equal(card.color, 0xd85a30);
-    assert.equal(card.ping, true);
-    assert.match(plain(card.text), /┌─ DEGRADED: a\/model ─/);
-    assert.match(card.text, /PRIMARY\s+fireworks 25\/40 \(63%\)/);
-    assert.match(card.text, /\*open since <t:3600:R>\*/);
-    assert.doesNotMatch(card.text, /START/);
-    assert.ok(card.text.endsWith(CHECKING));
-});
-
-test("once updated, the card keeps its start and the AI timeline", () => {
-    const later = opened({
-        info: { ...opened().info, success: 0.3, nonClient: 50 },
-        again: 20 * MIN,
-    });
-    const lines = [
-        { at: 60 * MIN, text: "Provider fault." },
-        { at: 100 * MIN, text: "Fallback fails too." },
-    ];
-    const { text } = renderCard("model:a/model", later, {
-        now: 100 * MIN,
-        lines,
-    });
-    assert.match(text, /FINAL\s+30\.0% of 50 reqs 15m/);
-    assert.match(text, /START\s+62\.0% of 40 reqs, 7 of 9 failing/);
-    assert.match(text, /AGAIN\s+last closed 40 min ago/);
-    assert.match(text, /<t:3600:t> Provider fault\.\n<t:6000:t> Fallback/);
-});
-
-test("caller counts identify their separate sample when final health has moved on", () => {
-    const incident = opened({
-        kind: "PRIMARY_WEAK",
-        enriched: { at: 60 * MIN },
-        info: {
-            ...opened().info,
-            success: 1,
-            nonClient: 10,
-            callers: { callers: 4, failing_callers: 1 },
+const sample = {
+    from: 55 * MIN,
+    at: 60 * MIN,
+    state: "Detected",
+    requests: 40,
+    failures: 5,
+    callers: 9,
+    failing_callers: 2,
+    routes: [
+        {
+            provider: "azure",
+            fallback: false,
+            attempts: 40,
+            failures: 15,
         },
-    });
-    const card = renderCard("model:a/model", incident, { now: 64 * MIN });
-    assert.match(card.text, /FINAL\s+100\.0% of 10 reqs 15m/);
-    assert.match(card.text, /CALLERS\s+1 of 4 failing/);
+        {
+            provider: "aws",
+            fallback: true,
+            attempts: 15,
+            failures: 5,
+        },
+        { provider: "openai", fallback: true, attempts: 0, failures: 0 },
+    ],
+};
+
+test("model cards show one short line per measure and every configured route", () => {
+    const incident = opened({ timeline: [sample], affectedAccounts: 2 });
+    const card = renderCard("model:a/model", incident, { now: 63 * MIN });
+    assert.equal(card.color, 0xe24b4a);
+    assert.equal(card.ping, true);
+    assert.deepEqual(card.text.split("\n"), [
+        "**🔴 OPEN · a/model**",
+        "Detected <t:3600:t> (<t:3600:R>)",
+        "2 unique accounts hit overall",
+        "",
+        "**5-minute updates**",
+        "Server errors · excludes 4xx",
+        "",
+        "**🔴 <t:3600:t> · Detected**",
+        "5 out of 40 requests failed",
+        "2 out of 9 accounts hit",
+        "• Primary · azure · 15 out of 40 failed",
+        "• Fallback 1 · aws · 5 out of 15 failed",
+        "• Fallback 2 · openai · No attempts",
+    ]);
+});
+
+test("a rescued interval stays yellow and a clean interval goes green, while past customer impact keeps the open header red", () => {
+    const rescued = {
+        ...sample,
+        failures: 0,
+        failing_callers: 0,
+        routes: [sample.routes[0], { ...sample.routes[1], failures: 0 }],
+    };
+    const clean = {
+        ...rescued,
+        at: 65 * MIN,
+        from: 60 * MIN,
+        state: "Confirming recovery",
+        routes: [{ ...sample.routes[0], failures: 0 }],
+    };
+    const card = (affectedAccounts) =>
+        renderCard(
+            "model:a/model",
+            opened({
+                timeline: [rescued, clean],
+                affectedAccounts,
+            }),
+        );
+    assert.match(card(0).text, /🟡 OPEN/);
+    assert.match(card(2).text, /🔴 OPEN/);
+    assert.match(card(2).text, /🟡 <t:3600:t> · Detected/);
+    assert.match(card(2).text, /Fallback 1 · aws/);
+    assert.match(card(2).text, /🟢 <t:3900:t> · Confirming recovery/);
+});
+
+test("routes with exclusively excluded responses differ from unused routes", () => {
+    const inactive = {
+        provider: "openai",
+        fallback: true,
+        attempts: 0,
+        failures: 0,
+        excluded: 12,
+    };
+    const { text } = renderCard(
+        "model:a/model",
+        opened({
+            timeline: [{ ...sample, routes: [inactive] }],
+        }),
+    );
+    assert.match(text, /Fallback 1 · openai · 12 excluded \(4xx\)/);
+    assert.doesNotMatch(text, /No attempts/);
+});
+
+test("recovery is green even after heavy losses and preserves the original mentions", () => {
+    const last = {
+        ...sample,
+        at: 62 * MIN,
+        from: 60 * MIN,
+        state: "Recovered",
+        requests: 6,
+        failures: 0,
+        callers: 3,
+        failing_callers: 0,
+    };
+    const card = renderCard(
+        "model:a/model",
+        opened({
+            closedAt: 62 * MIN,
+            timeline: [sample, last],
+            affectedAccounts: 2,
+            pinged: false,
+        }),
+    );
+    assert.equal(card.color, 0x639922);
+    assert.equal(card.ping, false);
+    assert.match(card.text, /🔴 <t:3600:t> · Detected/);
+    assert.match(card.text, /🟢 RECOVERED · a\/model/);
     assert.match(
         card.text,
-        /Caller counts: separate 15m sample, checked <t:3600:f>/,
+        /Detected <t:3600:t> · Recovered <t:3720:t>\nLasted 2 min/,
     );
-    assert.equal(card.ping, false);
-
-    incident.info.callers = null;
-    assert.doesNotMatch(
-        renderCard("model:a/model", incident).text,
-        /Caller counts: separate/,
-    );
-});
-
-test("a closed card keeps its status and takes the colour of what it cost", () => {
-    const done = opened({
-        closedAt: 181 * MIN,
-        lost: { requests: 900, failures: 37, callers: 40, failing_callers: 5 },
-        latest: { success: 1, nonClient: 22 },
-        pinged: true,
-    });
-    const card = renderCard("model:a/model", done, {
-        lines: [{ at: 60 * MIN, text: "Provider fault." }],
-    });
-    // 37 of 900 requests failed: orange, under half.
-    assert.equal(card.color, 0xd85a30);
-    // The mentions of the opening post stay as they were.
-    assert.equal(card.ping, true);
-    assert.match(plain(card.text), /┌─ DEGRADED: a\/model ─/);
-    // How long and what it cost move out of the box into the summary.
-    assert.doesNotMatch(card.text, /DOWN\s|LOST\s/);
-    assert.match(card.text, /START\s+62\.0% of 40 reqs/);
-    assert.match(card.text, /NOW\s+100\.0% of 22 reqs 15m/);
-    assert.doesNotMatch(card.text, /open since/);
-    assert.match(card.text, /Provider fault\./);
-    assert.equal(
-        card.text.split("\n").at(-1),
-        "### ⏱️ 2 h 01 min · 👥 5/40 users hit · 📉 37/900 requests failed (4%)",
-    );
-});
-
-test("a closed outage's colour and summary say what it cost callers", () => {
-    // Opened at minute 60, so 20 minutes long.
-    const close = (lost) =>
-        renderCard("model:a/model", opened({ closedAt: 80 * MIN, lost }));
-    const last = (card) => card.text.split("\n").at(-1);
-    const total = { requests: 152, callers: 9 };
-    const none = close({ ...total, failures: 0, failing_callers: 0 });
-    assert.equal(none.color, 0x639922);
-    assert.equal(
-        last(none),
-        "### ⏱️ 20 min · 👥 0/9 users hit · 📉 0/152 requests failed",
-    );
-    const most = close({ ...total, failures: 140, failing_callers: 9 });
-    assert.equal(most.color, 0xe24b4a);
-    assert.equal(
-        last(most),
-        "### ⏱️ 20 min · 👥 9/9 users hit · 📉 140/152 requests failed (92%)",
-    );
-    // A share under 1% doesn't read as 0%.
+    assert.match(card.text, /<t:3600:t>–<t:3720:t> · Recovered/);
     assert.match(
-        last(
-            close({
-                requests: 500,
-                callers: 40,
-                failures: 1,
-                failing_callers: 1,
-            }),
-        ),
-        /📉 1\/500 requests failed \(<1%\)$/,
-    );
-    const unknown = close(null);
-    assert.equal(unknown.color, 0x888780);
-    assert.equal(last(unknown), "### ⏱️ 20 min · impact unknown");
-});
-
-test("a closed card's title keeps the worst status its incident reached", () => {
-    const done = opened({
-        kind: "PRIMARY_WEAK",
-        worst: "DEGRADED",
-        closedAt: 80 * MIN,
-    });
-    assert.match(
-        plain(renderCard("model:a/model", done).text),
-        /┌─ DEGRADED: a\/model ─/,
+        card.text,
+        /0 out of 6 requests failed\n0 out of 3 accounts hit/,
     );
 });
 
-test("each AI line keeps the colour its card had when it was written", () => {
-    const done = opened({ closedAt: 181 * MIN, pinged: true });
-    const { text } = renderCard("model:a/model", done, {
-        lines: [
-            { at: 60 * MIN, text: "Primary weak.", color: 0xef9f27 },
-            { at: 90 * MIN, text: "Worse.", color: 0xd85a30 },
-            { at: 181 * MIN, text: "Closed.", color: 0x639922 },
-        ],
-    });
-    assert.match(
-        text,
-        /🟡 <t:3600:t> Primary weak\.\n🟠 <t:5400:t> Worse\.\n🟢 <t:10860:t> Closed\./,
+test("unavailable measurements and gaps are explicit", () => {
+    const missing = {
+        from: 70 * MIN,
+        at: 75 * MIN,
+        state: "Data unavailable",
+        requests: null,
+    };
+    const { text } = renderCard(
+        "model:a/model",
+        opened({ timeline: [sample, missing] }),
+    );
+    assert.match(text, /Overall account impact unavailable/);
+    assert.match(text, /No measurement between <t:3600:t> and <t:4200:t>/);
+    assert.match(text, /<t:4500:t> · Data unavailable/);
+    assert.match(text, /Request and account counts unavailable/);
+    assert.doesNotMatch(text, /null|undefined|0 out of 0/);
+});
+
+test("long incidents keep the newest complete measurements within Discord's embed limit", () => {
+    const timeline = Array.from({ length: 70 }, (_, i) => ({
+        ...sample,
+        from: i * 5 * MIN,
+        at: (i + 1) * 5 * MIN,
+        state: i === 69 ? "Recovered" : "Still failing",
+    }));
+    const card = renderCard(
+        "model:a/model",
+        opened({ closedAt: timeline.at(-1).at, timeline }),
+    );
+    assert.ok(card.text.length <= 4096);
+    assert.match(card.text, /Earlier updates omitted/);
+    assert.doesNotMatch(card.text, /<t:300:t>/);
+    assert.match(card.text, /<t:21000:t> · Recovered/);
+    assert.ok(card.text.endsWith("Fallback 2 · openai · No attempts"));
+    assert.equal(
+        card.text.match(/requests failed/g).length,
+        card.text.match(/Fallback 2/g).length,
     );
 });
 
@@ -705,7 +738,7 @@ test("infrastructure cards follow the same life and stay red when closed", () =>
     const closed = renderCard("gen", { ...gen, closedAt: 7 * MIN });
     // No request counts: it keeps its status, and red.
     assert.match(plain(closed.text), /┌─ DOWN: gen Worker ─/);
-    // It keeps its box as last seen, like a model card keeps its start.
+    // It keeps its box as last seen.
     assert.match(plain(closed.text), /both hostnames failing/);
     assert.equal(closed.color, 0xe24b4a);
     assert.equal(closed.text.split("\n").at(-1), "### ⏱️ 7 min");
@@ -721,26 +754,6 @@ test("who an opening card pings", () => {
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);
     assert.equal(ping(host("UPSTREAM_DOWN")), false);
-});
-
-test("the box title carries the status and full model id, in the card's colour", () => {
-    const longest = "inferenceport-ai/lightning-image-turbo";
-    const { text, color } = renderCard(`model:${longest}`, opened(), {
-        now: 60 * MIN,
-    });
-    const lines = text.split("\n");
-    assert.equal(lines[0], "```ansi");
-    // The side-bar orange, 0xd85a30, as an RGB text colour around the title.
-    assert.equal(color, 0xd85a30);
-    assert.ok(
-        lines[1].startsWith(
-            `┌─ \u001b[38;2;216;90;48mDEGRADED: ${longest}\u001b[0m ─`,
-        ),
-    );
-    // The colour codes take no width: every visible line is as wide.
-    const visible = (l) => [...plain(l)].length;
-    const box = lines.filter((l) => /^[│┌└]/.test(l));
-    for (const line of box) assert.equal(visible(line), visible(box[0]));
 });
 
 test("durations read plainly", () => {
@@ -796,7 +809,7 @@ test("a sign-up burst opens a quiet card while the domain is over the limit, and
     const open = renderCard("signup:farm.com", incident, { now: 2 * MIN });
     assert.equal(open.ping, false);
     assert.equal(open.color, 0xe24b4a);
-    assert.match(open.text, /QUEST POLLEN RESTRICTED: domain farm\.com/);
+    assert.match(open.text, /QUEST BALANCE RESTRICTED: domain farm\.com/);
     assert.match(open.text, /31 in 24h/);
     assert.match(open.text, /2026-10-31 00:00 UTC/);
     assert.match(open.text, /spending frozen; Paid usable/);
@@ -823,7 +836,7 @@ test("a burst card says the domain is held and shows how to release it", () => {
             },
             { now: 0 },
         ).text;
-    assert.match(card("held"), /QUEST POLLEN RESTRICTED: domain farm\.com/);
+    assert.match(card("held"), /QUEST BALANCE RESTRICTED: domain farm\.com/);
     assert.match(card("held"), /spending frozen; Paid usable/);
     assert.match(
         card("held"),

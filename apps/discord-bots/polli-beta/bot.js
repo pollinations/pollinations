@@ -136,7 +136,13 @@ export function start() {
     client.on(Events.MessageCreate, async (message) => {
         if (message.author.bot || message.mentions.everyone || !message.guild)
             return;
-        const mentioned = message.mentions.users.has(client.user.id);
+        // Discord suggests the bot's own role (@Polli) as often as the bot
+        // itself; either one counts as a mention.
+        const mentioned =
+            message.mentions.users.has(client.user.id) ||
+            message.mentions.roles.some(
+                (role) => role.tags?.botId === client.user.id,
+            );
         const channel = message.channel;
         try {
             const answering = channel.isThread()

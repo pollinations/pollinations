@@ -3,7 +3,9 @@ import { z } from "zod";
 function fixedPayment(principal, rate, periods) {
     if (rate === 0) return principal / periods;
     const logGrowth = periods * Math.log1p(rate);
-    return (principal * rate) / (1 - Math.exp(-logGrowth));
+    // expm1 keeps the denominator accurate when the rate is tiny; 1 - exp(x)
+    // cancels to 0 and can make the payment infinite instead of ~principal/periods.
+    return (principal * rate) / -Math.expm1(-logGrowth);
 }
 
 const roundCents = (value) => Math.round(value * 100) / 100;

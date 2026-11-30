@@ -275,6 +275,19 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(zero.total_paid, 1000);
     assert.equal(zero.total_interest, 0);
 
+    // Tiny rates must stay finite and close to principal/periods; cancellation
+    // in 1 - exp(-x) used to return Infinity here.
+    for (const annual_rate_percent of [1e-12, 1e-15]) {
+        const tiny = await call(client, "loan_payment", {
+            principal: 1000,
+            annual_rate_percent,
+            years: 1,
+        });
+        assert.equal(tiny.payment, 83.33);
+        assert.equal(tiny.total_paid, 1000);
+        assert.equal(tiny.total_interest, 0);
+    }
+
     const high = await call(client, "loan_payment", {
         principal: 1000,
         annual_rate_percent: 12,

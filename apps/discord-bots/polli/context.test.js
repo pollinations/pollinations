@@ -7,6 +7,7 @@ import {
     splitReply,
     threadName,
     withoutToolCalls,
+    withTrigger,
 } from "./context.js";
 
 test("hosted images leave the text to be attached; other links and spacing stay", () => {
@@ -139,6 +140,21 @@ test("only the latest 50 thread messages are sent", () => {
     const messages = chatMessages({ threadName: "t", history, botId: BOT });
     assert.equal(messages.length, 1 + 50);
     assert.equal(messages[1].content, "Ana (@ana): m10");
+});
+
+test("a trigger older than the fetched history is kept once", () => {
+    const history = Array.from({ length: 50 }, (_, index) => ({
+        id: String(index + 11),
+        author: ana,
+        content: `m${index}`,
+    }));
+    const trigger = { id: "1", author: ana, content: "the question" };
+    const withIt = withTrigger(history, trigger, null);
+    assert.equal(withIt.length, 51);
+    assert.equal(withIt.at(-1), trigger);
+    // Already present, or the starter, is not added again.
+    assert.equal(withTrigger(withIt, trigger, null), withIt);
+    assert.equal(withTrigger(history, trigger, { id: "1" }), history);
 });
 
 test("long replies split at line breaks into Discord-sized messages", () => {

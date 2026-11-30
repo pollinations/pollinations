@@ -17,6 +17,14 @@ const withoutMention = (text, botId, botRoleId) => {
     return cleaned.trim();
 };
 
+// The fetched history can be newer than the message being answered when a
+// busy thread answers in order. Keep the trigger in the window.
+export function withTrigger(history, trigger, starter) {
+    if (starter?.id === trigger.id) return history;
+    if (history.some((message) => message.id === trigger.id)) return history;
+    return [...history, trigger];
+}
+
 /**
  * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string }} thread
  * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string }} Msg

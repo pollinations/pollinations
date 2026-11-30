@@ -18,11 +18,11 @@ import {
     restrictionCandidatesSql,
     restrictionSql,
 } from "./quest-restrictions.js";
-import { CHECKING, RECOVER_CHECKS } from "./rules.js";
+import { CHECKING } from "./rules.js";
 
 const GREEN = 0x639922;
 // A closed outage card: it ends with its summary.
-const over = (w) => w.text.includes("### ⏱️");
+const over = (w) => /### ⏱️ (?:Lasted|Burst lasted)/.test(w.text);
 const KEY = "model:a/model";
 const MINUTE = 60_000;
 const row = (ok, total, model = "a/model") => ({
@@ -329,21 +329,109 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(rescued).toMatch(/🟡 <t:\d+:t> · No customers hit/);
     expect(rescued).toMatch(/^• Primary · azure · 3 out of 100 failed$/m);
 
-    world.rows = OK;
-    world.modelSample = [sample(0, 0, 4), routeSample(0)];
-    for (let minute = 11; minute <= 10 + RECOVER_CHECKS; minute++) {
+    // Only excluded requests arrive. Keep the measurements and the original
+    // card even though the 15-minute trigger still sees pre-recovery failures.
+    const history = (await stored(stub, "state")).open[KEY].timeline;
+    const editCount = edits("m1").length;
+    world.modelSample = [
+        { ...sample(0, 0, 4), attempts: 0, callers: 0 },
+        { ...routeSample(0), attempts: 0, excluded: 3 },
+    ];
+    for (const minute of [15, 20]) {
         time.mockReturnValue(start + minute * MINUTE);
         await healthyGpuPools();
         await stub.check();
     }
+    expect((await stored(stub, "state")).open[KEY].timeline).toEqual(history);
+    expect(edits("m1")).toHaveLength(editCount);
+
+    // Five requests, no final or provider errors: the first clean window closes.
+    world.modelSample = [
+        { ...sample(0, 0, 4), attempts: 5, callers: 1 },
+        { ...routeSample(0), attempts: 5 },
+    ];
+    time.mockReturnValue(start + 25 * MINUTE);
+    await healthyGpuPools();
+    await stub.check();
     const card = edits("m1");
-    expect(card.some((w) => w.text.includes("Confirming recovery"))).toBe(true);
+    expect((await stored(stub, "state")).open[KEY]).toBeUndefined();
     expect(card.at(-1).color).toBe(GREEN);
     expect(card.at(-1).text).toContain("RECOVERED");
-    expect(card.at(-1).text).toContain("0 out of 8 accounts hit");
+    expect(card.at(-1).text).toContain("0 out of 5 requests failed");
+    expect(card.at(-1).text).not.toContain("0 out of 1 accounts hit");
     expect(card.at(-1).text).toContain("4 unique accounts hit");
     expect(posted()).toHaveLength(1);
     expect(world.answers).toBe(0);
+    // The stale 15-minute alarm cannot reopen the card. An actual new outage can.
+    time.mockReturnValue(start + 26 * MINUTE);
+    await stub.check();
+    expect(posted()).toHaveLength(1);
+    world.modelSample = [sample(6, 2), routeSample(6)];
+    time.mockReturnValue(start + 27 * MINUTE);
+    await stub.check();
+    expect(posted()).toHaveLength(1);
+    world.modelSample = [sample(30, 2), routeSample(30)];
+    time.mockReturnValue(start + 28 * MINUTE);
+    await stub.check();
+    expect(posted()).toHaveLength(2);
+    expect(world.sampleReads.at(-1).incident_from).toBe(
+        String((start + 25 * MINUTE) / 1000),
+    );
+});
+
+it("skips an opening alarm when its first complete window already recovered", async () => {
+    const stub = watch();
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    world.rows = BAD;
+    world.modelSample = [sample(0, 0, 3), routeSample(0)];
+    await stub.check();
+    time.mockReturnValue(start + MINUTE);
+    await stub.check();
+    expect(posted()).toHaveLength(0);
+    expect((await stored(stub, "state")).open[KEY]).toBeUndefined();
+});
+
+it("closes an existing card at its last clean window when only idle entries followed", async () => {
+    const stub = watch();
+    const start = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const time = vi.spyOn(Date, "now").mockReturnValue(start);
+    world.rows = BAD;
+    await stub.check();
+    await runInDurableObject(stub, async (_, state) => {
+        const saved = await state.storage.get("state");
+        const incident = saved.open[KEY];
+        delete incident.nextSampleAt;
+        const clean = {
+            from: start,
+            at: start + 5 * MINUTE,
+            requests: 5,
+            failures: 0,
+            callers: 1,
+            failing_callers: 0,
+            state: "No customers hit",
+            routes: [{ provider: "azure", attempts: 5, failures: 0 }],
+        };
+        incident.timeline.push(clean, {
+            ...clean,
+            from: clean.at,
+            at: start + 10 * MINUTE,
+            requests: 0,
+            callers: 0,
+            state: "No eligible requests",
+            routes: [],
+        });
+        await state.storage.put("state", saved);
+    });
+    await evictDurableObject(stub);
+    time.mockReturnValue(start + 11 * MINUTE);
+    await healthyGpuPools();
+    await stub.check();
+    const card = edits("m1").at(-1);
+    expect(card.text).toContain("RECOVERED");
+    expect(card.text).toContain("Lasted 5 min");
+    expect(card.text).not.toContain("No eligible requests");
+    expect((await stored(stub, "state")).open[KEY]).toBeUndefined();
 });
 
 it("retries an unavailable measurement at the same bounds after a restart", async () => {
@@ -441,7 +529,9 @@ it("opens a new card when a close was edited but never saved", async () => {
     await stub.check();
     await settle(stub);
     world.rows = OK;
-    await checks(stub, RECOVER_CHECKS - 1);
+    const start = (await stored(stub, "state")).open[KEY].openedAt;
+    const time = vi.spyOn(Date, "now").mockReturnValue(start + 5 * MINUTE);
+    world.modelSample = [sample(0, 0, 2), routeSample(0)];
     // The closing check turns the card green, then fails to save its state.
     await runInDurableObject(stub, (_, state) => {
         const put = state.storage.put.bind(state.storage);
@@ -456,6 +546,8 @@ it("opens a new card when a close was edited but never saved", async () => {
 
     await evictDurableObject(stub);
     world.rows = BAD;
+    time.mockReturnValue(start + 6 * MINUTE);
+    world.modelSample = [sample(25, 2), routeSample(40)];
     await stub.check();
     await settle(stub);
     const card = edits("m1");
@@ -471,84 +563,19 @@ it("opens a new card when a close was edited but never saved", async () => {
     expect(posts[1].text).toContain("Detected");
 });
 
-// Non-model incidents still move to the bottom for a severe escalation.
-const worsen = async (stub, also = () => {}) => {
+const posted = () => world.writes.filter((w) => w.ok && w.method === "POST");
+
+it("keeps a worsening error burst on the same message", async () => {
+    const stub = watch();
     world.early = burst(30);
     await stub.check();
     await settle(stub);
     world.early = burst(300);
-    await runInDurableObject(stub, (_, state) => also(state));
-};
-const posted = () => world.writes.filter((w) => w.ok && w.method === "POST");
-const deleted = () =>
-    world.writes
-        .filter((w) => w.ok && w.method === "DELETE")
-        .map((w) => w.path.split("/").at(-1));
-
-it("moves a worsened card to the bottom with its ping and lines", async () => {
-    const stub = watch();
-    await worsen(stub);
     await stub.check();
     await settle(stub);
-
-    const posts = posted();
-    expect(posts).toHaveLength(2);
-    expect(posts[0].users).toEqual([]);
-    expect(posts[1].users).toHaveLength(2);
-    expect(posts[1].text).toContain("Line 1.");
-    expect((await stored(stub, "state")).open.early.messageId).toBe("m2");
-    expect((await stored(stub, "lines:m2")).lines).toHaveLength(1);
-    // The next check deletes the old card, then its lines.
-    await stub.check();
-    expect(deleted()).toEqual(["m1"]);
-    expect(await stored(stub, "lines:m1")).toBeUndefined();
-});
-
-it("tries a failed delete of a moved card again", async () => {
-    const stub = watch();
-    await worsen(stub);
-    await stub.check();
-    world.fails = (w) => w.method === "DELETE";
-    await stub.check();
-    expect(await stored(stub, "lines:m1")).toBeDefined();
-    world.fails = () => false;
-    await stub.check();
-    expect(deleted()).toEqual(["m1"]);
-    expect(await stored(stub, "lines:m1")).toBeUndefined();
-});
-
-it("pings a worsened card once when its post has no readable receipt", async () => {
-    const stub = watch();
-    await worsen(stub);
-    world.receipt = false;
-    await checks(stub, 3);
-    await settle(stub);
-    expect(posted()).toHaveLength(2);
+    expect(posted()).toHaveLength(1);
+    expect(edits("m1").at(-1).text).toContain("300 reqs failed in 1 min");
     expect((await stored(stub, "state")).open.early.messageId).toBe("m1");
-});
-
-it("keeps a worsened card's lines when the move's save fails", async () => {
-    const stub = watch();
-    // The check that moves the card fails to save its state.
-    await worsen(stub, (state) => {
-        const put = state.storage.put.bind(state.storage);
-        state.storage.put = async (key, value) => {
-            if (key === "state") throw new Error("storage unavailable");
-            return put(key, value);
-        };
-    });
-    const failure = await stub.check().catch((error) => error);
-    expect(failure.message).toContain("storage unavailable");
-
-    await evictDurableObject(stub);
-    await checks(stub, 2);
-    await settle(stub);
-    // The old card stayed until a move was saved, and the saved one carries
-    // its line. The card the failed save left behind goes, then the old one.
-    expect(posted().at(-1).text).toContain("Line 1.");
-    expect((await stored(stub, "state")).open.early.messageId).toBe("m3");
-    expect((await stored(stub, "lines:m3")).lines).toHaveLength(1);
-    expect(deleted()).toEqual(["m2", "m1"]);
 });
 
 it("drops a line lost in a restart instead of checking forever", async () => {
@@ -598,7 +625,10 @@ async function closeWithFailedEdit(stub) {
     await settle(stub);
     world.rows = OK;
     world.fails = (w) => w.text.includes("RECOVERED");
-    await checks(stub, RECOVER_CHECKS);
+    const incident = (await stored(stub, "state")).open[KEY];
+    vi.spyOn(Date, "now").mockReturnValue(incident.openedAt + 5 * MINUTE);
+    world.modelSample = [sample(0, 0, 2), routeSample(0)];
+    await stub.check();
     await settle(stub);
 }
 
@@ -877,7 +907,7 @@ it("posts signup cards during D1 failures and retries persisted work after the b
     await stub.check();
     expect(
         world.writes.some(
-            (w) => w.ok && w.text.includes("restriction pending; Paid usable"),
+            (w) => w.ok && w.text.includes("Restriction pending; Paid usable"),
         ),
     ).toBe(true);
     expect((await stored(stub, "quest-sweeps"))["retry.test"].followup).toBe(
@@ -932,6 +962,9 @@ it("cancels released-domain sweeps without overwriting account decisions", async
         ).first("quest_pollen_restricted"),
     ).toBe(1);
     expect(edits("m1").at(-1).text).toContain("released by a maintainer");
+    expect(
+        (await stored(stub, "state")).open["signup:released.test"],
+    ).toBeUndefined();
     await env.SETUP_HOLDS.put("release:pre-released.test", "released");
     world.signups = [
         { domain: "pre-released.test", accounts: 31, since: 1_793_404_800 },
@@ -943,10 +976,12 @@ it("cancels released-domain sweeps without overwriting account decisions", async
 it("keeps a sign-up card open while sign-ups can't be read", async () => {
     const stub = watch();
     world.rows = OK;
-    world.signups = BURST;
+    world.signups = [{ ...BURST[0], domain: "held-after-burst.test" }];
     await stub.check();
     // No switch: the burst holds its domain at once.
-    expect(await env.SETUP_HOLDS.get("hold:farm.com")).toBe("held");
+    expect(await env.SETUP_HOLDS.get("hold:held-after-burst.test")).toBe(
+        "held",
+    );
     world.signups = null;
     await checks(stub, 3);
     expect(world.writes.some((w) => w.color === GREEN)).toBe(false);
@@ -955,8 +990,17 @@ it("keeps a sign-up card open while sign-ups can't be read", async () => {
     await settle(stub);
 
     const card = edits("m1");
-    expect(card.at(-1).color).toBe(GREEN);
-    expect(card.at(-1).text).toContain("ENDED: domain farm.com");
+    expect(card.at(-1).color).not.toBe(GREEN);
+    expect(card.at(-1).text).toContain("31 in last reported burst");
+    expect(card.at(-1).text).toContain("Domain hold active");
+    await env.SETUP_HOLDS.put("release:held-after-burst.test", "released");
+    await stub.check();
+    await settle(stub);
+    expect(edits("m1").at(-1).text).toContain("DOMAIN HOLD RELEASED");
+    expect(edits("m1").at(-1).color).toBe(GREEN);
+    expect(
+        (await stored(stub, "state")).open["signup:held-after-burst.test"],
+    ).toBeUndefined();
 });
 
 it("posts a sign-up card Discord refused, even after its burst ended", async () => {
@@ -974,9 +1018,9 @@ it("posts a sign-up card Discord refused, even after its burst ended", async () 
     const posts = world.writes.filter((w) => w.ok && w.method === "POST");
     expect(posts).toHaveLength(1);
     expect(posts[0].text).toContain(
-        "QUEST BALANCE RESTRICTED: domain farm.com",
+        "QUEST SPENDING RESTRICTED: domain farm.com",
     );
-    expect(edits("m1").at(-1).text).toContain("ENDED: domain farm.com");
+    expect(edits("m1").at(-1).text).toContain("31 in last reported burst");
     expect((await stored(stub, "state")).unposted).toEqual({});
 });
 
@@ -1212,12 +1256,43 @@ it("opens a payments card on the first unpaid payment with a ping, keeps it whil
     world.payments = null;
     await stub.check();
     expect(await payments()).toBeDefined();
-    // The payment is credited: the card closes.
+    // D1 records the auto top-up paid only in the transaction that credits the wallet.
+    await env.DB.prepare(
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('payer', 'payer', 'p@test.example', 1, 1)",
+    ).run();
+    await env.DB.prepare(
+        "INSERT INTO stripe_auto_top_up_attempt (id, user_id, stripe_invoice_id, amount_usd, status) VALUES ('attempt', 'payer', ?, 10, 'paid')",
+    )
+        .bind(card.info.rows[0].ref)
+        .run();
     world.payments = [];
     await stub.check();
     await settle(stub);
     expect(await payments()).toBeUndefined();
-    expect(over(edits(card.messageId).at(-1))).toBe(true);
+    expect(edits(card.messageId).at(-1).text).toContain("PAYMENT CREDITED");
+});
+
+it("clears an aged-out payment alert without claiming a wallet credit", async () => {
+    const stub = watch();
+    world.payments = [
+        {
+            kind: "not_credited",
+            id: "pi_missing",
+            ref: "in_unknown",
+            amount_cents: 1000,
+            reason: "",
+            n: 1,
+            at: "2026-11-08 14:32:15",
+        },
+    ];
+    await stub.check();
+    const card = (await stored(stub, "state")).open.payments;
+    world.payments = [];
+    await stub.check();
+    await settle(stub);
+    const last = edits(card.messageId).at(-1);
+    expect(last.text).toContain("PAYMENT ALERT CLEARED");
+    expect(last.text).not.toContain("PAYMENT CREDITED");
 });
 
 it("opens an early-errors card on the first bad minute with a ping, keeps it while Tinybird can't say, and closes it once the window is clean", async () => {
@@ -1246,7 +1321,7 @@ it("opens an early-errors card on the first bad minute with a ping, keeps it whi
     const card = await early();
     const [post] = posts(INFRA);
     expect(post.content).toBe(MAINTAINERS);
-    expect(post.text).toContain("FAILING: Enter database (D1)");
+    expect(post.text).toContain("ERROR BURST: Enter database (D1)");
     expect(post.text).toContain("236 reqs failed in 1 min");
     // The read fails: the card stays open.
     world.early = null;
@@ -1263,7 +1338,7 @@ it("opens an early-errors card on the first bad minute with a ping, keeps it whi
     expect(over(last)).toBe(true);
     expect(last.text).toContain("236 reqs failed in 1 min");
     expect(last.text).toMatch(/🔴 <t:\d+:t> Line 1\.\n🟢 <t:\d+:t> Line 2\./);
-    expect(last.text.split("\n").at(-1)).toBe("### ⏱️ 1 min");
+    expect(last.text.split("\n").at(-1)).toBe("### ⏱️ Burst lasted 1 min");
 });
 
 it("opens a community monitor card when no cycle gets done for 90 minutes, says why, and closes it once one does", async () => {
@@ -1855,6 +1930,11 @@ it("a stale feed opens after 3 checks with a ping, survives a failed read, and c
         (await stored(stub, "state")).open["stale:product_event"],
     ).toBeTruthy();
 
+    world.freshness = [];
+    await stub.check();
+    expect(
+        (await stored(stub, "state")).open["stale:product_event"],
+    ).toBeDefined();
     world.freshness = [{ source: "product_event", age_seconds: 5 }];
     await stub.check();
     await settle(stub);
@@ -1902,7 +1982,7 @@ it("an expired GPU opens a ping after three checks; failed reads interrupt three
     await settle(stub);
     const { messageId } = (await stored(stub, "state")).open[key];
     const posted = world.writes.find((w) => w.ok && w.method === "POST");
-    expect(posted.text).toContain("GPU MISSING: DreamShaper GPU pool");
+    expect(posted.text).toContain("CAPACITY REDUCED: DreamShaper GPU pool");
     expect(posted.text).toContain("1 of 2 registered");
     expect(posted.users.length).toBeGreaterThan(0);
 

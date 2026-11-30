@@ -37,6 +37,10 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { refreshCommunityModelRegistryCache } from "./community-models.ts";
+import {
+    admittedMessages,
+    textAdmission,
+} from "./middleware/text-admission.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
@@ -235,6 +239,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
             );
         }
     })
+    .post("/v1/messages", textAdmission)
     .use("*", agentDiscoveryLinks())
     .get("/robots.txt", (c) => robotsTxt(c))
     .get("/sitemap.xml", (c) => sitemapXml(c))
@@ -315,9 +320,10 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", modelStatsRoutes)
     .route(
         "/",
-        createMessagesRoutes((request, c) =>
-            app.fetch(request, c.env, c.executionCtx),
-        ),
+        createMessagesRoutes((request, c) => {
+            admittedMessages.add(request);
+            return app.fetch(request, c.env, c.executionCtx);
+        }),
     )
     .route("/", proxyRoutes);
 

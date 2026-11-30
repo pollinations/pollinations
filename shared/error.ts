@@ -384,7 +384,7 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
 /**
  * Creates a standardized error response
  */
-function createErrorResponse(
+export function createErrorResponse(
     error: Error,
     status: ContentfulStatusCode,
     timestamp: string,

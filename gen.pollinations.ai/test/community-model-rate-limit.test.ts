@@ -126,6 +126,18 @@ describe("model rate limiting", () => {
         }
     });
 
+    it("limits the initial burst independently of the sustained rate", async () => {
+        const namespace = env.COMMUNITY_MODEL_RATE_LIMITER;
+        const stub = namespace.get(
+            namespace.newUniqueId(),
+        ) as DurableObjectStub<CommunityModelRateLimiter>;
+        await expect(stub.check(12, 1, 2)).resolves.toEqual({ allowed: true });
+        await expect(stub.check(12, 1, 2)).resolves.toEqual({ allowed: true });
+        await expect(stub.check(12, 1, 2)).resolves.toMatchObject({
+            allowed: false,
+        });
+    });
+
     it("does not refill an exhausted bucket when its limit changes", async () => {
         const stub = env.COMMUNITY_MODEL_RATE_LIMITER.get(
             env.COMMUNITY_MODEL_RATE_LIMITER.newUniqueId(),

@@ -19,6 +19,7 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
+import { textAdmission } from "../middleware/text-admission.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
 import {
     formatOpenAIImageResponse,
@@ -479,6 +480,18 @@ async function resolveVisibleModelEntry(
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
     .use("*", edgeRateLimit)
+    .on(
+        "POST",
+        [
+            "/v1/chat/completions",
+            "/v1/responses",
+            "/text",
+            "/v1/embeddings",
+            "/alpha/decisions",
+            "/v1/systemone",
+        ],
+        textAdmission,
+    )
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
     // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest

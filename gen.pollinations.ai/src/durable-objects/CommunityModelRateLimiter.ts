@@ -10,7 +10,7 @@ type RateLimitState = {
     updatedAt: number;
 };
 
-/** One token bucket per model and Pollinations user. */
+/** A persistent token bucket per named policy and identity. */
 export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings> {
     private state: RateLimitState | null = null;
 
@@ -24,11 +24,15 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
 
     async check(
         limit: number,
+        units = 1,
+        burst = limit,
     ): Promise<
         { allowed: true } | { allowed: false; retryAfterSeconds: number }
     > {
         const now = Date.now();
-        const capacity = Math.max(1, limit);
+        const capacity = Math.max(1, burst);
+        // A supported request larger than the burst consumes one full bucket.
+        const cost = Math.min(capacity, Math.max(1, units));
         const previous = this.state;
         const limitChanged = previous !== null && previous.rpm !== limit;
         const state = previous
@@ -44,7 +48,7 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
               }
             : { rpm: limit, tokens: capacity, updatedAt: now };
 
-        if (state.tokens < 1) {
+        if (state.tokens < cost) {
             this.state = state;
             // Persist a changed rate even when this request is denied; otherwise
             // eviction could restore the old refill rate and grant tokens early.
@@ -60,12 +64,14 @@ export class CommunityModelRateLimiter extends DurableObject<CloudflareBindings>
                 allowed: false,
                 retryAfterSeconds: Math.max(
                     1,
-                    Math.ceil(((1 - state.tokens) * MINUTE_MS) / limit / 1000),
+                    Math.ceil(
+                        ((cost - state.tokens) * MINUTE_MS) / limit / 1000,
+                    ),
                 ),
             };
         }
 
-        state.tokens -= 1;
+        state.tokens -= cost;
         this.state = state;
         await this.ctx.storage.put("state", state);
         await this.ctx.storage.setAlarm(

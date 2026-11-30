@@ -112,6 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { releaseRequestHolds } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -435,6 +436,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
+                    const servedHold = c.var.walletHolds?.get(finalCandidate);
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -445,11 +447,15 @@ export const track = (eventType: EventType) =>
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
+                        // Without a hold (a free model, an agent's own
+                        // price) the usual Quest-then-Paid order applies.
                         modelPaidOnly: requiresPaidBalance(
                             c.env,
                             billingModel.definition.paidOnly,
+                            true,
                         ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
+                        walletHoldId: servedHold?.id,
                         // A private endpoint only earns a reward when it backs
                         // its owner's public listing. Cross-owner private
                         // fallbacks are rejected when the fallback is linked.
@@ -460,6 +466,9 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                     c.var.balance.apiKeyReservation = undefined;
+                    // A settled hold is gone, so it needs no release below.
+                    if (servedHold && deduction.payerBucket)
+                        c.var.walletHolds?.delete(finalCandidate);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
@@ -589,12 +598,14 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })().catch(async (error) => {
-                if (!billingStarted) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                }
-                throw error;
-            }),
+            })()
+                .catch(async (error) => {
+                    if (!billingStarted) {
+                        await releaseApiKeyBudgetReservation(c.var, c.env);
+                    }
+                    throw error;
+                })
+                .finally(() => releaseRequestHolds(c)),
         );
     });
 

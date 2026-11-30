@@ -1,3 +1,4 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
@@ -21,6 +22,7 @@ import {
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { textAttemptCost } from "../utils/wallet-hold.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
@@ -471,6 +473,13 @@ async function generateTextResponse(
                         requestData,
                     ),
             );
+        // An agent's work is its own model calls, each set aside when it
+        // runs, so the call to the agent itself holds nothing.
+        c.set("attemptCost", ({ definition, communityEndpoint }) =>
+            communityEndpoint && usesAgentRunToken(communityEndpoint)
+                ? 0
+                : textAttemptCost(definition, requestData),
+        );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             async (attempt) => {

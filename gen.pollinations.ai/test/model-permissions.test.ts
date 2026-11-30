@@ -679,8 +679,8 @@ test("Scout catalog exposes its enforced output capabilities", async () => {
     });
 });
 
-test("MAI transcription allows Quest Pollen and hides its fallback route", async ({
-    apiKey,
+test("MAI transcription is not paid-only and hides its fallback route", async ({
+    paidApiKey: apiKey,
 }) => {
     const modelDefinition = getRegistryModelDefinition(
         "microsoft/mai-transcribe-2",

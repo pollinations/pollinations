@@ -214,3 +214,19 @@ export async function requireFunds(
         paidOnly,
     );
 }
+
+/** The attempt's cost could not be set aside. */
+export function walletHoldRefused(
+    c: RefusalContext,
+    { questOnly, needed }: { questOnly: boolean; needed: number },
+): PaymentRequiredError {
+    const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
+    const quests = fixLink(c, "/quests", { ref: "agent_low_balance_quests" });
+    const funds = questOnly ? "Quest balance" : "available balance";
+    return new PaymentRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) =>
+            `This request needs ${usd(needed)} set aside, more than your ${funds} after requests already running. Send a smaller request (for text, a shorter input or a lower max_tokens) or wait for running requests to finish. ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`,
+        topUp,
+    );
+}

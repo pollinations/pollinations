@@ -23,7 +23,7 @@ fail() { echo "polli beta deployment: $*" >&2; exit 1; }
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$SHA" ]] || fail "checkout SHA does not match HEAD"
 
 env=$(sops decrypt --output-type dotenv "$APP/secrets/env.json") || fail "Polli Beta's env did not decrypt"
-for name in DISCORD_TOKEN POLLINATIONS_API_KEY POLLI_BETA_CHANNEL_IDS; do
+for name in DISCORD_TOKEN POLLINATIONS_API_KEY; do
   grep -q "^$name=." <<<"$env" || fail "Polli Beta's env has no $name"
 done
 
@@ -59,7 +59,7 @@ start() {
   touch .enabled
   nohup /bin/sh run-bot.sh >/dev/null 2>&1 &
   for _ in $(seq 60); do
-    grep -q "Polli Beta online" bot.log 2>/dev/null && return 0
+    grep -q " online as " bot.log 2>/dev/null && return 0
     sleep 1
   done
   return 1

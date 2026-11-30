@@ -4,14 +4,17 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
-    getWalletAvailability,
     releaseWalletHold,
     reserveWalletHold,
     settleWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
-import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
+import {
+    getRegistryModelDefinition,
+    type ModelDefinition,
+} from "@shared/registry/registry.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -19,137 +22,160 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
 import {
+    ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
-    DEFAULT_OUTPUT_LIMIT,
     reserveAttemptFunds,
     textAttemptCost,
 } from "../src/utils/wallet-hold.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
-const CHEAP = "openai/gpt-5.4-nano";
-const EXPENSIVE = "openai/gpt-6.2-sol";
+// Any Azure text and speech model the provider mocks below can answer for.
+// Balances are sized from each request's own hold, never from a listed price.
+const TEXT_MODEL = "openai/gpt-5.4-nano";
+const SPEECH_MODEL = "openai/tts-1-hd";
 
 afterEach(() => vi.restoreAllMocks());
 
-async function questAccount(tierBalance = 0.25) {
+async function account(balances: { tier?: number; pack?: number }) {
     return createTestApiKey({
         expiresIn: 600,
-        user: { tierBalance, packBalance: 0 },
+        user: {
+            tierBalance: balances.tier ?? 0,
+            packBalance: balances.pack ?? 0,
+        },
     });
 }
 
-async function openHolds(userId: string) {
-    const row = await db.get<{ open: number; charged: number }>(sql`
-        SELECT
-            COALESCE(SUM(CASE WHEN charged IS NULL THEN amount END), 0) AS open,
-            COALESCE(SUM(charged), 0) AS charged
+async function heldTotal(userId: string) {
+    const row = await db.get<{ held: number }>(sql`
+        SELECT COALESCE(SUM(amount), 0) AS held
         FROM wallet_hold WHERE user_id = ${userId}`);
-    return row ?? { open: 0, charged: 0 };
+    return row?.held ?? 0;
 }
+
+const hold = (userId: string, bucket: "tier" | "pack", amount: number) => ({
+    id: crypto.randomUUID(),
+    userId,
+    bucket,
+    amount,
+});
 
 describe("wallet hold ledger", () => {
     it("admits only the holds one balance can pay, however many arrive at once", async () => {
-        const { userId } = await questAccount();
+        const { userId } = await account({ tier: 0.25 });
         const results = await Promise.all(
             Array.from({ length: 100 }, () =>
-                reserveWalletHold(db, {
-                    id: crypto.randomUUID(),
-                    userId,
-                    bucket: "tier",
-                    amount: 0.01,
-                }),
+                reserveWalletHold(db, hold(userId, "tier", 0.01)),
             ),
         );
         expect(results.filter(Boolean)).toHaveLength(25);
-        expect(await getWalletAvailability(db, userId)).toEqual({
-            tier: 0,
-            pack: 0,
-        });
+        expect(await heldTotal(userId)).toBeCloseTo(0.25, 8);
     });
 
-    it("settles once, releases unused funds and keeps Quest and Paid apart", async () => {
-        const { userId } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 2 },
-        });
-        const held = { userId, bucket: "pack" as const, amount: 1.5 };
-        const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-        expect(await reserveWalletHold(db, { ...held, id: first })).toBe(true);
-        expect(await reserveWalletHold(db, { ...held, id: second })).toBe(
+    it("settles once, removes the hold and keeps Quest and Paid apart", async () => {
+        const { userId } = await account({ tier: 1, pack: 2 });
+        const first = hold(userId, "pack", 1.5);
+        expect(await reserveWalletHold(db, first)).toBe(true);
+        expect(await reserveWalletHold(db, hold(userId, "pack", 1.5))).toBe(
             false,
         );
-        expect(await getWalletAvailability(db, userId)).toEqual({
-            tier: 1,
-            pack: 0.5,
-        });
 
-        expect(await settleWalletHold(db, userId, first, 0.4)).toMatchObject({
-            bucket: "pack",
-            held: 1.5,
-            packBalance: 1.6,
-        });
-        expect(await settleWalletHold(db, userId, first, 0.4)).toBeUndefined();
+        expect(await settleWalletHold(db, userId, first.id, 0.4)).toMatchObject(
+            { bucket: "pack", held: 1.5, packBalance: 1.6 },
+        );
+        expect(
+            await settleWalletHold(db, userId, first.id, 0.4),
+        ).toBeUndefined();
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: 1,
             packBalance: 1.6,
         });
+        expect(await heldTotal(userId)).toBe(0);
 
-        const quest = crypto.randomUUID();
-        await reserveWalletHold(db, {
-            id: quest,
-            userId,
-            bucket: "tier",
-            amount: 1,
-        });
-        await releaseWalletHold(db, userId, quest);
-        expect(await getWalletAvailability(db, userId)).toEqual({
-            tier: 1,
-            pack: 1.6,
+        const quest = hold(userId, "tier", 1);
+        expect(await reserveWalletHold(db, quest)).toBe(true);
+        await releaseWalletHold(db, userId, quest.id);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 1))).toBe(true);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: 1,
         });
     });
 
     it("never reserves a restricted Quest balance", async () => {
-        const { userId } = await questAccount(5);
+        const { userId } = await account({ tier: 5 });
         await db
             .update(userTable)
             .set({ questPollenRestricted: true })
             .where(eq(userTable.id, userId));
-        expect(
-            await reserveWalletHold(db, {
-                id: crypto.randomUUID(),
-                userId,
-                bucket: "tier",
-                amount: 0.01,
-            }),
-        ).toBe(false);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
+            false,
+        );
+    });
+
+    it("stops counting a hold its request left behind an hour ago", async () => {
+        const { userId } = await account({ tier: 0.25 });
+        const stale = hold(userId, "tier", 0.25);
+        expect(await reserveWalletHold(db, stale)).toBe(true);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
+            false,
+        );
+        await db.run(sql`
+            UPDATE wallet_hold SET created_at = unixepoch() - 3601
+            WHERE id = ${stale.id}`);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
+            true,
+        );
     });
 });
 
 describe("text attempt cost", () => {
+    // One unit per answer token and nothing for input isolates the answer size.
+    const model = (overrides: Partial<ModelDefinition> = {}) =>
+        ({
+            category: "text",
+            provider: "azure",
+            priceMultiplier: 1,
+            supportedParameters: ["max_tokens"],
+            cost: { completionTextTokens: 1 },
+            ...overrides,
+        }) as ModelDefinition;
     const messages = (content: string | unknown[]) => [
         { role: "user", content },
     ];
 
-    it("prices the attack request's input alone above a 0.25 Quest wallet", () => {
-        const cost = textAttemptCost(getRegistryModelDefinition(EXPENSIVE), {
-            messages: messages("x".repeat(900_000)),
-            max_tokens: 1,
-        });
-        expect(cost?.fixed).toBeGreaterThan(3.6);
-    });
-
-    it("keeps the caller's answer limit and adds the default only when none is set", () => {
-        const definition = getRegistryModelDefinition(CHEAP);
+    it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
         expect(
-            textAttemptCost(definition, {
+            textAttemptCost(model(), {
                 messages: messages("hi"),
                 max_tokens: 500,
-            })?.maxOutputTokens,
-        ).toBeUndefined();
-        const open = textAttemptCost(definition, { messages: messages("hi") });
-        expect(open?.maxOutputTokens).toBe(DEFAULT_OUTPUT_LIMIT);
-        // 16,384 answer tokens at $1.25 per million plus the question.
-        expect(open?.fixed).toBeCloseTo(0.0213, 3);
+            }),
+        ).toBe(500);
+        expect(textAttemptCost(model(), { messages: messages("hi") })).toBe(
+            ASSUMED_OUTPUT_TOKENS,
+        );
+        expect(
+            textAttemptCost(model({ maxCompletionTokens: 100 }), {
+                messages: messages("hi"),
+            }),
+        ).toBe(100);
+    });
+
+    it("sizes the input at a quarter of its bytes, at the highest rate, within the context window", () => {
+        const input = model({
+            cost: { promptTextTokens: 1, promptCacheWriteTokens: 2 },
+        });
+        const megabyte = textAttemptCost(input, {
+            messages: messages("x".repeat(1_000_000)),
+        });
+        expect(megabyte).toBeGreaterThan(500_000);
+        expect(megabyte).toBeLessThan(510_000);
+        expect(
+            textAttemptCost(
+                { ...input, contextLength: 1000 },
+                { messages: messages("x".repeat(1_000_000)) },
+            ),
+        ).toBe(2000);
     });
 
     it.each([
@@ -166,17 +192,28 @@ describe("text attempt cost", () => {
             "built-in tools",
             { messages: messages("hi"), tools: [{ type: "web_search" }] },
         ],
-    ])("has no bound with %s", (_, request) => {
+        [
+            "predicted output",
+            {
+                messages: messages("hi"),
+                prediction: { type: "content", content: "hi" },
+            },
+        ],
+    ])("has no known cost with %s", (_, request) => {
+        expect(textAttemptCost(model(), request as never)).toBeUndefined();
+    });
+
+    it("has no known cost on a provider outside the sized set", () => {
         expect(
-            textAttemptCost(
-                getRegistryModelDefinition(CHEAP),
-                request as never,
-            ),
+            textAttemptCost(model({ provider: "aws" }), {
+                messages: messages("hi"),
+            }),
         ).toBeUndefined();
     });
 });
 
-describe("Quest text exposure", () => {
+describe("text requests through the gateway", () => {
+    const definition = getRegistryModelDefinition(TEXT_MODEL);
     const holdEnv = () =>
         withInlineGenerationCoordinator({
             ...env,
@@ -184,6 +221,14 @@ describe("Quest text exposure", () => {
             QUEST_SPENDING_PAUSED: undefined,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
+    const request = (overrides: Record<string, unknown> = {}) => ({
+        model: TEXT_MODEL,
+        max_tokens: 10_000,
+        messages: [{ role: "user", content: crypto.randomUUID() }],
+        ...overrides,
+    });
+    const holdFor = (body: Record<string, unknown>) =>
+        textAttemptCost(definition, body as never) as number;
 
     /** Counts provider dispatches; Tinybird and catalog lookups are not provider calls. */
     function mockProvider(
@@ -203,11 +248,16 @@ describe("Quest text exposure", () => {
         return dispatched;
     }
 
+    const usage = (completionTokens: number) => ({
+        prompt_tokens: 10,
+        completion_tokens: completionTokens,
+        total_tokens: 10 + completionTokens,
+    });
     const completion = (completionTokens: number) =>
         Response.json({
             id: "held",
             object: "chat.completion",
-            model: CHEAP,
+            model: TEXT_MODEL,
             choices: [
                 {
                     index: 0,
@@ -215,12 +265,11 @@ describe("Quest text exposure", () => {
                     finish_reason: "stop",
                 },
             ],
-            usage: {
-                prompt_tokens: 10,
-                completion_tokens: completionTokens,
-                total_tokens: 10 + completionTokens,
-            },
+            usage: usage(completionTokens),
         });
+    /** The worst case for a hold: the answer uses its whole token limit. */
+    const wholeLimit = (body: Record<string, number>) =>
+        completion(body.max_completion_tokens ?? body.max_tokens);
 
     async function chat(key: string, body: Record<string, unknown>) {
         const ctx = createExecutionContext();
@@ -242,33 +291,34 @@ describe("Quest text exposure", () => {
     }
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {
-        const { key, userId } = await questAccount();
+        const prompt = () =>
+            request({
+                messages: [
+                    {
+                        role: "user",
+                        content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
+                    },
+                ],
+            });
+        const tier = holdFor(prompt()) / 2;
+        const { key, userId } = await account({ tier });
         const dispatched = mockProvider(async () => completion(1));
         const results = await Promise.all(
-            Array.from({ length: 100 }, () =>
-                chat(key, {
-                    model: EXPENSIVE,
-                    messages: [
-                        {
-                            role: "user",
-                            content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
-                        },
-                    ],
-                }),
-            ),
+            Array.from({ length: 100 }, () => chat(key, prompt())),
         );
         expect(results.map(({ status }) => status)).toEqual(
             Array(100).fill(402),
         );
         expect(dispatched).toHaveLength(0);
         expect(await getUserBalance(db, userId)).toMatchObject({
-            tierBalance: 0.25,
+            tierBalance: tier,
         });
-        expect(await openHolds(userId)).toEqual({ open: 0, charged: 0 });
+        expect(await heldTotal(userId)).toBe(0);
     });
 
-    it("keeps simultaneous affordable calls within the balance even when each uses its whole limit", async () => {
-        const { key, userId } = await questAccount();
+    it("starts only as many simultaneous calls as the balance covers", async () => {
+        const tier = holdFor(request()) * 5.5;
+        const { key, userId } = await account({ tier });
         const total = 20;
         let refused = 0;
         let release = () => {};
@@ -278,16 +328,11 @@ describe("Quest text exposure", () => {
         const dispatched = mockProvider(async (body) => {
             if (dispatched.length + refused >= total) release();
             await gate;
-            // The worst case: every attempt bills its entire output limit.
-            return completion(body.max_completion_tokens ?? body.max_tokens);
+            return wholeLimit(body);
         });
         const results = await Promise.all(
             Array.from({ length: total }, () =>
-                chat(key, {
-                    model: CHEAP,
-                    max_tokens: 10_000,
-                    messages: [{ role: "user", content: crypto.randomUUID() }],
-                }).then((result) => {
+                chat(key, request()).then((result) => {
                     if (result.status !== 200) {
                         refused++;
                         if (dispatched.length + refused >= total) release();
@@ -296,83 +341,131 @@ describe("Quest text exposure", () => {
                 }),
             ),
         );
-        // About 18 holds of $0.0134 fit in $0.25; the rest are refused.
-        expect(dispatched.length).toBeGreaterThan(1);
-        expect(dispatched.length).toBeLessThan(total);
-        expect(results.filter(({ status }) => status === 200).length).toBe(
-            dispatched.length,
-        );
-        const { open, charged } = await openHolds(userId);
-        expect(open).toBe(0);
-        expect(charged).toBeLessThanOrEqual(0.25);
+        expect(dispatched).toHaveLength(5);
+        expect(results.filter(({ status }) => status === 200)).toHaveLength(5);
+        expect(results.filter(({ status }) => status === 402)).toHaveLength(15);
+        expect(await heldTotal(userId)).toBe(0);
         const { tierBalance } = await getUserBalance(db, userId);
         expect(tierBalance).toBeGreaterThanOrEqual(0);
-        expect(tierBalance).toBeCloseTo(0.25 - charged, 8);
+        expect(tierBalance).toBeLessThan(tier);
     });
 
-    it("sends the default answer limit when the request sets none", async () => {
-        const { key } = await questAccount();
+    it("sends the provider no answer limit the request did not set", async () => {
+        const body = request({ max_tokens: undefined });
+        const { key } = await account({ tier: holdFor(body) * 2 });
         const dispatched = mockProvider(async () => completion(5));
-        const result = await chat(key, {
-            model: CHEAP,
-            messages: [{ role: "user", content: crypto.randomUUID() }],
-        });
+        const result = await chat(key, body);
         expect(result.status, result.text).toBe(200);
-        expect(
-            dispatched[0].max_completion_tokens ?? dispatched[0].max_tokens,
-        ).toBe(DEFAULT_OUTPUT_LIMIT);
+        expect(dispatched[0]).not.toHaveProperty("max_tokens");
+        expect(dispatched[0]).not.toHaveProperty("max_completion_tokens");
     });
 
-    it("gives a failed attempt's money back and stays within the balance across fallbacks and keys", async () => {
-        const first = await questAccount();
-        const second = await createTestApiKey({
-            userId: first.userId,
-            expiresIn: 600,
+    it("gives a failed attempt's money back in time for the fallback", async () => {
+        const body = request({ model: `${TEXT_MODEL},${TEXT_MODEL}` });
+        // Enough for one hold, never two at once.
+        const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
+        const dispatched = mockProvider(async (answered) => {
+            if (dispatched.length === 1) throw new TypeError("fetch failed");
+            return wholeLimit(answered);
         });
-        let calls = 0;
-        mockProvider(async (body) => {
-            calls++;
-            if (calls === 1) throw new TypeError("fetch failed");
-            return completion(body.max_completion_tokens ?? body.max_tokens);
-        });
-        const request = () => ({
-            model: `${CHEAP},${CHEAP}`,
-            max_tokens: 50_000,
-            messages: [{ role: "user", content: crypto.randomUUID() }],
-        });
-        const firstResult = await chat(first.key, request());
-        expect(firstResult.status, firstResult.text).toBe(200);
-        // The failed primary's hold went back; only the fallback was charged.
-        expect(await openHolds(first.userId)).toMatchObject({ open: 0 });
+        const result = await chat(key, body);
+        expect(result.status, result.text).toBe(200);
+        expect(dispatched).toHaveLength(2);
+        expect(await heldTotal(userId)).toBe(0);
+    });
 
-        await chat(second.key, request());
-        const { open, charged } = await openHolds(first.userId);
-        expect(open + charged).toBeLessThanOrEqual(0.25);
-        expect(
-            (await getWalletAvailability(db, first.userId)).tier,
-        ).toBeGreaterThanOrEqual(0);
+    it("gives everything back when every attempt fails", async () => {
+        const tier = holdFor(request()) * 1.5;
+        const { key, userId } = await account({ tier });
+        mockProvider(async () => {
+            throw new TypeError("fetch failed");
+        });
+        const result = await chat(key, request());
+        expect(result.status).toBeGreaterThanOrEqual(500);
+        expect(await heldTotal(userId)).toBe(0);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: tier,
+        });
+    });
+
+    it("settles a streamed answer from its final usage", async () => {
+        const body = request({ stream: true });
+        const tier = holdFor(body) * 1.5;
+        const { key, userId } = await account({ tier });
+        const chunk = (data: Record<string, unknown>) =>
+            `data: ${JSON.stringify({
+                id: "held",
+                object: "chat.completion.chunk",
+                model: TEXT_MODEL,
+                ...data,
+            })}\n\n`;
+        mockProvider(
+            async () =>
+                new Response(
+                    chunk({
+                        choices: [
+                            {
+                                index: 0,
+                                delta: { role: "assistant", content: "ok" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                    }) +
+                        chunk({ choices: [], usage: usage(100) }) +
+                        "data: [DONE]\n\n",
+                    { headers: { "content-type": "text/event-stream" } },
+                ),
+        );
+        const result = await chat(key, body);
+        expect(result.status, result.text).toBe(200);
+        expect(result.text).toContain("[DONE]");
+        expect(await heldTotal(userId)).toBe(0);
+        const { tierBalance } = await getUserBalance(db, userId);
+        expect(tierBalance).toBeLessThan(tier);
+        expect(tierBalance).toBeGreaterThan(0);
+    });
+
+    it("holds and charges the Paid balance when there is no Quest balance", async () => {
+        const pack = holdFor(request()) * 1.5;
+        const { key, userId } = await account({ pack });
+        const dispatched = mockProvider(async (body) => {
+            // In flight, the hold leaves too little for a second request.
+            expect(await heldTotal(userId)).toBeGreaterThan(pack / 2);
+            return wholeLimit(body);
+        });
+        const result = await chat(key, request());
+        expect(result.status, result.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        expect(await heldTotal(userId)).toBe(0);
+        const balance = await getUserBalance(db, userId);
+        expect(balance.tierBalance).toBe(0);
+        expect(balance.packBalance).toBeLessThan(pack);
+        expect(balance.packBalance).toBeGreaterThanOrEqual(0);
     });
 });
 
 describe("priced media and tools", () => {
-    it("reserves fixed prices one wallet at a time across simultaneous attempts", async () => {
-        const { userId } = await questAccount();
+    /** One request's context; each attempt of a real request shares one. */
+    function attemptContext(userId: string, apiKey?: Record<string, unknown>) {
         const vars: Record<string, unknown> = {
-            auth: { user: { id: userId } },
-            attemptCost: () => ({ fixed: 0.04 }),
+            auth: { user: { id: userId }, apiKey },
+            attemptCost: () => 0.04,
         };
-        const c = {
+        return {
             env: { ...env, WALLET_HOLDS: "on" },
             var: vars,
             set: (key: string, value: unknown) => {
                 vars[key] = value;
             },
         } as unknown as Parameters<typeof reserveAttemptFunds>[0];
+    }
+    const candidate = { id: "image" } as FallbackCandidate;
+
+    it("reserves fixed prices from one wallet across simultaneous requests", async () => {
+        const { userId } = await account({ tier: 0.25 });
         const results = await Promise.allSettled(
             Array.from({ length: 20 }, () =>
-                reserveAttemptFunds(c, {
-                    id: "image",
-                } as FallbackCandidate),
+                reserveAttemptFunds(attemptContext(userId), candidate),
             ),
         );
         // 6 × 0.04 fits in 0.25; a seventh would not.
@@ -380,61 +473,111 @@ describe("priced media and tools", () => {
         expect(
             results.filter((r) => r.status === "rejected").map((r) => r.reason),
         ).toEqual(Array(14).fill(expect.objectContaining({ status: 402 })));
-        expect((await openHolds(userId)).open).toBeCloseTo(0.24, 8);
+        expect(await heldTotal(userId)).toBeCloseTo(0.24, 8);
     });
 
-    it("prices speech by its characters and leaves reference audio unbounded", () => {
-        const tts = getRegistryModelDefinition("openai/tts-1-hd");
-        const cost = audioAttemptCost(tts, { input: "x".repeat(10_000) });
-        expect(cost).toEqual({ fixed: expect.any(Number) });
-        expect((cost as { fixed: number }).fixed).toBeGreaterThan(0.25);
+    it("holds the app fee along with the price", async () => {
+        const { userId } = await account({ tier: 0.25 });
+        await reserveAttemptFunds(
+            attemptContext(userId, { byopMarkupApplies: true }),
+            candidate,
+        );
+        const held = await heldTotal(userId);
+        expect(held).toBeGreaterThan(0.04);
+        expect(held).toBeCloseTo(withByopMarkup(0.04, true), 8);
+    });
+
+    it("prices speech by its characters and leaves reference audio unpriced", () => {
+        const speech = {
+            category: "audio",
+            provider: "azure",
+            priceMultiplier: 1,
+            cost: { completionAudioTokens: 0.001 },
+        } as ModelDefinition;
+        expect(audioAttemptCost(speech, { input: "x".repeat(1000) })).toBe(1);
         expect(
-            audioAttemptCost(tts, {
+            audioAttemptCost(speech, {
                 input: "hi",
                 reference_audio: "https://a",
             }),
         ).toBeUndefined();
     });
 
-    it("refuses Quest speech that costs more than the balance before calling the provider", async () => {
-        const { key, userId } = await questAccount();
-        const providerCalls: string[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                const request = new Request(input, init);
-                providerCalls.push(request.url);
-                return Response.json({ data: [] });
-            },
-        );
-        const ctx = createExecutionContext();
-        const response = await worker.fetch(
-            new Request("https://gen.pollinations.ai/v1/audio/speech", {
-                method: "POST",
-                headers: {
-                    authorization: `Bearer ${key}`,
-                    "content-type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: "openai/tts-1-hd",
-                    input: `${crypto.randomUUID()} ${"x".repeat(9_000)}`,
-                }),
-            }),
-            withInlineGenerationCoordinator({
-                ...env,
-                WALLET_HOLDS: "on",
-                QUEST_SPENDING_PAUSED: undefined,
-            }),
-            ctx,
-        );
-        const text = await response.text();
-        await waitOnExecutionContext(ctx);
-        expect(response.status, text).toBe(402);
-        expect(
-            providerCalls.filter((url) => url.includes("azure")),
-        ).toHaveLength(0);
-        expect(await getUserBalance(db, userId)).toMatchObject({
-            tierBalance: 0.25,
+    describe("speech through the gateway", () => {
+        const definition = getRegistryModelDefinition(SPEECH_MODEL);
+        const speechEnv = withInlineGenerationCoordinator({
+            ...env,
+            WALLET_HOLDS: "on",
+            QUEST_SPENDING_PAUSED: undefined,
+            AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
         });
-        expect(await openHolds(userId)).toEqual({ open: 0, charged: 0 });
+        /** Resolves once per call the speech provider receives. */
+        function mockSpeechProvider() {
+            const calls: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const { url } = new Request(input, init);
+                    if (!url.includes("/audio/speech"))
+                        return Response.json({ data: [] });
+                    calls.push(url);
+                    return new Response(new Uint8Array([1, 2, 3]), {
+                        headers: { "content-type": "audio/mpeg" },
+                    });
+                },
+            );
+            return calls;
+        }
+        async function speak(key: string, input: string) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request("https://gen.pollinations.ai/v1/audio/speech", {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({ model: SPEECH_MODEL, input }),
+                }),
+                speechEnv,
+                ctx,
+            );
+            const body = await response.arrayBuffer();
+            await waitOnExecutionContext(ctx);
+            return { status: response.status, bytes: body.byteLength };
+        }
+
+        it("refuses speech that costs more than the balance before calling the provider", async () => {
+            const input = `${crypto.randomUUID()} ${"x".repeat(9_000)}`;
+            const tier =
+                (audioAttemptCost(definition, { input }) as number) / 2;
+            const { key, userId } = await account({ tier });
+            const calls = mockSpeechProvider();
+            expect((await speak(key, input)).status).toBe(402);
+            expect(calls).toHaveLength(0);
+            expect(await getUserBalance(db, userId)).toMatchObject({
+                tierBalance: tier,
+            });
+            expect(await heldTotal(userId)).toBe(0);
+        });
+
+        it("runs and debits two identical simultaneous requests once", async () => {
+            const input = `${crypto.randomUUID()} hello`;
+            const price = audioAttemptCost(definition, { input }) as number;
+            const tier = price * 10;
+            const { key, userId } = await account({ tier });
+            const calls = mockSpeechProvider();
+            const results = await Promise.all([
+                speak(key, input),
+                speak(key, input),
+            ]);
+            expect(results).toEqual([
+                { status: 200, bytes: 3 },
+                { status: 200, bytes: 3 },
+            ]);
+            expect(calls).toHaveLength(1);
+            expect(await heldTotal(userId)).toBe(0);
+            const { tierBalance } = await getUserBalance(db, userId);
+            expect(tierBalance).toBeCloseTo(tier - price, 8);
+        });
     });
 });

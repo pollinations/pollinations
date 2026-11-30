@@ -384,12 +384,12 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
     };
     c.var.balance.requestPrice = (model) => quote(model, quoteMediaRequest);
     // Each attempt reserves the most its own model can bill.
-    c.set("attemptCost", ({ id, definition }) => {
-        const fixed =
+    c.set(
+        "attemptCost",
+        ({ id, definition }) =>
             definition &&
-            quote({ resolved: id, definition }, quoteMediaExposure);
-        return fixed === undefined ? undefined : { fixed };
-    });
+            quote({ resolved: id, definition }, quoteMediaExposure),
+    );
     await next();
 });
 

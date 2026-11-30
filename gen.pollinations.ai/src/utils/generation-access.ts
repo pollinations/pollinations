@@ -37,8 +37,8 @@ type GenerationAccessEnv = {
 };
 
 /**
- * With wallet holds on, the Quest balance pays only for attempts whose maximum
- * cost is reserved first. Admission and settlement must use the same policy.
+ * With wallet holds on, the Quest balance pays only for attempts whose cost is
+ * set aside first. Admission and settlement must use the same policy.
  * Never lift the Quest pause while wallet holds are off.
  */
 export function requiresPaidBalance(
@@ -127,9 +127,7 @@ export async function requireAccountFunds(
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
         { paidOnly: requiresPaidBalance(c.env, false, reserves) },
     );
-    return reserves
-        ? reserveFunds(c, false, { fixed: Math.max(price, cost) })
-        : undefined;
+    return reserves ? reserveFunds(c, false, Math.max(price, cost)) : undefined;
 }
 
 export async function reserveApiKeyBudget(

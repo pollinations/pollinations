@@ -16,7 +16,6 @@ import {
 } from "../fallback.ts";
 import { UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
-import { releaseFailedAttemptHold } from "../utils/wallet-hold.ts";
 import {
     getRegisteredServers,
     isValidType,
@@ -335,11 +334,54 @@ async function generateMediaWithFallback(
     };
     const { result, index } = await withModelFallback(
         fallbackCandidates(c.var.model),
-        (attempt) =>
-            generateAttempt(attempt).catch(async (error) => {
-                await releaseFailedAttemptHold(c, attempt, error);
-                throw error;
-            }),
+        async (attempt) => {
+            let params = { ...safeParams, model: attempt.id };
+            if (c.var.model.requested.includes(",") && attempt.entry) {
+                const parsed = parseImageParams(c, body, {
+                    ...c.var.model,
+                    resolved: attempt.id,
+                    definition: attempt.entry.definition,
+                    communityEndpoint: attempt.communityEndpoint,
+                });
+                params =
+                    attempt.entry.definition.category === "image" &&
+                    attempt.entry.definition.inputModalities?.includes("image")
+                        ? await resolveEditDimensionsForImage(parsed)
+                        : parsed;
+            }
+            c.var.track.setPricingInput(pricingInputFromParams(params));
+            if (attempt.communityEndpoint) {
+                const isVideo = attempt.communityEndpoint.modality === "video";
+                const generated = isVideo
+                    ? await callCommunityVideoEndpoint(
+                          attempt.communityEndpoint,
+                          prompt,
+                          params,
+                          c.env.BETTER_AUTH_SECRET,
+                      )
+                    : await callCommunityImageEndpoint(
+                          attempt.communityEndpoint,
+                          prompt,
+                          params,
+                          c.env.BETTER_AUTH_SECRET,
+                      );
+                assertNonEmptyMedia(
+                    generated.buffer,
+                    isVideo
+                        ? "Community video endpoint"
+                        : "Community image endpoint",
+                );
+                return { result: generated, params };
+            }
+            if (isVideoModel(params.model)) {
+                const generated = await generateVideoResult(prompt, params);
+                assertNonEmptyMedia(generated.buffer, "Video provider");
+                return { result: generated, params };
+            }
+            const generated = await generateImageResult(c, prompt, params);
+            assertNonEmptyMedia(generated.buffer, "Image provider");
+            return { result: generated, params };
+        },
         c.var.track?.attempts,
         (attempt) => requireModelAttemptAccess(c, attempt),
         shouldFallback,
@@ -348,55 +390,6 @@ async function generateMediaWithFallback(
         ...result,
         servedIndex: index,
     };
-
-    async function generateAttempt(attempt: FallbackCandidate) {
-        let params = { ...safeParams, model: attempt.id };
-        if (c.var.model.requested.includes(",") && attempt.entry) {
-            const parsed = parseImageParams(c, body, {
-                ...c.var.model,
-                resolved: attempt.id,
-                definition: attempt.entry.definition,
-                communityEndpoint: attempt.communityEndpoint,
-            });
-            params =
-                attempt.entry.definition.category === "image" &&
-                attempt.entry.definition.inputModalities?.includes("image")
-                    ? await resolveEditDimensionsForImage(parsed)
-                    : parsed;
-        }
-        c.var.track.setPricingInput(pricingInputFromParams(params));
-        if (attempt.communityEndpoint) {
-            const isVideo = attempt.communityEndpoint.modality === "video";
-            const generated = isVideo
-                ? await callCommunityVideoEndpoint(
-                      attempt.communityEndpoint,
-                      prompt,
-                      params,
-                      c.env.BETTER_AUTH_SECRET,
-                  )
-                : await callCommunityImageEndpoint(
-                      attempt.communityEndpoint,
-                      prompt,
-                      params,
-                      c.env.BETTER_AUTH_SECRET,
-                  );
-            assertNonEmptyMedia(
-                generated.buffer,
-                isVideo
-                    ? "Community video endpoint"
-                    : "Community image endpoint",
-            );
-            return { result: generated, params };
-        }
-        if (isVideoModel(params.model)) {
-            const generated = await generateVideoResult(prompt, params);
-            assertNonEmptyMedia(generated.buffer, "Video provider");
-            return { result: generated, params };
-        }
-        const generated = await generateImageResult(c, prompt, params);
-        assertNonEmptyMedia(generated.buffer, "Image provider");
-        return { result: generated, params };
-    }
 }
 
 async function generateVideoResult(

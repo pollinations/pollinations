@@ -2,7 +2,6 @@ import { Buffer } from "node:buffer";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
-    getWalletAvailability,
     type HoldBucket,
     releaseWalletHold,
     reserveWalletHold,
@@ -19,25 +18,17 @@ import type { Env } from "../env.ts";
 import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
 import type { BalanceVariables } from "../middleware/balance.ts";
+import type { LoggerVariables } from "../middleware/logger.ts";
 import type { RequestData } from "../text/types.ts";
 import { walletHoldRefused } from "./refusals.ts";
 
-export type WalletHold = {
-    id: string;
-    bucket: HoldBucket;
-    amount: number;
-    /** Default answer limit sent upstream when the request set none. */
-    maxOutputTokens?: number;
-};
+export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
 
 /** Each attempt's hold. */
 export type WalletHolds = Map<FallbackCandidate, WalletHold>;
 
-/**
- * Providers whose output-token limit bounds every billed output token,
- * reasoning included. Adding one requires checking its API contract.
- */
-const CAPPED_OUTPUT_PROVIDERS = new Set([
+/** Providers whose text requests are sized before they run. */
+const SIZED_TEXT_PROVIDERS = new Set([
     "azure",
     "openai",
     "ovhcloud",
@@ -45,13 +36,12 @@ const CAPPED_OUTPUT_PROVIDERS = new Set([
     "deepinfra",
 ]);
 
-// Each token covers at least one byte of the serialized request. This
-// allowance covers chat templates and the gateway's short system prompts.
-const FRAMING_TOKENS = 4096;
-// Answer limit sent when a request sets none, the same for every caller,
-// so a reservation is a real ceiling. The model's own lower limit wins.
-export const DEFAULT_OUTPUT_LIMIT = 16_384;
-const RESERVE_TRIES = 3;
+// English text averages about four bytes per token. Dense text can run to
+// one, so a hold may cover as little as a quarter of the input it starts.
+const BYTES_PER_TOKEN = 4;
+// Answer size assumed when a request sets no limit. Nothing is sent upstream,
+// so a longer answer overruns its hold, up to the model's own maximum.
+export const ASSUMED_OUTPUT_TOKENS = 16_384;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",
@@ -79,6 +69,8 @@ function positiveInteger(value: unknown): number | undefined {
 
 function isTextOnly(request: RequestData): boolean {
     if (
+        // Rejected predicted output is billed at the output rate.
+        (request as { prediction?: unknown }).prediction ||
         request.web_search_options ||
         request.audio ||
         request.modalities?.some((modality) => modality !== "text")
@@ -113,19 +105,20 @@ function rateSheets(definition: ModelDefinition) {
 }
 
 /**
- * The most a text attempt can bill, or undefined when nothing bounds it.
- * Rates take the higher of provider cost and customer price, so a Quest
- * request never commits more provider spend than its hold. A request without
- * an answer limit gets DEFAULT_OUTPUT_LIMIT, sent upstream as `maxOutputTokens`.
+ * What a text attempt is expected to bill at most, or undefined when its
+ * size says nothing about its cost. An estimate that stops abuse, not a
+ * ceiling: unusually dense input or an answer longer than assumed overruns
+ * it, and the account then goes negative once. Rates take the higher of
+ * provider cost and customer price.
  */
 export function textAttemptCost(
     definition: ModelDefinition | undefined,
     request: RequestData,
-): AttemptCost | undefined {
+): number | undefined {
     if (
         definition?.category !== "text" ||
         definition.billing ||
-        !CAPPED_OUTPUT_PROVIDERS.has(definition.provider) ||
+        !SIZED_TEXT_PROVIDERS.has(definition.provider) ||
         definition.outputModalities?.some((modality) => modality !== "text") ||
         !isTextOnly(request)
     )
@@ -150,8 +143,8 @@ export function textAttemptCost(
         }
     }
 
-    const context = positiveInteger(definition.contextLength);
-    const modelOutput = positiveInteger(definition.maxCompletionTokens);
+    const context =
+        positiveInteger(definition.contextLength) ?? Number.POSITIVE_INFINITY;
     const capsOutput = definition.supportedParameters?.some((parameter) =>
         (OUTPUT_CAP_PARAMETERS as readonly string[]).includes(parameter),
     );
@@ -163,29 +156,19 @@ export function textAttemptCost(
               ),
           )
         : 0;
-    const maxOutputTokens =
-        capsOutput && !requested
-            ? Math.min(
-                  DEFAULT_OUTPUT_LIMIT,
-                  modelOutput ?? DEFAULT_OUTPUT_LIMIT,
-              )
-            : undefined;
     const outputTokens = Math.min(
-        maxOutputTokens ?? (requested || Number.POSITIVE_INFINITY),
-        modelOutput ?? Number.POSITIVE_INFINITY,
-        context ?? Number.POSITIVE_INFINITY,
+        requested || ASSUMED_OUTPUT_TOKENS,
+        positiveInteger(definition.maxCompletionTokens) ??
+            Number.POSITIVE_INFINITY,
+        context,
     );
-    if (!Number.isFinite(outputTokens)) return undefined;
     // A provider rejects input beyond the context window instead of billing it.
     const inputTokens = Math.min(
-        Buffer.byteLength(JSON.stringify(request)) + FRAMING_TOKENS,
-        context ?? Number.POSITIVE_INFINITY,
+        Buffer.byteLength(JSON.stringify(request)) / BYTES_PER_TOKEN,
+        context,
     );
     const choices = positiveInteger(request.n) ?? 1;
-    return {
-        fixed: inputTokens * inputRate + outputTokens * choices * outputRate,
-        maxOutputTokens,
-    };
+    return inputTokens * inputRate + outputTokens * choices * outputRate;
 }
 
 const roundUp = (amount: number) => {
@@ -193,60 +176,40 @@ const roundUp = (amount: number) => {
     return Math.ceil(Math.round(amount * units * 100) / 100) / units;
 };
 
-/** The most one attempt can bill, plus the answer limit text must send. */
-export type AttemptCost = { fixed: number; maxOutputTokens?: number };
-
-function sizeHold(
-    { fixed, maxOutputTokens }: AttemptCost,
-    available: number,
-    markup: (amount: number) => number,
-): Pick<WalletHold, "amount" | "maxOutputTokens"> | undefined {
-    const amount = roundUp(markup(fixed));
-    return amount <= available ? { amount, maxOutputTokens } : undefined;
-}
-
 /**
- * Sets aside what `cost` can bill from the first wallet that can pay it,
- * Quest first. Returns undefined when nothing needs holding: a zero cost, or
- * Paid funds starting a request whose cost has no known maximum. The Quest
+ * Sets `cost` aside from the first wallet that can pay it, Quest first.
+ * Returns undefined when nothing needs holding: a zero cost, or Paid funds
+ * starting a request whose cost is not known before it runs. The Quest
  * balance never pays for such a request.
  */
 export async function reserveFunds(
     c: Context<Env>,
     paidOnly: boolean,
-    cost: AttemptCost | undefined,
+    cost: number | undefined,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
-    if (!userId || (cost && cost.fixed <= 0)) return;
+    if (!userId || (cost !== undefined && cost <= 0)) return;
     const apiKey = c.var.auth.apiKey;
     const buckets: HoldBucket[] = [];
     if (!paidOnly && c.env.QUEST_SPENDING_PAUSED !== "on") buckets.push("tier");
     if (!apiKey?.questPollenOnly) buckets.push("pack");
     const questOnly = !buckets.includes("pack");
 
-    const db = drizzle(c.env.DB);
-    let wallet = await getWalletAvailability(db, userId);
-    if (!cost) {
-        if (!questOnly && wallet.pack > 0) return;
+    if (cost === undefined) {
+        const { packBalance } = await c.var.balance.getBalance(userId);
+        if (!questOnly && packBalance > 0) return;
         throw walletHoldRefused(c, { questOnly });
     }
-    const markup = (amount: number) =>
-        withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies));
+    const amount = roundUp(
+        withByopMarkup(cost, Boolean(apiKey?.byopMarkupApplies)),
+    );
+    const db = drizzle(c.env.DB);
     for (const bucket of buckets) {
-        // A concurrent request may take the funds first; retry with what is left.
-        for (let tries = 0; tries < RESERVE_TRIES; tries++) {
-            if (tries > 0) wallet = await getWalletAvailability(db, userId);
-            const hold = sizeHold(cost, wallet[bucket], markup);
-            if (!hold) break;
-            const id = crypto.randomUUID();
-            if (await reserveWalletHold(db, { id, userId, bucket, ...hold }))
-                return { id, bucket, ...hold };
-        }
+        const id = crypto.randomUUID();
+        if (await reserveWalletHold(db, { id, userId, bucket, amount }))
+            return { id, bucket, amount };
     }
-    throw walletHoldRefused(c, {
-        questOnly,
-        needed: sizeHold(cost, Number.POSITIVE_INFINITY, markup)?.amount,
-    });
+    throw walletHoldRefused(c, { questOnly, needed: amount });
 }
 
 /** Runs before every provider attempt, on every route that tries models. */
@@ -255,6 +218,8 @@ export async function reserveAttemptFunds(
     candidate: FallbackCandidate,
 ): Promise<void> {
     if (c.env.WALLET_HOLDS !== "on" || !c.var.auth?.user?.id) return;
+    // Another attempt starting means the previous one failed.
+    await releaseRequestHolds(c);
     // A free model commits no spend, so it needs no hold.
     if (candidate.definition && isFreeModel(candidate.definition)) return;
     const hold = await reserveFunds(
@@ -271,43 +236,30 @@ export async function reserveAttemptFunds(
     holds.set(candidate, hold);
 }
 
-/** Sends the default answer limit the hold was sized for. */
-export function withHeldOutputLimit(
-    c: Context<Env>,
-    request: RequestData,
-    candidate: FallbackCandidate,
-): RequestData {
-    const limit = c.var.walletHolds?.get(candidate)?.maxOutputTokens;
-    return limit ? { ...request, max_tokens: limit } : request;
-}
-
 /**
- * A failed attempt gives its money back at once, so a fallback can use it.
- * A failure the provider billed keeps its hold for the request's settlement.
+ * Gives back whatever this request still holds: a failed attempt's money
+ * when the next attempt starts, and anything settlement left when the
+ * request ends. Never throws, so it cannot replace the request's own outcome.
  */
-export async function releaseFailedAttemptHold(
-    c: Context<Env>,
-    candidate: FallbackCandidate,
-    error: unknown,
-): Promise<void> {
-    const hold = c.var.walletHolds?.get(candidate);
-    const userId = hold && c.var.auth?.user?.id;
-    if (!hold || !userId || (error as { billedUsage?: unknown })?.billedUsage)
-        return;
-    await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-    c.var.walletHolds?.delete(candidate);
-}
-
-/** After settlement, whatever this request still holds goes back. */
 export async function releaseRequestHolds(c: {
     env: CloudflareBindings;
-    var: AuthVariables & BalanceVariables;
+    var: AuthVariables & BalanceVariables & LoggerVariables;
 }): Promise<void> {
     const userId = c.var.auth?.user?.id;
-    if (!userId) return;
+    const holds = c.var.walletHolds;
+    if (!userId || !holds?.size) return;
     const db = drizzle(c.env.DB);
-    for (const hold of c.var.walletHolds?.values() ?? [])
-        await releaseWalletHold(db, userId, hold.id);
+    for (const { id } of holds.values()) {
+        try {
+            await releaseWalletHold(db, userId, id);
+        } catch (error) {
+            c.var.log.error("Wallet hold {holdId} not released: {error}", {
+                holdId: id,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
+    holds.clear();
 }
 
 /**
@@ -326,7 +278,7 @@ export function audioAttemptCost(
         reference_video?: unknown;
         conditioning_ref?: unknown;
     },
-): AttemptCost | undefined {
+): number | undefined {
     const { input } = request;
     if (
         definition?.category !== "audio" ||
@@ -373,5 +325,5 @@ export function audioAttemptCost(
         }
         fixed = Math.max(fixed, amount);
     }
-    return { fixed };
+    return fixed;
 }

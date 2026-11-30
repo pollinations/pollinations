@@ -464,6 +464,9 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                     c.var.balance.apiKeyReservation = undefined;
+                    // A settled hold is gone, so it needs no release below.
+                    if (servedHold && deduction.payerBucket)
+                        c.var.walletHolds?.delete(finalCandidate);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;

@@ -420,10 +420,6 @@ async function extendLease(
         ? azureLeaseEnd(until)
         : Math.min(until, runEnd(sandbox, now));
     const bill = lease(sandbox, Math.max(0, endAt - paidUntil) / 1000);
-    const hold =
-        bill.price > 0
-            ? await requireAccountFunds(c, bill.price, bill.cost)
-            : undefined;
     const azure = isAzureSandbox(sandbox.sandboxID);
     if (azure && sandbox.state === "paused" && idleTimeout === undefined) {
         const keep = await drizzle(c.env.DB)
@@ -438,6 +434,10 @@ async function extendLease(
             .get();
         idleTimeout = keep?.idleTimeout ?? null;
     }
+    const hold =
+        bill.price > 0
+            ? await requireAccountFunds(c, bill.price, bill.cost)
+            : undefined;
     const response = await e2b(c.env, c.req.path.slice(E2B_PATH.length), {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -445,6 +445,9 @@ async function extendLease(
             timeout,
             ...(azure && { idleTimeout }),
         }),
+    }).catch(async (error) => {
+        if (hold) await releaseHold(c, hold);
+        throw error;
     });
     if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
     else if (hold) await releaseHold(c, hold);

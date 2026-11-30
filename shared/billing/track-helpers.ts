@@ -545,10 +545,12 @@ async function settleHeldDebit(
 ): Promise<Awaited<ReturnType<typeof deductUserBalance>> | undefined> {
     const settled = await settleWalletHold(db, userId, holdId, amount);
     if (!settled) return undefined;
+    // Holds are estimates. An account that overruns them repeatedly, or by
+    // a lot, is the abuse signal.
     if (amount > settled.held) {
-        log.error(
-            "Wallet hold {holdId} exceeded: charged {amount}, held {held}",
-            { holdId, amount, held: settled.held },
+        log.warn(
+            "Wallet hold of {held} overrun by user {userId}: charged {amount}",
+            { userId, amount, held: settled.held },
         );
     }
     const pack = settled.bucket === "pack";

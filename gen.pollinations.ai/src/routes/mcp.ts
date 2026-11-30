@@ -294,9 +294,16 @@ export const mcpRoutes = new Hono<Env>()
         const binding = c.env[server.binding] as Fetcher;
 
         const startedAt = new Date();
-        const response = await binding.fetch(
-            requestForMcp(c.req.raw, server, user, c.var.auth.agentRun),
-        );
+        const releaseHold = async () => {
+            if (hold)
+                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
+        };
+        const response = await binding
+            .fetch(requestForMcp(c.req.raw, server, user, c.var.auth.agentRun))
+            .catch(async (error) => {
+                await releaseHold();
+                throw error;
+            });
         if (server.billing === "usage_receipt") {
             const usage = parseMcpUsageHeaders(response.headers);
             if (usage) {
@@ -313,6 +320,6 @@ export const mcpRoutes = new Hono<Env>()
             }
         }
         // Whatever the receipt didn't charge goes back.
-        if (hold) await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
+        await releaseHold();
         return responseForCaller(response);
     });

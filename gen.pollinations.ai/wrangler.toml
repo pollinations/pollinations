@@ -446,7 +446,7 @@ tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
 [env.staging.vars]
-# The Quest balance pays only for text attempts whose maximum cost is reserved.
+# The Quest balance pays only for attempts whose cost is set aside first.
 # Production keeps QUEST_SPENDING_PAUSED until this passes the release gate.
 WALLET_HOLDS = "on"
 ENVIRONMENT = "staging"

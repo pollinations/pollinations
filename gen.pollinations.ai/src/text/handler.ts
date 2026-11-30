@@ -21,11 +21,7 @@ import {
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
-import {
-    releaseFailedAttemptHold,
-    textAttemptCost,
-    withHeldOutputLimit,
-} from "../utils/wallet-hold.ts";
+import { textAttemptCost } from "../utils/wallet-hold.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
@@ -482,27 +478,22 @@ async function generateTextResponse(
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             async (attempt) => {
-                try {
-                    const completion = await generateChatAttempt(
-                        c,
-                        withHeldOutputLimit(c, requestData, attempt),
-                        attempt,
-                    );
-                    const finishError = chatCompletionChoiceError(completion);
-                    if (finishError) {
-                        throw new UpstreamError(502, {
-                            message: finishError,
-                            requestUrl: completion.upstreamRequestUrl,
-                            responseBody: JSON.stringify(
-                                publicChatCompletion(completion),
-                            ),
-                        });
-                    }
-                    return completion;
-                } catch (error) {
-                    await releaseFailedAttemptHold(c, attempt, error);
-                    throw error;
+                const completion = await generateChatAttempt(
+                    c,
+                    requestData,
+                    attempt,
+                );
+                const finishError = chatCompletionChoiceError(completion);
+                if (finishError) {
+                    throw new UpstreamError(502, {
+                        message: finishError,
+                        requestUrl: completion.upstreamRequestUrl,
+                        responseBody: JSON.stringify(
+                            publicChatCompletion(completion),
+                        ),
+                    });
                 }
+                return completion;
             },
             c.var.track?.attempts,
             (attempt) => requireModelAttemptAccess(c, attempt),

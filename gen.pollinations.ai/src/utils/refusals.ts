@@ -216,8 +216,8 @@ export async function requireFunds(
 }
 
 /**
- * The attempt's maximum cost could not be set aside. `needed` is absent when
- * nothing bounds the attempt, which the Quest balance cannot pay for.
+ * The attempt's cost could not be set aside. `needed` is absent when the cost
+ * is not known before the attempt runs, which the Quest balance cannot pay for.
  */
 export function walletHoldRefused(
     c: RefusalContext,
@@ -229,7 +229,7 @@ export function walletHoldRefused(
         return new PaymentRequiredError(
             "INSUFFICIENT_BALANCE",
             (link) =>
-                `Quest balance only pays for text requests with a known maximum cost: text input, a supported model, and an output token limit. This request needs the paid balance. ${link("Top up", topUp)}.`,
+                `Quest balance only pays for requests whose cost is known before they run. This request needs the paid balance. ${link("Top up", topUp)}.`,
             topUp,
             true,
         );
@@ -238,7 +238,7 @@ export function walletHoldRefused(
     return new PaymentRequiredError(
         "INSUFFICIENT_BALANCE",
         (link) =>
-            `This request can cost up to ${usd(needed)}, more than your ${funds} after requests already running. Shorten the input, lower max_tokens, or wait for running requests to finish. ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`,
+            `This request needs ${usd(needed)} set aside, more than your ${funds} after requests already running. Send a smaller request (for text, a shorter input or a lower max_tokens) or wait for running requests to finish. ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`,
         topUp,
     );
 }

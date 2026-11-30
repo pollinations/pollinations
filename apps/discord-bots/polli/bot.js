@@ -64,6 +64,14 @@ async function answerIn(thread, client, trigger) {
     ]);
     const upToTrigger = (m) =>
         m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
+    const botRoleId = (
+        thread.guild?.roles.cache.find(
+            (role) => role.tags?.botId === client.user.id,
+        ) ??
+        trigger.mentions.roles.find(
+            (role) => role.tags?.botId === client.user.id,
+        )
+    )?.id;
     const messages = chatMessages({
         threadName: thread.name,
         starter: starter ?? undefined,
@@ -72,6 +80,7 @@ async function answerIn(thread, client, trigger) {
             .filter((m) => !m.system && upToTrigger(m))
             .reverse(),
         botId: client.user.id,
+        botRoleId,
     });
     let reply;
     try {

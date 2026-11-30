@@ -26,6 +26,31 @@ export function targetOf(event) {
     };
 }
 
+const MAX_THREAD_CHARS = 50_000;
+const MAX_COMMENT_CHARS = 8_000;
+
+// GitHub allows 65,536 characters per comment, so thirty of them can exceed
+// any model context. Keep the newest comments that fit, and shorten each one.
+export function threadText(comments) {
+    const lines = comments.map((comment) => {
+        const body = comment.body ?? "";
+        const shortened =
+            body.length > MAX_COMMENT_CHARS
+                ? `${body.slice(0, MAX_COMMENT_CHARS - 1)}…`
+                : body;
+        return `@${comment.user?.login ?? "ghost"}: ${shortened}`;
+    });
+    const kept = [];
+    let length = 0;
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const addition = lines[index].length + (kept.length ? 7 : 0);
+        if (kept.length && length + addition > MAX_THREAD_CHARS) break;
+        kept.unshift(lines[index]);
+        length += addition;
+    }
+    return kept.join("\n\n---\n\n");
+}
+
 // What Polli reads: where it is, the thread so far, and for a PR the diff.
 export function buildMessages({
     repo,
@@ -38,9 +63,7 @@ export function buildMessages({
     question,
 }) {
     const kind = target.isPull ? "pull request" : "issue";
-    const thread = comments
-        .map((c) => `@${c.user?.login ?? "ghost"}: ${c.body}`)
-        .join("\n\n---\n\n");
+    const thread = threadText(comments);
     const parts = [
         `This question comes from GitHub, ${kind} ${repo}#${target.number}, not Discord. Answer in GitHub Markdown; normal links are fine.`,
         `Title: ${item.title}\nAuthor: @${item.user?.login ?? "ghost"}\n\n${item.body ?? ""}`,

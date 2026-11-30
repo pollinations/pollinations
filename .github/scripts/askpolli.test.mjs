@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildMessages, questionFrom, targetOf } from "./askpolli.mjs";
+import {
+    buildMessages,
+    questionFrom,
+    targetOf,
+    threadText,
+} from "./askpolli.mjs";
 
 test("the question is the asking text without the command", () => {
     assert.equal(
@@ -43,6 +48,17 @@ test("deleted authors become @ghost instead of crashing the answer", () => {
     });
     assert.match(context.content, /Author: @ghost/);
     assert.match(context.content, /@ghost: A note from a deleted account/);
+});
+
+test("a long thread keeps the newest comments within the context budget", () => {
+    const comments = Array.from({ length: 30 }, (_, index) => ({
+        user: { login: `user${index}` },
+        body: "x".repeat(65_536),
+    }));
+    const thread = threadText(comments);
+    assert.ok(thread.length <= 50_000);
+    assert.match(thread, /user29/);
+    assert.doesNotMatch(thread, /@user0:/);
 });
 
 test("Polli gets the thread, the changed files and a trimmed diff, then the question", () => {

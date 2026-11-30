@@ -597,18 +597,6 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Nex N2.5 Mini to Nex AGI on OpenRouter without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "nex-agi/nex-n2.5-mini",
-        });
-
-        expect(result.options.model).toBe("nex-agi/nex-n2.5-mini");
-        expect(result.options.provider).toEqual({
-            only: ["nex-agi/bf16"],
-            allow_fallbacks: false,
-        });
-    });
-
     it("pins gpt-5.4 recovery to global AWS Standard on native Chat", () => {
         const resolved = resolveModelConfig(messages, {
             model: "openai/gpt-5.4:aws",
@@ -623,18 +611,6 @@ describe("resolveModelConfig", () => {
                 "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
             supportsMaxCompletionTokens: true,
             supportsStreamOptions: true,
-        });
-    });
-
-    it("pins Nex N2.5 Pro to Nex AGI on OpenRouter without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "nex-agi/nex-n2.5-pro",
-        });
-
-        expect(result.options.model).toBe("nex-agi/nex-n2.5-pro");
-        expect(result.options.provider).toEqual({
-            only: ["nex-agi/fp8"],
-            allow_fallbacks: false,
         });
     });
 

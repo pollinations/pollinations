@@ -658,3 +658,185 @@ it.each([
         await waitOnExecutionContext(ctx);
     },
 );
+
+describe("Quest-funded cost estimate", () => {
+    // The 30 Nov 2026 attack: ~900k characters on an expensive model,
+    // sent many times at once from an account with $0.25 of Quest balance.
+    const attack = {
+        model: "openai/gpt-6.2-sol",
+        messages: [{ role: "user", content: "x".repeat(900_000) }],
+    };
+
+    function mockProvider(answered?: Promise<void>) {
+        const bodies: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                if (
+                    !new URL(request.url).pathname.endsWith("/chat/completions")
+                )
+                    return Response.json({ data: [] });
+                bodies.push(await request.json());
+                await answered;
+                return Response.json({
+                    id: "chatcmpl-quest",
+                    object: "chat.completion",
+                    created: 1,
+                    model,
+                    choices: [
+                        {
+                            index: 0,
+                            message: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 10,
+                        completion_tokens: 5,
+                        total_tokens: 15,
+                    },
+                });
+            },
+        );
+        return bodies;
+    }
+
+    async function chat(key: string, body: Record<string, unknown>) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(body),
+            }),
+            env,
+            ctx,
+        );
+        const text = await response.text();
+        await waitOnExecutionContext(ctx);
+        return { status: response.status, text };
+    }
+
+    it("refuses the attack replay before calling a provider", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0.25, packBalance: 0 },
+        });
+        const bodies = mockProvider();
+        const results = await Promise.all(
+            Array.from({ length: 20 }, () => chat(caller.key, attack)),
+        );
+        for (const { text } of results)
+            expect(text).toContain("can cost up to");
+        expect(bodies).toHaveLength(0);
+        expect(await getUserBalance(drizzle(env.DB), caller.userId)).toEqual({
+            tierBalance: 0.25,
+            packBalance: 0,
+        });
+    });
+
+    it.each([0, 0.25])(
+        "leaves a request the paid balance covers unchanged, Quest balance %s",
+        async (tierBalance) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance, packBalance: 100 },
+            });
+            const bodies = mockProvider();
+            const { status, text } = await chat(caller.key, {
+                ...attack,
+                model,
+            });
+            expect(status, text).toBe(200);
+            expect(bodies).toHaveLength(1);
+            expect(bodies[0].max_tokens).toBeUndefined();
+            expect(bodies[0].max_completion_tokens).toBeUndefined();
+        },
+    );
+
+    it("prices the answer limit the caller sets", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0.25, packBalance: 0 },
+        });
+        const bodies = mockProvider();
+        const { text } = await chat(caller.key, {
+            model: attack.model,
+            messages: [{ role: "user", content: "write a long story" }],
+            max_tokens: 100_000,
+        });
+        expect(text, text).toContain("can cost up to");
+        expect(bodies).toHaveLength(0);
+    });
+
+    it("lets the Quest balance pay for two requests at once per account", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 5, packBalance: 0 },
+        });
+        let answer = () => {};
+        const bodies = mockProvider(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+        const request = (content: string) =>
+            chat(caller.key, {
+                model,
+                messages: [{ role: "user", content }],
+            });
+        const running = [request("first"), request("second")];
+        await vi.waitFor(() => expect(bodies).toHaveLength(2));
+        const third = await request("third");
+        expect(third.status, third.text).toBe(429);
+        expect(third.text).toContain("2 requests at a time");
+        answer();
+        for (const { status, text } of await Promise.all(running))
+            expect(status, text).toBe(200);
+        const fourth = await request("fourth");
+        expect(fourth.status, fourth.text).toBe(200);
+    });
+
+    it("refuses Quest-only requests with no known maximum cost", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 1, packBalance: 0 },
+        });
+        const bodies = mockProvider();
+        const { text } = await chat(caller.key, {
+            model,
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "image_url",
+                            image_url: { url: "https://example.com/a.png" },
+                        },
+                    ],
+                },
+            ],
+        });
+        expect(text, text).toContain("known maximum cost");
+        expect(bodies).toHaveLength(0);
+    });
+
+    it("lets the Quest balance pay for 30 requests a minute per account", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 5, packBalance: 0 },
+        });
+        const bodies = mockProvider();
+        for (let i = 0; i < 30; i++) {
+            const { status, text } = await chat(caller.key, {
+                model,
+                messages: [{ role: "user", content: `request ${i}` }],
+            });
+            expect(status, text).toBe(200);
+        }
+        const { status, text } = await chat(caller.key, {
+            model,
+            messages: [{ role: "user", content: "request 30" }],
+        });
+        expect(status, text).toBe(429);
+        expect(text).toContain("30 requests a minute");
+        expect(bodies).toHaveLength(30);
+    });
+});

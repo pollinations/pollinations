@@ -62,6 +62,10 @@ class_name = "GenerationCoordinator"
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
 
+[[durable_objects.bindings]]
+name = "QUEST_SLOTS"
+class_name = "QuestSlots"
+
 [[migrations]]
 tag = "v1"
 new_classes = ["PollenRateLimiter"]
@@ -81,6 +85,10 @@ deleted_classes = ["PollenRateLimiter"]
 [[migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["QuestSlots"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -251,6 +259,10 @@ class_name = "GenerationCoordinator"
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
 
+[[env.production.durable_objects.bindings]]
+name = "QUEST_SLOTS"
+class_name = "QuestSlots"
+
 [[env.production.migrations]]
 tag = "v1"
 new_classes = ["PollenRateLimiter"]
@@ -270,6 +282,10 @@ deleted_classes = ["PollenRateLimiter"]
 [[env.production.migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[env.production.migrations]]
+tag = "v6"
+new_sqlite_classes = ["QuestSlots"]
 
 [env.production.vars]
 QUEST_SPENDING_PAUSED = "on"
@@ -425,6 +441,10 @@ class_name = "GenerationCoordinator"
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
 
+[[env.staging.durable_objects.bindings]]
+name = "QUEST_SLOTS"
+class_name = "QuestSlots"
+
 [[env.staging.migrations]]
 tag = "v1"
 new_classes = ["PollenRateLimiter"]
@@ -444,6 +464,10 @@ deleted_classes = ["PollenRateLimiter"]
 [[env.staging.migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[env.staging.migrations]]
+tag = "v6"
+new_sqlite_classes = ["QuestSlots"]
 
 [env.staging.vars]
 QUEST_SPENDING_PAUSED = "on"
@@ -561,6 +585,10 @@ class_name = "GenerationCoordinator"
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
 
+[[env.test.durable_objects.bindings]]
+name = "QUEST_SLOTS"
+class_name = "QuestSlots"
+
 [[env.test.migrations]]
 tag = "v1"
 new_classes = ["PollenRateLimiter"]
@@ -580,6 +608,10 @@ deleted_classes = ["PollenRateLimiter"]
 [[env.test.migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[env.test.migrations]]
+tag = "v6"
+new_sqlite_classes = ["QuestSlots"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

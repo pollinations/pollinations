@@ -50,6 +50,7 @@ import {
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
+import { requireQuestFunds } from "../utils/quest-funds.ts";
 import {
     GEMINI_LIVE,
     GEMINI_TRANSCRIBE,
@@ -1575,7 +1576,15 @@ async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
     // Same user, key model and estimated-price balance gates as every other
     // generation route (paidOnly handled by the resolved model definition).
     await requireGenerationAccess(c.var, c.env);
-    return c.var.auth.requireUser().id;
+    const userId = c.var.auth.requireUser().id;
+    // A live session's cost has no known maximum.
+    await requireQuestFunds(
+        c,
+        await c.var.balance.getBalance(userId),
+        undefined,
+        requiresPaidBalance(c.env, c.var.model.definition.paidOnly),
+    );
+    return userId;
 }
 
 export async function handleRealtimeWebSocket(

@@ -70,6 +70,7 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { audioAttemptCost } from "../utils/quest-funds.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import type { SimpleAudioQuery } from "./generation-handlers.ts";
 import {
@@ -4090,6 +4091,8 @@ async function generateAudioFromSpeechRequest(
             log,
         });
     };
+    c.var.balance.attemptCost = ({ definition }) =>
+        audioAttemptCost(definition, request);
     return withAudioFallback(c, attempt, eligibleModel);
 }
 
@@ -4233,6 +4236,8 @@ export async function handleSpeechWithTimestamps(
         });
     }
     const safeInput = await applySafetyToInput(c, input, safe);
+    c.var.balance.attemptCost = ({ definition }) =>
+        audioAttemptCost(definition, { input });
     return withAudioFallback(c, (candidate) =>
         generateElevenLabsSpeechWithTimestamps({
             modelName: candidate.id as ElevenLabsTtsModelName,

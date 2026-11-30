@@ -112,6 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { releaseQuestSlot } from "../utils/quest-funds.ts";
 
 export type ModelUsage = {
     model: string;
@@ -327,7 +328,10 @@ export const track = (eventType: EventType) =>
 
         // Detached execution already tracked the provider failure. The outer
         // caller only receives that captured result and must not emit it again.
-        if (c.var.track.detachedExecutionTracked) return;
+        if (c.var.track.detachedExecutionTracked) {
+            await releaseQuestSlot(c.var, c.env);
+            return;
+        }
 
         let billingStarted = false;
         c.executionCtx.waitUntil(
@@ -589,12 +593,14 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })().catch(async (error) => {
-                if (!billingStarted) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                }
-                throw error;
-            }),
+            })()
+                .catch(async (error) => {
+                    if (!billingStarted) {
+                        await releaseApiKeyBudgetReservation(c.var, c.env);
+                    }
+                    throw error;
+                })
+                .finally(() => releaseQuestSlot(c.var, c.env)),
         );
     });
 

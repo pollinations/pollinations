@@ -53,6 +53,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
+import { questSlotUntilResponse } from "../utils/quest-funds.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -406,7 +407,7 @@ async function extendLease(
         ? azureLeaseEnd(until)
         : Math.min(until, runEnd(sandbox, now));
     const bill = lease(sandbox, Math.max(0, endAt - paidUntil) / 1000);
-    if (bill.price > 0) await requireAccountFunds(c, bill.price);
+    if (bill.price > 0) await requireAccountFunds(c, bill.price, bill.cost);
     const azure = isAzureSandbox(sandbox.sandboxID);
     if (azure && sandbox.state === "paused" && idleTimeout === undefined) {
         const keep = await drizzle(c.env.DB)
@@ -631,12 +632,24 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
     await next();
 }
 
+// The keeper renews several of an owner's kept sandboxes at once, each
+// charged before it responds, so it takes no Quest slot.
+async function keeperQuestSlot(c: Context<Env>, next: Next) {
+    c.set("questSlot", "keeper");
+    await next();
+}
+
 // E2B's API under a Pollinations key: a caller's own, or for the keeper the
 // key that set a kept sandbox's timeout. The keeper's own renewals and pauses
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess)
+        .use(
+            "*",
+            ...authenticate,
+            requireSandboxAccess,
+            keeper ? keeperQuestSlot : questSlotUntilResponse,
+        )
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)
@@ -706,7 +719,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         Date.parse(sandbox.startedAt)) /
                         1000,
                 );
-                await requireAccountFunds(c, bill.price);
+                await requireAccountFunds(c, bill.price, bill.cost);
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
                 // Never leave an unpaid sandbox running.

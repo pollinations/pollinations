@@ -20,6 +20,7 @@ import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
+import { requireQuestFunds } from "./quest-funds.ts";
 
 type GenerationAccessVariables = AuthVariables &
     BalanceVariables &
@@ -87,18 +88,58 @@ export async function checkBalance(
 
 /**
  * Wallet and key budget preflight for charges known before execution
- * (sandbox leases) or only after it (MCP tool receipts, price 0).
+ * (sandbox leases, fixed-price tools), or `undefined` when the cost is known
+ * only from a receipt. `cost` is our provider cost, when above the price.
  */
 export async function requireAccountFunds(
     c: Context<Env>,
-    price: number,
+    price: number | undefined,
+    cost = 0,
 ): Promise<void> {
     const userId = c.var.auth.requireUser().id;
-    await requireFunds(
+    const paidOnly = requiresPaidBalance(c.env);
+    const balance = await requireFunds(
         c,
-        price,
+        price ?? 0,
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(c.env) },
+        { paidOnly },
+    );
+    await requireQuestFunds(
+        c,
+        balance,
+        price === undefined ? undefined : Math.max(price, cost),
+        paidOnly,
+    );
+}
+
+/** Runs before every provider attempt, on every route that tries models. */
+async function requireQuestAttemptFunds(
+    c: Context<Env>,
+    candidate: FallbackCandidate,
+): Promise<void> {
+    const { balance } = c.var;
+    const userId = c.var.auth.user?.id;
+    // A free model commits no spend.
+    if (!userId || (candidate.definition && isFreeModel(candidate.definition)))
+        return;
+    // Settlement may price a fallback at the listed model, so cover both.
+    const estimates = [
+        candidate,
+        { ...candidate, definition: c.var.model?.definition },
+    ].map((option) => balance.attemptCost?.(option));
+    const estimate = estimates.includes(undefined)
+        ? undefined
+        : Math.max(...(estimates as number[]));
+    await requireQuestFunds(
+        c,
+        await balance.getBalance(userId),
+        estimate === undefined
+            ? undefined
+            : withByopMarkup(
+                  estimate,
+                  Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+              ),
+        requiresPaidBalance(c.env, candidate.definition?.paidOnly),
     );
 }
 
@@ -140,6 +181,7 @@ export async function requireModelAttemptAccess(
         await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate);
+    await requireQuestAttemptFunds(c, candidate);
 }
 
 export async function releaseApiKeyBudgetReservation(

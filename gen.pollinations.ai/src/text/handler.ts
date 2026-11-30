@@ -21,6 +21,7 @@ import {
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { textAttemptCost } from "../utils/quest-funds.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
@@ -471,6 +472,8 @@ async function generateTextResponse(
                         requestData,
                     ),
             );
+        c.var.balance.attemptCost = ({ definition }) =>
+            textAttemptCost(definition, requestData);
         const { result: completion, candidate } = await withModelFallback(
             candidates,
             async (attempt) => {

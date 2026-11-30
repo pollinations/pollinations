@@ -106,6 +106,7 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../model-registry.ts";
+import { questSlotUntilResponse } from "../utils/quest-funds.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -750,6 +751,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.realtime", {
             supportedEndpoint: "/realtime",
         }),
+        questSlotUntilResponse,
         handleRealtimeWebSocket,
     )
     .get(
@@ -759,6 +761,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.realtime", {
             supportedEndpoint: "/v1/realtime",
         }),
+        questSlotUntilResponse,
         handleRealtimeWebSocket,
     )
     .post(

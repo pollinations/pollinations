@@ -47,6 +47,9 @@ interface CloudflareBindings {
     AZURE_PORT_WAKE: DurableObjectNamespace<
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
+    QUEST_SLOTS: DurableObjectNamespace<
+        import("./src/durable-objects/QuestSlots.ts").QuestSlots
+    >;
     GENERATION_COORDINATOR: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;

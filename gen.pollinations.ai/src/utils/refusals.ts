@@ -214,3 +214,33 @@ export async function requireFunds(
         paidOnly,
     );
 }
+
+/**
+ * The Quest balance can't pay for this request. `needed` is its most
+ * expensive outcome, or absent when nothing bounds it.
+ */
+export function questFundsRefused(
+    c: RefusalContext,
+    needed: number | undefined,
+): PaymentRequiredError {
+    const topUp = fixLink(c, "/top-up", { ref: "agent_low_balance_topup" });
+    const quests = fixLink(c, "/quests", { ref: "agent_low_balance_quests" });
+    if (needed === undefined) {
+        return new PaymentRequiredError(
+            "INSUFFICIENT_BALANCE",
+            (link) =>
+                `Quest balance only pays for requests with a known maximum cost, such as text-only prompts on supported models, images, video and speech. This request needs the paid balance. ${link("Top up", topUp)}.`,
+            topUp,
+            true,
+        );
+    }
+    const funds = c.var.auth?.apiKey?.questPollenOnly
+        ? "Quest balance"
+        : "Quest and paid balance";
+    return new PaymentRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) =>
+            `This request can cost up to ${usd(needed)}, more than your ${funds}. Shorten the input or lower max_tokens. ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`,
+        topUp,
+    );
+}

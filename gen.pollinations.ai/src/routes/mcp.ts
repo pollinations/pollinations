@@ -37,6 +37,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
+import { questSlotUntilResponse } from "../utils/quest-funds.ts";
 
 function requestForMcp(
     request: Request,
@@ -223,7 +224,7 @@ export const mcpRoutes = new Hono<Env>()
             })),
         }),
     )
-    .use("/mcp/:serverId", auth())
+    .use("/mcp/:serverId", auth(), questSlotUntilResponse)
     .post("/mcp/:serverId", async (c, next) => {
         if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
@@ -288,10 +289,13 @@ export const mcpRoutes = new Hono<Env>()
             if (price !== 0)
                 await requireAccountFunds(
                     c,
-                    withByopMarkup(
-                        price ?? 0,
-                        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-                    ),
+                    price === undefined
+                        ? undefined
+                        : withByopMarkup(
+                              price,
+                              Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+                          ),
+                    cost,
                 );
         }
         const binding = c.env[server.binding] as Fetcher;

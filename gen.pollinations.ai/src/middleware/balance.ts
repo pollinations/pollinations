@@ -7,6 +7,7 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 
@@ -18,6 +19,8 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
+    /** The request holds a Quest-funded slot; see `src/utils/quest-funds.ts`. */
+    questSlot?: string;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
@@ -26,6 +29,8 @@ export type BalanceVariables = {
             resolved: string;
             definition: ModelDefinition;
         }) => number | undefined;
+        /** The most one provider attempt can bill, when the route can tell before it runs. */
+        attemptCost?: (candidate: FallbackCandidate) => number | undefined;
         apiKeyBudgetEstimate?: number;
         apiKeyReservation?: ApiKeyBudgetReservation;
     };

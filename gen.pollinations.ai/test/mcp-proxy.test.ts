@@ -458,7 +458,7 @@ test.for(
 
 test("proxies FFmpeg without caller credentials and bills reported usage", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/ffmpeg",
@@ -486,13 +486,13 @@ test("proxies FFmpeg without caller credentials and bills reported usage", async
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 0.75,
-        packBalance: 0,
+        packBalance: 1,
     });
 });
 
 test("bills Visuals' reported browser time from Quest Pollen", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/visuals",
@@ -514,13 +514,13 @@ test("bills Visuals' reported browser time from Quest Pollen", async () => {
     });
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 0.875,
-        packBalance: 0,
+        packBalance: 1,
     });
 });
 
 test("proxies Exa without caller credentials and bills reported usage", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
         method: "POST",
@@ -545,13 +545,13 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 0.993,
-        packBalance: 0,
+        packBalance: 1,
     });
 });
 
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/composio",
@@ -602,7 +602,12 @@ test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
 
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
+        user: {
+            tierBalance: 1,
+            packBalance: 1,
+            githubId: 583231,
+            githubUsername: "octocat",
+        },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/computer",
@@ -634,7 +639,7 @@ test("routes a streamed Computer call and bills the authenticated user", async (
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
         tierBalance: 0.9998,
-        packBalance: 0,
+        packBalance: 1,
     });
 });
 
@@ -664,7 +669,7 @@ test("refuses agent run tokens on Connectors", async () => {
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {
     const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const computerFor = async (authorization: string) => {
         const response = await SELF.fetch(
@@ -708,7 +713,7 @@ test.for(["composio", "computer"])(
     "routes the account owner's dashboard session to %s",
     async (serverId) => {
         const { userId } = await createTestApiKey({
-            user: { tierBalance: 1 },
+            user: { tierBalance: 1, packBalance: 1 },
         });
         const token = await signSessionToken({
             secret: env.BETTER_AUTH_SECRET,
@@ -755,6 +760,31 @@ test("refuses receipt-billed tool calls from an empty wallet but keeps initializ
         params: {},
     });
     expect(initialized.status).toBe(200);
+});
+
+test("keeps receipt-billed tool calls off a Quest-only wallet", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/ffmpeg",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+    expect(response.status).toBe(402);
+    expect(JSON.stringify(await response.json())).toContain(
+        "known maximum cost",
+    );
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
 });
 
 test("Repo search and file reads work with an empty wallet and keep caller credentials private", async () => {
@@ -838,7 +868,7 @@ test("bills a two-action Connectors call at today's price and records its estima
     await mocks.enable("tinybird");
     onTestFinished(teardownFetchMock);
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const ctx = createExecutionContext();
     // A two-action call; the Connectors test stub answers with the deployed
@@ -984,7 +1014,7 @@ test("rejects MCP batch requests at the proxy", async () => {
 
 test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () => {
     const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 1, packBalance: 1 },
     });
     const token = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
@@ -1017,6 +1047,6 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
     }
     expect(await getUserBalance(drizzle(env.DB), parent.userId)).toEqual({
         tierBalance: 0.75,
-        packBalance: 0,
+        packBalance: 1,
     });
 });

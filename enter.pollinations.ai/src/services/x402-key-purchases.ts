@@ -171,8 +171,7 @@ export async function creditPurchase(
     const results = await db.batch([
         db
             .prepare(
-                `UPDATE user SET has_purchased_pack = 1,
-                 pack_balance = ROUND(COALESCE(pack_balance, 0) + ?, ${POLLEN_BILLING_PRECISION})
+                `UPDATE user SET pack_balance = ROUND(COALESCE(pack_balance, 0) + ?, ${POLLEN_BILLING_PRECISION})
              WHERE id = ? AND ${eligible}`,
             )
             .bind(amountUsd, userId, id),

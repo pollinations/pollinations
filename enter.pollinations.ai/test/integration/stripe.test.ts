@@ -1970,20 +1970,15 @@ test("POST /api/stripe/auto-top-up/trigger followed by webhook credits once", as
 
     const afterWebhook = await env.DB.prepare(
         `SELECT pack_balance AS packBalance,
-            last_pack_pollen AS lastPackPollen, has_purchased_pack AS purchased
+            last_pack_pollen AS lastPackPollen
         FROM user WHERE id = ?`,
     )
         .bind(user.id)
         .first<{
             packBalance: number | null;
             lastPackPollen: number | null;
-            purchased: number;
         }>();
-    expect(afterWebhook).toEqual({
-        packBalance: 11,
-        lastPackPollen: 10,
-        purchased: 1,
-    });
+    expect(afterWebhook).toEqual({ packBalance: 11, lastPackPollen: 10 });
 
     const duplicateResponse = await postSignedStripeWebhook(
         createAutoTopUpInvoiceEvent("invoice.paid", "in_mock_1", user.id),
@@ -3791,9 +3786,10 @@ test("POST /api/webhooks/stripe does not credit sessions without pack metadata",
 });
 
 test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybird", async ({
-    accountToken,
+    sessionToken,
     mocks,
 }) => {
+    void sessionToken;
     await mocks.enable("tinybird");
 
     const db = drizzle(env.DB);
@@ -3837,20 +3833,12 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
     // Buying a pack records it and re-arms the running-low email.
     const credited = await env.DB.prepare(
         `SELECT last_pack_pollen AS lastPackPollen,
-            low_balance_notified_at AS notifiedAt, has_purchased_pack AS purchased
+            low_balance_notified_at AS notifiedAt
         FROM user WHERE id = ?`,
     )
         .bind(user.id)
-        .first<{
-            lastPackPollen: number | null;
-            notifiedAt: number | null;
-            purchased: number;
-        }>();
-    expect(credited).toEqual({
-        lastPackPollen: 10,
-        notifiedAt: null,
-        purchased: 1,
-    });
+        .first<{ lastPackPollen: number | null; notifiedAt: number | null }>();
+    expect(credited).toEqual({ lastPackPollen: 10, notifiedAt: null });
     expect(
         (
             await db
@@ -3860,18 +3848,6 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
                 .get()
         )?.questPollenRestricted,
     ).toBe(false);
-
-    await db
-        .update(userTable)
-        .set({ packBalance: 0 })
-        .where(eq(userTable.id, user.id));
-    const profile = await SELF.fetch(
-        "http://localhost:3000/api/account/profile",
-        {
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
-    );
-    expect(await profile.json()).toMatchObject({ accountType: "paid" });
 
     expect(mocks.tinybird.state.stripeEvents).toHaveLength(1);
     expect(mocks.tinybird.state.stripeEvents[0]).toMatchObject({

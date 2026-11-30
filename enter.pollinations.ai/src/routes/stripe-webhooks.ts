@@ -244,7 +244,6 @@ async function creditCheckoutSessionOnce({
                     COALESCE(pack_balance, 0) + ?,
                     ${POLLEN_BILLING_PRECISION}
                 ),
-                has_purchased_pack = 1,
                 last_pack_pollen = ?,
                 quest_pollen_restricted = 0,
                 low_balance_notified_at = NULL

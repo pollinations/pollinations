@@ -1030,13 +1030,13 @@ test("model listings expose is_specialized so agents can tell specialist models 
     type ListedModel = { id: string; is_specialized?: boolean };
     const list = (await (await fetchWorker("/v1/models")).json()) as {
         data: ListedModel[];
-  };
+    };
     const registry = await getGenerationModelRegistry(env);
     expect(list.data.length).toBeGreaterThan(0);
     for (const model of list.data) {
         expect(model.is_specialized, model.id).toEqual(
-            registry.resolve(model.id)?.info.is_specialized || undefined,
-    );
+                registry.resolve(model.id)?.info.is_specialized || undefined,
+      );
   }
     const specializedModels = list.data.filter((model) => model.is_specialized);
     expect(specializedModels.length).toBeGreaterThan(0);

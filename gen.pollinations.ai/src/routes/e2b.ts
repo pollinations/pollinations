@@ -13,6 +13,7 @@ import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -53,6 +54,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -298,6 +300,14 @@ async function requireCapacity(c: E2bContext) {
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
 
+function releaseHold(c: E2bContext, hold: WalletHold) {
+    return releaseWalletHold(
+        drizzle(c.env.DB),
+        c.var.auth.requireUser().id,
+        hold.id,
+    );
+}
+
 // What `seconds` of this sandbox costs us at its provider's rates, and what
 // the caller pays.
 function lease(sandbox: SandboxDetail, seconds: number): Lease {
@@ -316,6 +326,7 @@ async function charge(
     c: E2bContext,
     { cost, price, provider }: Lease,
     startTime: Date,
+    hold: WalletHold | undefined,
 ) {
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -332,8 +343,9 @@ async function charge(
             // requireAccountFunds checked the key budget; nothing was reserved.
             apiKeyReservedAmount: 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
-            modelPaidOnly: requiresPaidBalance(c.env),
+            modelPaidOnly: requiresPaidBalance(c.env, false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
+            walletHoldId: hold?.id,
         });
     } catch (error) {
         c.var.log.error("Sandbox lease charge failed: {error}", {
@@ -406,7 +418,10 @@ async function extendLease(
         ? azureLeaseEnd(until)
         : Math.min(until, runEnd(sandbox, now));
     const bill = lease(sandbox, Math.max(0, endAt - paidUntil) / 1000);
-    if (bill.price > 0) await requireAccountFunds(c, bill.price);
+    const hold =
+        bill.price > 0
+            ? await requireAccountFunds(c, bill.price, bill.cost)
+            : undefined;
     const azure = isAzureSandbox(sandbox.sandboxID);
     if (azure && sandbox.state === "paused" && idleTimeout === undefined) {
         const keep = await drizzle(c.env.DB)
@@ -429,7 +444,8 @@ async function extendLease(
             ...(azure && { idleTimeout }),
         }),
     });
-    if (response.ok && bill.price > 0) await charge(c, bill, startTime);
+    if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
+    else if (hold) await releaseHold(c, hold);
     return relay(response);
 }
 
@@ -693,6 +709,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
 
             // The template sets the size, so the price is known only now.
             let bill: Lease;
+            let hold: WalletHold | undefined;
             try {
                 const sandbox = await getSandbox(c.env, created.sandboxID);
                 if (!sandbox) {
@@ -706,16 +723,17 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         Date.parse(sandbox.startedAt)) /
                         1000,
                 );
-                await requireAccountFunds(c, bill.price);
+                hold = await requireAccountFunds(c, bill.price, bill.cost);
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
                 // Never leave an unpaid sandbox running.
                 await e2b(c.env, `/sandboxes/${created.sandboxID}`, {
                     method: "DELETE",
                 });
+                if (hold) await releaseHold(c, hold);
                 throw error;
             }
-            await charge(c, bill, startTime);
+            await charge(c, bill, startTime, hold);
             // Pollinations templates come logged in to polli.
             let notice: string | undefined;
             if (template) {

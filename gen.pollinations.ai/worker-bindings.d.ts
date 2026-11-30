@@ -52,6 +52,7 @@ interface CloudflareBindings {
     >;
     DB: D1Database;
     QUEST_SPENDING_PAUSED?: string;
+    WALLET_HOLDS?: string;
     ENVIRONMENT:
         | "local"
         | "production"

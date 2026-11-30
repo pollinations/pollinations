@@ -435,6 +435,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
+                    const servedHold = c.var.walletHolds?.get(finalCandidate);
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -448,8 +449,10 @@ export const track = (eventType: EventType) =>
                         modelPaidOnly: requiresPaidBalance(
                             c.env,
                             billingModel.definition.paidOnly,
+                            Boolean(servedHold),
                         ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
+                        walletHoldId: servedHold?.id,
                         // A private endpoint only earns a reward when it backs
                         // its owner's public listing. Cross-owner private
                         // fallbacks are rejected when the fallback is linked.

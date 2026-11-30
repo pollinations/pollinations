@@ -70,6 +70,10 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import {
+    audioAttemptCost,
+    resolveFailedAttemptHold,
+} from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import type { SimpleAudioQuery } from "./generation-handlers.ts";
 import {
@@ -211,7 +215,11 @@ async function withAudioFallback(
 ): Promise<Response> {
     return withModelFallbackResponse(
         model,
-        attempt,
+        (candidate) =>
+            attempt(candidate).catch(async (error) => {
+                await resolveFailedAttemptHold(c, candidate, error);
+                throw error;
+            }),
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
     );
@@ -4090,13 +4098,16 @@ async function generateAudioFromSpeechRequest(
             log,
         });
     };
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, request),
+    );
     return withAudioFallback(c, attempt, eligibleModel);
 }
 
 export const speechAudioCache = every(
     createMiddleware<Env>(async (c, next) => {
         if (c.var.model.resolved === "zyphra/zonos3-mini") {
-            await requireGenerationAccess(c.var, c.env);
+            await requireGenerationAccess(c.var, c.env, true);
         }
         if (c.var.model.resolved === "elevenlabs/eleven-v3:dialogue") {
             // The GET route also answers HEAD, so the query supplies the format.
@@ -4233,6 +4244,9 @@ export async function handleSpeechWithTimestamps(
         });
     }
     const safeInput = await applySafetyToInput(c, input, safe);
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, { input }),
+    );
     return withAudioFallback(c, (candidate) =>
         generateElevenLabsSpeechWithTimestamps({
             modelName: candidate.id as ElevenLabsTtsModelName,

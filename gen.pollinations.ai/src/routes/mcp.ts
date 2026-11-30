@@ -1,8 +1,8 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
-import { withByopMarkup } from "@shared/billing/markup.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
@@ -37,6 +37,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
@@ -120,6 +121,7 @@ async function settleUsage(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
     usage: McpUsageReceipt,
     startedAt: Date,
+    hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
@@ -141,8 +143,9 @@ async function settleUsage(
             // receipt directly instead of inventing a maximum-cost preflight.
             apiKeyReservedAmount: 0,
             byopClientKeyId: c.var.auth.apiKey?.byopClientKeyId,
-            modelPaidOnly: requiresPaidBalance(c.env),
+            modelPaidOnly: requiresPaidBalance(c.env, false, Boolean(hold)),
             questPollenOnly: c.var.auth.apiKey?.questPollenOnly,
+            walletHoldId: hold?.id,
         });
     } catch (error) {
         c.var.log.error(
@@ -256,9 +259,10 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
-        // A tool call needs its fixed price (cost × multiplier) up front, or a
-        // positive balance when its cost is known only from the receipt. Free
-        // servers and tools, initialization and discovery need no balance.
+        // A tool call reserves its fixed price (cost × multiplier) up front;
+        // a cost known only from the receipt needs a positive paid balance.
+        // Free servers and tools, initialization and discovery need nothing.
+        let hold: WalletHold | undefined;
         if (
             server.billing === "usage_receipt" &&
             message?.method === "tools/call"
@@ -285,14 +289,7 @@ export const mcpRoutes = new Hono<Env>()
                     60,
                 );
             }
-            if (price !== 0)
-                await requireAccountFunds(
-                    c,
-                    withByopMarkup(
-                        price ?? 0,
-                        Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-                    ),
-                );
+            if (price !== 0) hold = await requireAccountFunds(c, price, cost);
         }
         const binding = c.env[server.binding] as Fetcher;
 
@@ -304,7 +301,7 @@ export const mcpRoutes = new Hono<Env>()
             const usage = parseMcpUsageHeaders(response.headers);
             if (usage) {
                 try {
-                    await settleUsage(c, server, usage, startedAt);
+                    await settleUsage(c, server, usage, startedAt, hold);
                 } catch (error) {
                     c.var.log.error("MCP billing failed: {error}", {
                         error:
@@ -313,6 +310,9 @@ export const mcpRoutes = new Hono<Env>()
                                 : String(error),
                     });
                 }
+            } else if (hold) {
+                // An answer without a receipt billed nothing.
+                await releaseWalletHold(drizzle(c.env.DB), user.id, hold.id);
             }
         }
         return responseForCaller(response);

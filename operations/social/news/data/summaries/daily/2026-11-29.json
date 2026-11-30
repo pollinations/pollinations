@@ -1,0 +1,120 @@
+{
+  "date": "2026-11-29",
+  "period_start": "2026-11-29",
+  "period_end": "2026-11-29",
+  "title": "Two new MCP servers for finding code and making visuals",
+  "summary": "Two new MCP servers can search the repo and render visuals, while Polli Beta and model routing got another round of work.\n\nThe Repo MCP adds search across Pollinations code, docs, and config, plus a tool to read files from main. Both tools work with a Pollinations key at zero balance. The alpha Visuals MCP renders hosted charts, Mermaid diagrams, and tables as PNGs. MCP catalog cards now show which balance can be used.\n\nPolli Beta was added for configured Discord test channels, with repository and web search for its answers. It can now attach visuals and keep tool-call traces out of replies. Follow-up changes reduced duplicate image previews and refined its guidance. Opposite Prompt now generates a visual before showing the exact prompt it used.\n\nDirect OpenAI fallbacks were added after Azure and Bedrock for several GPT models, including GPT-6 Sol and GPT-5.4, and for speech, transcription, and realtime models. The requested model still sets access and pricing. A separate streaming fix preserves Azure content-filter refusals instead of retrying them elsewhere.",
+  "pr_count": 22,
+  "prs": [
+    {
+      "number": 20748,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20751,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20764,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20766,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20770,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20775,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20776,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20821,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20824,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20838,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20845,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20851,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20854,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20858,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20859,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20865,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20868,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20870,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20871,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20883,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20884,
+      "date": "2026-11-29"
+    },
+    {
+      "number": 20885,
+      "date": "2026-11-29"
+    }
+  ],
+  "generated_at": "2026-11-30T06:10:14.278497+00:00",
+  "daily": [
+    {
+      "emoji": "🔗",
+      "title": "Search the Pollinations repo",
+      "text": "The Repo MCP can search Pollinations code, docs, and config, then read files from main. Its tools work with a Pollinations key even at zero balance; search is limited to 30 calls per minute per account. [See the MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        20751
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Render charts and diagrams",
+      "text": "The alpha Visuals MCP renders Vega-Lite charts, Mermaid diagrams, and tables as hosted PNGs. Tables can have up to 60 rows and 12 columns; rendering is charged by time and can use a Quest balance. [See the MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        20865
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

@@ -45,9 +45,7 @@ export function requiresPaidBalance(
     modelPaidOnly = false,
     reservesAttempts = false,
 ): boolean {
-    return (
-        modelPaidOnly || env.QUEST_SPENDING_PAUSED === "on" || !reservesAttempts
-    );
+    return modelPaidOnly || !reservesAttempts;
 }
 
 export async function checkBalance(
@@ -64,7 +62,6 @@ export async function checkBalance(
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
-        env,
         model.definition.paidOnly,
         reservesAttempts,
     );
@@ -120,7 +117,7 @@ export async function requireAccountFunds(
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(c.env, false, true) },
+        { paidOnly: requiresPaidBalance(false, true) },
     );
     return reserveFunds(c, false, price, balances);
 }

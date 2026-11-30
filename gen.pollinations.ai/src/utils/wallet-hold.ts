@@ -200,7 +200,7 @@ export async function reserveFunds(
     if (!userId || (cost !== undefined && cost <= 0)) return;
     const apiKey = c.var.auth.apiKey;
     const buckets: HoldBucket[] = [];
-    if (!paidOnly && c.env.QUEST_SPENDING_PAUSED !== "on") buckets.push("tier");
+    if (!paidOnly) buckets.push("tier");
     if (!apiKey?.questPollenOnly) buckets.push("pack");
     const questOnly = !buckets.includes("pack");
 

@@ -22,6 +22,19 @@ test("hosted images leave the text to be attached; other links and spacing stay"
     );
 });
 
+test("images past Discord's ten-file batch stay as links", () => {
+    const urls = Array.from(
+        { length: 11 },
+        (_, index) => `https://media.pollinations.ai/image${index}`,
+    );
+    const { text, images } = splitImages(
+        urls.map((url) => `![x](<${url}>)`).join("\n\n"),
+    );
+    assert.equal(images.length, 10);
+    assert.ok(!text.includes(urls[0]));
+    assert.match(text, /image10/);
+});
+
 test("the model's own links to an attached image are dropped, so it shows once", () => {
     const chart = "https://media.pollinations.ai/abc123";
     assert.deepEqual(

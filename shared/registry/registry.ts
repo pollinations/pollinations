@@ -265,6 +265,12 @@ export type ModelDefinition = {
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
     supportsJsonMode?: boolean;
+    /** False when the fallback cannot return requested log probabilities. */
+    supportsLogprobs?: boolean;
+    /** False when the fallback's Chat adapter cannot forward verbosity. */
+    supportsChatVerbosity?: boolean;
+    /** False when the fallback only supports automatic prompt caching. */
+    supportsExplicitPromptCache?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };

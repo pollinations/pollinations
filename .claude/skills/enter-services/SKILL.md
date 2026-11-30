@@ -29,7 +29,7 @@ The former `enter-services` / `enter-services-staging` EC2 boxes
 (`text-pollinations.service`, `image-pollinations.service`) are decommissioned;
 text and image generation run inside the `gen.pollinations.ai` Worker. The
 CatGPT and Opposite Prompt run on Azure. See the
-[bot deployment guide](../../../apps/discord-bot-family/README.md).
+[bot deployment guide](../../../apps/discord-bots/family/README.md).
 
 ---
 

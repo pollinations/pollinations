@@ -219,7 +219,7 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                         tone="quiet"
                                         showIcon={false}
                                     >
-                                        contact us
+                                        ask support to review your account
                                     </InlineLink>
                                     .
                                 </span>

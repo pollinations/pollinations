@@ -120,6 +120,7 @@ jobs:
               - '.github/workflows/deploy-cloudflare-production.yml'
             infra_watch:
               - 'operations/monitoring/infra-watch/**'
+              - 'shared/registry/**'
               - 'shared/gpu-registry.ts'
               - '.github/workflows/deploy-cloudflare-production.yml'
 

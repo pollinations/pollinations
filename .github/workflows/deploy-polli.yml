@@ -1,21 +1,21 @@
-name: Deploy / Polli Beta
+name: Deploy / Polli
 
-# Polli Beta runs in the discord-bots-azure Pollinations sandbox, next to
+# Polli runs in the discord-bots-azure Pollinations sandbox, next to
 # CatGPT and Opposite Prompt, independent of Polli's VM.
 on:
   push:
     branches: [main]
     paths:
-      - "apps/discord-bots/polli-beta/**"
-      - "operations/infrastructure/deployment/polli-beta-sandbox-deploy.sh"
-      - ".github/workflows/deploy-polli-beta.yml"
+      - "apps/discord-bots/polli/**"
+      - "operations/infrastructure/deployment/polli-sandbox-deploy.sh"
+      - ".github/workflows/deploy-polli.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-polli-beta
+  group: deploy-polli
   cancel-in-progress: false
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
           printf '%s' "$POLLI_BETA_SANDBOX_KEY" | polli auth login --with-token
           polli sandbox ssh-config
 
-      - name: Deploy Polli Beta
+      - name: Deploy Polli
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-        run: bash operations/infrastructure/deployment/polli-beta-sandbox-deploy.sh "$GITHUB_SHA"
+        run: bash operations/infrastructure/deployment/polli-sandbox-deploy.sh "$GITHUB_SHA"

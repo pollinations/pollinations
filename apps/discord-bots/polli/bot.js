@@ -3,7 +3,7 @@
 // any server channel it can read opens a thread; inside a thread it answers
 // mentions, and in its own threads also replies to itself. It sends the
 // thread as context. Behaviour and tools live in apps/agents/polli/agent.json.
-// Runs in the discord-bots-azure sandbox (deploy: polli-beta-sandbox-deploy.sh).
+// Runs in the discord-bots-azure sandbox (deploy: polli-sandbox-deploy.sh).
 //
 // Environment:
 //   DISCORD_TOKEN              Polli's bot token (Message Content intent on)

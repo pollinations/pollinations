@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Tests polli-beta-sandbox-deploy.sh without a sandbox: ssh runs the remote
+# Tests polli-sandbox-deploy.sh without a sandbox: ssh runs the remote
 # part locally, and polli, sops, npm, crontab, flock and node are stubs.
 set -euo pipefail
 
 ROOT=$(mktemp -d)
 trap 'rm -rf "$ROOT"' EXIT
 HERE=$(cd "$(dirname "$0")" && pwd)
-SCRIPT="$HERE/polli-beta-sandbox-deploy.sh"
-APP_SRC="$HERE/../../../apps/discord-bots/polli-beta"
+SCRIPT="$HERE/polli-sandbox-deploy.sh"
+APP_SRC="$HERE/../../../apps/discord-bots/polli"
 BIN="$ROOT/bin"
-mkdir -p "$ROOT/repo/apps/discord-bots/polli-beta/secrets" "$BIN"
-cp "$APP_SRC"/{bot.js,context.js,package.json,package-lock.json,run-bot.sh} "$ROOT/repo/apps/discord-bots/polli-beta/"
-touch "$ROOT/repo/apps/discord-bots/polli-beta/secrets/env.json"
+mkdir -p "$ROOT/repo/apps/discord-bots/polli/secrets" "$BIN"
+cp "$APP_SRC"/{bot.js,context.js,package.json,package-lock.json,run-bot.sh} "$ROOT/repo/apps/discord-bots/polli/"
+touch "$ROOT/repo/apps/discord-bots/polli/secrets/env.json"
 git -C "$ROOT/repo" init -q
 git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t add apps
 git -C "$ROOT/repo" -c user.email=t@example.invalid -c user.name=t commit -qm test
@@ -33,7 +33,7 @@ stub ssh 'echo "ssh $1" >>"$LOG"; shift; bash -c "$*"'
 
 run() {
   PATH="$BIN:$PATH" LOG="$ROOT/log" CRON="$ROOT/cron" POLLI_REPO_ROOT="$ROOT/repo" \
-    POLLI_BETA_REMOTE_DIR="$ROOT/sandbox" bash "$SCRIPT" "$SHA"
+    POLLI_REMOTE_DIR="$ROOT/sandbox" bash "$SCRIPT" "$SHA"
 }
 
 # First deploy: the release goes live with its private env, cron gets one
@@ -56,4 +56,4 @@ grep -q "rolled back to releases/$OLD" "$ROOT/out" || { cat "$ROOT/out"; echo "n
 [[ -d "$ROOT/sandbox/releases/$OLD" ]]
 [[ "$(grep -c "$ROOT/sandbox/run-bot.sh" "$ROOT/cron")" == 1 ]]
 
-echo "polli beta sandbox deployment tests passed"
+echo "polli sandbox deployment tests passed"

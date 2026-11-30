@@ -1,5 +1,52 @@
 # Agent Guidelines for pollinations.ai
 
+## Agent Quickstart (for AI agents discovering Pollinations)
+
+**Goal:** Make your first successful Pollinations API call in 3 steps.
+
+### Step 1 — Discover capabilities
+Read the live catalogs (no auth needed):
+- **Models & pricing:** `https://gen.pollinations.ai/models` (JSON)
+- **MCP servers:** `https://gen.pollinations.ai/mcp` (JSON list) → each has a server card at `/mcp/<id>/server-card`
+- **API schema:** `https://gen.pollinations.ai/openapi.json`
+- **Agent Skills:** `https://gen.pollinations.ai/.well-known/agent-skills/index.json`
+- **Full plain-text guide:** `https://gen.pollinations.ai/llms.txt`
+
+### Step 2 — Get a key
+- **Human-assisted:** Visit `https://enter.pollinations.ai/keys` → sign in → create `sk_` secret key.
+- **Agent-friendly (x402):** Buy a prepaid key with USDC on Base from $0.01 — `https://gen.pollinations.ai/docs/llm.txt?section=x402` (no account needed).
+- **OAuth (for apps):** Use Pollinations Pay PKCE flow — `https://gen.pollinations.ai/.well-known/agent-skills/bring-your-own-pollen/SKILL.md`.
+
+### Step 3 — Make a call
+**REST (any HTTP client):**
+```bash
+curl https://gen.pollinations.ai/v1/chat/completions \
+  -H "Authorization: Bearer sk_YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+**MCP (Claude Code, Cursor, Codex, OpenCode):**
+```bash
+# Add the Pollinations MCP server
+claude mcp add pollinations --transport http https://gen.pollinations.ai/mcp/pollinations
+# Then in your session, call generateText, generateImage, etc.
+```
+
+**OpenCode (native websearch + MCP):**
+```json
+// .config/opencode/opencode.json
+{ "websearch": { "provider": "tavily" }, "mcp": { "servers": { "pollinations": { "type": "remote", "url": "https://gen.pollinations.ai/mcp/pollinations" } } } }
+```
+
+### Standards this quickstart follows
+- [llms.txt](https://llmstxt.org) — `https://gen.pollinations.ai/llms.txt`
+- [Agent Skills](https://agentskills.io) — `https://gen.pollinations.ai/.well-known/agent-skills/index.json`
+- [MCP Server Cards (SEP-2127)](https://modelcontextprotocol.io/seps/2127-mcp-server-cards) — `https://gen.pollinations.ai/mcp/<id>/server-card`
+- [OAuth Protected Resource Metadata (RFC 9728)](https://datatracker.ietf.org/doc/html/rfc9728) — `https://gen.pollinations.ai/.well-known/oauth-protected-resource`
+
+---
+
 ## App Submission Handling
 
 Two-phase review: AI evidence + human decision via `apps-review-submissions.yml`. Source of truth: `operations/app-management/app.json`.

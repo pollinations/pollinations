@@ -11,9 +11,10 @@ import { embeddingTools } from "./services/embeddingService.js";
 import { imageTools } from "./services/imageService.js";
 import { model3dTools } from "./services/model3dService.js";
 import { textTools } from "./services/textService.js";
+import { webSearchTools } from "./services/webSearchService.js";
 import { validateApiBaseUrl } from "./utils/coreUtils.js";
 
-const SERVER_VERSION = "2.5.1";
+const SERVER_VERSION = "2.6.0";
 
 const tools = [
     ...imageTools,
@@ -23,6 +24,7 @@ const tools = [
     ...model3dTools,
     ...discoveryTools,
     ...accountTools,
+    ...webSearchTools,
 ];
 
 export { createMcpHandler, readRequestBody };
@@ -50,6 +52,11 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.
+
+## Web Search (keyless)
+
+- tavily_search: Search the live web for current facts, news, or data. Returns snippets and source URLs. No API key needed (keyless, rate-limited).
+- tavily_extract: Extract clean content from URLs. Returns raw page content in markdown or text. Use to read a page in full or confirm a fact from search results.
 
 ## Account
 

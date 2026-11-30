@@ -466,7 +466,12 @@ export const UsagePriceRows: FC<{
             adjustment.unit === "second" &&
             adjustment.quantity === 1 &&
             Number(adjustment.price) < 0.01;
-        const unit = perHour ? "/hr" : `/${formatAdjustmentUnit(adjustment)}`;
+        const free = Number(adjustment.price) === 0;
+        const unit = free
+            ? ""
+            : perHour
+              ? "/hr"
+              : `/${formatAdjustmentUnit(adjustment)}`;
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -493,13 +498,17 @@ export const UsagePriceRows: FC<{
                     }
                 />
                 <LedgerPriceValue
-                    value={`$${
-                        formatDisplayPrice(
-                            adjustment.price,
-                            perHour ? "second" : undefined,
-                            perHour,
-                        ).value
-                    }`}
+                    value={
+                        free
+                            ? "Free"
+                            : `$${
+                                  formatDisplayPrice(
+                                      adjustment.price,
+                                      perHour ? "second" : undefined,
+                                      perHour,
+                                  ).value
+                              }`
+                    }
                 />
                 {adjustment.suffix ? (
                     <Tooltip
@@ -754,7 +763,7 @@ export const ModelPricingLedger: FC<{
             {requestBadge && (
                 <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
                     {align === "right" && <span aria-hidden="true" />}
-                    <LedgerLabel Icon={WalletIcon} label="Pollen" />
+                    <LedgerLabel Icon={WalletIcon} label="Balance" />
                     <div className="flex justify-end pr-2">{requestBadge}</div>
                     <span aria-hidden="true" />
                 </div>

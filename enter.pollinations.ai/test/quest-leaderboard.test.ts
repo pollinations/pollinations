@@ -15,9 +15,10 @@ import { QuestLeaderboard } from "../../pollinations.ai/src/ui/components/QuestL
 import { QuestStandings } from "../frontend/src/components/quests/quest-standings.tsx";
 import worker from "../src/index.ts";
 import {
-    buildQuestLeaderboard,
-    buildQuestStandings,
+    buildQuestBoards,
+    getQuestStandings,
     type QuestStandingsResponse,
+    refreshQuestBoards,
 } from "../src/routes/quest-leaderboard.ts";
 import { test } from "./fixtures.ts";
 
@@ -137,6 +138,7 @@ test("leaderboard limits rows without truncating aggregate totals", async () => 
         balanceBucket: "tier",
     });
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/leaderboard",
     );
@@ -165,10 +167,12 @@ test("leaderboard limits rows without truncating aggregate totals", async () => 
 
     // The cron reads rewards in rowid slices; one-row slices split the alias,
     // the bonus and every exclusion apart and must give the same board.
-    expect(await buildQuestLeaderboard(env, 0, 1)).toEqual(payload);
+    expect((await buildQuestBoards(env, 0, new Date(), 1)).leaderboard).toEqual(
+        payload,
+    );
 });
 
-test("visitors read the scheduled leaderboard copy until the next run", async () => {
+test("visitors read both scheduled quest snapshots until the next run", async () => {
     const db = drizzle(env.DB, { schema });
     await db.insert(schema.user).values({
         id: "scheduled-builder",
@@ -202,15 +206,24 @@ test("visitors read the scheduled leaderboard copy until the next run", async ()
         )?.totalPollen;
     };
 
+    const standingPollen = async () =>
+        (await getQuestStandings(env, "scheduled-builder")).you?.totalPollen;
+
     await addReward(60_001);
+    expect(await pollen()).toBeUndefined();
+    expect(await standingPollen()).toBe(0);
+
     await runSchedule();
     expect(await pollen()).toBe(1);
+    expect(await standingPollen()).toBe(1);
 
     await addReward(60_002);
     expect(await pollen()).toBe(1);
+    expect(await standingPollen()).toBe(1);
 
     await runSchedule();
     expect(await pollen()).toBe(2);
+    expect(await standingPollen()).toBe(2);
 });
 
 test("rendered leaderboard shows its heading and CTA while loading", () => {
@@ -263,6 +276,7 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
         })),
     );
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/leaderboard",
     );
@@ -276,7 +290,7 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
         totalPollen: 3,
     });
 
-    const standings = await buildQuestStandings(env, null);
+    const standings = await getQuestStandings(env, null);
     expect(standings.participants).toBe(1);
     expect(standings.rows.map((row) => row.githubLogin)).toEqual([
         "community-builder",
@@ -333,6 +347,14 @@ test("monthly standings show the podium and the rows around the viewer", async (
             5,
         ),
         reward("standings-viewer", viewer.id, "merged_pr", 25),
+        // Prior-month top-ups still confer supporter status.
+        reward(
+            "standings-old-top-up",
+            "standings-user-5",
+            "top_up_since_launch",
+            5,
+            new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+        ),
         // Last month's rewards do not count this month.
         reward(
             "standings-old",
@@ -343,6 +365,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         ),
     ]);
 
+    await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/standings",
         { headers: { cookie: `better-auth.session_token=${sessionToken}` } },
@@ -357,7 +380,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         totalPollen: 25,
     });
     // Podium (1-3) plus two above and one below the viewer (3-6); rival-6
-    // in 7th is out of view. Only the top-up earner is marked a supporter.
+    // in 7th is out of view. Both top-up earners are supporters.
     const login = viewer.githubUsername.toLowerCase();
     expect(
         payload.rows.map((row) => [
@@ -372,7 +395,7 @@ test("monthly standings show the podium and the rows around the viewer", async (
         [3, "rival-3", 40, false],
         [4, "rival-4", 35, true],
         [5, login, 25, false],
-        [6, "rival-5", 20, false],
+        [6, "rival-5", 20, true],
     ]);
 
     const anonymous = await SELF.fetch(
@@ -381,6 +404,26 @@ test("monthly standings show the podium and the rows around the viewer", async (
     const publicView = (await anonymous.json()) as QuestStandingsResponse;
     expect(publicView.you).toBeNull();
     expect(publicView.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
+});
+
+test("concurrent visitors get empty quest boards before the first snapshot", async () => {
+    const responses = await Promise.all(
+        ["standings", "standings", "leaderboard"].map((board) =>
+            SELF.fetch(`http://localhost:3000/api/quests/${board}`),
+        ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([
+        200, 200, 200,
+    ]);
+    const [standings, secondStandings, leaderboard] = await Promise.all(
+        responses.map((response) => response.json()),
+    );
+    expect(standings).toMatchObject({ participants: 0, rows: [], you: null });
+    expect(secondStandings).toEqual(standings);
+    expect(leaderboard).toEqual({
+        leaderboard: [],
+        totals: { contributors: 0, completedQuests: 0, totalPollen: 0 },
+    });
 });
 
 test("rendered standings point the viewer at the quest that passes the next row", () => {
@@ -425,12 +468,13 @@ test("rendered standings point the viewer at the quest that passes the next row"
         }),
     );
 
-    expect(html).toContain("October leaderboard");
+    expect(html).toContain(">October<");
     expect(html).toContain("11 days left");
-    expect(html).toContain("Pollen supporter");
-    // A 1 Pollen gap needs more than 1 Pollen, so the 5 Pollen quest is next.
-    expect(html).toContain(
-        "1 Pollen to pass @bob. “Contribute a pull request” earns 5 Pollen.",
+    expect(html).toContain("Supporter");
+    // A gap of 1 needs a reward above 1, so the quest worth 5 is next. Amounts
+    // are the sprout and the number, so compare the text between tags.
+    expect(html.split(/<[^>]+>/).join("")).toContain(
+        "$1 more to pass @bob. “Contribute a pull request” earns $5.",
     );
 });
 
@@ -465,8 +509,8 @@ test("rendered standings show the minimum increment for a tied row", () => {
         }),
     );
 
-    expect(html).toContain(
-        "0.25 Pollen to pass @alice. “Use a text model” earns 0.25 Pollen.",
+    expect(html.split(/<[^>]+>/).join("")).toContain(
+        "$0.25 more to pass @alice. “Use a text model” earns $0.25.",
     );
 });
 
@@ -506,7 +550,10 @@ test("monthly standings show movement since the start of today from the ledger",
         reward("dave-1", "dave", 3, day("2030-03-15")),
     ]);
 
-    const standings = await buildQuestStandings(env, "Movement-Dave", now);
+    const whole = await buildQuestBoards(env, 0, now);
+    expect(await buildQuestBoards(env, 0, now, 1)).toEqual(whole);
+    await refreshQuestBoards(env, 0, now);
+    const standings = await getQuestStandings(env, "Movement-Dave", now);
     expect(
         standings.rows.map((row) => [row.rank, row.githubLogin, row.movement]),
     ).toEqual([
@@ -515,6 +562,23 @@ test("monthly standings show movement since the start of today from the ledger",
         [3, "movement-bob", -1],
         [4, "movement-dave", null],
     ]);
+    const stale = await getQuestStandings(
+        env,
+        "Movement-Dave",
+        day("2030-03-16"),
+    );
+    expect(stale.rows).toEqual(
+        standings.rows.map((row) => ({ ...row, movement: null })),
+    );
+    expect(
+        await getQuestStandings(env, "Movement-Dave", day("2030-04-01")),
+    ).toEqual({
+        month: "2030-04",
+        endsAt: "2030-05-01T00:00:00.000Z",
+        participants: 0,
+        rows: [],
+        you: { githubLogin: "movement-dave", rank: null, totalPollen: 0 },
+    });
     // The board still exposes only logins and Quest Pollen totals.
     expect(Object.keys(standings.rows[0]).sort()).toEqual([
         "githubLogin",

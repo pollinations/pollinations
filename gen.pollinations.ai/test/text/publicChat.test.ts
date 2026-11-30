@@ -10,6 +10,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
+import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
     publicChatStream,
@@ -545,7 +546,7 @@ it.each([
 );
 
 it("drops OpenRouter's provider cost from client streams", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "🌼" } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
     const { response, text, calls } = await chatThroughHandler(
         model,
@@ -562,7 +563,7 @@ it("drops OpenRouter's provider cost from client streams", async () => {
 });
 
 it("drops OpenRouter's provider cost from non-streaming completions", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "gen-nonstream",
         object: "chat.completion",
@@ -590,7 +591,7 @@ it("drops OpenRouter's provider cost from non-streaming completions", async () =
 });
 
 it("returns tool-call signatures in Google's extra_content field from non-streaming completions", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "gen-signed",
         object: "chat.completion",
@@ -634,7 +635,7 @@ it("returns tool-call signatures in Google's extra_content field from non-stream
 it.each([null, "", " \n\t"])(
     "rejects empty content %j before caching while retaining provider usage",
     async (content) => {
-        const model = "inception/mercury-3";
+        const model = "cohere/command-a-plus";
         const wire = JSON.stringify({
             id: "empty-completion",
             object: "chat.completion",
@@ -669,6 +670,105 @@ it.each([null, "", " \n\t"])(
         }
     },
 );
+
+it("returns a fresh empty completion for a blank Gemini 3.8 Flash OCR image", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-3.8-flash";
+    const body = {
+        model,
+        messages: [
+            {
+                role: "user",
+                content: [
+                    { type: "text", text: "Transcribe only visible words." },
+                    {
+                        type: "image_url",
+                        image_url: {
+                            url: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAQABABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ALID/9k=",
+                        },
+                    },
+                ],
+            },
+        ],
+    };
+    const wire = JSON.stringify({
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: null },
+                finish_reason: "stop",
+            },
+        ],
+        usage,
+    });
+    for (let i = 0; i < 2; i++) {
+        const { response, text, calls, events } = await chatThroughHandler(
+            model,
+            ["portkey.test", "openrouter.ai"],
+            wire,
+            false,
+            undefined,
+            { path: "/v1/chat/completions", body },
+        );
+        expect(response.status, text).toBe(200);
+        expect(JSON.parse(text).choices[0]).toMatchObject({
+            finish_reason: "stop",
+            message: { content: "" },
+        });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(calls).toBe(1);
+        expect(events.filter((event) => event.isBilledUsage)).toMatchObject([
+            { modelUsed: model, fallbackUsed: false },
+        ]);
+    }
+});
+
+it("retries an empty Gemini answer when only an earlier user message has an image", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-3.8-flash";
+    const wire = JSON.stringify({
+        model,
+        choices: [
+            {
+                message: { role: "assistant", content: null },
+                finish_reason: "stop",
+            },
+        ],
+        usage,
+    });
+    const { response, text, calls } = await chatThroughHandler(
+        model,
+        ["portkey.test", "openrouter.ai"],
+        wire,
+        false,
+        undefined,
+        {
+            path: "/v1/chat/completions",
+            body: {
+                model,
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "image_url",
+                                image_url: {
+                                    url: "https://example.org/image.jpg",
+                                },
+                            },
+                        ],
+                    },
+                    { role: "assistant", content: "A photo." },
+                    { role: "user", content: "Explain your answer." },
+                ],
+            },
+        },
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("empty_response");
+    expect(calls).toBe(2);
+});
 
 const chatProtocolCases = [
     {
@@ -932,6 +1032,47 @@ it.each([
     },
 );
 
+it("falls back from a failed completion and only bills the successful provider", async () => {
+    const model = "openai/gpt-5-nano";
+    const { response, text, calls, events } = await chatThroughHandler(
+        model,
+        ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        async (request) => {
+            const fallback = new URL(request.url).hostname === "api.openai.com";
+            return Response.json({
+                id: "failed-primary",
+                object: "chat.completion",
+                model,
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: fallback
+                                ? "Recovered answer"
+                                : "Partial answer",
+                        },
+                        finish_reason: fallback ? "stop" : "error",
+                    },
+                ],
+                usage,
+            });
+        },
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(JSON.parse(text).choices[0].message.content).toBe(
+        "Recovered answer",
+    );
+    expect(calls).toBe(2);
+    expect(
+        events.filter((event) => event.eventType === "generate.text"),
+    ).toEqual([
+        expect.objectContaining({ responseStatus: 502, isBilledUsage: false }),
+        expect.objectContaining({ responseStatus: 200, isBilledUsage: true }),
+    ]);
+});
+
 it.each([0, 1])(
     "preserves an answered choice at index %s alongside an empty length choice",
     async (answeredIndex) => {
@@ -1054,7 +1195,7 @@ it.each([
         },
     },
 ])("preserves non-text-only completion output %j", async (output) => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const wire = JSON.stringify({
         id: "non-text-completion",
         object: "chat.completion",
@@ -1078,51 +1219,115 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
-it("rejects the news failure's empty Responses completion through the Chat adapter", async () => {
-    const completion = {
-        id: "resp_empty_news",
-        model: "gpt-6-sol",
-        status: "completed",
-        output: [
+it.each([
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-5.6-terra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-5.6-luna", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6-astra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.1-terra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.1-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.2-astra", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6.2-sol", fallbackAnswer: "Recovered answer" },
+    { upstreamModel: "gpt-6-luna", fallbackAnswer: "Recovered answer" },
+])(
+    "tries the third $upstreamModel route after empty Responses completions",
+    async ({ upstreamModel, fallbackAnswer }) => {
+        const model = `openai/${upstreamModel}`;
+        const { response, text, calls, events, balance } =
+            await chatThroughHandler(
+                model,
+                [
+                    "myceli-prod-eastus.openai.azure.com",
+                    "bedrock-runtime.us-east-1.amazonaws.com",
+                    "api.openai.com",
+                ],
+                async (request) => {
+                    const body = (await request.json()) as {
+                        model?: string;
+                        stream?: boolean;
+                    };
+                    const direct =
+                        new URL(request.url).hostname === "api.openai.com";
+                    if (direct) expect(body.model).toBe(upstreamModel);
+                    const content = direct ? fallbackAnswer : "";
+                    const completion = {
+                        id: "resp_empty_news",
+                        model: upstreamModel,
+                        status: "completed",
+                        output: [
+                            {
+                                type: "message",
+                                role: "assistant",
+                                content: [
+                                    { type: "output_text", text: content },
+                                ],
+                            },
+                        ],
+                        usage: {
+                            input_tokens: 3531,
+                            output_tokens: 131,
+                            total_tokens: 3662,
+                            output_tokens_details: { reasoning_tokens: 125 },
+                        },
+                    };
+                    return body.stream
+                        ? new Response(
+                              `data: ${JSON.stringify({ type: "response.completed", response: completion })}\n\n`,
+                              {
+                                  headers: {
+                                      "content-type": "text/event-stream",
+                                  },
+                              },
+                          )
+                        : Response.json(completion);
+                },
+                false,
+            );
+        const status = fallbackAnswer ? 200 : 502;
+        expect(response.status, text).toBe(status);
+        if (fallbackAnswer) {
+            expect(JSON.parse(text).choices[0].message.content).toBe(
+                fallbackAnswer,
+            );
+        } else {
+            expect(JSON.parse(text).error.code).toBe("empty_response");
+        }
+        expect(calls).toBe(3);
+        const attempts = events.filter(
+            (event) => event.eventType === "generate.text",
+        );
+        expect(attempts).toMatchObject([
             {
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: "" }],
+                modelProviderUsed: "azure",
+                isFinal: false,
+                responseStatus: 502,
+                isBilledUsage: false,
             },
-        ],
-        usage: {
-            input_tokens: 3531,
-            output_tokens: 131,
-            total_tokens: 3662,
-            output_tokens_details: { reasoning_tokens: 125 },
-        },
-    };
-    const { response, text, calls } = await chatThroughHandler(
-        "openai/gpt-6-sol",
-        [
-            "myceli-prod-eastus.openai.azure.com",
-            "bedrock-runtime.us-east-1.amazonaws.com",
-        ],
-        async (request) => {
-            const body = (await request.json()) as { stream?: boolean };
-            return body.stream
-                ? new Response(
-                      `data: ${JSON.stringify({ type: "response.completed", response: completion })}\n\n`,
-                      {
-                          headers: { "content-type": "text/event-stream" },
-                      },
-                  )
-                : Response.json(completion);
-        },
-        false,
-    );
-    expect(response.status, text).toBe(502);
-    expect(JSON.parse(text).error.code).toBe("empty_response");
-    expect(calls).toBe(2);
-});
+            {
+                modelProviderUsed: "aws",
+                isFinal: false,
+                responseStatus: 502,
+                isBilledUsage: false,
+            },
+            {
+                modelProviderUsed: "openai",
+                isFinal: true,
+                responseStatus: status,
+                isBilledUsage: true,
+            },
+        ]);
+        // Only the final attempt charges its provider-reported usage.
+        expect(attempts[2].totalPrice).toBeGreaterThan(0);
+        expect(balance?.packBalance).toBeCloseTo(
+            100 - attempts[2].totalPrice,
+            8,
+        );
+    },
+);
 
 it("preserves content-filter refusals without treating them as retryable empty output", async () => {
-    const model = "inception/mercury-3";
+    const model = "cohere/command-a-plus";
     const { response, text, calls } = await chatThroughHandler(
         model,
         "openrouter.ai",
@@ -1284,3 +1489,69 @@ it.each([false, true])(
         expect(balance.packBalance).toBeCloseTo(100 - 0.0001, 10);
     },
 );
+
+it("returns 502 and skips caching when GET /text finishes with error", async () => {
+    const { key, userId } = await createTestApiKey({
+        expiresIn: 600,
+        user: { packBalance: 100 },
+    });
+    let calls = 0;
+    const wire = JSON.stringify({
+        id: "chatcmpl-text-error",
+        object: "chat.completion",
+        created: 1760000000,
+        model: "cohere/command-a-plus",
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "partial answer" },
+                finish_reason: "error",
+                error: { message: "Provider aborted mid-reply" },
+            },
+        ],
+        usage,
+    });
+    const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+            const request = new Request(input, init);
+            const target =
+                request.headers.get("x-portkey-custom-host") ?? request.url;
+            if (new URL(target).host === "openrouter.ai") {
+                calls++;
+                return new Response(wire, {
+                    headers: { "content-type": "application/json" },
+                });
+            }
+            return Response.json({ data: [] });
+        });
+    try {
+        const prompt = `text-error-${crypto.randomUUID()}`;
+        const url = `https://gen.pollinations.ai/text/${encodeURIComponent(prompt)}?model=cohere/command-a-plus`;
+        for (const expectedCalls of [1, 2]) {
+            const context = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(url, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                withInlineGenerationCoordinator(env),
+                context,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(context);
+            expect(response.status, text).toBe(502);
+            expect(JSON.parse(text)).toMatchObject({
+                status: 502,
+                error: {
+                    code: "BAD_GATEWAY",
+                    message: "Provider aborted mid-reply",
+                },
+            });
+            expect(calls).toBe(expectedCalls);
+        }
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBe(100);
+    } finally {
+        fetchSpy.mockRestore();
+    }
+});

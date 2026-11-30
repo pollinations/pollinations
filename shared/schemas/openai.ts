@@ -848,6 +848,7 @@ export const OpenAIModelSchema = z
             ),
         pricing_dimensions: ModelInfoSchema.shape.pricing_dimensions.describe(
             "Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price.",
+            ),
         pricing_adjustments: ModelInfoSchema.shape.pricing_adjustments.describe(
             "Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges.",
         ),

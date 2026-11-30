@@ -27,7 +27,6 @@ function sampleRoutes(model, rows) {
                 fallback: index > 0,
                 attempts: 0,
                 failures: 0,
-                finalFailures: 0,
                 excluded: 0,
             },
         ]),
@@ -40,14 +39,12 @@ function sampleRoutes(model, rows) {
             id,
             attempts: 0,
             failures: 0,
-            finalFailures: 0,
             excluded: 0,
         };
         route.provider = row.provider;
         route.fallback = fallback;
         route.attempts += Number(row.attempts);
         route.failures += Number(row.failures);
-        route.finalFailures += Number(row.final_failures);
         route.excluded += Number(row.excluded ?? 0);
         routes.set(id, route);
     }
@@ -80,11 +77,10 @@ async function readModelSample(model, from, until, incidentFrom, tinybird) {
     };
 }
 
-function modelTrend(sample, previous, confirming, kind) {
+function modelTrend(sample, previous, confirming) {
     if (!sample.requests) return "No eligible requests";
     if (!sample.failures) {
-        if (kind === "PRIMARY_WEAK" && !confirming) return "Primary weak";
-        return confirming ? "Confirming recovery" : "No final failures";
+        return confirming ? "Confirming recovery" : "No customers hit";
     }
     if (!previous?.requests) return "Still failing";
     const change =
@@ -138,7 +134,6 @@ export async function measureModel(incident, model, now, tinybird, confirming) {
                           sample,
                           timeline.at(-1),
                           confirming && at === ends.at(-1),
-                          incident.kind,
                       );
             incident.info = {
                 ...incident.info,

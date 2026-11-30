@@ -538,14 +538,12 @@ const sample = {
             fallback: false,
             attempts: 40,
             failures: 15,
-            finalFailures: 0,
         },
         {
             provider: "aws",
             fallback: true,
             attempts: 15,
             failures: 5,
-            finalFailures: 5,
         },
         { provider: "openai", fallback: true, attempts: 0, failures: 0 },
     ],
@@ -567,9 +565,9 @@ test("model cards show one short line per measure and every configured route", (
         "**🔴 <t:3600:t> · Detected**",
         "5 out of 40 requests failed",
         "2 out of 9 accounts hit",
-        "🟡 Primary · azure · 15 out of 40 failed",
-        "🔴 Fallback 1 · aws · 5 out of 15 failed",
-        "⚪ Fallback 2 · openai · No attempts",
+        "Primary · azure · 15 out of 40 failed",
+        "Fallback 1 · aws · 5 out of 15 failed",
+        "Fallback 2 · openai · No attempts",
     ]);
 });
 
@@ -578,17 +576,14 @@ test("a rescued interval stays yellow and a clean interval goes green, while pas
         ...sample,
         failures: 0,
         failing_callers: 0,
-        routes: [
-            sample.routes[0],
-            { ...sample.routes[1], failures: 0, finalFailures: 0 },
-        ],
+        routes: [sample.routes[0], { ...sample.routes[1], failures: 0 }],
     };
     const clean = {
         ...rescued,
         at: 65 * MIN,
         from: 60 * MIN,
         state: "Confirming recovery",
-        routes: [{ ...sample.routes[0], failures: 0, finalFailures: 0 }],
+        routes: [{ ...sample.routes[0], failures: 0 }],
     };
     const card = (affectedAccounts) =>
         renderCard(
@@ -601,7 +596,7 @@ test("a rescued interval stays yellow and a clean interval goes green, while pas
     assert.match(card(0).text, /🟡 OPEN/);
     assert.match(card(2).text, /🔴 OPEN/);
     assert.match(card(2).text, /🟡 <t:3600:t> · Detected/);
-    assert.match(card(2).text, /🟢 Fallback 1 · aws/);
+    assert.match(card(2).text, /Fallback 1 · aws/);
     assert.match(card(2).text, /🟢 <t:3900:t> · Confirming recovery/);
 });
 

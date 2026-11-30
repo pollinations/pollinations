@@ -243,14 +243,13 @@ const sample = (failed, accounts, affected = accounts) => ({
     failing_callers: accounts,
     overall_affected: affected,
 });
-const routeSample = (failed, finalFailures = failed) => ({
+const routeSample = (failed) => ({
     is_rollup: 0,
     id: "a/model",
     provider: "azure",
     fallback: 0,
     attempts: 100,
     failures: failed,
-    final_failures: finalFailures,
 });
 
 it("shows configured fallback routes even when they receive no eligible attempts", async () => {
@@ -281,13 +280,13 @@ it("shows configured fallback routes even when they receive no eligible attempts
     await watch().check();
     const [card] = posted();
     expect(card.text).toContain(
-        `🔴 Primary · ${getRegistryModelDefinition(model).provider}`,
+        `Primary · ${getRegistryModelDefinition(model).provider}`,
     );
     expect(card.text).toContain(
-        `⚪ Fallback 1 · ${getRegistryModelDefinition(first).provider} · No attempts`,
+        `Fallback 1 · ${getRegistryModelDefinition(first).provider} · No attempts`,
     );
     expect(card.text).toContain(
-        `⚪ Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
+        `Fallback 2 · ${getRegistryModelDefinition(second).provider} · 7 excluded (4xx)`,
     );
 });
 
@@ -296,14 +295,14 @@ it("appends five-minute model measurements to the original Discord card through 
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;
     const time = vi.spyOn(Date, "now").mockReturnValue(start);
     world.rows = BAD;
-    world.modelSample = [sample(25, 1), routeSample(40, 25)];
+    world.modelSample = [sample(25, 1), routeSample(40)];
     await stub.check();
     const [opening] = posted();
     expect(opening.users).toEqual([]);
     expect(opening.text).toContain("25 out of 100 requests failed");
     expect(opening.text).toContain("1 out of 8 accounts hit");
 
-    world.modelSample = [sample(60, 4), routeSample(75, 60)];
+    world.modelSample = [sample(60, 4), routeSample(75)];
     for (let minute = 1; minute <= 5; minute++) {
         time.mockReturnValue(start + minute * MINUTE);
         await healthyGpuPools();
@@ -322,9 +321,17 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(worse).toContain("60 out of 100 requests failed");
     expect(worse).toContain("4 out of 8 accounts hit");
 
+    world.modelSample = [sample(0, 0, 4), routeSample(3)];
+    time.mockReturnValue(start + 10 * MINUTE);
+    await healthyGpuPools();
+    await stub.check();
+    const rescued = edits("m1").at(-1).text;
+    expect(rescued).toMatch(/🟡 <t:\d+:t> · No customers hit/);
+    expect(rescued).toMatch(/^Primary · azure · 3 out of 100 failed$/m);
+
     world.rows = OK;
     world.modelSample = [sample(0, 0, 4), routeSample(0)];
-    for (let minute = 6; minute <= 5 + RECOVER_CHECKS; minute++) {
+    for (let minute = 11; minute <= 10 + RECOVER_CHECKS; minute++) {
         time.mockReturnValue(start + minute * MINUTE);
         await healthyGpuPools();
         await stub.check();

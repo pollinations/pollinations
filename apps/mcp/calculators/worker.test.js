@@ -798,6 +798,8 @@ test("check_digit validates published test numbers", async (t) => {
     for (const value of [
         "DE00485025511669636559",
         "DE01485025511669636559",
+        "DE02485025511669636559",
+        "DE98485025511669636559",
         "DE99485025511669636559",
     ]) {
         assert.deepEqual(

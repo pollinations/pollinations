@@ -1038,7 +1038,7 @@ test("model listings expose flat_rate so agents can tell per-image from per-unit
             registry.resolve(model.id)?.info.flat_rate || undefined,
         );
         expect(model.alpha, model.id).toEqual(
-          registry.resolve(model.id)?.info.alpha || undefined,
+            registry.resolve(model.id)?.info.alpha || undefined,
         );
     }
     const flatRateModels = list.data.filter((model) => model.flat_rate);

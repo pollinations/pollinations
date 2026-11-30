@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+function fixedPayment(principal, rate, periods) {
+    if (rate === 0) return principal / periods;
+    const logGrowth = periods * Math.log1p(rate);
+    return (principal * rate) / (1 - Math.exp(-logGrowth));
+}
+
+const roundCents = (value) => Math.round(value * 100) / 100;
+
+export const loanTools = [
+    [
+        "loan_payment",
+        "Calculate the fixed payment for an amortized loan, with total paid and total interest. Local arithmetic; no network.",
+        {
+            principal: z
+                .number()
+                .positive()
+                .max(1e12)
+                .describe("Amount borrowed"),
+            annual_rate_percent: z
+                .number()
+                .min(0)
+                .max(1000)
+                .describe("Nominal annual interest rate, in percent"),
+            years: z
+                .number()
+                .positive()
+                .max(100)
+                .describe("Loan term in years"),
+            payments_per_year: z
+                .number()
+                .int()
+                .min(1)
+                .max(52)
+                .default(12)
+                .describe("Payments per year, such as 12 for monthly"),
+        },
+        ({ principal, annual_rate_percent, years, payments_per_year }) => {
+            const periods = years * payments_per_year;
+            if (!Number.isInteger(periods)) {
+                throw new Error(
+                    "years × payments_per_year must be a whole number of payments",
+                );
+            }
+            const payment = fixedPayment(
+                principal,
+                annual_rate_percent / 100 / payments_per_year,
+                periods,
+            );
+            const totalPaid = payment * periods;
+            return {
+                payment: roundCents(payment),
+                total_paid: roundCents(totalPaid),
+                total_interest: roundCents(totalPaid - principal),
+                periods,
+                payments_per_year,
+                annual_rate_percent,
+            };
+        },
+    ],
+];

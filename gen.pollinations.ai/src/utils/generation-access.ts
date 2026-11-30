@@ -31,6 +31,14 @@ type GenerationAccessEnv = {
     Variables: GenerationAccessVariables;
 };
 
+/** Admission and settlement must use the same wallet policy during the incident. */
+export function requiresPaidBalance(
+    env: Pick<CloudflareBindings, "QUEST_SPENDING_PAUSED">,
+    modelPaidOnly = false,
+): boolean {
+    return env.QUEST_SPENDING_PAUSED === "on" || modelPaidOnly;
+}
+
 export async function checkBalance(
     vars: GenerationAccessVariables,
     env: CloudflareBindings,
@@ -42,7 +50,7 @@ export async function checkBalance(
     const { auth, balance, log } = vars;
     if (!auth.user?.id) return;
 
-    const isPaidOnly = model.definition.paidOnly;
+    const isPaidOnly = requiresPaidBalance(env, model.definition.paidOnly);
     const requestPrice = balance.requestPrice?.(model);
     const estimatedCost = withByopMarkup(
         requestPrice ??
@@ -86,8 +94,11 @@ export async function requireAccountFunds(
     price: number,
 ): Promise<void> {
     const userId = c.var.auth.requireUser().id;
-    await requireFunds(c, price, () =>
-        getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
+    await requireFunds(
+        c,
+        price,
+        () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
+        { paidOnly: requiresPaidBalance(c.env) },
     );
 }
 

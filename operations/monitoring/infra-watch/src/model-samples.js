@@ -3,6 +3,7 @@ import {
     getRegistryModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
+import { modelCondition } from "./rules.js";
 
 const MINUTE = 60_000;
 const SAMPLE_MS = 5 * MINUTE;
@@ -77,11 +78,9 @@ async function readModelSample(model, from, until, incidentFrom, tinybird) {
     };
 }
 
-function modelTrend(sample, previous, confirming) {
-    if (!sample.requests) return "No eligible requests";
-    if (!sample.failures) {
-        return confirming ? "Confirming recovery" : "No customers hit";
-    }
+function modelTrend(sample, previous) {
+    if (!sample.requests) return "Provider failures";
+    if (!sample.failures) return "No customers hit";
     if (!previous?.requests) return "Still failing";
     const change =
         sample.failures * previous.requests -
@@ -91,30 +90,71 @@ function modelTrend(sample, previous, confirming) {
     return "Still failing";
 }
 
-export async function measureModel(incident, model, now, tinybird, confirming) {
+// Detection looks back 15 minutes. Until a previous incident ages out, only
+// requests after its recovery can establish a new incident.
+export async function checkRecurrence(model, since, now, tinybird) {
+    const until = Math.floor(now / MINUTE) * MINUTE;
+    if (until <= since) return null;
+    const sample = await readModelSample(model, since, until, since, tinybird);
+    const ok = sample.requests - sample.failures;
+    return modelCondition({
+        model,
+        nonClient: sample.requests,
+        ok,
+        success: sample.requests ? ok / sample.requests : 1,
+        routes: sample.routes.map((route) => ({
+            ...route,
+            ok: route.attempts - route.failures,
+        })),
+    });
+}
+
+const hasRouteFailure = (sample) =>
+    sample.routes?.some((route) => route.failures > 0);
+const quiet = (sample) => sample.requests === 0 && !hasRouteFailure(sample);
+const clean = (sample) =>
+    sample.requests > 0 &&
+    sample.failures === 0 &&
+    sample.routes?.some((route) => route.attempts > 0) &&
+    !hasRouteFailure(sample);
+
+export async function measureModel(incident, model, now, tinybird) {
     const minute = Math.floor(now / MINUTE) * MINUTE;
     const opened = Math.floor(incident.openedAt / MINUTE) * MINUTE;
-    // Include the full window that triggered the opening alert in overall impact.
-    const incidentFrom = opened - 15 * MINUTE;
+    const incidentFrom = Math.max(
+        opened - 15 * MINUTE,
+        incident.previousRecovery ?? 0,
+    );
     const latest =
         opened + Math.floor((minute - opened) / SAMPLE_MS) * SAMPLE_MS;
     incident.timeline ??= [];
+    const last = incident.timeline.at(-1);
+    // Older open cards used the last visible entry as their cursor, including
+    // idle windows. Keep that position when removing the old empty entries.
+    const until =
+        incident.nextSampleAt ??
+        (last ? last.at + (last.requests == null ? 0 : SAMPLE_MS) : latest);
+    incident.timeline = incident.timeline.filter((sample) => !quiet(sample));
     const timeline = incident.timeline;
-    const last = timeline.at(-1);
-    // A failed read can be retried at exactly the same bounds on the next check.
-    const retry = last && last.requests == null;
-    let until = last ? last.at + (retry ? 0 : SAMPLE_MS) : latest;
-    if (until < latest - (MAX_SAMPLES - 1) * SAMPLE_MS) {
-        until = latest - (MAX_SAMPLES - 1) * SAMPLE_MS;
-        incident.timelineTruncated = true;
+    const previous = timeline.at(-1);
+    if (
+        incident.nextSampleAt == null &&
+        previous &&
+        previous.at >= opened &&
+        previous.at - previous.from === SAMPLE_MS &&
+        clean(previous)
+    ) {
+        previous.state = "Recovered";
+        return previous.at;
     }
-    if (!last && until > opened) incident.timelineTruncated = true;
-    const ends = [];
-    for (; until <= latest; until += SAMPLE_MS) ends.push(until);
-    if (incident.closedAt && minute > latest) ends.push(minute);
-
-    for (const at of ends) {
-        const from = at > latest ? latest : at - SAMPLE_MS;
+    const earliest = latest - (MAX_SAMPLES - 1) * SAMPLE_MS;
+    if (
+        until < earliest ||
+        (incident.nextSampleAt == null && !last && until > opened)
+    )
+        incident.timelineTruncated = true;
+    for (let at = Math.max(until, earliest); at <= latest; at += SAMPLE_MS) {
+        const from = Math.max(at - SAMPLE_MS, incidentFrom);
         if (timeline.at(-1)?.at === at) timeline.pop();
         const sample = { from, at, state: "Data unavailable", requests: null };
         try {
@@ -126,29 +166,31 @@ export async function measureModel(incident, model, now, tinybird, confirming) {
                 tinybird,
             );
             incident.affectedAccounts = overallAffected;
+            incident.nextSampleAt = at + SAMPLE_MS;
             Object.assign(sample, counts);
-            sample.state =
-                at === opened
-                    ? "Detected"
-                    : modelTrend(
-                          sample,
-                          timeline.at(-1),
-                          confirming && at === ends.at(-1),
-                      );
             incident.info = {
                 ...incident.info,
                 callers: { failing_callers: sample.failing_callers },
             };
+            if (quiet(sample)) continue;
+            sample.state =
+                at === opened
+                    ? "Detected"
+                    : modelTrend(sample, timeline.at(-1));
         } catch (error) {
             console.error(`model sample ${model}: ${error.message}`);
-            // Keep the last verified impact while the new measurement is unavailable.
+            incident.nextSampleAt = at;
         }
         timeline.push(sample);
         if (timeline.length > MAX_SAMPLES) {
             timeline.shift();
             incident.timelineTruncated = true;
         }
+        if (sample.requests == null) break;
+        if (at - from === SAMPLE_MS && clean(sample)) {
+            sample.state = "Recovered";
+            return at;
+        }
     }
-    if (incident.closedAt && timeline.length)
-        timeline.at(-1).state = "Recovered";
+    return null;
 }

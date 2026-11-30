@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Deploys Polli Beta to the discord-bots-azure Pollinations sandbox, where it
+# Deploys Polli to the discord-bots-azure Pollinations sandbox, where it
 # runs next to CatGPT and Opposite Prompt in its own folder, independent of
 # Polli's VM. Needs `polli` logged in with sandbox access, `polli sandbox
-# ssh-config` done, and sops able to decrypt Polli Beta's env.
+# ssh-config` done, and sops able to decrypt Polli's env.
 #
-# Layout under /home/user/discord-bots/polli-beta: releases/<sha> (code, its
+# Layout under /home/user/discord-bots/polli: releases/<sha> (code, its
 # node_modules and its private .env), current -> the live release, run-bot.sh
 # (cron starts it), bot.log. A release that does not reach Discord within 60
 # seconds is rolled back to the previous one and fails the run.
@@ -12,19 +12,19 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=${POLLI_REPO_ROOT:-$(cd "$SCRIPT_DIR/../../.." && pwd)}
-APP="$REPO_ROOT/apps/discord-bots/polli-beta"
-SANDBOX=${POLLI_BETA_SANDBOX:-1f1a8747-b7e1-4e98-8285-51b1ab90a276}
-REMOTE_DIR=${POLLI_BETA_REMOTE_DIR:-/home/user/discord-bots/polli-beta}
+APP="$REPO_ROOT/apps/discord-bots/polli"
+SANDBOX=${POLLI_SANDBOX:-1f1a8747-b7e1-4e98-8285-51b1ab90a276}
+REMOTE_DIR=${POLLI_REMOTE_DIR:-/home/user/discord-bots/polli}
 SHA=${1:-}
 host="$SANDBOX.polli"
 
-fail() { echo "polli beta deployment: $*" >&2; exit 1; }
+fail() { echo "polli deployment: $*" >&2; exit 1; }
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "checkout SHA must be a full lowercase Git SHA"
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$SHA" ]] || fail "checkout SHA does not match HEAD"
 
-env=$(sops decrypt --output-type dotenv "$APP/secrets/env.json") || fail "Polli Beta's env did not decrypt"
+env=$(sops decrypt --output-type dotenv "$APP/secrets/env.json") || fail "Polli's env did not decrypt"
 for name in DISCORD_TOKEN POLLINATIONS_API_KEY; do
-  grep -q "^$name=." <<<"$env" || fail "Polli Beta's env has no $name"
+  grep -q "^$name=." <<<"$env" || fail "Polli's env has no $name"
 done
 
 # A Discord gateway bot needs a constant connection: keep the sandbox running.
@@ -69,14 +69,14 @@ if start "$release"; then
   for dir in releases/*; do
     [[ "$dir" == "$release" || "$dir" == "$previous" ]] || rm -rf "$dir"
   done
-  echo "Polli Beta is online on $SHA"
+  echo "Polli is online on $SHA"
   exit 0
 fi
-echo "polli beta deployment: $SHA did not reach Discord; last log lines:" >&2
+echo "polli deployment: $SHA did not reach Discord; last log lines:" >&2
 tail -n 20 bot.log >&2 || true
 if [[ -n "$previous" ]]; then
-  start "$previous" && echo "polli beta deployment: rolled back to $previous" >&2 ||
-    echo "polli beta deployment: rollback to $previous failed" >&2
+  start "$previous" && echo "polli deployment: rolled back to $previous" >&2 ||
+    echo "polli deployment: rollback to $previous failed" >&2
 fi
 exit 1
 REMOTE

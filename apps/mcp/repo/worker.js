@@ -138,7 +138,7 @@ function buildServer(env, reportUsage) {
                     )
                     .optional()
                     .describe(
-                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/discord-bots/polli-beta.",
+                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/discord-bots/polli.",
                     ),
             }),
             annotations,

@@ -57,7 +57,7 @@ test("markup and spacing the answer quotes are kept", () => {
 
 const BOT = "999";
 const ana = { id: "1", username: "ana", displayName: "Ana" };
-const polli = { id: BOT, username: "polli-beta" };
+const polli = { id: BOT, username: "polli" };
 
 test("a thread becomes the thread name, its starter and its history, as the current Polli sends it", () => {
     assert.deepEqual(

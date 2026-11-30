@@ -93,7 +93,7 @@ How to read a status row:
 Your answer is added as one line to the incident's card, under the alert's panel and your previous lines. Reply with one line of plain text, at most two short sentences and under 250 characters:
 - open: the verdict (an outage, a provider fault, our fault, a single caller, or unclear), then the cause, naming the provider and the kind of error.
 - change: what changed and what it means now, without repeating your previous lines.
-- closed: what caused it and what ended it. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
+- closed: what caused it and what ended it. For payments, say an invoice was credited only if alert.credited is true. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
 Do not repeat the panel's numbers, request ids or caveats, and no markdown.
 
 Use only facts from the data and tool results. If they cannot explain the alert, say it is unclear.`;

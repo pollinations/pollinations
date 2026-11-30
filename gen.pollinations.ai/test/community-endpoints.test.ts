@@ -2848,6 +2848,36 @@ describe("community endpoint helpers", () => {
             );
         });
 
+        it("carries the caller's client IP so the run's inner hops can be limited per caller", async () => {
+            const endpoint = endpointAgent();
+            const context = await communityEndpointGatewayContext({
+                endpoint,
+                modelDefinition: communityModelDefinition(endpoint),
+                requestData: {
+                    messages: [{ role: "user", content: "hello" }],
+                },
+                secret,
+                portkeyGatewayUrl: "https://portkey.test",
+                userApiKey: "sk_user_key",
+                parentRequestId: "parent-request-id",
+                parentApiKeyId: "parent-key-id",
+                callerIp: "203.0.113.9",
+            });
+            const claims = await verifyAgentRunToken(
+                String(context.modelConfig?.authKey),
+                secret,
+            );
+            expect(claims.callerIp).toBe("203.0.113.9");
+
+            // A request without a client IP mints a token without the claim.
+            const noIp = await contextFor(endpoint, "parent-key-id");
+            const noIpClaims = await verifyAgentRunToken(
+                String(noIp.modelConfig?.authKey),
+                secret,
+            );
+            expect(noIpClaims).not.toHaveProperty("callerIp");
+        });
+
         it("expires a run token minted inside a run when that run does", async () => {
             const endpoint = endpointAgent();
             // Time left; just past expiry, which verification still accepts

@@ -63,12 +63,14 @@ async function mintDelegatedToken({
     parentApiKeyId,
     parentRunExpiresAt,
     parentRequestId,
+    callerIp,
     secret,
 }: {
     endpoint: CommunityEndpointRuntime;
     parentApiKeyId: string | undefined;
     parentRunExpiresAt?: number;
     parentRequestId: string;
+    callerIp?: string;
     secret: string;
 }): Promise<string | undefined> {
     if (!usesAgentRunToken(endpoint)) return undefined;
@@ -108,6 +110,7 @@ async function mintDelegatedToken({
                 ? endpoint.id
                 : undefined,
         agentModelId: endpoint.modelId,
+        callerIp,
         now: issuedAt,
         expiresIn:
             parentRunExpiresAt === undefined
@@ -126,6 +129,7 @@ export async function communityEndpointGatewayContext({
     parentRequestId,
     parentApiKeyId,
     parentRunExpiresAt,
+    callerIp,
 }: {
     endpoint: CommunityEndpointRuntime;
     modelDefinition: ModelDefinition;
@@ -136,6 +140,7 @@ export async function communityEndpointGatewayContext({
     parentRequestId: string;
     parentApiKeyId?: string;
     parentRunExpiresAt?: number;
+    callerIp?: string;
 }): Promise<TransformOptions> {
     const { messages: _messages, ...requestDataWithoutMessages } = requestData;
     const modelConfig = await communityEndpointModelConfig({
@@ -144,6 +149,7 @@ export async function communityEndpointGatewayContext({
         parentRequestId,
         parentApiKeyId,
         parentRunExpiresAt,
+        callerIp,
     });
     return {
         ...requestDataWithoutMessages,
@@ -161,18 +167,21 @@ export async function communityEndpointModelConfig({
     parentRequestId,
     parentApiKeyId,
     parentRunExpiresAt,
+    callerIp,
 }: {
     endpoint: CommunityEndpointRuntime;
     secret: string;
     parentRequestId: string;
     parentApiKeyId?: string;
     parentRunExpiresAt?: number;
+    callerIp?: string;
 }): Promise<Record<string, unknown>> {
     const runToken = await mintDelegatedToken({
         endpoint,
         parentApiKeyId,
         parentRunExpiresAt,
         parentRequestId,
+        callerIp,
         secret,
     });
     // Only a proxy stores and receives its registered upstream bearer secret.

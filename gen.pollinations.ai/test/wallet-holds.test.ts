@@ -189,14 +189,6 @@ describe("text attempt cost", () => {
     });
 
     it.each([
-        [
-            "audio input",
-            {
-                messages: messages([
-                    { type: "input_audio", input_audio: { data: "x" } },
-                ]),
-            },
-        ],
         ["web search", { messages: messages("hi"), web_search_options: {} }],
         [
             "built-in tools",
@@ -209,8 +201,84 @@ describe("text attempt cost", () => {
                 prediction: { type: "content", content: "hi" },
             },
         ],
-    ])("has no known cost with %s", (_, request) => {
-        expect(textAttemptCost(model(), request as never)).toBeUndefined();
+    ])("sets aside at least the size of a request with %s", (_, request) => {
+        expect(textAttemptCost(model(), request)).toEqual({
+            atLeast: ASSUMED_OUTPUT_TOKENS,
+        });
+        const huge = textAttemptCost(model({ cost: { promptTextTokens: 1 } }), {
+            ...request,
+            messages: messages("x".repeat(1_000_000)),
+        }) as { atLeast: number };
+        expect(huge.atLeast).toBeGreaterThan(250_000);
+    });
+
+    it("counts text in a tool's schema by its bytes, even when labelled as an image", () => {
+        const input = model({ cost: { promptTextTokens: 1 } });
+        const hidden = {
+            type: "image_url",
+            image_url: { url: "x".repeat(1_000_000) },
+        };
+        const sized = textAttemptCost(input, {
+            messages: messages("hi"),
+            tools: [
+                {
+                    type: "function",
+                    function: { name: "f", parameters: { hidden } },
+                },
+            ],
+        }) as number;
+        expect(sized).toBeGreaterThan(250_000);
+    });
+
+    it("sizes inline audio by its bytes, and media sent by link as filling the context window", () => {
+        const listener = model({
+            contextLength: 1_000_000,
+            cost: { promptTextTokens: 1, promptAudioTokens: 2 },
+        });
+        const audio = (part: Record<string, unknown>) =>
+            textAttemptCost(listener, {
+                messages: messages([{ type: "input_audio", ...part }]),
+            }) as number;
+        const inline = audio({ input_audio: { data: "A".repeat(40_000) } });
+        // 10,000 tokens at the audio rate.
+        expect(inline).toBeGreaterThan(20_000);
+        expect(inline).toBeLessThan(20_100);
+        for (const linked of [
+            { input_audio: { url: "https://example.com/a.mp3" } },
+            { input_audio: { file_id: "file-1" } },
+        ])
+            expect(audio(linked)).toBe(2_000_000);
+        expect(
+            textAttemptCost(listener, {
+                input: [
+                    {
+                        type: "input_file",
+                        file_url: "https://example.com/a.pdf",
+                    },
+                ],
+            }),
+        ).toBe(2_000_000);
+    });
+
+    it("sizes Responses and decision requests the same way", () => {
+        const reader = (category: string) =>
+            model({
+                category,
+                supportedParameters: ["max_tokens"],
+                cost: { promptTextTokens: 1, completionTextTokens: 1 },
+            } as never);
+        expect(
+            textAttemptCost(reader("text"), {
+                input: "x".repeat(4000),
+                max_output_tokens: 500,
+            }),
+        ).toBeGreaterThan(1000 + 500);
+        expect(
+            textAttemptCost(reader("decision"), {
+                state: "x".repeat(4000),
+                questions: [],
+            }),
+        ).toBeGreaterThan(1000);
     });
 
     it("sizes an attached image by a fixed allowance, never by its file size", () => {
@@ -245,14 +313,25 @@ describe("text attempt cost", () => {
         },
     );
 
-    it("has no known cost when the model bills more than text tokens", () => {
+    it("sets aside at least the token cost of a model that also bills other charges", () => {
         expect(
             textAttemptCost(
                 model({
-                    cost: { completionTextTokens: 1, completionAudioTokens: 1 },
+                    cost: { completionTextTokens: 1, completionImageTokens: 1 },
                 }),
                 { messages: messages("hi") },
             ),
+        ).toEqual({ atLeast: ASSUMED_OUTPUT_TOKENS });
+        expect(
+            textAttemptCost(model({ billing: {} } as never), {
+                messages: messages("hi"),
+            }),
+        ).toEqual({ atLeast: ASSUMED_OUTPUT_TOKENS });
+    });
+
+    it("has no known cost when the model bills nothing by the token", () => {
+        expect(
+            textAttemptCost(model({ cost: {} }), { messages: messages("hi") }),
         ).toBeUndefined();
     });
 });
@@ -358,6 +437,30 @@ describe("text requests through the gateway", () => {
         });
         expect(await heldTotal(userId)).toBe(0);
     }, 30_000); // 100 large concurrent requests can exceed the default on CI runners.
+
+    it("sets aside a huge prompt's size even when a search option makes its cost open-ended", async () => {
+        const prompt = request({
+            web_search_options: { search_context_size: "low" },
+            messages: [
+                {
+                    role: "user",
+                    content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
+                },
+            ],
+        });
+        const { atLeast } = textAttemptCost(definition, prompt) as {
+            atLeast: number;
+        };
+        const tier = atLeast / 2;
+        const { key, userId } = await account({ tier });
+        const dispatched = mockProvider(async () => completion(1));
+        const result = await chat(key, prompt);
+        expect(result.status, result.text).toBe(402);
+        expect(dispatched).toHaveLength(0);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: tier,
+        });
+    });
 
     it("starts only as many simultaneous calls as the balance covers", async () => {
         const tier = holdFor(request()) * 5.5;
@@ -596,6 +699,43 @@ describe("priced media and tools", () => {
                 ).toEqual(
                     Array(16).fill(expect.objectContaining({ status: 402 })),
                 );
+            }
+        });
+
+        it("sets aside a known least cost, or the usual hold when that is more", async () => {
+            for (const [atLeast, held] of [
+                [0.6, 0.6],
+                [0.1, UNSIZED_HOLD],
+            ]) {
+                const { userId } = await account({ pack: 1 });
+                const c = attemptContext(userId, undefined, {
+                    "v1:meter:tier": 0,
+                    "v1:meter:pack": 1,
+                });
+                (c.var as { attemptCost?: unknown }).attemptCost = () => ({
+                    atLeast,
+                });
+                await reserveAttemptFunds(c, candidate);
+                expect(await heldTotal(userId)).toBeCloseTo(held, 8);
+            }
+        });
+
+        it("takes the last of a smaller balance only when it covers the least cost", async () => {
+            const balances = { "v1:meter:tier": 0.1, "v1:meter:pack": 0 };
+            for (const [atLeast, held] of [
+                [0.2, 0],
+                [0.05, 0.1],
+            ]) {
+                const { userId } = await account({ tier: 0.1 });
+                const c = attemptContext(userId, undefined, balances);
+                (c.var as { attemptCost?: unknown }).attemptCost = () => ({
+                    atLeast,
+                });
+                const result = await reserveAttemptFunds(c, candidate).catch(
+                    (error) => error,
+                );
+                if (!held) expect(result).toMatchObject({ status: 402 });
+                expect(await heldTotal(userId)).toBeCloseTo(held, 8);
             }
         });
 

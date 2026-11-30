@@ -69,7 +69,7 @@ jobs:
             APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => !name.endsWith("-mcp"))))' "$APPS")
           fi
 
-          APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ path }) => path !== "apps/polli")))' "$APPS")
+          APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ path }) => path !== "apps/discord-bots/polli")))' "$APPS")
 
           if [ "$APPS" = "[]" ]; then
             echo "No deployable application changes detected"
@@ -89,7 +89,7 @@ jobs:
       matrix:
         app: ${{ fromJSON(needs.detect.outputs.apps) }}
     concurrency:
-      group: deploy-${{ matrix.app.path }}
+      group: deploy-${{ matrix.app.deploymentId }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
@@ -107,7 +107,7 @@ jobs:
         if: matrix.app.docker
         run: docker info
 
-      - name: Deploy ${{ matrix.app.path }}
+      - name: Deploy ${{ matrix.app.deploymentId }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ matrix.app.credentials == 'observability' && secrets.CLOUDFLARE_API_TOKEN_OBSERVABILITY || matrix.app.credentials == 'apps' && secrets.CLOUDFLARE_API_TOKEN_MYCELI_APPS || matrix.app.credentials == 'myceli' && secrets.CLOUDFLARE_API_TOKEN_MYCELI || '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ matrix.app.credentials != 'none' && matrix.app.credentials != 'polli' && secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI || '' }}

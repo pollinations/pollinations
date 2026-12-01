@@ -436,9 +436,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
-                    const hold = c.var.walletHold;
-                    const servedHold =
-                        hold?.candidate === finalCandidate ? hold : undefined;
+                    const servedHold = c.var.walletHold;
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,

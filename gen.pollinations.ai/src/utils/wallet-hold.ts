@@ -271,8 +271,7 @@ export async function reserveFunds(
 /** Runs before every provider attempt, on every route that tries models. */
 export async function reserveAttemptFunds(
     c: Context<Env>,
-    candidate: FallbackCandidate,
-    quote = candidate,
+    quote: FallbackCandidate,
 ): Promise<void> {
     if (!c.var.auth?.user?.id) return;
     await releaseRequestHold(c);
@@ -282,7 +281,7 @@ export async function reserveAttemptFunds(
         Boolean(quote.definition?.paidOnly),
         c.var.attemptCost?.(quote),
     );
-    if (hold) c.set("walletHold", { ...hold, candidate });
+    if (hold) c.set("walletHold", hold);
 }
 
 /** Release the previous caller-listed attempt's hold, or finish the request. */

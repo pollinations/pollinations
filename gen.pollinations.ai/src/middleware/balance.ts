@@ -19,7 +19,7 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
-    walletHold?: WalletHold & { candidate: FallbackCandidate };
+    walletHold?: WalletHold;
     /** What one provider attempt is set to cost, when the route can tell before it runs. */
     attemptCost?: (candidate: FallbackCandidate) => AttemptCost;
     balance: {

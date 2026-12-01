@@ -8,6 +8,7 @@ import {
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
     hasBoughtPack,
@@ -696,6 +697,7 @@ describe("text requests through the gateway", () => {
             user: { packBalance: funds },
             pollenBudget: funds,
         });
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
         const holds: { id: string; amount: number }[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
@@ -722,6 +724,12 @@ describe("text requests through the gateway", () => {
         expect(holds, result.text).toHaveLength(2);
         expect(holds[0].amount).toBe(funds);
         expect(holds[1]).toEqual(holds[0]);
+        expect(deduct).toHaveBeenCalledWith(
+            expect.objectContaining({
+                walletHoldId: holds[0].id,
+                isBilledUsage: true,
+            }),
+        );
         const price =
             10 * (primary.cost.promptTextTokens ?? 0) +
             1000 * (primary.cost.completionTextTokens ?? 0);

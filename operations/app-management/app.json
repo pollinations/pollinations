@@ -1,6 +1,27 @@
 [
   {
     "emoji": "💬",
+    "name": "Drunk Grok vs Toxic Ex",
+    "url": "https://grok-personas.pollinations.app",
+    "description": "Ask one question. Drunk Grok rambles, Toxic Ex guilt-trips: two locked Grok personas side by side, with a chainable Make it worse button.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-28",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20712",
+    "approvedDate": "2026-12-01",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/aaa8b7ab-36af-47d7-93c5-11ac8b0d2cfe"
+  },
+  {
+    "emoji": "💬",
     "name": "Consensus Forge",
     "url": "https://consensus-forge.pollinations.app",
     "description": "Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score.",

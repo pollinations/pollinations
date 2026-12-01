@@ -73,6 +73,7 @@ for (const modern of [false, true])
                 "diff_text",
                 "create_qr",
                 "hash_text",
+                "json_path",
                 "inspect_unicode",
                 "next_cron_runs",
                 "rank_palette",
@@ -944,6 +945,184 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     ]) {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("json_path selects children, descendants, slices and unions", async (t) => {
+    const client = await clientFor(t);
+    const doc = JSON.stringify({
+        store: {
+            book: [
+                { title: "a", price: 8 },
+                { title: "b", price: 12 },
+            ],
+            bicycle: { color: "red", price: 19.95 },
+        },
+    });
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: doc,
+            path: "$.store.book[*].title",
+        }),
+        { count: 2, matches: ["a", "b"] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", { json: doc, path: "$..price" }),
+        {
+            count: 3,
+            matches: [8, 12, 19.95],
+        },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: doc,
+            path: "$..book[0].title",
+            paths: true,
+        }),
+        {
+            count: 1,
+            matches: ["a"],
+            paths: ["$['store']['book'][0]['title']"],
+        },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: "[1,2,3,4,5]",
+            path: "$[1:4]",
+        }),
+        {
+            count: 3,
+            matches: [2, 3, 4],
+        },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: "[1,2,3,4,5]",
+            path: "$[::2]",
+        }),
+        {
+            count: 3,
+            matches: [1, 3, 5],
+        },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", { json: "[1,2,3,4,5]", path: "$[-1]" }),
+        {
+            count: 1,
+            matches: [5],
+        },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: '{"a":1,"b":2,"c":3}',
+            path: "$['a','c']",
+        }),
+        { count: 2, matches: [1, 3] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", { json: '{"a":1,"b":2}', path: "$.*" }),
+        {
+            count: 2,
+            matches: [1, 2],
+        },
+    );
+});
+
+test("json_path filters compare strictly and test existence", async (t) => {
+    const client = await clientFor(t);
+    const books = JSON.stringify([
+        { title: "a", price: 8 },
+        { title: "b", price: 12 },
+        { title: "c", price: 9 },
+    ]);
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: books,
+            path: "$[?(@.price < 10)].title",
+        }),
+        { count: 2, matches: ["a", "c"] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: books,
+            path: "$[?(@.price > 8 && @.price <= 12)].title",
+        }),
+        { count: 2, matches: ["b", "c"] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: books,
+            path: "$[?(@.title == 'b')]",
+        }),
+        { count: 1, matches: [{ title: "b", price: 12 }] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: books,
+            path: "$[?(@.isbn)].title",
+        }),
+        { count: 0, matches: [] },
+    );
+    const notes = JSON.stringify({
+        items: [
+            { id: 1, note: null },
+            { id: 2, note: "gift" },
+        ],
+    });
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: notes,
+            path: "$.items[?(@.note)].id",
+        }),
+        { count: 1, matches: [2] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: '[{"x":1},{"x":2}]',
+            path: "$[?(@.x == 1)]",
+        }),
+        { count: 1, matches: [{ x: 1 }] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: '[{"note":null},{"note":"gift"}]',
+            path: "$[?(@.note == null)].note",
+        }),
+        { count: 1, matches: [null] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: '{"t":"5","n":5}',
+            path: "$[?(@.t == 5)]",
+        }),
+        { count: 0, matches: [] },
+    );
+    assert.deepEqual(
+        await call(client, "json_path", {
+            json: "[3,1,2]",
+            path: "$[?(@ > 1)]",
+        }),
+        { count: 2, matches: [3, 2] },
+    );
+});
+
+test("json_path rejects bad JSON and bad expressions without partial output", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { json: "{not json", path: "$.a" },
+        { json: "{}", path: "store.book" },
+        { json: "{}", path: "$.a[" },
+        { json: "[1,2,3]", path: "$[::0]" },
+        { json: "{}", path: "$[?(@.a <)]" },
+        { json: '{"a-b":1}', path: "$.a-b" },
+        { json: '{"a b":1}', path: "$.a b" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "json_path", arguments: args }))
                 .isError,
             true,
             JSON.stringify(args),

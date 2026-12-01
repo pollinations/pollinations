@@ -61,6 +61,7 @@ for (const modern of [false, true])
         assert.deepEqual(
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
+                "apply_diff",
                 "currency_convert",
                 "currency_list",
                 "currency_rates",
@@ -949,4 +950,121 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("apply_diff applies diff_text output byte for byte", async (t) => {
+    const client = await clientFor(t);
+    for (const [before, after, context] of [
+        ["a\nb\nc\n", "a\nB\nc\n", 3],
+        ["", "x\n", 3],
+        ["x\n", "", 3],
+        // Two hunks, including a final line without a newline.
+        ["1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "1\nX\n3\n4\n5\n6\n7\n8\n9\nY", 1],
+        // A moved line and no context.
+        ["a\nb\nc\nd\n", "b\nc\nd\na\n", 0],
+        ["same", "same", 3],
+        // Only the terminator changes, in either direction.
+        ["a", "a\n", 3],
+        ["a\n", "a", 3],
+        ["a", "b", 3],
+    ]) {
+        const { diff } = await call(client, "diff_text", {
+            before,
+            after,
+            context,
+        });
+        const applied = await call(client, "apply_diff", { before, diff });
+        assert.equal(applied.text, after, JSON.stringify({ before, after }));
+    }
+});
+
+test("apply_diff accepts a diff larger than one input", async (t) => {
+    const client = await clientFor(t);
+    const lines = (prefix, fill) =>
+        Array.from(
+            { length: 1100 },
+            (_, index) => `${prefix} ${index} ${fill.repeat(120)}`,
+        ).join("\n");
+    const before = lines("old", "x");
+    const after = lines("new", "y");
+    const { diff } = await call(client, "diff_text", {
+        before,
+        after,
+        context: 0,
+    });
+    // Both sides of two 200k inputs do not fit in one input's limit.
+    assert.ok(diff.length > 200000);
+    assert.equal(
+        (await call(client, "apply_diff", { before, diff })).text,
+        after,
+    );
+});
+
+test("apply_diff reports the lines it changed", async (t) => {
+    const client = await clientFor(t);
+    const before = "a\nb\nc\n";
+    const { diff } = await call(client, "diff_text", {
+        before,
+        after: "a\nB\nc\nd\n",
+        context: 3,
+    });
+    assert.deepEqual(await call(client, "apply_diff", { before, diff }), {
+        text: "a\nB\nc\nd\n",
+        added: 2,
+        removed: 1,
+        hunks: 1,
+    });
+    // An empty diff is a no-op rather than an error.
+    assert.deepEqual(await call(client, "apply_diff", { before, diff: "" }), {
+        text: before,
+        added: 0,
+        removed: 0,
+        hunks: 0,
+    });
+});
+
+test("apply_diff rejects a diff that does not match the text", async (t) => {
+    const client = await clientFor(t);
+    for (const [before, diff] of [
+        // The removed line is not the line at that position.
+        ["x\n", "@@ -1 +1 @@\n-a\n+b"],
+        // The hunk starts past the end of the text.
+        ["a\n", "@@ -5 +5 @@\n-a\n+b"],
+        // A context line does not match.
+        ["a\nb\n", "@@ -2 +2 @@\n a\n-b"],
+        // The body does not match the counts in the header.
+        ["a\n", "@@ -1,2 +1,2 @@\n a"],
+        // A header patch(1) would reject.
+        ["a\n", "@@ -x +1 @@\n a"],
+        // Text outside a hunk is not a diff.
+        ["a\n", "a\n"],
+        // The text has a final newline but the diff says it does not.
+        ["a\n", "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b"],
+        // Hunks must be in ascending order.
+        ["a\nb\n", "@@ -2 +2 @@\n-b\n+B\n@@ -1 +1 @@\n-a\n+A"],
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "apply_diff",
+                    arguments: { before, diff },
+                })
+            ).isError,
+            true,
+            JSON.stringify({ before, diff }),
+        );
+    }
+});
+
+test("apply_diff rejects text past the line cap", async (t) => {
+    const client = await clientFor(t);
+    const tooMany = Array.from(
+        { length: 2001 },
+        (_, index) => `line ${index}`,
+    ).join("\n");
+    const result = await client.callTool({
+        name: "apply_diff",
+        arguments: { before: tooMany, diff: "" },
+    });
+    assert.equal(result.isError, true);
 });

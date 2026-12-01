@@ -175,12 +175,12 @@ const BUILD_FEATURES: Feature[] = [
         color: "var(--polli-color-modality-embedding)",
     },
     {
-        title: "Users pay",
-        chips: ["BYOP", "Earnings"],
+        title: "Pollinations Pay",
         body: (
             <>
-                With Pollinations Pay, users connect their accounts and set a
-                spending limit. <Em>They pay for their own usage.</Em>
+                <Em>Users pay from their balance.</Em> They connect their
+                Pollinations account and set a spending limit. You can opt into
+                developer earnings.
             </>
         ),
         links: [

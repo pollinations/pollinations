@@ -2,9 +2,11 @@ import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findPublishableClientKey } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
+import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { hashRateLimitKey, limit } from "@shared/rate-limit.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -23,6 +25,7 @@ type AuthedContext = Context<{
 
 const KV_MIN_TTL = 60;
 const DEVICE_CODE_LENGTH = 40;
+const POLL_INTERVAL_SECONDS = 10;
 const DEFAULT_EXPIRES_IN = 1800; // 30 minutes
 
 type DeviceStatus = "pending" | "approved" | "denied";
@@ -129,6 +132,12 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  */
 export const deviceRoutes = new Hono<Env>()
     .post("/code", async (c) => {
+        await limit(
+            c,
+            c.env.ACTION_RATE_LIMITER,
+            `device-code:ip:${getRealClientIp(c)}`,
+            60,
+        );
         const body = await parseFormOrJsonBody(c);
         if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
             return c.json(
@@ -167,7 +176,7 @@ export const deviceRoutes = new Hono<Env>()
             verification_uri: `${baseUrl}/device`,
             verification_uri_complete: `${baseUrl}/device?user_code=${userCode}`,
             expires_in: DEFAULT_EXPIRES_IN,
-            interval: 5,
+            interval: POLL_INTERVAL_SECONDS,
         });
     })
     .get("/info", async (c) => {
@@ -313,6 +322,21 @@ export async function exchangeDeviceCode(
             400,
         );
     }
+
+    // Bound lookups for invented codes by IP, and pace both token URLs by
+    // device code even if the client switches networks during authorization.
+    const slowDown = () =>
+        c.json({ error: "slow_down" }, 400, {
+            "Retry-After": String(POLL_INTERVAL_SECONDS),
+        });
+    const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
+        key: `ip:${getRealClientIp(c)}`,
+    });
+    if (ipBudget?.success === false) return slowDown();
+    const codeBudget = await c.env.DEVICE_POLL_RATE_LIMITER?.limit({
+        key: await hashRateLimitKey(body.device_code),
+    });
+    if (codeBudget?.success === false) return slowDown();
 
     const db = drizzle(c.env.DB, { schema });
     const device = await db.query.deviceCode.findFirst({

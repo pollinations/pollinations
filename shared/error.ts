@@ -184,7 +184,7 @@ const OVERRIDE_ERROR_CODES = {
         "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-    429: ["community_model_rate_limit"],
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
     502: ["empty_response"],
 } as const;
 
@@ -343,6 +343,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("HttpException: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
@@ -519,7 +525,7 @@ export function getDefaultErrorMessage(status: number): string {
     const messages: Record<number, string> = {
         400: "Something was wrong with the input data, check the details for more info.",
         401: "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
-        402: "Balance too low or API key budget exhausted.",
+        402: "Check the account balance and key budget.",
         403: "Access denied! You don't have the required permissions for this resource or model.",
         404: "Oh no, there's nothing here.",
         405: "That HTTP method isn't supported here. Please check the API docs.",

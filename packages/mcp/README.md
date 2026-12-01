@@ -18,7 +18,7 @@ Authorization: Bearer YOUR_KEY
 ```
 
 Get a key from [enter.pollinations.ai](https://enter.pollinations.ai/keys).
-Calls use that key's wallet, permissions, and budget.
+Calls use your account balance and follow the key’s permissions and spending limit.
 
 For all Pollinations-hosted MCP servers, see the
 [MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).
@@ -41,7 +41,7 @@ For all Pollinations-hosted MCP servers, see the
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
 | `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
-| `getEarnings` | Developer earnings from BYOP apps and community models; requires `account:usage` | `/account/earnings` |
+| `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
 | `listQuests` | Quests with reward and claim state; requires `account:usage` | `/account/quests` |
 | `listKeys` | List API keys; requires `account:keys` | `/account/keys` |
 | `createKey` | Create a secret or publishable app key; requires `account:keys` | `POST /account/keys` |
@@ -69,7 +69,7 @@ Requires Node.js 20 or newer. Run the tests with:
 npm test
 ```
 
-The hosted Cloudflare Worker lives in [`apps/mcp/`](../../apps/mcp/) and is
+The hosted Cloudflare Worker lives in [`apps/mcp/pollinations/`](../../apps/mcp/pollinations/) and is
 routed through Gen.
 
 ## Previous stdio server

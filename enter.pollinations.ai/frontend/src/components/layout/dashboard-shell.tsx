@@ -107,6 +107,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         (location.search as { view?: unknown }).view,
     );
     const activePage = activeNavItem?.id;
+    const pollenHash = activePage === "pollen" ? location.hash : "";
     const questStatus = useQuestNavStatus(showQuestStatus);
 
     useDashboardShellBodyClass();
@@ -145,7 +146,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (activePage === "pollen" && location.hash === "buy-pollen") {
+        if (pollenHash === "buy-pollen") {
             const target = scrollElement.querySelector("#buy-pollen");
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
@@ -162,7 +163,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         }
 
         scrollElement.scrollTo({ top: 0, behavior: "auto" });
-    }, [activePage, location.hash]);
+    }, [activePage, pollenHash]);
 
     const rail = (
         <DashboardRail

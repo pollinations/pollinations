@@ -2,6 +2,11 @@
 
 Internal tools that run Pollinations, grouped by what they are for. Apps with a `deploy.json` deploy from `production` through [`infrastructure/deployment/`](infrastructure/deployment/README.md).
 
+## Scheduled operations
+
+See the [scheduled tasks catalog](scheduled-tasks/README.md) for model work and
+support. The catalog lists each job’s cadence, scope and runbook.
+
 ## Dashboards
 
 | Folder | What it is |
@@ -36,7 +41,7 @@ Internal tools that run Pollinations, grouped by what they are for. Apps with a 
 
 | Folder | What it is |
 | --- | --- |
-| [`app-management`](app-management/) | Community app list (`app.json`), submission reviews, screenshots, metrics and the README app table |
+| [`app-management`](app-management/) | Community app list (`app.json`), submission reviews, screenshots, metrics and the README app table. The submission workflows call [`run-review.sh`](app-management/ingestion/run-review.sh) and [`run-publication.sh`](app-management/ingestion/run-publication.sh) |
 
 ## Infrastructure
 
@@ -47,7 +52,6 @@ Internal tools that run Pollinations, grouped by what they are for. Apps with a 
 | [`infrastructure/e2b`](infrastructure/e2b/) | E2B sandbox template |
 | [`infrastructure/azure-sandboxes`](infrastructure/azure-sandboxes/) | Azure sandbox image |
 | [`infrastructure/deployment`](infrastructure/deployment/README.md) | Deploy scripts for every app with a `deploy.json` |
-| [`infrastructure/project-manager`](infrastructure/project-manager/project-manager.md) | Project manager bot that sets Area and Priority on issues and PRs |
 | [`infrastructure/mcp-registry`](infrastructure/mcp-registry/DIRECTORY_LISTINGS.md) | Publishes the hosted MCP servers to the official MCP registry |
 
 ## Legal

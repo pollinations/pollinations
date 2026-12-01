@@ -49,6 +49,10 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-6.1-terra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "openai/gpt-audio-mini": {
         // Direct OpenAI retires this checkpoint on 2027-01-20.
@@ -209,13 +213,14 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-oss-20b": {
-        // DeepInfra direct rates (2026-10-24), below the OVHcloud primary.
-        "openai/gpt-oss-20b:deepinfra": {
-            provider: "deepinfra",
-            addedDate: new Date("2026-10-24").getTime(),
+        // Bedrock Mantle Standard rates (AWS price list, 2026-11-26), above the
+        // DeepInfra primary. Mantle keeps reasoning out of the message content.
+        "openai/gpt-oss-20b:aws": {
+            provider: "aws",
+            addedDate: new Date("2026-11-26").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.03),
-                completionTextTokens: perMillion(0.14),
+                promptTextTokens: perMillion(0.07),
+                completionTextTokens: perMillion(0.3),
             },
         },
     },
@@ -256,6 +261,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "baseten/bison-1": {
+        // Both gateways use Baseten. This covers gateway failures.
+        "baseten/bison-1:openrouter:baseten": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
     "typesafe/jev-1.14": {
         // Same TypeSafe backend; covers gateway failures, not TypeSafe outages.
         "typesafe/jev-1.14:openrouter:typesafe": {
@@ -270,6 +286,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-5.6-luna": {
         "openai/gpt-5.6-luna:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-5.6-luna:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },
@@ -324,27 +344,49 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-6-astra:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-sol": {
         "openai/gpt-6-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-sol:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+        },
     },
     "openai/gpt-5.4": {
         "openai/gpt-5.4:aws": {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-5.4:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+            supportedParameters: CHAT_PARAMETERS.azureResponses,
+            supportsLogprobs: false,
+            supportsChatVerbosity: false,
+            supportsExplicitPromptCache: false,
+        },
     },
     "openai/gpt-6.1-sol": {
         "openai/gpt-6.1-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6.1-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6.2-astra": {
         "openai/gpt-6.2-astra:aws": { provider: "aws" },
+        "openai/gpt-6.2-astra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "openai/gpt-6.2-sol": {
         "openai/gpt-6.2-sol:aws": { provider: "aws" },
+        "openai/gpt-6.2-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-luna": {
         "openai/gpt-6-luna:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-luna:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "x-ai/grok-4.6": {
         "x-ai/grok-4.6:aws": {
@@ -440,6 +482,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-5.6-terra": {
         "openai/gpt-5.6-terra:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-5.6-terra:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },
@@ -653,6 +699,18 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "mistralai/mistral-large-4": {
+        "mistralai/mistral-large-4:mistral": {
+            provider: "mistral",
+            addedDate: new Date("2026-11-12").getTime(),
+            // Mistral direct API standard rates.
+            cost: {
+                promptTextTokens: perMillion(0.7),
+                promptCachedTokens: perMillion(0.07),
+                completionTextTokens: perMillion(2.1),
+            },
+        },
+    },
     "mistralai/mistral-large-3": {
         "mistralai/mistral-large-3:aws": {
             supportedParameters: CHAT_PARAMETERS.mistralLarge,
@@ -680,23 +738,16 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "mistralai/mistral-large-4": {
-        // Both routes use Mistral infrastructure; this covers gateway failures.
-        "mistralai/mistral-large-4:vercel": {
-            supportedParameters: CHAT_PARAMETERS.vercelMistralLarge4,
-            provider: "vercel",
-            addedDate: new Date("2026-10-06").getTime(),
-        },
-    },
     "tencent/hy4-flash": {
-        // OpenRouter's route for the same model, with its 5.5% credit fee.
-        "tencent/hy4-flash:openrouter": {
-            provider: "openrouter",
-            addedDate: new Date("2026-11-16").getTime(),
+        "tencent/hy4-flash:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
+            provider: "deepinfra",
+            contextLength: 1048576,
+            // https://deepinfra.com/tencent/Hy4-flash/api
             cost: {
-                promptTextTokens: perMillion(0.035) * 1.055,
-                promptCachedTokens: perMillion(0.0015) * 1.055,
-                completionTextTokens: perMillion(0.1405) * 1.055,
+                promptTextTokens: perMillion(0.07),
+                promptCachedTokens: perMillion(0.003),
+                completionTextTokens: perMillion(0.281),
             },
         },
     },

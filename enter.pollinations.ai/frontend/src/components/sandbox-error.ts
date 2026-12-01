@@ -27,7 +27,7 @@ const paymentActions = {
     },
     CONCURRENCY_LIMIT: {
         message:
-            "Too many requests are running at once for an account that hasn’t topped up. Top up once to lift this limit.",
+            "This account is at its concurrent paid request limit. Wait for a request to finish, or buy a credit pack ($2 or more) to remove this limit for good.",
         label: "Top up",
         href: "/top-up",
     },

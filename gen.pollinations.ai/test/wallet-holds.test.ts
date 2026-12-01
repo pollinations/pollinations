@@ -1,6 +1,9 @@
 import {
     createExecutionContext,
     env,
+    listDurableObjectIds,
+    runDurableObjectAlarm,
+    runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
@@ -458,7 +461,11 @@ describe("text requests through the gateway", () => {
     const wholeLimit = (body: Record<string, number>) =>
         completion(body.max_completion_tokens ?? body.max_tokens);
 
-    async function chat(key: string, body: Record<string, unknown>) {
+    async function chat(
+        key: string,
+        body: Record<string, unknown>,
+        bindings = holdEnv(),
+    ) {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -469,12 +476,12 @@ describe("text requests through the gateway", () => {
                 },
                 body: JSON.stringify(body),
             }),
-            holdEnv(),
+            bindings,
             ctx,
         );
         const text = await response.text();
         await waitOnExecutionContext(ctx);
-        return { status: response.status, text };
+        return { status: response.status, headers: response.headers, text };
     }
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {
@@ -603,7 +610,7 @@ describe("text requests through the gateway", () => {
                 const { error } = JSON.parse(text);
                 expect(error.code).toBe("CONCURRENCY_LIMIT");
                 expect(error.message).toContain(
-                    `Accounts that haven't topped up can run ${UNPAID_REQUESTS_AT_ONCE} requests at once.`,
+                    `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish,`,
                 );
                 expect(error.fixUrl).toContain(
                     "/top-up?ref=agent_concurrency_limit",
@@ -612,6 +619,58 @@ describe("text requests through the gateway", () => {
             expect(await heldTotal(userId)).toBe(0);
         },
     );
+
+    it("runs a joined chat on the eligible account after the owner hits its limit", async () => {
+        const owner = await account({ tier: 10 });
+        const joiner = await account({ tier: 10, bought: 2 });
+        for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
+            expect(
+                await reserveWalletHold(db, hold(owner.userId, "tier", 0.01)),
+            ).toBe(true);
+        }
+        const body = request();
+        const dispatched = mockProvider(async () => completion(5));
+        const namespace = env.GENERATION_COORDINATOR;
+        const existing = new Set(
+            (await listDurableObjectIds(namespace)).map(String),
+        );
+        // Delay the owner's alarm until both requests are waiting on the same job.
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.now() + 60_000);
+        const first = chat(owner.key, body, env);
+        const stub = await vi.waitFor(async () => {
+            const id = (await listDurableObjectIds(namespace)).find(
+                (id) => !existing.has(String(id)),
+            );
+            if (!id) throw new Error("Owner has not reached the coordinator");
+            const stub = namespace.get(id);
+            expect(
+                await runInDurableObject(
+                    stub,
+                    (coordinator) => Reflect.get(coordinator, "waiters").size,
+                ),
+            ).toBe(1);
+            return stub;
+        });
+        const second = chat(joiner.key, body, env);
+        await vi.waitFor(async () => {
+            expect(
+                await runInDurableObject(
+                    stub,
+                    (coordinator) => Reflect.get(coordinator, "waiters").size,
+                ),
+            ).toBe(2);
+        });
+        clock.mockRestore();
+        await runDurableObjectAlarm(stub);
+        const [refused, served] = await Promise.all([first, second]);
+        expect(refused.status).toBe(429);
+        expect(JSON.parse(refused.text).error.code).toBe("CONCURRENCY_LIMIT");
+        expect(served.status, served.text).toBe(200);
+        expect(refused.headers.get("retry-after")).toBe("2");
+        expect(dispatched).toHaveLength(1);
+    });
 
     it("sends the provider no answer limit the request did not set", async () => {
         const body = request({ max_tokens: undefined });

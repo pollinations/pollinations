@@ -63,7 +63,9 @@ it("shows the top-up action for the request limit's 429", async () => {
         { status: 429 },
     );
     const error = await sandboxError(response, origin);
-    expect(error.message).toContain("Top up once to lift this limit");
+    expect(error.message).toContain(
+        "Wait for a request to finish, or buy a credit pack ($2 or more)",
+    );
     expect(error.recovery).toEqual({
         label: "Top up",
         href: "/top-up?ref=agent_concurrency_limit",

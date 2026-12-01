@@ -1036,7 +1036,7 @@ const accountBalanceSchema = z.object({
         .number()
         .optional()
         .describe(
-            "Paid requests the account can run at once. Absent once the account has topped up, which lifts the limit.",
+            "Maximum concurrent paid requests. Omitted after a credit pack purchase of $2 or more through Stripe.",
         ),
 });
 

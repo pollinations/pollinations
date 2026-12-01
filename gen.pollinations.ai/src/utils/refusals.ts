@@ -298,7 +298,7 @@ export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
     return new PaymentRequiredError(
         "CONCURRENCY_LIMIT",
         (link) =>
-            `Accounts that haven't topped up can run ${UNPAID_REQUESTS_AT_ONCE} requests at once. ${link("Top up once", topUp)} to lift this limit.`,
+            `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish, or ${link("buy a credit pack ($2 or more)", topUp)} to remove this limit for good.`,
         topUp,
         true,
         429,

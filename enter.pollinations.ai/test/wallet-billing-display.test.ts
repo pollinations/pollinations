@@ -482,7 +482,7 @@ describe("out-of-pollen banner", () => {
         );
         expect(html).toContain("You’re out of credit");
         expect(html).toContain(
-            "You can run up to 5 requests at the same time:",
+            "You can run up to 5 paid requests at the same time.",
         );
         expect(html.match(/href="/g)).toHaveLength(2);
     });
@@ -500,7 +500,7 @@ describe("out-of-pollen banner", () => {
             ),
         );
         expect(html).toContain(
-            "your first credit top-up removes this limit for good.",
+            "Buying a credit pack ($2 or more) removes this limit for good.",
         );
         expect(html).toContain('href="/pollen#buy-pollen"');
         expect(

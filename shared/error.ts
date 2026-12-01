@@ -344,6 +344,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
                 message: err.message || getDefaultErrorMessage(err.status),
             });
         }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
+        }
         return c.json(
             createErrorResponse(err, status, timestamp, {
                 code:

@@ -9,9 +9,9 @@ export const RequestLimitText: FC<{ requestLimit: number }> = ({
 }) => (
     <>
         <strong className="font-semibold text-theme-text-strong">
-            {`You can run up to ${requestLimit} requests at the same time:`}
+            {`You can run up to ${requestLimit} paid requests at the same time.`}
         </strong>{" "}
-        your first credit top-up removes this limit for good.
+        Buying a credit pack ($2 or more) removes this limit for good.
     </>
 );
 

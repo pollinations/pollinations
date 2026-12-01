@@ -89,6 +89,7 @@ export const COMMUNITY_MODEL_ALLOWED_GITHUB_IDS = [
     137710252, // Brybod123
     259797980, // tubby864
     328424295, // Fortxx-cloud
+    13603818, // mani-repos-link
 ] as const;
 
 const COMMUNITY_MODEL_ALLOWED_GITHUB_ID_SET = new Set<number>(

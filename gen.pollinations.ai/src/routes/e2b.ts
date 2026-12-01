@@ -24,6 +24,7 @@ import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { actionRateLimit, limit } from "@shared/rate-limit.ts";
 import {
     callerRates,
     perSecond,
@@ -55,6 +56,7 @@ import {
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
 import type { WalletHold } from "@/utils/wallet-hold.ts";
+import { MAX_RUNNING_PER_USER } from "../durable-objects/SandboxCapacity.ts";
 import {
     azureConfigured,
     azureDomain,
@@ -82,7 +84,6 @@ import { receiveDiscordInteraction } from "./sandbox-discord.ts";
 const E2B_API = "https://api.e2b.app";
 // Gen serves E2B's API under this experimental path; the rest of each path is E2B's.
 export const E2B_PATH = "/alpha/e2b";
-const MAX_RUNNING_PER_USER = 8;
 // E2B ends a sandbox's run 24 hours after it starts or resumes.
 const MAX_RUN_MS = 24 * 60 * 60_000;
 // E2B's lease when connect omits `timeout`.
@@ -277,25 +278,129 @@ async function showKeeps(env: CloudflareBindings, sandboxes: SandboxDetail[]) {
 
 // E2B's concurrency limit is per team, so each user may hold only a few, on
 // E2B and Azure together.
-async function requireCapacity(c: E2bContext) {
+async function sandboxInventory(c: E2bContext, known: string[]) {
     const path = `/v2/sandboxes?${new URLSearchParams({
         metadata: `${OWNER_KEY}=${c.var.auth.requireUser().id}`,
         state: "running",
         limit: String(MAX_RUNNING_PER_USER),
     })}`;
-    let running = 0;
+    const running: string[] = [];
     for (const response of await Promise.all([
         e2b(c.env, path),
         azureE2b(c.env, path),
     ])) {
         if (!response.ok) throw await upstreamError(response);
-        running += (await response.json<unknown[]>()).length;
+        running.push(
+            ...(await response.json<SandboxDetail[]>()).map(
+                (box) => box.sandboxID,
+            ),
+        );
     }
-    if (running >= MAX_RUNNING_PER_USER) {
+    // A provider's list may lag a start or pause. Confirm a missing listing by ID
+    // before freeing the reservation for a paused or deleted sandbox.
+    const stopped: string[] = [];
+    await Promise.all(
+        known
+            .filter((id) => !running.includes(id))
+            .map(async (id) => {
+                const sandbox = await getSandbox(c.env, id);
+                if (!sandbox || sandbox.state === "paused") stopped.push(id);
+            }),
+    );
+    return { running, stopped };
+}
+
+const capacity = (c: E2bContext) =>
+    c.env.SANDBOX_CAPACITY.getByName(c.var.auth.requireUser().id);
+
+async function rollbackUnpaidSandbox(
+    c: E2bContext,
+    id: string,
+    hold: WalletHold | undefined,
+    operation: "create" | "resume",
+) {
+    // Cleanup failures belong in the logs. The caller receives the original error.
+    if (hold) {
+        try {
+            await releaseHold(c, hold);
+        } catch (error) {
+            c.var.log.error(
+                "Failed to release wallet hold {holdId} for sandbox {id}: {error}",
+                {
+                    holdId: hold.id,
+                    id,
+                    error: String(error),
+                },
+            );
+        }
+    }
+    try {
+        // A lost pause response can still mean the sandbox stopped.
+        if (
+            operation === "resume" &&
+            (await getSandbox(c.env, id))?.state !== "running"
+        )
+            return;
+        const removed = await e2b(
+            c.env,
+            `/sandboxes/${encodeURIComponent(id)}`,
+            { method: "DELETE" },
+        );
+        if (!removed.ok && removed.status !== 404)
+            throw await upstreamError(removed);
+        await capacity(c).stopped(id);
+    } catch (error) {
+        c.var.log.error(
+            "Cleanup failed after sandbox {operation} for {id}: {error}",
+            { operation, id, error: String(error) },
+        );
+    }
+}
+
+async function startWithCapacity(
+    c: E2bContext,
+    sandboxId: string | null,
+    start: () => Promise<Response>,
+) {
+    const slots = capacity(c);
+    // RPC transports ordinary Errors. Keep the provider's original HTTP
+    // status in this request when the inventory lookup fails.
+    let inventoryError: unknown;
+    const ticket = await slots
+        .reserve(sandboxId, async (known) => {
+            try {
+                return await sandboxInventory(c, known);
+            } catch (error) {
+                inventoryError = error;
+                throw error;
+            }
+        })
+        .catch((error) => {
+            throw inventoryError ?? error;
+        });
+    if (!ticket) {
         throw new HTTPException(429, {
             message: `At most ${MAX_RUNNING_PER_USER} sandboxes can run at once. Kill or pause one first.`,
         });
     }
+    // A disconnected or uncertain provider start keeps its reservation.
+    let response: Response;
+    try {
+        response = await start();
+    } catch (error) {
+        if (error instanceof HTTPException && error.status < 500)
+            await slots.finish(ticket, null);
+        throw error;
+    }
+    if (response.ok) {
+        const id =
+            sandboxId ??
+            (await response.clone().json<CreatedSandbox>()).sandboxID;
+        await slots.finish(ticket, id);
+    } else if (response.status < 500) {
+        await slots.finish(ticket, null);
+    }
+    return response;
 }
 
 type Lease = { cost: number; price: number; provider: SandboxProvider };
@@ -401,7 +506,7 @@ async function extendLease(
     sandbox: SandboxDetail,
     timeout: unknown,
     idleTimeout?: number | null,
-) {
+): Promise<Response> {
     const startTime = new Date();
     if (typeof timeout !== "number" || !(timeout >= 0)) {
         throw new HTTPException(400, {
@@ -447,6 +552,26 @@ async function extendLease(
         if (hold) await releaseHold(c, hold);
         throw error;
     });
+    if (response.status === 201 && sandbox.state === "running") {
+        // A pause raced the ownership read. Undo the unexpected resume before
+        // admitting it and pricing a fresh lease from the paused state.
+        try {
+            const pause = await e2b(
+                c.env,
+                `/sandboxes/${sandbox.sandboxID}/pause`,
+                { method: "POST" },
+            );
+            if (!pause.ok) throw await upstreamError(pause);
+        } catch (error) {
+            await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
+            throw error;
+        }
+        if (hold) await releaseHold(c, hold);
+        const paused = { ...sandbox, state: "paused" as const };
+        return startWithCapacity(c, sandbox.sandboxID, () =>
+            extendLease(c, paused, timeout, idleTimeout),
+        );
+    }
     if (response.ok && bill.price > 0) await charge(c, bill, startTime, hold);
     else if (hold) await releaseHold(c, hold);
     return relay(response);
@@ -680,13 +805,10 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             const idle = idleTimeoutOf(idleTimeout, until);
             // An empty wallet cannot pay for any lease.
             await requireAccountFunds(c, 0);
-            await requireCapacity(c);
 
             const upstream = azure ? azureE2b : e2b;
-            const response = await upstream(
-                c.env,
-                c.req.path.slice(E2B_PATH.length),
-                {
+            const response = await startWithCapacity(c, null, () =>
+                upstream(c.env, c.req.path.slice(E2B_PATH.length), {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({
@@ -705,7 +827,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                             [OWNER_KEY]: c.var.auth.requireUser().id,
                         },
                     }),
-                },
+                }),
             );
             if (!response.ok) return new Response(response.body, response);
             const created = await response.json<CreatedSandbox>();
@@ -729,11 +851,12 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 hold = await requireAccountFunds(c, bill.price);
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
-                // Never leave an unpaid sandbox running.
-                await e2b(c.env, `/sandboxes/${created.sandboxID}`, {
-                    method: "DELETE",
-                });
-                if (hold) await releaseHold(c, hold);
+                await rollbackUnpaidSandbox(
+                    c,
+                    created.sandboxID,
+                    hold,
+                    "create",
+                );
                 throw error;
             }
             await charge(c, bill, startTime, hold);
@@ -787,7 +910,14 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             const [sandbox] = await showKeeps(c.env, [await ownedSandbox(c)]);
             return c.json(servedByGen(c.env, sandbox));
         })
-        .delete("/sandboxes/:id", sandboxDocs.delete, ownerOnly)
+        .delete("/sandboxes/:id", sandboxDocs.delete, async (c) => {
+            const response = await ownerOnly(c);
+            if (response.ok)
+                await capacity(c).stopped(
+                    rawSandboxId(c.env, c.req.param("id")),
+                );
+            return response;
+        })
         .get("/sandboxes/:id/metrics", sandboxDocs.metrics, ownerOnly)
         // `e2b sandbox logs` reads this deprecated v1 path.
         .get("/sandboxes/:id/logs", sandboxDocs.logs, ownerOnly)
@@ -795,6 +925,10 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
         // longer than 10 minutes starts it again.
         .post("/sandboxes/:id/pause", sandboxDocs.pause, async (c) => {
             const response = await ownerOnly(c);
+            if (response.ok)
+                await capacity(c).stopped(
+                    rawSandboxId(c.env, c.req.param("id")),
+                );
             if (response.ok && !keeper) {
                 await setKeep(c, rawSandboxId(c.env, c.req.param("id")), null);
             }
@@ -829,25 +963,39 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             async (c) => {
                 const sandbox = await ownedSandbox(c);
                 const paused = sandbox.state === "paused";
-                if (paused) await requireCapacity(c);
+                if (paused && !keeper) {
+                    await limit(
+                        c,
+                        c.env.ACTION_RATE_LIMITER,
+                        `sandbox-resume:user:${c.var.auth.requireUser().id}`,
+                        60,
+                    );
+                }
                 const { timeout, idleTimeout } = await readJson<{
                     timeout: number;
                     idleTimeout: number;
                 }>(c);
                 const until = keepUntil(timeout);
                 const idle = idleTimeoutOf(idleTimeout, until);
-                const response = await extendLease(
-                    c,
-                    sandbox,
-                    until
-                        ? keepLease(sandbox)
-                        : (timeout ?? DEFAULT_TIMEOUT_SECONDS),
-                    idle,
-                );
+                const connect = () =>
+                    extendLease(
+                        c,
+                        sandbox,
+                        until
+                            ? keepLease(sandbox)
+                            : (timeout ?? DEFAULT_TIMEOUT_SECONDS),
+                        idle,
+                    );
+                const response = paused
+                    ? await startWithCapacity(c, sandbox.sandboxID, connect)
+                    : await connect();
                 // A running connect never ends a keep. A paused sandbox
                 // explicitly resuming as Fixed starts a new, finite lease.
                 if (!response.ok) return response;
-                if (until || (paused && idle === null)) {
+                if (
+                    until ||
+                    ((paused || response.status === 201) && idle === null)
+                ) {
                     await setKeep(c, sandbox.sandboxID, until, idle);
                 } else if (idle === null) {
                     await drizzle(c.env.DB)
@@ -1009,6 +1157,11 @@ export const e2bRoutes = new Hono<Env>()
         }),
     )
     .all("/sandbox/*", (c) => proxyEnvd(c, `${E2B_PATH}/sandbox`))
+    .on(
+        "POST",
+        ["/sandboxes", "/v2/sandboxes"],
+        actionRateLimit("sandbox-create"),
+    )
     .route("/", sandboxApi(false, edgeRateLimit, auth()));
 
 // Read again for every renewal, so deleting the key, letting it expire,

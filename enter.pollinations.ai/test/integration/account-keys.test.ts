@@ -45,6 +45,45 @@ describe("Account Key Management API", () => {
             expect(prepare).not.toHaveBeenCalled();
         });
 
+        test("applies the same owner limit to dashboard and delegated key creation", async ({
+            accountToken,
+        }) => {
+            const parent = await createApiKeyViaApi(accountToken, {
+                name: "parent",
+                accountPermissions: ["keys"],
+            });
+            const owner = await drizzle(env.DB)
+                .select({ id: schema.user.id })
+                .from(schema.user)
+                .get();
+            const ownerKey = `user:${owner?.id}`;
+            const limit = vi.fn(async ({ key }: { key: string }) => ({
+                success: key !== ownerKey,
+            }));
+            for (const token of [accountToken, parent.key]) {
+                const response = await worker.fetch(
+                    new Request("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "refused" }),
+                    }),
+                    { ...env, KEY_CREATION_RATE_LIMITER: { limit } },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(429);
+                expect(response.headers.get("retry-after")).toBe("10");
+            }
+            expect(
+                await drizzle(env.DB)
+                    .select({ id: schema.apikey.id })
+                    .from(schema.apikey)
+                    .where(eq(schema.apikey.name, "refused")),
+            ).toHaveLength(0);
+        });
+
         test("should create a secret key via session auth", async ({
             accountToken,
         }) => {

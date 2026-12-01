@@ -70,6 +70,7 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "number_to_words",
                 "diff_text",
                 "create_qr",
                 "hash_text",
@@ -945,6 +946,81 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
                 .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("number_to_words spells exact integers American style", async (t) => {
+    const client = await clientFor(t);
+    const cases = [
+        ["0", "zero"],
+        ["7", "seven"],
+        ["13", "thirteen"],
+        ["40", "forty"],
+        ["101", "one hundred one"],
+        ["123", "one hundred twenty-three"],
+        ["3005", "three thousand five"],
+        ["1000000", "one million"],
+        [
+            "123456789",
+            "one hundred twenty-three million four hundred fifty-six thousand seven hundred eighty-nine",
+        ],
+        ["-42", "negative forty-two"],
+        [
+            "9007199254740993",
+            "nine quadrillion seven trillion one hundred ninety-nine billion two hundred fifty-four million seven hundred forty thousand nine hundred ninety-three",
+        ],
+    ];
+    for (const [value, words] of cases)
+        assert.deepEqual(await call(client, "number_to_words", { value }), {
+            words,
+        });
+});
+
+test("number_to_words reads decimals digit by digit", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(await call(client, "number_to_words", { value: "3.14" }), {
+        words: "three point one four",
+    });
+    assert.deepEqual(await call(client, "number_to_words", { value: "0.5" }), {
+        words: "zero point five",
+    });
+    assert.deepEqual(await call(client, "number_to_words", { value: "-0.5" }), {
+        words: "negative zero point five",
+    });
+    const huge = await call(client, "number_to_words", {
+        value: "9".repeat(66),
+    });
+    assert.match(huge.words, /^nine hundred ninety-nine vigintillion/);
+    assert.deepEqual(await call(client, "number_to_words", { value: "-0" }), {
+        words: "zero",
+    });
+    assert.deepEqual(await call(client, "number_to_words", { value: "-0.0" }), {
+        words: "zero point zero",
+    });
+});
+
+test("number_to_words rejects non-numbers and past its named cap", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { value: "abc" },
+        { value: "1e5" },
+        { value: "1,000" },
+        { value: "1." },
+        { value: "1.2.3" },
+        { value: "0.123456789012345678901" },
+        { value: "1".repeat(67) },
+        { value: `-${"9".repeat(67)}` },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "number_to_words",
+                    arguments: args,
+                })
+            ).isError,
             true,
             JSON.stringify(args),
         );

@@ -75,6 +75,29 @@ describe("/openapi.json", () => {
         }
     });
 
+    it("documents every parameter /v1/models advertises in supported_parameters on the chat request schema", () => {
+        // A codegen'd client from /openapi.json drops any parameter the
+        // schema omits, so a gap here silently strips the exact controls
+        // the model catalog tells agents to use.
+        for (const param of [
+            "verbosity",
+            "top_k",
+            "min_p",
+            "n",
+            "prediction",
+            "reasoning",
+            "include_reasoning",
+            "structured_outputs",
+            "search_domain_filter",
+            "search_recency_filter",
+        ]) {
+            expect(
+                CreateChatCompletionRequestSchema.shape,
+                `missing chat request param: ${param}`,
+            ).toHaveProperty(param);
+        }
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });

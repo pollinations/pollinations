@@ -409,6 +409,79 @@ export const CreateChatCompletionRequestSchema = z
                 "Perplexity Sonar search context size: how much page content each web search reads. Larger sizes use more input tokens.",
             )
             .optional(),
+        verbosity: z
+            .enum(["low", "medium", "high"])
+            .describe(
+                'GPT-5 family response length control: "low" favors brevity, "high" favors thoroughness. Supported by models listing verbosity in supported_parameters on /v1/models.',
+            )
+            .optional(),
+        top_k: z
+            .number()
+            .int()
+            .positive()
+            .describe(
+                "Limit sampling to the top_k most likely tokens. Supported by models listing top_k in supported_parameters on /v1/models.",
+            )
+            .optional(),
+        min_p: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe(
+                "Floor sampling: tokens below min_p times the top token's probability are excluded. Supported by models listing min_p in supported_parameters on /v1/models.",
+            )
+            .optional(),
+        n: z
+            .number()
+            .int()
+            .min(1)
+            .describe(
+                "Number of chat completion choices to generate for each input message. Supported by models listing n in supported_parameters on /v1/models.",
+            )
+            .optional(),
+        prediction: z
+            .object({
+                type: z.enum(["content"]),
+                content: z.string(),
+            })
+            .describe(
+                "Predicted output content for a known continuation, so the provider can regenerate only the differing part.",
+            )
+            .optional(),
+        reasoning: z
+            .object({
+                effort: z.enum(["low", "medium", "high"]).optional(),
+                max_tokens: z.number().int().positive().optional(),
+                exclude: z.boolean().optional(),
+            })
+            .describe(
+                "Reasoning controls for models listing reasoning in supported_parameters on /v1/models (OpenRouter-style); Azure/OpenAI GPT models use reasoning_effort instead.",
+            )
+            .optional(),
+        include_reasoning: z
+            .boolean()
+            .describe(
+                "Include the model's reasoning trace in the response for models listing include_reasoning in supported_parameters on /v1/models.",
+            )
+            .optional(),
+        structured_outputs: z
+            .record(z.string(), z.any())
+            .describe(
+                "Model-specific structured-output tuning for models listing structured_outputs in supported_parameters on /v1/models.",
+            )
+            .optional(),
+        search_domain_filter: z
+            .array(z.string())
+            .describe(
+                "Perplexity Sonar: restrict web search results to these domains.",
+            )
+            .optional(),
+        search_recency_filter: z
+            .enum(["day", "week", "month", "year"])
+            .describe(
+                "Perplexity Sonar: limit search results to content published within this window.",
+            )
+            .optional(),
         temperature: z
             .number()
             .min(0)

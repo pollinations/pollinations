@@ -1,14 +1,20 @@
 import {
     createExecutionContext,
     env,
+    listDurableObjectIds,
+    runDurableObjectAlarm,
+    runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
+    atRequestLimit,
+    hasBoughtPack,
     releaseWalletHold,
     reserveWalletHold,
     settleWalletHold,
+    UNPAID_REQUESTS_AT_ONCE,
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
@@ -40,14 +46,29 @@ const SPEECH_MODEL = "openai/tts-1-hd";
 
 afterEach(() => vi.restoreAllMocks());
 
-async function account(balances: { tier?: number; pack?: number }) {
-    return createTestApiKey({
+async function account(balances: {
+    tier?: number;
+    pack?: number;
+    bought?: number;
+}) {
+    const created = await createTestApiKey({
         expiresIn: 600,
         user: {
             tierBalance: balances.tier ?? 0,
             packBalance: balances.pack ?? 0,
         },
     });
+    if (balances.bought) await buyPack(created.userId, balances.bought);
+    return created;
+}
+
+/** A completed Stripe pack purchase, as the checkout webhook records it. */
+async function buyPack(userId: string, usd: number) {
+    await db.run(sql`
+        INSERT INTO stripe_checkout_credits
+            (session_id, event_id, event_type, user_id, pollen_credited)
+        VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()},
+            'checkout.session.completed', ${userId}, ${usd})`);
 }
 
 async function heldTotal(userId: string) {
@@ -66,7 +87,7 @@ const hold = (userId: string, bucket: "tier" | "pack", amount: number) => ({
 
 describe("wallet hold ledger", () => {
     it("admits only the holds one balance can pay, however many arrive at once", async () => {
-        const { userId } = await account({ tier: 0.25 });
+        const { userId } = await account({ tier: 0.25, bought: 2 });
         const results = await Promise.all(
             Array.from({ length: 100 }, () =>
                 reserveWalletHold(db, hold(userId, "tier", 0.01)),
@@ -129,6 +150,51 @@ describe("wallet hold ledger", () => {
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+    });
+});
+
+describe("requests at once before the first top-up", () => {
+    const burst = (userId: string, count: number) =>
+        Promise.all(
+            Array.from({ length: count }, () =>
+                reserveWalletHold(db, hold(userId, "tier", 0.01)),
+            ),
+        );
+
+    it("starts 5 and refuses the 6th, however many arrive at once", async () => {
+        const { userId } = await account({ tier: 10 });
+        expect((await burst(userId, 50)).filter(Boolean)).toHaveLength(
+            UNPAID_REQUESTS_AT_ONCE,
+        );
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        expect(await reserveWalletHold(db, hold(userId, "pack", 0.01))).toBe(
+            false,
+        );
+    });
+
+    it("frees a slot when a request ends", async () => {
+        const { userId } = await account({ tier: 10 });
+        const first = hold(userId, "tier", 0.01);
+        expect(await reserveWalletHold(db, first)).toBe(true);
+        await burst(userId, UNPAID_REQUESTS_AT_ONCE);
+        await releaseWalletHold(db, userId, first.id);
+        expect(await atRequestLimit(db, userId)).toBe(false);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
+            true,
+        );
+    });
+
+    it("is lifted by a $2 pack purchase, not by less", async () => {
+        const { userId } = await account({ tier: 10 });
+        await buyPack(userId, 1);
+        expect(await hasBoughtPack(db, userId)).toBe(false);
+        expect((await burst(userId, 20)).filter(Boolean)).toHaveLength(
+            UNPAID_REQUESTS_AT_ONCE,
+        );
+        await buyPack(userId, 2);
+        expect(await hasBoughtPack(db, userId)).toBe(true);
+        expect((await burst(userId, 20)).every(Boolean)).toBe(true);
+        expect(await atRequestLimit(db, userId)).toBe(false);
     });
 });
 
@@ -395,7 +461,11 @@ describe("text requests through the gateway", () => {
     const wholeLimit = (body: Record<string, number>) =>
         completion(body.max_completion_tokens ?? body.max_tokens);
 
-    async function chat(key: string, body: Record<string, unknown>) {
+    async function chat(
+        key: string,
+        body: Record<string, unknown>,
+        bindings = holdEnv(),
+    ) {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -406,12 +476,12 @@ describe("text requests through the gateway", () => {
                 },
                 body: JSON.stringify(body),
             }),
-            holdEnv(),
+            bindings,
             ctx,
         );
         const text = await response.text();
         await waitOnExecutionContext(ctx);
-        return { status: response.status, text };
+        return { status: response.status, headers: response.headers, text };
     }
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {
@@ -467,7 +537,8 @@ describe("text requests through the gateway", () => {
 
     it("starts only as many simultaneous calls as the balance covers", async () => {
         const tier = holdFor(request()) * 5.5;
-        const { key, userId } = await account({ tier });
+        // Topped up, so the request limit cannot be what refuses.
+        const { key, userId } = await account({ tier, bought: 2 });
         const total = 20;
         let refused = 0;
         let release = () => {};
@@ -498,6 +569,107 @@ describe("text requests through the gateway", () => {
         const { tierBalance } = await getUserBalance(db, userId);
         expect(tierBalance).toBeGreaterThanOrEqual(0);
         expect(tierBalance).toBeLessThan(tier);
+    });
+
+    it.each([
+        ["never topped up", undefined, UNPAID_REQUESTS_AT_ONCE],
+        ["topped up", 2, 8],
+    ])(
+        "runs a burst of 8 on an account that has %s up to its request limit",
+        async (_name, bought, started) => {
+            const { key, userId } = await account({
+                tier: holdFor(request()) * 20,
+                bought,
+            });
+            const total = 8;
+            let refused = 0;
+            let release = () => {};
+            const gate = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const dispatched = mockProvider(async () => {
+                if (dispatched.length + refused >= total) release();
+                await gate;
+                return completion(5);
+            });
+            const results = await Promise.all(
+                Array.from({ length: total }, () =>
+                    chat(key, request()).then((result) => {
+                        if (result.status !== 200) {
+                            refused++;
+                            if (dispatched.length + refused >= total) release();
+                        }
+                        return result;
+                    }),
+                ),
+            );
+            expect(dispatched).toHaveLength(started);
+            const limited = results.filter(({ status }) => status === 429);
+            expect(limited).toHaveLength(total - started);
+            for (const { text } of limited) {
+                const { error } = JSON.parse(text);
+                expect(error.code).toBe("CONCURRENCY_LIMIT");
+                expect(error.message).toContain(
+                    `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish,`,
+                );
+                expect(error.fixUrl).toContain(
+                    "/top-up?ref=agent_concurrency_limit",
+                );
+            }
+            expect(await heldTotal(userId)).toBe(0);
+        },
+    );
+
+    it("runs a joined chat on the eligible account after the owner hits its limit", async () => {
+        const owner = await account({ tier: 10 });
+        const joiner = await account({ tier: 10, bought: 2 });
+        for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
+            expect(
+                await reserveWalletHold(db, hold(owner.userId, "tier", 0.01)),
+            ).toBe(true);
+        }
+        const body = request();
+        const dispatched = mockProvider(async () => completion(5));
+        const namespace = env.GENERATION_COORDINATOR;
+        const existing = new Set(
+            (await listDurableObjectIds(namespace)).map(String),
+        );
+        // Delay the owner's alarm until both requests are waiting on the same job.
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.now() + 60_000);
+        const first = chat(owner.key, body, env);
+        const stub = await vi.waitFor(async () => {
+            const id = (await listDurableObjectIds(namespace)).find(
+                (id) => !existing.has(String(id)),
+            );
+            if (!id) throw new Error("Owner has not reached the coordinator");
+            const stub = namespace.get(id);
+            expect(
+                await runInDurableObject(
+                    stub,
+                    (coordinator) => Reflect.get(coordinator, "waiters").size,
+                ),
+            ).toBe(1);
+            return stub;
+        });
+        const second = chat(joiner.key, body, env);
+        await vi.waitFor(async () => {
+            expect(
+                await runInDurableObject(
+                    stub,
+                    (coordinator) => Reflect.get(coordinator, "waiters").size,
+                ),
+            ).toBe(2);
+        });
+        clock.mockRestore();
+        await runDurableObjectAlarm(stub);
+        const [refused, served] = await Promise.all([first, second]);
+        expect(refused.status).toBe(429);
+        expect(JSON.parse(refused.text).error.code).toBe("CONCURRENCY_LIMIT");
+        expect(served.status, served.text).toBe(200);
+        expect(refused.headers.get("retry-after")).toBe("2");
+        expect(dispatched).toHaveLength(1);
     });
 
     it("sends the provider no answer limit the request did not set", async () => {
@@ -717,7 +889,7 @@ describe("priced media and tools", () => {
     const candidate = { id: "image" } as FallbackCandidate;
 
     it("reserves fixed prices from one wallet across simultaneous requests", async () => {
-        const { userId } = await account({ tier: 0.25 });
+        const { userId } = await account({ tier: 0.25, bought: 2 });
         const results = await Promise.allSettled(
             Array.from({ length: 20 }, () =>
                 reserveAttemptFunds(attemptContext(userId), candidate),

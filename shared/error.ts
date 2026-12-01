@@ -184,7 +184,7 @@ const OVERRIDE_ERROR_CODES = {
         "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-    429: ["community_model_rate_limit"],
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
     502: ["empty_response"],
 } as const;
 
@@ -343,6 +343,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("HttpException: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {

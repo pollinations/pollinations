@@ -157,34 +157,42 @@ async function createJob(
     return { job, ...(body !== undefined && { body }) };
 }
 
-/**
- * A balance refusal from the detached executor comes back as the same
- * refusal, so the route presents it as it would its own (the text notice).
- */
+function refusalDetails(error: GenerationErrorSnapshot) {
+    try {
+        const envelope: {
+            error?: { message?: unknown; code?: unknown; fixUrl?: unknown };
+        } = JSON.parse(new TextDecoder().decode(error.body));
+        return envelope?.error;
+    } catch {
+        return undefined;
+    }
+}
+
+function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
+    return (
+        error.httpStatus === 402 ||
+        (error.httpStatus === 429 &&
+            refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
+    );
+}
+
+/** Rebuild a balance refusal so the route can present its text notice. */
 function paymentRefusal(
     error: GenerationErrorSnapshot,
 ): PaymentRequiredError | undefined {
     if (error.httpStatus !== 402) return undefined;
-    try {
-        const { error: body } = JSON.parse(
-            new TextDecoder().decode(error.body),
-        ) as {
-            error?: { message?: unknown; code?: unknown; fixUrl?: unknown };
-        };
-        if (
-            typeof body?.message !== "string" ||
-            typeof body.code !== "string" ||
-            typeof body.fixUrl !== "string"
-        )
-            return undefined;
-        return new PaymentRequiredError(
-            body.code as PaymentRequiredError["errorCode"],
-            body.message,
-            body.fixUrl,
-        );
-    } catch {
+    const body = refusalDetails(error);
+    if (
+        typeof body?.message !== "string" ||
+        typeof body.code !== "string" ||
+        typeof body.fixUrl !== "string"
+    )
         return undefined;
-    }
+    return new PaymentRequiredError(
+        body.code as PaymentRequiredError["errorCode"],
+        body.message,
+        body.fixUrl,
+    );
 }
 
 /** Replays an error response already handled by the detached executor. */
@@ -278,8 +286,8 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             // only joined it runs once more, on its own account.
             if (
                 outcome.status === "failed" &&
-                outcome.error.httpStatus === 402 &&
-                outcome.ranFor !== job.requestId
+                outcome.ranFor !== job.requestId &&
+                isAccountRefusal(outcome.error)
             )
                 outcome = await run();
         } catch (error) {

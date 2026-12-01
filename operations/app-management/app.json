@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Consensus Forge",
+    "url": "https://consensus-forge.pollinations.app",
+    "description": "Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-28",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20710",
+    "approvedDate": "2026-12-01",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/472f9788-bdf4-496f-987b-b80fd0988b96"
+  },
+  {
     "emoji": "🎮",
     "name": "Caption Trap",
     "url": "https://caption-trap.pollinations.app",

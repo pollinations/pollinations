@@ -30,6 +30,7 @@ describe("RFC 9728 protected resource metadata", () => {
                 "generate",
                 "profile",
                 "usage",
+                "agents",
                 "keys",
                 "machines",
             ],

@@ -35,6 +35,7 @@ import type { ApiKey, ApiKeyManagerProps } from "./types.ts";
 const accountPermissionLabels: Record<string, string> = {
     profile: "Profile",
     usage: "Usage",
+    agents: "Agents",
     keys: "Admin",
     machines: "Machines",
 };

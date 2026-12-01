@@ -19,12 +19,22 @@ export function hasAccountPermission(
     return !!apiKey.permissions?.account?.includes(permission);
 }
 
-/** Refuses a key without the permission, with a link to grant it to that key. */
+/**
+ * Refuses a key without the permission (or any listed alternate), with a link
+ * to grant the primary permission to that key.
+ */
 export function requireAccountPermission(
     c: RefusalContext,
     permission: AccountPermission,
+    alternates: readonly AccountPermission[] = [],
 ): void {
-    if (hasAccountPermission(c.var.auth?.apiKey, permission)) return;
+    const apiKey = c.var.auth?.apiKey;
+    if (
+        hasAccountPermission(apiKey, permission) ||
+        alternates.some((alt) => hasAccountPermission(apiKey, alt))
+    ) {
+        return;
+    }
     // Agent run tokens never carry account permissions (api-key.ts), so a
     // grant would only widen the owner's key without letting the agent in.
     if (c.var.auth?.agentRun) {

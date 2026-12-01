@@ -41,6 +41,7 @@ export const requireKey = (): string => {
 // The consent screen leaves these unticked, so a login approved as-is gets a
 // 403 from every route that needs one. Name the box to tick instead.
 const PERMISSION_HINTS: Record<string, string> = {
+    agents: 'Your login didn\'t allow managing agents. Run `polli auth login` again and tick "Manage your agents" or "Manage keys, agents and models".',
     keys: 'Your login didn\'t allow managing keys, agents and models. Run `polli auth login` again and tick "Manage keys, agents and models".',
     machines:
         'Your login didn\'t allow sandboxes or sites. Run `polli auth login` again and tick "Run hosted sandboxes".',
@@ -48,7 +49,7 @@ const PERMISSION_HINTS: Record<string, string> = {
 
 const permissionHint = (status: number, text: string) => {
     const permission =
-        status === 403 && text.match(/'account:(keys|machines)'/)?.[1];
+        status === 403 && text.match(/'account:(agents|keys|machines)'/)?.[1];
     if (!permission) return undefined;
     // Gen's sandbox refusal also links a page that adds it to this key.
     const grant = text.match(/https:\/\/[^\s"]+\/grant\?[^\s"]+/)?.[0];

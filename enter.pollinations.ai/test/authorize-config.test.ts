@@ -20,10 +20,11 @@ import { describe, expect, it } from "vitest";
 
 describe("getConsentPermissionChoices", () => {
     // A website never gets account admin; polli's device login and local MCP
-    // clients such as Claude Code still can.
-    const requested = new Set(["usage", "keys", "machines"]);
-    const withKeys = ["usage", "keys", "machines"];
-    const withoutKeys = ["usage", "machines"];
+    // clients such as Claude Code still can. Narrower scopes such as `agents`
+    // and `machines` remain available on website redirects.
+    const requested = new Set(["usage", "agents", "keys", "machines"]);
+    const withKeys = ["usage", "agents", "keys", "machines"];
+    const withoutKeys = ["usage", "agents", "machines"];
 
     it.each([
         {
@@ -156,14 +157,18 @@ describe("getAuthorizeInitialPermissions", () => {
         });
     });
 
-    // A link can ask for key management or sandboxes, but the user must tick
-    // them: people tend to click "Allow" without reading.
-    it("leaves keys and machines unticked when a link requests them", () => {
+    // A link can ask for agent management, key management or sandboxes, but the
+    // user must tick them: people tend to click "Allow" without reading.
+    it("leaves agents, keys and machines unticked when a link requests them", () => {
         expect(
             getAuthorizeInitialPermissions({
-                permissions: ["usage", "keys", "machines"],
+                permissions: ["usage", "agents", "keys", "machines"],
             }).accountPermissions,
         ).toEqual(["usage"]);
+        expect(
+            getAuthorizeInitialPermissions({ permissions: ["agents"] })
+                .accountPermissions,
+        ).toBeNull();
         expect(
             getAuthorizeInitialPermissions({ permissions: ["keys"] })
                 .accountPermissions,
@@ -242,11 +247,12 @@ describe("sanitizeAuthorizeAccountPermissions", () => {
                 "offline_access",
                 "usage",
                 "profile",
+                "agents",
                 "keys",
                 "usage",
                 "admin",
             ]),
-        ).toEqual(["usage", "profile", "keys"]);
+        ).toEqual(["usage", "profile", "agents", "keys"]);
     });
 
     it("returns null when no safe permissions remain", () => {

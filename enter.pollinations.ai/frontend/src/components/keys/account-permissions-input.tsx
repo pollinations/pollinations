@@ -13,6 +13,11 @@ export const accountPermissions = [
         label: "See balance, usage, earnings and quests",
     },
     {
+        id: "agents",
+        section: "account",
+        label: "Manage your agents",
+    },
+    {
         id: "keys",
         section: "account",
         label: "Manage keys, agents and models",

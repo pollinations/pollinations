@@ -70,6 +70,7 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `profile`: read account name and email
  * - `usage`: read full account balance + account-wide usage (key's own
  *   balance and usage are free regardless)
+ * - `agents`: create, read, update, and delete the caller's own agents.
  * - `keys`: account admin; create, list, and revoke API keys, plus My Models
  *   access where enabled.
  * - `machines`: create and run hosted sandboxes.
@@ -77,6 +78,7 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
+    "agents",
     "keys",
     "machines",
 ] as const;
@@ -114,10 +116,15 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * Most people click "Allow" without reading, so a link can request `keys` and
- * `machines` but never tick them: the user has to grant those on purpose.
+ * Most people click "Allow" without reading, so a link can request `agents`,
+ * `keys`, and `machines` but never tick them: the user has to grant those on
+ * purpose.
  */
-const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
+const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
+    "agents",
+    "keys",
+    "machines",
+];
 
 /** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(

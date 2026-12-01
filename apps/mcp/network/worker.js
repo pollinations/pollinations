@@ -5,6 +5,7 @@ import { dnsTools } from "./tools/dns.js";
 import { httpTools } from "./tools/http.js";
 import { macTools } from "./tools/mac.js";
 import { rdapTools } from "./tools/rdap.js";
+import { subnetTools } from "./tools/subnet.js";
 
 const handler = createMcpHandler(
     () => {
@@ -18,6 +19,7 @@ const handler = createMcpHandler(
             ...cidrTools,
             ...rdapTools,
             ...macTools,
+            ...subnetTools,
         ]) {
             server.registerTool(
                 name,
@@ -29,6 +31,7 @@ const handler = createMcpHandler(
                         openWorldHint: ![
                             "inspect_cidr",
                             "inspect_mac",
+                            "subnet_ops",
                         ].includes(name),
                     },
                 },

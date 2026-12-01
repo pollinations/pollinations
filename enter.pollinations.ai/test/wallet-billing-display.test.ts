@@ -17,6 +17,7 @@ import {
     SidebarBalance,
 } from "../frontend/src/components/pollen/pollen-balance.tsx";
 import { PollenPackButtons } from "../frontend/src/components/pollen/pollen-pack-controls.tsx";
+import { RequestLimitBanner } from "../frontend/src/components/pollen/request-limit-banner.tsx";
 
 vi.hoisted(() => {
     vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } });
@@ -461,6 +462,16 @@ describe("out-of-pollen banner", () => {
         ).toEqual(links);
         // A wallet with pollen renders nothing, not a banner without links.
         expect(html === "").toBe(links.length === 0);
+    });
+    it("asks accounts that haven't topped up to lift the request limit, and no one else", () => {
+        const html = renderToStaticMarkup(
+            createElement(RequestLimitBanner, { requestLimit: 5 }),
+        );
+        expect(html).toContain("Running more than 5 requests at once?");
+        expect(html).toContain('href="/top-up"');
+        expect(
+            renderToStaticMarkup(createElement(RequestLimitBanner, {})),
+        ).toBe("");
     });
 });
 

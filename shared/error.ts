@@ -184,7 +184,7 @@ const OVERRIDE_ERROR_CODES = {
         "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-    429: ["community_model_rate_limit"],
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
     502: ["empty_response"],
 } as const;
 

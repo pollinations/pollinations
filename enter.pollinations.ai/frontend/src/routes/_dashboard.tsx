@@ -31,6 +31,7 @@ import {
 import { OutageBanner } from "../components/layout/outage-banner.tsx";
 import { SidebarBalance, SidebarEarnings } from "../components/pollen";
 import { OutOfPollenBanner } from "../components/pollen/out-of-pollen-banner.tsx";
+import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
 import {
     forgetSandboxCount,
     SidebarSandboxes,
@@ -296,7 +297,12 @@ function DashboardLayout() {
                 <Suspense fallback={null}>
                     <Await promise={data.balance}>
                         {(balance) =>
-                            balance && <OutOfPollenBanner {...balance} />
+                            balance && (
+                                <>
+                                    <OutOfPollenBanner {...balance} />
+                                    <RequestLimitBanner {...balance} />
+                                </>
+                            )
                         }
                     </Await>
                 </Suspense>

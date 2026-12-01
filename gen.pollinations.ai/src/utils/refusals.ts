@@ -4,6 +4,7 @@ import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 
@@ -228,5 +229,18 @@ export function walletHoldRefused(
         (link) =>
             `This request needs ${usd(needed)} set aside, more than your ${funds} after requests already running. Send a smaller request (for text, a shorter input or a lower max_tokens) or wait for running requests to finish. ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`,
         topUp,
+    );
+}
+
+/** An account that has never bought a pack already runs its limit of requests. */
+export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
+    const topUp = fixLink(c, "/top-up", { ref: "agent_concurrency_limit" });
+    return new PaymentRequiredError(
+        "CONCURRENCY_LIMIT",
+        (link) =>
+            `Accounts that haven't topped up can run ${UNPAID_REQUESTS_AT_ONCE} requests at once. ${link("Top up once", topUp)} to lift this limit.`,
+        topUp,
+        true,
+        429,
     );
 }

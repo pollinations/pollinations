@@ -23,6 +23,10 @@ import {
 } from "@shared/billing/deduction.ts";
 import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
+import {
+    hasBoughtPack,
+    UNPAID_REQUESTS_AT_ONCE,
+} from "@shared/billing/wallet-holds.ts";
 import { isCommunityEndpointOwnerAllowed } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import {
@@ -1028,6 +1032,12 @@ const accountBalanceSchema = z.object({
         .describe(
             "Whether Quest balance spending is locked until a purchase or account review",
         ),
+    requestLimit: z
+        .number()
+        .optional()
+        .describe(
+            "Paid requests the account can run at once. Absent once the account has topped up, which lifts the limit.",
+        ),
 });
 
 const balanceResponseSchema = z.object({
@@ -1527,11 +1537,11 @@ export const accountRoutes = new Hono<Env>()
                 // negative is clamped here exactly as it is when spending is
                 // authorized — a raw tier + pack sum would under-report the
                 // Balance the account can actually spend.
-                const balances = await getFundedUserBalance(
-                    drizzle(c.env.DB),
-                    c.env.DB,
-                    user.id,
-                );
+                const db = drizzle(c.env.DB);
+                const [balances, boughtPack] = await Promise.all([
+                    getFundedUserBalance(db, c.env.DB, user.id),
+                    hasBoughtPack(db, user.id),
+                ]);
                 accountBalance = {
                     total: getAvailableBalance(balances),
                     tier: balances.questPollenRestricted
@@ -1544,6 +1554,9 @@ export const accountRoutes = new Hono<Env>()
                               questPollenRestricted: true,
                           }
                         : {}),
+                    ...(boughtPack
+                        ? {}
+                        : { requestLimit: UNPAID_REQUESTS_AT_ONCE }),
                 };
             }
 

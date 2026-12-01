@@ -3,6 +3,7 @@ import type { UserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
+    atRequestLimit,
     type HoldBucket,
     releaseWalletHold,
     reserveWalletHold,
@@ -19,7 +20,7 @@ import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
 import type { BalanceVariables } from "../middleware/balance.ts";
 import type { LoggerVariables } from "../middleware/logger.ts";
-import { walletHoldRefused } from "./refusals.ts";
+import { requestLimitReached, walletHoldRefused } from "./refusals.ts";
 
 export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
 
@@ -250,12 +251,17 @@ export async function reserveFunds(
                 holds.push({ bucket, amount: left });
         }
     const db = drizzle(c.env.DB);
+    let tried = false;
     for (const hold of holds) {
         if ((balance(hold.bucket) ?? hold.amount) < hold.amount) continue;
         const id = crypto.randomUUID();
+        tried = true;
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
     }
+    // Only a refusal asks why, so an admitted request costs no extra D1 call.
+    if (tried && (await atRequestLimit(db, userId)))
+        throw requestLimitReached(c);
     throw walletHoldRefused(c, { questOnly, needed: amount });
 }
 

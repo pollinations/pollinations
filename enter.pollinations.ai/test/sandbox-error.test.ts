@@ -53,6 +53,23 @@ it.each([
     },
 );
 
+it("shows the top-up action for the request limit's 429", async () => {
+    const response = Response.json(
+        {
+            code: 429,
+            reason: "CONCURRENCY_LIMIT",
+            fixUrl: `${origin}/top-up?ref=agent_concurrency_limit`,
+        },
+        { status: 429 },
+    );
+    const error = await sandboxError(response, origin);
+    expect(error.message).toContain("Top up once to lift this limit");
+    expect(error.recovery).toEqual({
+        label: "Top up",
+        href: "/top-up?ref=agent_concurrency_limit",
+    });
+});
+
 it.each([
     "https://example.org/edit-key?id=x",
     "/top-up?id=x",

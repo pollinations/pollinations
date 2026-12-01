@@ -25,6 +25,12 @@ const paymentActions = {
         label: "Top up paid balance",
         href: "/top-up",
     },
+    CONCURRENCY_LIMIT: {
+        message:
+            "Too many requests are running at once for an account that hasn’t topped up. Top up once to lift this limit.",
+        label: "Top up",
+        href: "/top-up",
+    },
 } as const satisfies Record<
     PaymentRequiredError["errorCode"],
     { message: string; label: string; href: string }
@@ -69,7 +75,8 @@ export async function sandboxError(
     response: Response,
     origin: string,
 ): Promise<SandboxError> {
-    if (response.status === 402) {
+    // 429: the request limit for accounts that haven't topped up.
+    if (response.status === 402 || response.status === 429) {
         const body = await response
             .clone()
             .json<{ reason?: keyof typeof paymentActions; fixUrl?: string }>()

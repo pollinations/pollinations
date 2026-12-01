@@ -23,42 +23,56 @@ export const OutOfPollenBanner: FC<AccountBalance> = (balance) => {
         // edge too.
         <Alert
             intent="advisory"
-            title={
-                questPollenRestricted
-                    ? "Your Quest balance is locked"
-                    : "You’re out of credit"
-            }
             className="max-lg:first:-mt-[3.25rem] max-lg:first:ml-14 max-sm:mr-3"
         >
-            To make a generation request,{" "}
-            <InlineLink
-                as={Link}
-                to="/pollen"
-                hash="buy-pollen"
-                external={false}
-            >
-                top up your paid balance
-            </InlineLink>{" "}
-            or{" "}
-            {questPollenRestricted ? (
+            {/* One line per point, each with its own bold lead. */}
+            <p>
+                <Lead>
+                    {questPollenRestricted
+                        ? "Your Quest balance is locked"
+                        : "You’re out of credit"}
+                </Lead>
+                To make a generation request,{" "}
                 <InlineLink
-                    href="mailto:hello@pollinations.ai"
-                    showIcon={false}
+                    as={Link}
+                    to="/pollen"
+                    hash="buy-pollen"
+                    external={false}
                 >
-                    ask support to review your account
-                </InlineLink>
-            ) : (
-                <InlineLink as={Link} to="/quests" external={false}>
-                    complete a Quest
-                </InlineLink>
-            )}
-            .{/* One banner for both: the same top-up lifts the limit. */}
+                    top up your paid balance
+                </InlineLink>{" "}
+                or{" "}
+                {questPollenRestricted ? (
+                    <InlineLink
+                        href="mailto:hello@pollinations.ai"
+                        showIcon={false}
+                    >
+                        ask support to review your account
+                    </InlineLink>
+                ) : (
+                    <InlineLink as={Link} to="/quests" external={false}>
+                        complete a Quest
+                    </InlineLink>
+                )}
+                .
+            </p>
+            {/* The same top-up lifts the request limit, so it shares the banner. */}
             {requestLimit ? (
-                <span className="mt-1 block">
-                    Your first top-up also lifts the limit of {requestLimit}{" "}
-                    requests at once.
-                </span>
+                <p className="mt-1">
+                    <Lead>{`Up to ${requestLimit} requests at once`}</Lead>
+                    your first top-up lifts this limit.
+                </p>
             ) : null}
         </Alert>
     );
 };
+
+/** A point's bold lead, styled like the Alert's own title. */
+const Lead: FC<{ children: string }> = ({ children }) => (
+    <>
+        <strong className="font-semibold text-theme-text-strong">
+            {children}
+        </strong>
+        :{" "}
+    </>
+);

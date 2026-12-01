@@ -480,7 +480,8 @@ describe("out-of-pollen banner", () => {
                 }),
             ),
         );
-        expect(html).toContain("lifts the limit of 5");
+        expect(html).toContain("You’re out of credit");
+        expect(html).toContain("Up to 5 requests at once");
         expect(html.match(/href="/g)).toHaveLength(2);
     });
 

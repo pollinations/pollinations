@@ -313,6 +313,15 @@ async function sandboxInventory(c: E2bContext, known: string[]) {
 const capacity = (c: E2bContext) =>
     c.env.SANDBOX_CAPACITY.getByName(c.var.auth.requireUser().id);
 
+async function deleteUnpaidSandbox(c: E2bContext, id: string) {
+    const removed = await e2b(c.env, `/sandboxes/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+    });
+    if (!removed.ok && removed.status !== 404)
+        throw await upstreamError(removed);
+    await capacity(c).stopped(id);
+}
+
 async function startWithCapacity(
     c: E2bContext,
     sandboxId: string | null,
@@ -518,9 +527,16 @@ async function extendLease(
                 { method: "POST" },
             );
             if (!pause.ok) throw await upstreamError(pause);
-        } finally {
+        } catch (error) {
+            // A lost pause response can still mean the sandbox stopped. Preserve
+            // that snapshot; delete only a sandbox the provider says is running.
+            const current = await getSandbox(c.env, sandbox.sandboxID);
+            if (current?.state === "running")
+                await deleteUnpaidSandbox(c, sandbox.sandboxID);
             if (hold) await releaseHold(c, hold);
+            throw error;
         }
+        if (hold) await releaseHold(c, hold);
         const paused = { ...sandbox, state: "paused" as const };
         return startWithCapacity(c, sandbox.sandboxID, () =>
             extendLease(c, paused, timeout, idleTimeout),
@@ -806,14 +822,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
                 // Never leave an unpaid sandbox running.
-                const removed = await e2b(
-                    c.env,
-                    `/sandboxes/${created.sandboxID}`,
-                    {
-                        method: "DELETE",
-                    },
-                );
-                if (removed.ok) await capacity(c).stopped(created.sandboxID);
+                await deleteUnpaidSandbox(c, created.sandboxID);
                 if (hold) await releaseHold(c, hold);
                 throw error;
             }

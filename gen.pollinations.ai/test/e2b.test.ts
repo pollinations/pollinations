@@ -673,6 +673,64 @@ test.each([7, 8])(
     },
 );
 
+test.each([
+    { outcome: "pause failed", deletes: 1, state: undefined, holds: 0 },
+    { outcome: "pause reply lost", deletes: 0, state: "paused", holds: 0 },
+    { outcome: "delete failed", deletes: 1, state: "running", holds: 1 },
+])(
+    "cleanup after an unexpected resume: $outcome",
+    async ({
+        outcome,
+        deletes: expectedDeletes,
+        state,
+        holds: expectedHolds,
+    }) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey();
+        const sandbox = keptSandbox("racing", owner.userId, {
+            endAt: inSeconds(10),
+        });
+        e2b.sandboxes.push(sandbox);
+        const providerFetch = globalThis.fetch;
+        const sandboxUrl = `${E2B}/sandboxes/racing`;
+        let deletes = 0;
+        vi.stubGlobal(
+            "fetch",
+            async (input: RequestInfo, init?: RequestInit) => {
+                const request = new Request(input, init);
+                if (request.url === `${E2B}/v2/sandboxes/racing/connect`)
+                    sandbox.state = "paused";
+                if (request.url === `${sandboxUrl}/pause`) {
+                    if (outcome === "pause reply lost") {
+                        await providerFetch(request);
+                        throw new Error("Pause response lost");
+                    }
+                    return new Response("pause failed", { status: 503 });
+                }
+                if (request.url === sandboxUrl && request.method === "DELETE") {
+                    deletes++;
+                    if (outcome === "delete failed")
+                        return new Response("delete failed", { status: 503 });
+                }
+                return providerFetch(request);
+            },
+        );
+        expect(
+            (await post(owner.key, "/v2/sandboxes/racing/connect")).status,
+        ).toBeGreaterThanOrEqual(500);
+        expect(deletes).toBe(expectedDeletes);
+        expect(e2b.sandboxes[0]?.state).toBe(state);
+        expect(await questPollen(owner.userId)).toBe(10);
+        expect(e2b.leases()).toHaveLength(0);
+        const holds = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(owner.userId)
+            .first<number>("n");
+        expect(holds).toBe(expectedHolds);
+    },
+);
+
 test("a create and a resume share the last running slot across v1 and v2", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();

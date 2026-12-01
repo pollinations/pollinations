@@ -40,6 +40,10 @@ on:
           - media
           - infra-watch
         default: all
+      enter_with_applied_schema:
+        description: 'Emergency Enter-only deploy using the already-applied production schema'
+        type: boolean
+        default: false
 
 concurrency:
   group: pollinations-cloudflare-production
@@ -235,16 +239,31 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Verify the already-applied production schema
+        if: inputs.enter_with_applied_schema
+        env:
+          REQUESTED_SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+          test "$GITHUB_REF" = "refs/heads/production"
+          test "$REQUESTED_SERVICE" = "enter"
+          # Run 46548606315 successfully applied this migration tree in production.
+          test "$(git rev-parse HEAD:enter.pollinations.ai/drizzle)" = 353930d54fa80eefbb89ba76f246d91a85d822ed
+
       - name: Setup Node.js
+        if: "!inputs.enter_with_applied_schema"
         uses: actions/setup-node@v5
         with:
           node-version: '24'
           check-latest: true
 
       - name: Install root dependencies
+        if: "!inputs.enter_with_applied_schema"
         run: npm ci
 
       - name: Run database migrations
+        if: "!inputs.enter_with_applied_schema"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run migrate:production --workspace pollinations-enter

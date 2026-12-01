@@ -4,6 +4,7 @@ import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 
@@ -289,4 +290,17 @@ export function walletHoldRefused(
         : balance;
     const running = canCoverEstimatedCharge(spendable, needed, paidOnly);
     return balanceRefusal(c, needed, balance, { paidOnly }, running);
+}
+
+/** An account that has never bought a pack already runs its limit of requests. */
+export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
+    const topUp = fixLink(c, "/top-up", { ref: "agent_concurrency_limit" });
+    return new PaymentRequiredError(
+        "CONCURRENCY_LIMIT",
+        (link) =>
+            `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish, or ${link("buy a credit pack ($2 or more)", topUp)} to remove this limit for good.`,
+        topUp,
+        true,
+        429,
+    );
 }

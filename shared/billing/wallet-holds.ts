@@ -18,6 +18,25 @@ export type HoldBucket = "tier" | "pack";
  */
 const HOLD_TTL_SECONDS = 3600;
 
+/**
+ * Requests an account that has never bought a pack can run at once, across
+ * all its keys. Each running paid request holds one row until it ends; free
+ * models hold none and are not counted.
+ */
+export const UNPAID_REQUESTS_AT_ONCE = 5;
+
+/** One completed Stripe pack purchase of $2 or more lifts the limit for good. */
+const boughtPackSql = (userId: string) => sql`EXISTS (
+    SELECT 1 FROM stripe_checkout_credits
+    WHERE user_id = ${userId} AND pollen_credited >= 2
+)`;
+
+const withinRequestLimit = (userId: string) => sql`(${boughtPackSql(userId)}
+    OR (SELECT COUNT(*) FROM wallet_hold
+        WHERE user_id = ${userId}
+            AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+    ) < ${UNPAID_REQUESTS_AT_ONCE})`;
+
 const balanceColumn = {
     tier: sql.raw("tier_balance"),
     pack: sql.raw("pack_balance"),
@@ -30,9 +49,10 @@ const held = (userId: string, bucket: HoldBucket) => sql`COALESCE((
 ), 0)`;
 
 /**
- * Sets `amount` aside only if the bucket still has it after every other hold.
- * One statement, so concurrent requests on any key, Worker or route cannot
- * all see the same funds. A restricted account has no Quest funds.
+ * Sets `amount` aside only if the bucket still has it after every other hold,
+ * and the account is within its request limit. One statement, so concurrent
+ * requests on any key, Worker or route cannot all see the same funds or slots.
+ * A restricted account has no Quest funds.
  */
 export async function reserveWalletHold(
     db: DrizzleD1Database,
@@ -50,9 +70,32 @@ export async function reserveWalletHold(
         SELECT ${id}, id, ${bucket}, ${amount} FROM user
         WHERE id = ${userId} ${questAllowed}
             AND ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${held(userId, bucket)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}
+            AND ${withinRequestLimit(userId)}
         ON CONFLICT (id) DO NOTHING
         RETURNING id`);
     return row?.id === id;
+}
+
+/** Whether a refused hold hit the request limit rather than the balance. */
+export async function atRequestLimit(
+    db: DrizzleD1Database,
+    userId: string,
+): Promise<boolean> {
+    const row = await db.get<{ limited: number }>(
+        sql`SELECT NOT ${withinRequestLimit(userId)} AS limited`,
+    );
+    return Boolean(row?.limited);
+}
+
+/** Whether the account has bought a pack, which lifts the request limit. */
+export async function hasBoughtPack(
+    db: DrizzleD1Database,
+    userId: string,
+): Promise<boolean> {
+    const row = await db.get<{ bought: number }>(
+        sql`SELECT ${boughtPackSql(userId)} AS bought`,
+    );
+    return Boolean(row?.bought);
 }
 
 /** Gives a hold's money back. A hold already settled or released is a no-op. */

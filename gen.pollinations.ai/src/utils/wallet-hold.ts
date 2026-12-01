@@ -226,7 +226,6 @@ export async function reserveFunds(
     const buckets: HoldBucket[] = [];
     if (!paidOnly) buckets.push("tier");
     if (!apiKey?.questPollenOnly) buckets.push("pack");
-    const questOnly = !buckets.includes("pack");
 
     // Balances admission already read, so skipping a bucket costs no D1 call.
     // Only a top-up during the request makes them stale, which refuses early.
@@ -256,7 +255,14 @@ export async function reserveFunds(
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
     }
-    throw walletHoldRefused(c, { questOnly, needed: amount });
+    throw walletHoldRefused(c, {
+        needed: amount,
+        paidOnly,
+        balance: {
+            tierBalance: balance("tier") ?? 0,
+            packBalance: balance("pack") ?? 0,
+        },
+    });
 }
 
 /** Runs before every provider attempt, on every route that tries models. */

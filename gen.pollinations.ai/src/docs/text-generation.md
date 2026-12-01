@@ -17,6 +17,8 @@ Set `model` to a comma-separated list of up to four model IDs or aliases, such a
 
 An explicit list replaces each model's configured fallback routes. The model that serves determines the price and whether the paid balance is required; balance checks, key budgets and rate limits apply before its attempt. A single-model request keeps its configured fallback routes and original pricing rules. Find model IDs, categories and supported endpoints in [`GET /v1/models`](https://gen.pollinations.ai/v1/models).
 
+Some entries carry `is_specialized: true` — models tuned for one niche rather than general chat, for example `openai/gpt-5.3-codex` (code work), `qwen/qwen3guard-gen-8b` (moderation), the MIDI and decision models, and hosted agents. Check the flag before routing an ordinary conversation turn to a `text` model.
+
 ### Responses API
 
 Every text model that lists `/v1/chat/completions` in `supported_endpoints` from [`GET /v1/models`](https://gen.pollinations.ai/v1/models) or [`GET /text/models`](https://gen.pollinations.ai/text/models) also lists `/v1/responses`. Models with a Responses upstream (configured built-in providers, community models and endpoint agents registered with a Responses URL, managed prompt agents) call it directly. All other text models, including community models registered with Chat Completions, run each Responses request through the Chat Completions pipeline and translate the answer back, with the same billing, key permissions, safety, rate limits, caching and fallback as Chat Completions.

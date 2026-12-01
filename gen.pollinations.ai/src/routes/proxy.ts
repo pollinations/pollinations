@@ -414,6 +414,7 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         required_safety: getRequiredSafetyFeatures(entry),
         supported_endpoints: entry.supportedEndpoints,
         ...(entry.info.agent && { agent: true }),
+        ...(entry.info.is_specialized && { is_specialized: true }),
         ...(entry.info.base_model && {
             base_model: entry.info.base_model,
         }),

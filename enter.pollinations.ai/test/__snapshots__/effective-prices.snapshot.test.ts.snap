@@ -134,6 +134,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptVideoSeconds": 0.068,
     },
   },
+  "amazon/ergo-1.0": {
+    "cost": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+    "price": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+  },
   "amazon/nova-2-lite-v1": {
     "cost": {
       "completionTextTokens": 0.00000275,

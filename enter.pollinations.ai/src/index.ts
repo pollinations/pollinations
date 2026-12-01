@@ -83,6 +83,8 @@ app.notFound(async (c: Context<Env>) => {
 
 app.onError(handleError);
 
+export { KeyCreationGate } from "./durable-objects/key-creation-gate.ts";
+
 export default {
     fetch(request, env, ctx) {
         if (env.CODE_AGENT_CONTEXT) {

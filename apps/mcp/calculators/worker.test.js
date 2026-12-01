@@ -71,6 +71,7 @@ for (const modern of [false, true])
                 "check_digit",
                 "integer_math",
                 "diff_text",
+                "evaluate_glob",
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
@@ -949,4 +950,177 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("evaluate_glob matches *, **, ?, character classes, braces, and normalizes paths", async (t) => {
+    const client = await clientFor(t);
+
+    // Single-segment *, multi-segment **, and single-character ?.
+    const wildcards = await call(client, "evaluate_glob", {
+        patterns: ["src/*.js", "docs/**/*.md", "file-?.txt"],
+        paths: [
+            "src/index.js",
+            "src/nested/index.js",
+            "./src\\util.js",
+            "docs/readme.md",
+            "docs/a/b/guide.md",
+            "file-1.txt",
+            "file-10.txt",
+            "file-/.txt",
+        ],
+    });
+    assert.deepEqual(wildcards.matched, [
+        "src/index.js",
+        "./src\\util.js",
+        "docs/readme.md",
+        "docs/a/b/guide.md",
+        "file-1.txt",
+    ]);
+    assert.deepEqual(wildcards.unmatched, [
+        "src/nested/index.js",
+        "file-10.txt",
+        "file-/.txt",
+    ]);
+
+    // Character classes: explicit set, range, and negated range.
+    const classes = await call(client, "evaluate_glob", {
+        patterns: ["log-[abc].txt", "img-[0-9].png", "code-[!a-z].js"],
+        paths: [
+            "log-a.txt",
+            "log-d.txt",
+            "img-7.png",
+            "img-x.png",
+            "code-9.js",
+            "code-m.js",
+        ],
+    });
+    assert.deepEqual(classes.matched, ["log-a.txt", "img-7.png", "code-9.js"]);
+    assert.deepEqual(classes.unmatched, [
+        "log-d.txt",
+        "img-x.png",
+        "code-m.js",
+    ]);
+
+    // Single-level brace expansion across multiple groups.
+    const braces = await call(client, "evaluate_glob", {
+        patterns: ["{src,lib}/*.{ts,tsx}"],
+        paths: ["src/app.ts", "lib/button.tsx", "lib/button.js", "test/app.ts"],
+    });
+    assert.deepEqual(braces.matched, ["src/app.ts", "lib/button.tsx"]);
+    assert.deepEqual(braces.unmatched, ["lib/button.js", "test/app.ts"]);
+});
+
+test("evaluate_glob applies gitignore-style negation order and reports matchedBy", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "evaluate_glob", {
+        patterns: ["src/**/*.ts", "!src/**/*.test.ts", "src/critical.test.ts"],
+        paths: [
+            "src/index.ts",
+            "src/a/foo.test.ts",
+            "src/critical.test.ts",
+            "README.md",
+        ],
+    });
+    assert.deepEqual(result.matched, ["src/index.ts", "src/critical.test.ts"]);
+    assert.deepEqual(result.unmatched, ["src/a/foo.test.ts", "README.md"]);
+    assert.deepEqual(result.results, [
+        { path: "src/index.ts", matched: true, matchedBy: "src/**/*.ts" },
+        {
+            path: "src/a/foo.test.ts",
+            matched: false,
+            matchedBy: "!src/**/*.test.ts",
+        },
+        {
+            path: "src/critical.test.ts",
+            matched: true,
+            matchedBy: "src/critical.test.ts",
+        },
+        { path: "README.md", matched: false, matchedBy: null },
+    ]);
+});
+
+test("evaluate_glob respects dot and case_sensitive options", async (t) => {
+    const client = await clientFor(t);
+
+    // By default (dot: false), *, **, and ? do not match leading dotfiles unless
+    // the pattern explicitly starts the segment with ".".
+    const dotFalse = await call(client, "evaluate_glob", {
+        patterns: ["*", "**/*", "?env"],
+        paths: ["index.js", ".env", ".git/config", "src/.hidden"],
+    });
+    assert.deepEqual(dotFalse.matched, ["index.js"]);
+    assert.deepEqual(dotFalse.unmatched, [
+        ".env",
+        ".git/config",
+        "src/.hidden",
+    ]);
+
+    const explicitDot = await call(client, "evaluate_glob", {
+        patterns: ["**/.env"],
+        paths: [".env", "apps/api/.env", ".git/.env"],
+    });
+    assert.deepEqual(explicitDot.matched, [".env", "apps/api/.env"]);
+    assert.deepEqual(explicitDot.unmatched, [".git/.env"]);
+
+    const dotTrue = await call(client, "evaluate_glob", {
+        patterns: ["**/*"],
+        paths: ["index.js", ".env", ".git/config", "src/.hidden"],
+        dot: true,
+    });
+    assert.deepEqual(dotTrue.matched, [
+        "index.js",
+        ".env",
+        ".git/config",
+        "src/.hidden",
+    ]);
+
+    // Case sensitivity defaults to true and can be disabled.
+    const sensitive = await call(client, "evaluate_glob", {
+        patterns: ["SRC/[A-Z]*.md"],
+        paths: ["SRC/Readme.md", "src/readme.md"],
+    });
+    assert.deepEqual(sensitive.matched, ["SRC/Readme.md"]);
+
+    const insensitive = await call(client, "evaluate_glob", {
+        patterns: ["SRC/[A-Z]*.md"],
+        paths: ["SRC/Readme.md", "src/readme.md"],
+        case_sensitive: false,
+    });
+    assert.deepEqual(insensitive.matched, ["SRC/Readme.md", "src/readme.md"]);
+});
+
+test("evaluate_glob rejects malformed patterns and handles adversarial wildcards safely", async (t) => {
+    const client = await clientFor(t);
+
+    for (const patterns of [
+        ["src/[abc"],
+        ["src/[]"],
+        ["src/[z-a]"],
+        ["src/*.{ts,js"],
+        ["src/*.ts}"],
+        ["src/{a,{b,c}}"],
+        ["src/{}"],
+        ["!"],
+        ["src/foo\\"],
+        // 2^7 = 128 brace expansions exceeds the 64-expansion cap.
+        ["{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}"],
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "evaluate_glob",
+                    arguments: { patterns, paths: ["src/a.ts"] },
+                })
+            ).isError,
+            true,
+            JSON.stringify(patterns),
+        );
+    }
+
+    // ReDoS-style repeated wildcard pattern must resolve immediately in polynomial time.
+    const adversarial = await call(client, "evaluate_glob", {
+        patterns: ["*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b"],
+        paths: ["a".repeat(200)],
+    });
+    assert.deepEqual(adversarial.matched, []);
 });

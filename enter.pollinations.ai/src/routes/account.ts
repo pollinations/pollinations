@@ -53,6 +53,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -1212,7 +1213,11 @@ export const accountRoutes = new Hono<Env>()
         "POST",
         ["/keys", "/keys/"],
         rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
-        async (c, next) => {
+    )
+    .on(
+        "POST",
+        ["/keys", "/keys/"],
+        createMiddleware<Env>(async (c, next) => {
             // Session-token auth below verifies the signature before its first D1 lookup.
             if (
                 c.env.KEY_CREATION_SESSION_ONLY === "on" &&
@@ -1227,8 +1232,8 @@ export const accountRoutes = new Hono<Env>()
                     403,
                 );
             }
-            await next();
-        },
+            return next();
+        }),
     )
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(

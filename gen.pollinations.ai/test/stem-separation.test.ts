@@ -423,7 +423,7 @@ test("sizes stem-separation holds from input audio duration and variation before
     });
 
     const tinyBalance = await createTestApiKey({
-        user: { packBalance: 0.001 },
+        user: { packBalance: 0.00124999 },
         allowedModels: ["elevenlabs/stem-separation"],
     });
     const sixShort = new FormData();
@@ -440,8 +440,8 @@ test("sizes stem-separation holds from input audio duration and variation before
     expect(shortRefusal.status).toBe(402);
     expect(calls).toBe(0);
 
-    const quarterBalance = await createTestApiKey({
-        user: { packBalance: 0.25 },
+    const twoStemBalance = await createTestApiKey({
+        user: { packBalance: 0.15 },
         allowedModels: ["elevenlabs/stem-separation"],
     });
     const wav = silentWav(60);
@@ -450,7 +450,7 @@ test("sizes stem-separation holds from input audio duration and variation before
     const longRefusal = await worker.fetch(
         new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
             method: "POST",
-            headers: { Authorization: `Bearer ${quarterBalance.key}` },
+            headers: { Authorization: `Bearer ${twoStemBalance.key}` },
             body: sixLong,
         }),
         bindings,
@@ -466,7 +466,7 @@ test("sizes stem-separation holds from input audio duration and variation before
     const allowed = await worker.fetch(
         new Request("https://gen.pollinations.ai/alpha/audio/stem-separation", {
             method: "POST",
-            headers: { Authorization: `Bearer ${quarterBalance.key}` },
+            headers: { Authorization: `Bearer ${twoStemBalance.key}` },
             body: twoLong,
         }),
         bindings,
@@ -477,7 +477,7 @@ test("sizes stem-separation holds from input audio duration and variation before
     await waitOnExecutionContext(ctx);
     expect(calls).toBe(1);
     expect(
-        (await getUserBalance(drizzle(env.DB), quarterBalance.userId))
+        (await getUserBalance(drizzle(env.DB), twoStemBalance.userId))
             .packBalance,
-    ).toBeCloseTo(0.25 - 60 * 0.0025, 10);
+    ).toBe(0);
 });

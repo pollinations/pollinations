@@ -476,7 +476,7 @@ test("refuses 3D generation before upstream when paid balance cannot cover the o
     await mocks.enable("tinybird", "inferenceport", "fal");
 
     const belowTripo = await createTestApiKey({
-        user: { packBalance: 0.5 },
+        user: { packBalance: 1.09999999 },
         allowedModels: ["tripo3d/p2"],
     });
     const tripoPost = await fetch3d(`/3d/${crypto.randomUUID()}`, {
@@ -494,6 +494,22 @@ test("refuses 3D generation before upstream when paid balance cannot cover the o
     );
     expect(tripoGet.status).toBe(402);
     expect(mocks.fal.state.bodies).toHaveLength(0);
+
+    const exactTripo = await createTestApiKey({
+        user: { packBalance: 1.1 },
+        allowedModels: ["tripo3d/p2"],
+    });
+    reportedFalUnits = 110;
+    const funded = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`,
+        { headers: { Authorization: `Bearer ${exactTripo.key}` } },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_token" }),
+    );
+    expect(funded.status).toBe(200);
+    expect(mocks.fal.state.bodies).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), exactTripo.userId)).packBalance,
+    ).toBe(0);
 
     const quarterBalance = await createTestApiKey({
         user: { packBalance: 0.25 },

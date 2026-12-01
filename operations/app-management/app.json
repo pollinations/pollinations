@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Caption Trap",
+    "url": "https://caption-trap.pollinations.app",
+    "description": "An AI looks at a picture and makes 4-6 claims about it. One is a planted lie. Spot it to build a streak before you lose three lives.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-28",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20711",
+    "approvedDate": "2026-12-01",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5902670f-31fb-4c86-9fc8-a875a3e9aba7"
+  },
+  {
     "emoji": "🎬",
     "name": "Creator Studio for TikTok",
     "url": "https://www.mrpaloma.com/en/creator-studio-tiktok",

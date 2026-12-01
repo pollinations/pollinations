@@ -5,6 +5,7 @@ import {
 } from "@shared/billing/deduction.ts";
 import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
@@ -148,18 +149,21 @@ export async function reserveApiKeyBudget(
 
     const db = drizzle(env.DB);
     const reserved = vars.balance.apiKeyReservation?.amount ?? 0;
-    if (vars.balance.apiKeyReservation && amount <= reserved) return;
+    // D1 stores eight decimals. Keep the reservation and its delta at that
+    // precision so an exact-budget key never has to reserve a fraction twice.
+    const target = roundPollenLedgerAmount(amount);
+    if (vars.balance.apiKeyReservation && target <= reserved) return;
     const reservation = await atomicReserveApiKeyBalance(
         db,
         apiKeyId,
-        amount - reserved,
+        roundPollenLedgerAmount(target - reserved),
     );
     if (!reservation.ok) {
         throw keyReservationFailed({ var: vars, env }, amount);
     }
     vars.balance.apiKeyReservation = {
         apiKeyId,
-        amount: reserved + reservation.reserved,
+        amount: target,
     };
 }
 
@@ -168,7 +172,9 @@ export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    if (candidate.definition && c.var.model.requested.includes(",")) {
+    const model = c.var.model;
+    const callerList = model.requested.includes(",");
+    if (candidate.definition && callerList) {
         await checkBalance(
             c.var,
             c.env,
@@ -178,8 +184,21 @@ export async function requireModelAttemptAccess(
         await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate);
-    await reserveAttemptFunds(c, candidate);
-    await reserveKeyBudgetForHold(c, candidate);
+    // A provider switch serves the same purchase. Its hold stays in place,
+    // including the concurrency slot and the key budget already reserved.
+    if (!callerList && c.var.walletHold) {
+        c.var.walletHold.candidate = candidate;
+        return;
+    }
+    const quote = callerList
+        ? candidate
+        : {
+              id: model.resolved,
+              definition: model.definition,
+              communityEndpoint: model.communityEndpoint,
+          };
+    await reserveAttemptFunds(c, candidate, quote);
+    await reserveKeyBudgetForHold(c, quote);
 }
 
 /**
@@ -193,7 +212,7 @@ async function reserveKeyBudgetForHold(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    const hold = c.var.walletHolds?.get(candidate);
+    const hold = c.var.walletHold;
     const userId = hold && c.var.auth?.user?.id;
     if (
         !hold ||
@@ -220,7 +239,7 @@ async function reserveKeyBudgetForHold(
         await reserveApiKeyBudget(c.var, c.env);
     } catch (error) {
         await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-        c.var.walletHolds?.delete(candidate);
+        c.set("walletHold", undefined);
         throw error;
     }
 }

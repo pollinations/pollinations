@@ -21,6 +21,7 @@ import {
     getRegistryModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
+import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -680,6 +681,58 @@ describe("text requests through the gateway", () => {
         expect(result.status, result.text).toBe(200);
         expect(dispatched[0]).not.toHaveProperty("max_tokens");
         expect(dispatched[0]).not.toHaveProperty("max_completion_tokens");
+    });
+
+    it("keeps the primary wallet hold and key budget when a pricier catalog fallback serves", async () => {
+        const model = "openai/gpt-4o-mini";
+        const body = request({ model });
+        const primary = getRegistryModelDefinition(model);
+        const estimate = textAttemptCost(
+            primary,
+            CreateChatCompletionRequestSchema.parse(body),
+        ) as number;
+        const funds = Math.ceil(estimate * 1e8) / 1e8;
+        const { key, userId, id } = await createTestApiKey({
+            user: { packBalance: funds },
+            pollenBudget: funds,
+        });
+        const holds: { id: string; amount: number }[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (!req.url.includes("/chat/completions"))
+                    return Response.json({ data: [] });
+                const held = await db.get<{ id: string; amount: number }>(sql`
+                    SELECT id, amount FROM wallet_hold WHERE user_id = ${userId}`);
+                if (held) holds.push(held);
+                if (new URL(req.url).hostname === "api.openai.com")
+                    return Response.json(
+                        { error: { message: "Unavailable" } },
+                        { status: 503 },
+                    );
+                return completion(1000);
+            },
+        );
+        const result = await chat(key, body, {
+            ...holdEnv(),
+            OPENAI_API_KEY: "test-openai",
+            OPENROUTER_API_KEY: "test-openrouter",
+        });
+        expect(result.status, result.text).toBe(200);
+        expect(holds, result.text).toHaveLength(2);
+        expect(holds[0].amount).toBe(funds);
+        expect(holds[1]).toEqual(holds[0]);
+        const price =
+            10 * (primary.cost.promptTextTokens ?? 0) +
+            1000 * (primary.cost.completionTextTokens ?? 0);
+        expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+            funds - price,
+            8,
+        );
+        const budget = await db.get<{ remaining: number }>(sql`
+            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+        expect(budget?.remaining).toBeCloseTo(funds - price, 8);
+        expect(await heldTotal(userId)).toBe(0);
     });
 
     it("gives a failed attempt's money back in time for the fallback", async () => {

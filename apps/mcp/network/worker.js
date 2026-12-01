@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cidrTools } from "./tools/cidr.js";
 import { dnsTools } from "./tools/dns.js";
 import { httpTools } from "./tools/http.js";
+import { idnTools } from "./tools/idn.js";
 import { macTools } from "./tools/mac.js";
 import { rdapTools } from "./tools/rdap.js";
 
@@ -18,6 +19,7 @@ const handler = createMcpHandler(
             ...cidrTools,
             ...rdapTools,
             ...macTools,
+            ...idnTools,
         ]) {
             server.registerTool(
                 name,
@@ -28,6 +30,7 @@ const handler = createMcpHandler(
                         readOnlyHint: true,
                         openWorldHint: ![
                             "inspect_cidr",
+                            "inspect_idn",
                             "inspect_mac",
                         ].includes(name),
                     },

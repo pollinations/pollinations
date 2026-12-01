@@ -61,6 +61,7 @@ for (const modern of [false, true])
             "domain_whois",
             "http_probe",
             "inspect_cidr",
+            "inspect_idn",
             "inspect_mac",
             "ip_whois",
         ]);
@@ -437,4 +438,119 @@ test("inspect_mac parses and normalizes MAC addresses across formats", async (t)
     });
     const bResult = JSON.parse(broadcast.content[0].text);
     assert.equal(bResult.properties.is_broadcast, true);
+});
+test("inspect_idn converts Unicode and Punycode domains and detects homographs", async (t) => {
+    const client = await clientFor(t);
+    const call = async (domain) => {
+        const res = await client.callTool({
+            name: "inspect_idn",
+            arguments: { domain },
+        });
+        assert.notEqual(res.isError, true, JSON.stringify(res));
+        return JSON.parse(res.content[0].text);
+    };
+
+    // Pure ASCII domain with trailing dot and mixed case
+    const ascii = await call("Example-1.COM.");
+    assert.equal(ascii.ascii, "example-1.com");
+    assert.equal(ascii.unicode, "example-1.com");
+    assert.equal(ascii.isIdn, false);
+    assert.equal(ascii.suspicious, false);
+    assert.deepEqual(ascii.warnings, []);
+    assert.deepEqual(ascii.labels, [
+        {
+            input: "Example-1",
+            ascii: "example-1",
+            unicode: "example-1",
+            isPunycode: false,
+            scripts: ["Common", "Latin"],
+        },
+        {
+            input: "COM",
+            ascii: "com",
+            unicode: "com",
+            isPunycode: false,
+            scripts: ["Latin"],
+        },
+    ]);
+
+    // Unicode -> Punycode and Punycode -> Unicode round-trip (Latin diacritic)
+    const munichU = await call("münchen.de");
+    assert.equal(munichU.ascii, "xn--mnchen-3ya.de");
+    assert.equal(munichU.unicode, "münchen.de");
+    assert.equal(munichU.isIdn, true);
+    assert.equal(munichU.suspicious, false);
+    assert.deepEqual(munichU.warnings, ["non_ascii_punycode"]);
+    assert.deepEqual(munichU.labels[0].scripts, ["Latin"]);
+
+    const munichA = await call("xn--mnchen-3ya.de");
+    assert.equal(munichA.ascii, "xn--mnchen-3ya.de");
+    assert.equal(munichA.unicode, "münchen.de");
+    assert.equal(munichA.isIdn, true);
+    assert.equal(munichA.suspicious, false);
+
+    // Unicode -> Punycode and Punycode -> Unicode round-trip (CJK)
+    const jpU = await call("日本語.jp");
+    assert.equal(jpU.ascii, "xn--wgv71a119e.jp");
+    assert.equal(jpU.unicode, "日本語.jp");
+    assert.equal(jpU.isIdn, true);
+    assert.equal(jpU.suspicious, false);
+    assert.deepEqual(jpU.labels[0].scripts, ["Han"]);
+
+    const jpA = await call("xn--wgv71a119e.jp");
+    assert.equal(jpA.ascii, "xn--wgv71a119e.jp");
+    assert.equal(jpA.unicode, "日本語.jp");
+    assert.equal(jpA.isIdn, true);
+    assert.equal(jpA.suspicious, false);
+
+    // Mixed-script homograph: Latin + Cyrillic 'а' (U+0430)
+    const paypal = await call("p\u0430ypal.com");
+    assert.equal(paypal.isIdn, true);
+    assert.equal(paypal.suspicious, true);
+    assert.ok(paypal.warnings.includes("mixed_confusable_scripts"));
+    assert.ok(paypal.warnings.includes("non_ascii_punycode"));
+    assert.deepEqual(paypal.labels[0].scripts, ["Cyrillic", "Latin"]);
+
+    // Pure Cyrillic lookalike: аррӏе.com <-> xn--80ak6aa92e.com
+    const appleU = await call("\u0430\u0440\u0440\u04cf\u0435.com");
+    assert.equal(appleU.ascii, "xn--80ak6aa92e.com");
+    assert.equal(appleU.unicode, "\u0430\u0440\u0440\u04cf\u0435.com");
+    assert.equal(appleU.suspicious, true);
+    assert.ok(appleU.warnings.includes("lookalike_cyrillic_or_greek"));
+
+    const appleA = await call("xn--80ak6aa92e.com");
+    assert.equal(appleA.unicode, "\u0430\u0440\u0440\u04cf\u0435.com");
+    assert.equal(appleA.suspicious, true);
+    assert.ok(appleA.warnings.includes("lookalike_cyrillic_or_greek"));
+
+    // Zero-width / invisible character detection
+    const zw = await call("pay\u200dpal.com");
+    assert.equal(zw.suspicious, true);
+    assert.ok(zw.warnings.includes("zero_width_or_invisible"));
+});
+test("inspect_idn rejects invalid domains and malformed or non-canonical Punycode", async (t) => {
+    const client = await clientFor(t);
+    for (const domain of [
+        "",
+        ".",
+        "example..com",
+        ".example.com",
+        "-example.com",
+        "example-.com",
+        `${"a".repeat(64)}.com`,
+        `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}`,
+        "xn--.com",
+        "xn--abc-.com",
+        "xn--notvalid!!!.com",
+        "xn--99999999999999999.com",
+        "xn--mnchen-3y.de",
+        "xn--example-.com",
+        "https://example.com",
+    ]) {
+        const res = await client.callTool({
+            name: "inspect_idn",
+            arguments: { domain },
+        });
+        assert.equal(res.isError, true, `expected error for '${domain}'`);
+    }
 });

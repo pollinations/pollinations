@@ -71,6 +71,7 @@ for (const modern of [false, true])
                 "check_digit",
                 "integer_math",
                 "diff_text",
+                "format_bytes",
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
@@ -944,6 +945,121 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     ]) {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("format_bytes shows both standards and is exact on both sides", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(await call(client, "format_bytes", { bytes: "1536" }), {
+        bytes: "1536",
+        bits: "12288",
+        decimal: "1.536 kB",
+        binary: "1.5 KiB",
+    });
+    assert.deepEqual(
+        await call(client, "format_bytes", { value: "1.5", unit: "GiB" }),
+        {
+            value: "1.5",
+            unit: "GiB",
+            bytes: "1610612736",
+            bits: "12884901888",
+            decimal: "1.610612736 GB",
+            binary: "1.5 GiB",
+        },
+    );
+    assert.deepEqual(await call(client, "format_bytes", { bytes: "2000000" }), {
+        bytes: "2000000",
+        bits: "16000000",
+        decimal: "2 MB",
+        binary: "1.9073486328125 MiB",
+    });
+    assert.deepEqual(
+        await call(client, "format_bytes", { value: "800", unit: "kbit" }),
+        {
+            value: "800",
+            unit: "kbit",
+            bytes: "100000",
+            bits: "800000",
+            decimal: "100 kB",
+            binary: "97.65625 KiB",
+        },
+    );
+    assert.deepEqual(await call(client, "format_bytes", { bytes: "0" }), {
+        bytes: "0",
+        bits: "0",
+        decimal: "0 B",
+        binary: "0 B",
+    });
+    assert.deepEqual(
+        await call(client, "format_bytes", { bytes: "-1048576" }),
+        {
+            bytes: "-1048576",
+            bits: "-8388608",
+            decimal: "-1.048576 MB",
+            binary: "-1 MiB",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "format_bytes", { value: "-1.5", unit: "GiB" }),
+        {
+            value: "-1.5",
+            unit: "GiB",
+            bytes: "-1610612736",
+            bits: "-12884901888",
+            decimal: "-1.610612736 GB",
+            binary: "-1.5 GiB",
+        },
+    );
+});
+
+test("format_bytes keeps sub-byte amounts in bit units", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "format_bytes", { value: "5", unit: "bit" }),
+        {
+            value: "5",
+            unit: "bit",
+            bits: "5",
+            decimal: "0.625 B",
+            binary: "0.625 B",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "format_bytes", { value: "12", unit: "bit" }),
+        {
+            value: "12",
+            unit: "bit",
+            bits: "12",
+            decimal: "1.5 B",
+            binary: "1.5 B",
+        },
+    );
+    assert.deepEqual(await call(client, "format_bytes", { bytes: "1" }), {
+        bytes: "1",
+        bits: "8",
+        decimal: "1 B",
+        binary: "1 B",
+    });
+});
+
+test("format_bytes rejects rounding, unknown units and mixed input", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { bytes: "1", value: "1", unit: "kB" },
+        {},
+        { value: "1" },
+        { unit: "kB" },
+        { value: "0.5", unit: "bit" },
+        { value: "1.5", unit: "qux" },
+        { value: "1e3", unit: "kB" },
+        { value: "1.2.3", unit: "kB" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "format_bytes", arguments: args }))
                 .isError,
             true,
             JSON.stringify(args),

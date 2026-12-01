@@ -1,6 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { sendToTinybird } from "@shared/events.ts";
@@ -13,6 +14,7 @@ import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
     EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_MAX_FETCH_URLS,
     EXA_SEARCH_PRICE_PER_REQUEST,
     getMcpPricingInfo,
     getMcpServerDefinition,
@@ -224,9 +226,15 @@ function mcpCallAttemptCost(
                     ? args.urls
                     : undefined;
             if (Array.isArray(urls) && urls.length > 0) {
+                if (urls.length > EXA_MAX_FETCH_URLS) {
+                    throw new HTTPException(400, {
+                        message: `web_fetch_exa accepts at most ${EXA_MAX_FETCH_URLS} URLs.`,
+                    });
+                }
                 return {
-                    atLeast:
+                    atLeast: roundPollenLedgerAmount(
                         urls.length * EXA_CONTENTS_PRICE_PER_PAGE * multiplier,
+                    ),
                 };
             }
         }

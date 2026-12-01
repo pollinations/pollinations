@@ -1021,7 +1021,7 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
     });
 });
 
-test("sizes Exa tool holds before proxying and rejects balances below the minimum cost", async () => {
+test("refuses Exa search below the minimum tool cost", async () => {
     const lowForSearch = await createTestApiKey({
         user: { tierBalance: 0.001, packBalance: 0 },
     });
@@ -1049,94 +1049,46 @@ test("sizes Exa tool holds before proxying and rejects balances below the minimu
         tierBalance: 0.001,
         packBalance: 0,
     });
-
-    const tenUrls = Array.from(
-        { length: 10 },
-        (_, i) => `https://example.com/${i + 1}`,
-    );
-    const lowForFetch = await createTestApiKey({
-        user: { tierBalance: 0.005, packBalance: 0 },
-    });
-    const fetchRefusal = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/exa",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${lowForFetch.key}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 2,
-                method: "tools/call",
-                params: { name: "web_fetch_exa", arguments: { urls: tenUrls } },
-            }),
-        },
-    );
-    expect(fetchRefusal.status).toBe(402);
-    expect(await getUserBalance(drizzle(env.DB), lowForFetch.userId)).toEqual({
-        tierBalance: 0.005,
-        packBalance: 0,
-    });
-
-    const fundedForFetch = await createTestApiKey({
-        user: { tierBalance: 0.02, packBalance: 0 },
-    });
-    const allowedFetch = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/exa",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${fundedForFetch.key}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 3,
-                method: "tools/call",
-                params: { name: "web_fetch_exa", arguments: { urls: tenUrls } },
-            }),
-        },
-    );
-    expect(allowedFetch.status).toBe(200);
-    expect(
-        await getUserBalance(drizzle(env.DB), fundedForFetch.userId),
-    ).toEqual({
-        tierBalance: 0.013,
-        packBalance: 0,
-    });
-
-    const aboveUnsizedHold = await createTestApiKey({
-        user: { tierBalance: 0.25, packBalance: 0 },
-    });
-    const manyUrls = Array.from(
-        { length: 300 },
-        (_, i) => `https://example.com/${i + 1}`,
-    );
-    const largeBatchRefusal = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/exa",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${aboveUnsizedHold.key}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 4,
-                method: "tools/call",
-                params: {
-                    name: "web_fetch_exa",
-                    arguments: { urls: manyUrls },
-                },
-            }),
-        },
-    );
-    expect(largeBatchRefusal.status).toBe(402);
-    expect(
-        await getUserBalance(drizzle(env.DB), aboveUnsizedHold.userId),
-    ).toEqual({
-        tierBalance: 0.25,
-        packBalance: 0,
-    });
 });
+
+test.each([
+    { count: 9, balance: 0.009, status: 200 },
+    { count: 9, balance: 0.00899999, status: 402 },
+    { count: 20, balance: 0.02, status: 200 },
+    { count: 21, balance: 0, status: 400 },
+    { count: 21, balance: 1, status: 400 },
+])(
+    "Exa fetch with $count URLs and $balance Pollen returns $status",
+    async ({ count, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const urls = Array.from(
+            { length: count },
+            (_, i) => `https://example.com/${i}`,
+        );
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: { name: "web_fetch_exa", arguments: { urls } },
+                }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400)
+            expect(await response.text()).toContain("at most 20 URLs");
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);

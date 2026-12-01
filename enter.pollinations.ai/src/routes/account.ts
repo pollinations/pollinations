@@ -1091,6 +1091,7 @@ const accountQuestRewardsResponseSchema = z.object({
     ),
 });
 
+const KEY_CREATION_COOLDOWN_SECONDS = 10;
 const QUEST_CHECK_THROTTLE_SECONDS = 60;
 
 function formatReward(
@@ -2017,7 +2018,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
+                'Create a new API key. Each account can create one key every 10 seconds across clients. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
@@ -2034,6 +2035,24 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "keys");
             await limit(c, c.env.KEY_CREATION_RATE_LIMITER, `user:${user.id}`);
+            if (
+                !(await claimActionCooldown(
+                    c.env.DB,
+                    user.id,
+                    "key-create",
+                    KEY_CREATION_COOLDOWN_SECONDS,
+                ))
+            ) {
+                return c.json(
+                    {
+                        error: "rate_limited",
+                        message:
+                            "You can create one key every 10 seconds. Please retry.",
+                    },
+                    429,
+                    { "Retry-After": String(KEY_CREATION_COOLDOWN_SECONDS) },
+                );
+            }
 
             const {
                 name,

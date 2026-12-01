@@ -16,7 +16,11 @@ export function limitAccountAction<E extends Env>(
 export async function claimActionCooldown(
     db: D1Database,
     userId: string,
-    action: "quest-check" | "community-models" | "community-test",
+    action:
+        | "key-create"
+        | "quest-check"
+        | "community-models"
+        | "community-test",
     seconds: number,
 ): Promise<boolean> {
     const { meta } = await db

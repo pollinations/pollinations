@@ -97,6 +97,14 @@ type SignupData = {
     url: string;
 };
 
+// Each test owns its D1 database. Advance just the key-creation cooldown
+// between setup requests that represent separate user actions.
+export async function expireKeyCreationCooldown() {
+    await env.DB.prepare(
+        "UPDATE account_action_cooldown SET next_at = 0 WHERE action = 'key-create'",
+    ).run();
+}
+
 /**
  * Creates an API key through the real POST /api/account/keys endpoint
  * (same flow as production) and returns the created key record.
@@ -112,6 +120,7 @@ export const createApiKeyViaApi = async (
         questPollenOnly?: boolean;
     },
 ) => {
+    await expireKeyCreationCooldown();
     const response = await SELF.fetch(
         "http://localhost:3000/api/account/keys",
         {
@@ -126,7 +135,9 @@ export const createApiKeyViaApi = async (
     if (!response.ok) {
         throw new Error(`Failed to create API key: ${await response.text()}`);
     }
-    return (await response.json()) as { id: string; key: string };
+    const key = (await response.json()) as { id: string; key: string };
+    await expireKeyCreationCooldown();
+    return key;
 };
 
 /** Mints the dashboard's short-lived account API token from a session cookie. */

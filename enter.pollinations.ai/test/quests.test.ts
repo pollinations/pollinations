@@ -1209,25 +1209,19 @@ test("POST /account/quests/check throttles a user to once per minute", async ({
 }) => {
     const user = await getOnlyUser();
     await mocks.enable("github", "tinybird");
-    await env.KV.delete(`quest-check:throttle:${user.id}`);
-
-    const first = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
+    const responses = await Promise.all(
+        Array.from({ length: 3 }, () =>
+            SELF.fetch("http://localhost:3000/api/account/quests/check", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${accountToken}` },
+            }),
+        ),
     );
-    expect(first.status).toBe(200);
-
-    const second = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
-    );
-    expect(second.status).toBe(429);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 429, 429,
+    ]);
+    const second = responses.find((response) => response.status === 429);
+    if (!second) throw new Error("Missing throttled response");
     expect(second.headers.get("Retry-After")).toBe("60");
     const body = (await second.json()) as { error: string };
     expect(body.error).toBe("rate_limited");

@@ -40,7 +40,7 @@ import {
     permissionRequired,
 } from "@shared/http/permission-required-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { rateLimit } from "@shared/rate-limit.ts";
+import { actionRateLimit, limit, rateLimit } from "@shared/rate-limit.ts";
 import {
     keyAllowsModelPermissions,
     toModelPermissions,
@@ -54,6 +54,10 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
+import {
+    claimActionCooldown,
+    limitAccountAction,
+} from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
 import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
 import { checkQuestsForUser } from "../services/quest-checker.ts";
@@ -1204,6 +1208,24 @@ export const accountRoutes = new Hono<Env>()
         "/keys",
         rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
     )
+    .on("POST", "/quests/check", actionRateLimit("quest-check"))
+    .on(
+        "POST",
+        ["/my-models/models", "/my-models/test", "/my-models/:id/test"],
+        actionRateLimit("community-probe"),
+    )
+    .on(
+        "POST",
+        ["/agents", "/my-models", "/my-models/endpoint-agents"],
+        actionRateLimit("community-create"),
+    )
+    .on("POST", "/sites/:name/upload", actionRateLimit("site-upload"))
+    .on("PUT", "/sites/:name", actionRateLimit("site-publish"))
+    .on(
+        "DELETE",
+        ["/sites/:name", "/agents/:id", "/my-models/:id"],
+        actionRateLimit("deployment-delete"),
+    )
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
@@ -1453,8 +1475,15 @@ export const accountRoutes = new Hono<Env>()
         }
 
         const user = c.var.auth.requireUser();
-        const throttleKey = `quest-check:throttle:${user.id}`;
-        if (await c.env.KV.get(throttleKey)) {
+        await limitAccountAction(c, "quest-check", user.id);
+        if (
+            !(await claimActionCooldown(
+                c.env.DB,
+                user.id,
+                "quest-check",
+                QUEST_CHECK_THROTTLE_SECONDS,
+            ))
+        ) {
             return c.json(
                 {
                     error: "rate_limited",
@@ -1465,9 +1494,6 @@ export const accountRoutes = new Hono<Env>()
                 { "Retry-After": String(QUEST_CHECK_THROTTLE_SECONDS) },
             );
         }
-        await c.env.KV.put(throttleKey, "1", {
-            expirationTtl: QUEST_CHECK_THROTTLE_SECONDS,
-        });
 
         return c.json(await checkQuestsForUser(c.env, user.id));
     })
@@ -1996,6 +2022,10 @@ export const accountRoutes = new Hono<Env>()
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
+                429: {
+                    description:
+                        "Too many key creation requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", CreateKeySchema),
@@ -2003,6 +2033,7 @@ export const accountRoutes = new Hono<Env>()
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "keys");
+            await limit(c, c.env.KEY_CREATION_RATE_LIMITER, `user:${user.id}`);
 
             const {
                 name,

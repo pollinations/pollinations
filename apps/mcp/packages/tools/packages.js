@@ -13,6 +13,7 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+        homebrew: /^(?!.*\.\.)[a-z0-9][a-z0-9+_@.-]{0,127}$/,
     };
     if (!patterns[ecosystem].test(name))
         throw new Error(`Invalid ${ecosystem} package name`);
@@ -144,6 +145,32 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://packagist.org/packages/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}`,
         };
     }
+    if (ecosystem === "homebrew") {
+        if (version !== undefined)
+            throw new Error(
+                "Homebrew formula lookup only returns the current formula version; omit version",
+            );
+        const data = await fetchJson(
+            `https://formulae.brew.sh/api/formula/${encoded}.json`,
+        );
+        return {
+            ecosystem,
+            name: data.name,
+            fullName: data.full_name,
+            version: data.versions?.stable,
+            revision: data.revision,
+            description: data.desc,
+            license: data.license,
+            homepage: data.homepage,
+            tap: data.tap,
+            dependencies: data.dependencies ?? [],
+            buildDependencies: data.build_dependencies ?? [],
+            deprecated: Boolean(data.deprecated),
+            deprecationReason: data.deprecation_reason ?? undefined,
+            disabled: Boolean(data.disabled),
+            registryUrl: `https://formulae.brew.sh/formula/${encodeURIComponent(data.name)}`,
+        };
+    }
     if (ecosystem === "golang") {
         // The Go proxy writes each capital as "!" plus the lowercase letter.
         const goEscape = (value) =>
@@ -203,7 +230,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/Homebrew formula metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, Homebrew current formula version (version parameter not supported for homebrew). Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -213,6 +240,7 @@ export const packageTools = [
                     "rubygems",
                     "golang",
                     "packagist",
+                    "homebrew",
                 ])
                 .default("npm"),
             name: z.string().trim().min(1).max(214),

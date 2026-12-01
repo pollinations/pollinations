@@ -421,6 +421,7 @@ test("invalid input cannot escape provider paths and makes no upstream request",
     for (const [name, args] of [
         ["package_lookup", { name: "../../bad" }],
         ["package_lookup", { name: "zod", version: "../latest" }],
+        ["package_lookup", { ecosystem: "homebrew", name: "foo..bar" }],
         ["hf_model_info", { id: "org/../bad" }],
         ["hf_space_info", { id: "../bad" }],
         ["hf_search_models", { query: "bert", limit: 26 }],
@@ -655,6 +656,125 @@ test("Go lookup uses @latest without a version and escapes capitals in path and 
         "https://proxy.golang.org/github.com/!azure/azure-sdk-for-go/@v/v68.0.0%2Bincompatible.mod",
         "https://proxy.golang.org/git.sr.ht/~emersion/go-scfg/@v/v0.1.0.info",
         "https://proxy.golang.org/git.sr.ht/~emersion/go-scfg/@v/v68.0.0%2Bincompatible.mod",
+    ]);
+});
+
+test("Homebrew formula lookup returns metadata, handles deprecated formulas, and rejects version or invalid names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        if (url === "https://formulae.brew.sh/api/formula/jq.json")
+            return Response.json({
+                name: "jq",
+                full_name: "jq",
+                tap: "homebrew/core",
+                desc: "Lightweight and flexible command-line JSON processor",
+                license: "MIT",
+                homepage: "https://jqlang.org/",
+                versions: { stable: "1.7.1", head: "HEAD", bottle: true },
+                revision: 1,
+                dependencies: ["oniguruma"],
+                build_dependencies: ["autoconf", "automake"],
+                deprecated: false,
+                deprecation_reason: null,
+                disabled: false,
+            });
+        if (url === "https://formulae.brew.sh/api/formula/openssl%401.1.json")
+            return Response.json({
+                name: "openssl@1.1",
+                full_name: "openssl@1.1",
+                tap: "homebrew/core",
+                desc: "Cryptography and SSL/TLS Toolkit",
+                license: "OpenSSL",
+                homepage: "https://openssl.org/",
+                versions: { stable: "1.1.1w" },
+                revision: 0,
+                deprecated: true,
+                deprecation_reason: "unsupported",
+                disabled: true,
+            });
+        assert.fail(`Unexpected URL: ${url}`);
+    });
+
+    const client = await clientFor(t);
+    const jq = await call(client, "package_lookup", {
+        ecosystem: "homebrew",
+        name: "jq",
+    });
+    assert.deepEqual(jq, {
+        ecosystem: "homebrew",
+        name: "jq",
+        fullName: "jq",
+        version: "1.7.1",
+        revision: 1,
+        description: "Lightweight and flexible command-line JSON processor",
+        license: "MIT",
+        homepage: "https://jqlang.org/",
+        tap: "homebrew/core",
+        dependencies: ["oniguruma"],
+        buildDependencies: ["autoconf", "automake"],
+        deprecated: false,
+        disabled: false,
+        registryUrl: "https://formulae.brew.sh/formula/jq",
+    });
+
+    const openssl = await call(client, "package_lookup", {
+        ecosystem: "homebrew",
+        name: "openssl@1.1",
+    });
+    assert.deepEqual(openssl, {
+        ecosystem: "homebrew",
+        name: "openssl@1.1",
+        fullName: "openssl@1.1",
+        version: "1.1.1w",
+        revision: 0,
+        description: "Cryptography and SSL/TLS Toolkit",
+        license: "OpenSSL",
+        homepage: "https://openssl.org/",
+        tap: "homebrew/core",
+        dependencies: [],
+        buildDependencies: [],
+        deprecated: true,
+        deprecationReason: "unsupported",
+        disabled: true,
+        registryUrl: "https://formulae.brew.sh/formula/openssl%401.1",
+    });
+
+    const withVersion = await client.callTool({
+        name: "package_lookup",
+        arguments: {
+            ecosystem: "homebrew",
+            name: "jq",
+            version: "1.7.1",
+        },
+    });
+    assert.equal(withVersion.isError, true);
+    assert.match(
+        withVersion.content[0].text,
+        /Homebrew formula lookup only returns the current formula version; omit version/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "homebrew", name: "jq", version: "1.7.1" }),
+        /Homebrew formula lookup only returns the current formula version; omit version/,
+    );
+
+    for (const badName of [
+        "JQ",
+        "foo..bar",
+        "../jq",
+        "homebrew/core/jq",
+        "-jq",
+        "not a formula",
+        "a".repeat(129),
+    ])
+        await assert.rejects(
+            lookup({ ecosystem: "homebrew", name: badName }),
+            /Invalid homebrew package name/,
+        );
+
+    assert.deepEqual(urls, [
+        "https://formulae.brew.sh/api/formula/jq.json",
+        "https://formulae.brew.sh/api/formula/openssl%401.1.json",
     ]);
 });
 

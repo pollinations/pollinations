@@ -201,7 +201,7 @@ describe("BYOP markup", () => {
         const refusedAt = (price: string) => ({
             status: 402,
             message: expect.stringContaining(
-                `This request needs ${price} set aside.`,
+                `This request needs ${price} available.`,
             ),
         });
 
@@ -860,7 +860,7 @@ describe("BYOP markup", () => {
         ).rejects.toMatchObject({
             status: 402,
             message: expect.stringContaining(
-                "This request needs $0.0100 set aside.",
+                "This request needs $0.0100 available.",
             ),
         });
     });

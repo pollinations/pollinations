@@ -440,7 +440,7 @@ it.each([
             expect(text).toContain(`[Raise the key budget](<${link}>)`);
             expect(text).not.toContain("$0.0007");
             expect(text).toMatch(
-                /This request needs (?:about )?\$0\.\d+ set aside\./,
+                /This request needs (?:about )?\$0\.\d+ available\./,
             );
             expect(text).not.toContain("/quests?");
         }

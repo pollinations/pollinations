@@ -78,7 +78,7 @@ function needs(
     ...compared: number[]
 ): string {
     const amount = amountOf(cost, ...compared);
-    if (!realtimeMedian) return `This request needs ${amount} set aside.`;
+    if (!realtimeMedian) return `This request needs ${amount} available.`;
     const markup = c.var.auth?.apiKey?.byopMarkupApplies
         ? ` plus ${MARKUP_PCT * 100}% app markup`
         : "";

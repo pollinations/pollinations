@@ -128,7 +128,7 @@ describe("billing deduction", () => {
             errorCode: "INSUFFICIENT_BALANCE",
             paidOnly: true,
             message: expect.stringContaining(
-                "This model uses the paid balance only. This request needs $0.0001 set aside. You have $0.0000.",
+                "This model uses the paid balance only. This request needs $0.0001 available. You have $0.0000.",
             ),
         });
     });
@@ -162,7 +162,7 @@ describe("billing deduction", () => {
             status: 402,
             errorCode: "INSUFFICIENT_BALANCE",
             message: expect.stringContaining(
-                "This request needs less than $0.0001 set aside. One balance must cover it: you have $0.0000 in Quest balance and $0.0000 in paid balance.",
+                "This request needs less than $0.0001 available. One balance must cover it: you have $0.0000 in Quest balance and $0.0000 in paid balance.",
             ),
         });
     });
@@ -209,10 +209,10 @@ describe("billing deduction", () => {
             });
         await expect(check()).rejects.toMatchObject({
             message: expect.stringContaining(
-                "This model uses the paid balance only. This request needs $0.01578 set aside. You have $0.01577999.",
+                "This model uses the paid balance only. This request needs $0.01578 available. You have $0.01577999.",
             ),
             chatMessage: expect.stringContaining(
-                "This model uses the paid balance only. This request needs about $0.0158 set aside. That is more than your paid balance.",
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance.",
             ),
         });
         await expect(
@@ -242,7 +242,7 @@ describe("billing deduction", () => {
             }),
         ).rejects.toMatchObject({
             message: expect.stringContaining(
-                "This model uses the paid balance only. This request needs about $0.0158 set aside. That is more than your paid balance. Top up",
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance. Top up",
             ),
         });
         balance.packBalance = cost;

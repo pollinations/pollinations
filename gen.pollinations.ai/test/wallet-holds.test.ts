@@ -31,6 +31,8 @@ import {
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
+// How every balance refusal states what it needs.
+const REFUSED = /This request needs [^.]*\.\d+ available\./;
 // Any Azure text and speech model the provider mocks below can answer for.
 // Balances are sized from each request's own hold, never from a listed price.
 const TEXT_MODEL = "openai/gpt-5.4-nano";
@@ -429,9 +431,9 @@ describe("text requests through the gateway", () => {
             Array.from({ length: 100 }, () => chat(key, prompt())),
         );
         // A chat caller gets the refusal as the answer, never a provider call.
-        expect(
-            results.filter(({ text }) => text.includes("set aside")),
-        ).toHaveLength(100);
+        expect(results.filter(({ text }) => REFUSED.test(text))).toHaveLength(
+            100,
+        );
         expect(dispatched).toHaveLength(0);
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: tier,
@@ -456,7 +458,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier });
         const dispatched = mockProvider(async () => completion(1));
         const result = await chat(key, prompt);
-        expect(result.text).toContain("set aside");
+        expect(result.text).toMatch(REFUSED);
         expect(dispatched).toHaveLength(0);
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: tier,
@@ -480,7 +482,7 @@ describe("text requests through the gateway", () => {
         const results = await Promise.all(
             Array.from({ length: total }, () =>
                 chat(key, request()).then((result) => {
-                    if (result.text.includes("set aside")) {
+                    if (REFUSED.test(result.text)) {
                         refused++;
                         if (dispatched.length + refused >= total) release();
                     }
@@ -489,7 +491,7 @@ describe("text requests through the gateway", () => {
             ),
         );
         expect(dispatched).toHaveLength(5);
-        const isRefusal = (text: string) => text.includes("set aside");
+        const isRefusal = (text: string) => REFUSED.test(text);
         expect(results.filter(({ text }) => !isRefusal(text))).toHaveLength(5);
         expect(results.filter(({ text }) => isRefusal(text))).toHaveLength(15);
         expect(await heldTotal(userId)).toBe(0);
@@ -667,7 +669,7 @@ describe("text requests through the gateway", () => {
             );
             const text = await response.text();
             await waitOnExecutionContext(ctx);
-            expect(text).toContain("set aside");
+            expect(text).toMatch(REFUSED);
             expect(providerCalls, text).toEqual([]);
         },
     );

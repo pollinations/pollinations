@@ -128,7 +128,7 @@ describe("billing deduction", () => {
             errorCode: "INSUFFICIENT_BALANCE",
             paidOnly: true,
             message: expect.stringContaining(
-                "This model needs a paid balance above the estimate ($0.0001) to start, and you have $0.0000.",
+                "This model uses the paid balance only. This request needs $0.0001 available. You have $0.0000.",
             ),
         });
     });
@@ -147,7 +147,7 @@ describe("billing deduction", () => {
             errorCode: "INSUFFICIENT_BALANCE",
             paidOnly: true,
             message: expect.stringContaining(
-                "This model needs a positive paid balance to start, and you have $0.0000. Final cost depends on usage.",
+                "Your paid balance is empty, and this model uses the paid balance only.",
             ),
         });
     });
@@ -162,7 +162,7 @@ describe("billing deduction", () => {
             status: 402,
             errorCode: "INSUFFICIENT_BALANCE",
             message: expect.stringContaining(
-                "Balance too low. One balance must cover less than $0.0001 to start.",
+                "This request needs less than $0.0001 available. One balance must cover it: you have $0.0000 in Quest balance and $0.0000 in paid balance.",
             ),
         });
     });
@@ -209,10 +209,10 @@ describe("billing deduction", () => {
             });
         await expect(check()).rejects.toMatchObject({
             message: expect.stringContaining(
-                "This model needs a paid balance above the estimate ($0.01578) to start, and you have $0.01577999.",
+                "This model uses the paid balance only. This request needs $0.01578 available. You have $0.01577999.",
             ),
             chatMessage: expect.stringContaining(
-                "This model needs a paid balance above the estimate (about $0.0158) to start.",
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance.",
             ),
         });
         await expect(
@@ -222,7 +222,7 @@ describe("billing deduction", () => {
             }),
         ).rejects.toMatchObject({
             chatMessage: expect.stringContaining(
-                "This model needs a paid balance above the estimate (about $0.0158, based on the 7-day model median) to start. Nothing was charged.",
+                "This model uses the paid balance only. Opening a session needs about $0.0158 (7-day model median). That is more than your paid balance.",
             ),
         });
         const delegated = {
@@ -242,7 +242,7 @@ describe("billing deduction", () => {
             }),
         ).rejects.toMatchObject({
             message: expect.stringContaining(
-                "This model needs a paid balance above the estimate (about $0.0158) to start. Top up",
+                "This model uses the paid balance only. This request needs about $0.0158 available. That is more than your paid balance. Top up",
             ),
         });
         balance.packBalance = cost;
@@ -537,10 +537,10 @@ describe("billing deduction", () => {
         await expect(reserveApiKeyBudget(vars, env)).rejects.toMatchObject({
             errorCode: "KEY_BUDGET_EXHAUSTED",
             message: expect.stringContaining(
-                "wait for them to finish and try again",
+                "Your other requests in progress on this key are using the rest of its budget.",
             ),
             chatMessage: expect.stringContaining(
-                "wait for them to finish and try again",
+                "Your other requests in progress on this key are using the rest of its budget.",
             ),
         });
         expect(await getApiKeyBalance(apiKeyId)).toBe(1);

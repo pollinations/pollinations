@@ -1420,7 +1420,7 @@ test.each([
             `This key has $${budget.toFixed(4)} left.`,
         );
         expect(body.error.message).toContain(
-            `Opening a session needs ${expectedEstimate}. Nothing was charged.`,
+            `Opening a session needs ${expectedEstimate}.`,
         );
         expect(new URL(body.error.fixUrl).searchParams.get("id")).toBe(id);
         expect(upstream.maybeServer).toBeUndefined();

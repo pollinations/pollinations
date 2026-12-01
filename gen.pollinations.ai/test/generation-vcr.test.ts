@@ -1973,9 +1973,7 @@ test.for([
                 8,
             );
         } else {
-            expect(body).toMatch(
-                /This model needs a (?:positive )?paid balance/,
-            );
+            expect(body).toMatch(/This model uses the paid balance only/);
             expect(mocks.responsesDirect.state.requests).toHaveLength(0);
             expect(billed).toHaveLength(0);
             expect(balance.tierBalance).toBe(100);

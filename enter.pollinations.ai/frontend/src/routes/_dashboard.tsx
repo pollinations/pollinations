@@ -177,7 +177,7 @@ function DashboardLayout() {
     const data = useDeferredValue(Route.useLoaderData());
     const user = data.user;
     const pathname = useRouterState({ select: (s) => s.location.pathname });
-    // The buy page itself needs no pointer to the buy page. Matched by route:
+    // The buy page itself needs no out-of-credit pointer to it. Matched by route:
     // the router also serves it as /pollen/ and /Pollen.
     const onPollenPage = useMatch({
         from: "/_dashboard/pollen",
@@ -296,14 +296,15 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {data.user && !onPollenPage && (
+            {data.user && (
                 <Suspense fallback={null}>
                     <Await promise={data.balance}>
                         {(balance) =>
                             // One banner: out of credit, it also carries the
-                            // request limit.
+                            // request limit. The Credits page already shows
+                            // the balance, so there only the limit.
                             balance &&
-                            (isOutOfCredit(balance) ? (
+                            (!onPollenPage && isOutOfCredit(balance) ? (
                                 <OutOfPollenBanner {...balance} />
                             ) : (
                                 <RequestLimitBanner {...balance} />

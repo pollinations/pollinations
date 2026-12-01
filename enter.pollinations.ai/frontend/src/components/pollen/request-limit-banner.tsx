@@ -1,4 +1,5 @@
 import { Alert, InlineLink } from "@pollinations/ui";
+import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
 
@@ -13,7 +14,12 @@ export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
                 Running more than {requestLimit} requests at once?
             </strong>{" "}
             Top up once to lift the limit.{" "}
-            <InlineLink href="/top-up" external={false}>
+            <InlineLink
+                as={Link}
+                to="/pollen"
+                hash="buy-pollen"
+                external={false}
+            >
                 Top up
             </InlineLink>
         </Alert>

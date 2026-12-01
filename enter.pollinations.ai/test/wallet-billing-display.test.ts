@@ -486,11 +486,19 @@ describe("out-of-pollen banner", () => {
     });
 
     it("asks accounts that haven't topped up to lift the request limit, and no one else", () => {
+        const router = createRouter({
+            routeTree: createRootRoute(),
+            history: createMemoryHistory(),
+        });
         const html = renderToStaticMarkup(
-            createElement(RequestLimitBanner, { requestLimit: 5 }),
+            createElement(
+                RouterContextProvider,
+                { router },
+                createElement(RequestLimitBanner, { requestLimit: 5 }),
+            ),
         );
         expect(html).toContain("Running more than 5 requests at once?");
-        expect(html).toContain('href="/top-up"');
+        expect(html).toContain('href="/pollen#buy-pollen"');
         expect(
             renderToStaticMarkup(createElement(RequestLimitBanner, {})),
         ).toBe("");

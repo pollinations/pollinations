@@ -1,4 +1,3 @@
-import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import {
     buildUsageHeaders,
@@ -25,7 +24,6 @@ import {
 import { textResponseStream } from "../../media/response-output.ts";
 import { requireModelAttemptAccess } from "../../utils/generation-access.ts";
 import { assertStreamContentType } from "../../utils/upstream-response.ts";
-import { textAttemptCost } from "../../utils/wallet-hold.ts";
 import { createPromptAgentResponsesClient } from "../agents/client.ts";
 import { createCodeAgentResponsesClient } from "../agents/code-client.ts";
 import { requireChatStreamUsage } from "../chat/usage.js";
@@ -219,13 +217,6 @@ async function handleDirectResponse(
                 );
             }
         }
-        // An agent's work is its own model calls, each set aside when it
-        // runs, so the call to the agent itself holds nothing.
-        c.set("attemptCost", ({ definition, communityEndpoint }) =>
-            communityEndpoint && usesAgentRunToken(communityEndpoint)
-                ? 0
-                : textAttemptCost(definition, request),
-        );
         const { result, candidate } = await withModelFallback(
             candidates,
             async (attempt): Promise<DirectResponsesResult> => {

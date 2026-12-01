@@ -2132,6 +2132,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.04),
+            promptCachedTokens: perMillion(0.04),
             completionTextTokens: perMillion(0),
         },
         title: "Liquid d1.3 Ultra",

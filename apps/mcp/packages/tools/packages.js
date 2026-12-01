@@ -13,6 +13,7 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+        hex: /^[a-z][a-z0-9_]{0,63}$/,
     };
     if (!patterns[ecosystem].test(name))
         throw new Error(`Invalid ${ecosystem} package name`);
@@ -166,6 +167,41 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://pkg.go.dev/${name}@${encodeURIComponent(info.Version)}`,
         };
     }
+    if (ecosystem === "hex") {
+        if (version) {
+            const release = await fetchJson(
+                `https://hex.pm/api/packages/${encoded}/releases/${encodeURIComponent(version)}`,
+            );
+            return {
+                ecosystem,
+                name,
+                version: release.version,
+                hasDocs: release.has_docs,
+                retirement: release.retirement ?? undefined,
+                requirements: release.requirements,
+                insertedAt: release.inserted_at,
+                registryUrl:
+                    release.html_url ??
+                    `https://hex.pm/packages/${encoded}/${encodeURIComponent(release.version)}`,
+            };
+        }
+        const data = await fetchJson(`https://hex.pm/api/packages/${encoded}`);
+        return {
+            ecosystem,
+            name: data.name,
+            version:
+                data.latest_stable_version ??
+                data.latest_version ??
+                data.releases?.[0]?.version,
+            latestVersion: data.latest_version,
+            description: data.meta?.description,
+            licenses: data.meta?.licenses ?? [],
+            links: data.meta?.links,
+            downloads: data.downloads,
+            updatedAt: data.updated_at,
+            registryUrl: data.html_url ?? `https://hex.pm/packages/${encoded}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const path =
@@ -203,7 +239,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/Hex.pm (Elixir/Erlang) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -213,6 +249,7 @@ export const packageTools = [
                     "rubygems",
                     "golang",
                     "packagist",
+                    "hex",
                 ])
                 .default("npm"),
             name: z.string().trim().min(1).max(214),

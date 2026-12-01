@@ -2592,6 +2592,28 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000002,
     },
   },
+  "liquid/d1.3-ultra": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+  },
+  "liquid/d1.3-ultra:openrouter": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004431,
+      "promptTextTokens": 0.00000004431,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004431,
+      "promptTextTokens": 0.00000004431,
+    },
+  },
   "liquid/d1:openrouter": {
     "cost": {
       "completionTextTokens": 0,

@@ -25,6 +25,61 @@ import {
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
 
+describe("Liquid d1.3 Ultra decision routes", () => {
+    it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
+        const model = TEXT_SERVICES["liquid/d1.3-ultra"];
+        const fallback = TEXT_SERVICES["liquid/d1.3-ultra:openrouter"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "vercel",
+            paidOnly: true,
+            contextLength: 65536,
+            inputModalities: ["text", "image"],
+            fallbacks: ["liquid/d1.3-ultra:openrouter"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            aliases: [],
+        });
+        const primaryRoute = findModelByName("liquid/d1.3-ultra");
+        const fallbackRoute = findModelByName("liquid/d1.3-ultra:openrouter");
+        expect(primaryRoute?.useSystemOneApi).toBe(true);
+        expect(fallbackRoute?.useSystemOneApi).toBe(true);
+        expect(primaryRoute?.config()).toMatchObject({
+            model: "liquid/d1.3-ultra",
+            directEndpoint: "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["liquid"] } },
+            },
+        });
+        expect(fallbackRoute?.config()).toMatchObject({
+            model: "liquid/d1.3-ultra",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["liquid"],
+                    ignore: ["cloudflare"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+        const billed = calculateUsageBilling({
+            model: "liquid/d1.3-ultra",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: model,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00004431, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.00004, 12);
+    });
+});
+
 describe("Baseten Bison 1 decision routes", () => {
     it("registers a paid-only canonical model and an OpenRouter fallback", () => {
         const model = TEXT_SERVICES["baseten/bison-1"];

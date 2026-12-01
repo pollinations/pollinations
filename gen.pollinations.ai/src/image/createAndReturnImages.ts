@@ -674,7 +674,10 @@ const callGPTImageWithEndpoint = async (
 
     // GPT Image 2.6 uses the same GIF settings on OpenAI and fal.
     // PNG remains the default; Flare may request lossless WebP or an animated GIF.
-    const outputFormat = (safeParams.transparent || safeParams.background === "transparent") ? "png" : (safeParams.output_format ?? "png");
+    const outputFormat =
+        safeParams.transparent || safeParams.background === "transparent"
+            ? "png"
+            : (safeParams.output_format ?? "png");
     const requestBody = {
         ...(config.provider === "openai" ? { model: config.modelName } : {}),
         prompt: sanitizeString(prompt),

@@ -54,6 +54,7 @@
 
 <!-- Updated daily by .github/workflows/repo-update-readme.yml from the news index. -->
 <!-- news:start -->
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Mention Polli in Discord**](https://discord.gg/k9F7SyTgqn) <sub>Nov 30</sub><br>Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour.
 - [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Search the Pollinations repo**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The Repo MCP can search Pollinations code, docs, and config, then read files from main. Its tools work with a Pollinations key even at zero balance; search is limited to 30 calls per minute per account.
 - [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Render charts and diagrams**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The alpha Visuals MCP renders Vega-Lite charts, Mermaid diagrams, and tables as hosted PNGs. Tables can have up to 60 rows and 12 columns; rendering is charged by time and can use a Quest balance.
 - [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **LTX 2.5 Fast video**](https://enter.pollinations.ai/models?q=LTX%202.5%20Fast) <sub>Nov 28</sub><br>Generate paid videos from text or start and end frames, with optional synchronized audio; durations are even numbers from 6 to 20 seconds, and videos over 10 seconds require 720p or 1080p at 24 or 25 FPS.
@@ -63,7 +64,6 @@
 - [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Mistral Large 4 on Quests**](https://enter.pollinations.ai/models) <sub>Nov 28</sub><br>Use Quest or Paid balance with Mistral Large 4, which retains its 524,288-token context window.
 - [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Hy4 Flash on Quests**](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash) <sub>Nov 28</sub><br>Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens.
 - [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Classic gets longer replies**](https://gen.pollinations.ai/text/{prompt}) <sub>Nov 27</sub><br>Classic text now uses GPT-6 Luna, with replies up to 1,500 tokens. Existing caller model names still work, and reasoning tokens no longer take up the reply cap.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Bison 1 scores decisions**](https://enter.pollinations.ai/models?q=baseten/bison-1) <sub>Nov 27</sub><br>Use paid-only `baseten/bison-1` to score predefined yes/no, choice, or ordinal questions from text, JSON, or images. It supports up to 16 reference images.
 <!-- news:end -->
 
 [More news on enter.pollinations.ai →](https://enter.pollinations.ai/news)

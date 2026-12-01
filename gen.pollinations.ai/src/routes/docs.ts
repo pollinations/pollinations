@@ -50,6 +50,7 @@ import CLI_SKILL from "../../../packages/polli-cli/SKILL.md?raw";
 import CLI_TASKS from "../../../packages/polli-cli/TASKS.md?raw";
 import MODEL3D_GENERATION_MD from "../docs/3d-generation.md?raw";
 import ACCOUNT_MD from "../docs/account.md?raw";
+import AGENT_ONBOARDING_MD from "../docs/agent-onboarding.md?raw";
 import ASYNC_JOBS_MD from "../docs/async-jobs.md?raw";
 import AUDIO_GENERATION_MD from "../docs/audio-generation.md?raw";
 import AUTHENTICATION_MD from "../docs/authentication.md?raw";
@@ -102,6 +103,7 @@ const DOC_TAGS = {
     mediaStorage: "Media Storage",
     account: "Account",
     publicStats: "Public Stats",
+    agentOnboarding: "Agent Onboarding",
 } as const;
 
 const LEGACY_DOC_TAGS: Record<string, string> = {
@@ -280,6 +282,7 @@ const X402_PREPAID_KEYS_DOCS = X402_PREPAID_KEYS_MD.trim();
 const MODELS_DOCS = MODELS_MD.trim();
 const MEDIA_STORAGE_DOCS = MEDIA_STORAGE_MD.trim();
 const ACCOUNT_DOCS = ACCOUNT_MD.trim();
+const AGENT_ONBOARDING_SECTION = `## Agent Onboarding\n\n${AGENT_ONBOARDING_MD.trim()}`;
 const ASYNC_JOBS_DOCS = ASYNC_JOBS_MD.trim();
 const PUBLIC_STATS_DOCS = PUBLIC_STATS_MD.trim();
 const SAFETY_DOCS = SAFETY_MD.trim();
@@ -416,6 +419,7 @@ const LLM_DOC_TEXT = [
     MCP_SECTION,
     SANDBOXES_SECTION,
     SITES_SECTION,
+    AGENT_ONBOARDING_SECTION,
 ].join("\n\n");
 
 const LLM_DOC_SECTIONS: Record<string, string> = {
@@ -430,6 +434,7 @@ const LLM_DOC_SECTIONS: Record<string, string> = {
     sandboxes: SANDBOXES_SECTION,
     sites: SITES_SECTION,
     x402: X402_PREPAID_KEYS_DOCS,
+    "agent-onboarding": AGENT_ONBOARDING_SECTION,
 };
 
 // llms-full.txt: a common companion to llms.txt (https://llmstxt.org) that

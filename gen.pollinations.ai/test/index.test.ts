@@ -422,6 +422,7 @@ describe("gen worker routing", () => {
             "/docs/llm.txt?section=mcp",
             "/docs/llm.txt?section=cli",
             "/docs/llm.txt?section=x402",
+            "/docs/llm.txt?section=agent-onboarding",
         ]) {
             expect(body).toContain(path);
             const response = await fetchWorker(path);
@@ -431,6 +432,26 @@ describe("gen worker routing", () => {
             );
             expect(await response.text()).not.toContain("<html");
         }
+    });
+
+    it("serves agent onboarding section", async () => {
+        const response = await fetchWorker(
+            "/docs/llm.txt?section=agent-onboarding",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toContain("text/plain");
+        const body = await response.text();
+        expect(body).toContain("Agent Onboarding");
+        expect(body).toContain("Step 1");
+        expect(body).toContain("Step 2");
+        expect(body).toContain("Step 3");
+        expect(body).toContain("Step 4");
+        expect(body).toContain("Step 5");
+    });
+
+    it("links agent onboarding from llms.txt", async () => {
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        expect(llms).toContain("agent-onboarding");
     });
 
     it("publishes agent skills through Agent Skills well-known discovery", async () => {

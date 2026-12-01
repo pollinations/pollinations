@@ -73,6 +73,7 @@ for (const modern of [false, true])
                 "diff_text",
                 "create_qr",
                 "hash_text",
+                "hmac_sign",
                 "inspect_unicode",
                 "next_cron_runs",
                 "rank_palette",
@@ -944,6 +945,263 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     ]) {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("hmac_sign matches RFC 4231 test vectors for SHA-256, SHA-384, and SHA-512", async (t) => {
+    const client = await clientFor(t);
+
+    // RFC 4231 Test Case 1: key = 0x0b repeated 20 times, data = "Hi There"
+    const key1Hex = "0b".repeat(20);
+    assert.deepEqual(
+        await call(client, "hmac_sign", {
+            text: "Hi There",
+            key: key1Hex,
+            key_encoding: "hex",
+        }),
+        {
+            algorithm: "SHA-256",
+            encoding: "hex",
+            signature:
+                "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+            byteLength: 32,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "hmac_sign", {
+            text: "Hi There",
+            key: key1Hex,
+            key_encoding: "hex",
+            algorithm: "SHA-384",
+        }),
+        {
+            algorithm: "SHA-384",
+            encoding: "hex",
+            signature:
+                "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6",
+            byteLength: 48,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "hmac_sign", {
+            text: "Hi There",
+            key: key1Hex,
+            key_encoding: "hex",
+            algorithm: "SHA-512",
+        }),
+        {
+            algorithm: "SHA-512",
+            encoding: "hex",
+            signature:
+                "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
+            byteLength: 64,
+        },
+    );
+
+    // RFC 4231 Test Case 2: key = "Jefe", data = "what do ya want for nothing?"
+    assert.deepEqual(
+        await call(client, "hmac_sign", {
+            text: "what do ya want for nothing?",
+            key: "Jefe",
+        }),
+        {
+            algorithm: "SHA-256",
+            encoding: "hex",
+            signature:
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+            byteLength: 32,
+        },
+    );
+    assert.equal(
+        (
+            await call(client, "hmac_sign", {
+                text: "what do ya want for nothing?",
+                key: "Jefe",
+                algorithm: "SHA-384",
+            })
+        ).signature,
+        "af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649",
+    );
+    assert.equal(
+        (
+            await call(client, "hmac_sign", {
+                text: "what do ya want for nothing?",
+                key: "Jefe",
+                algorithm: "SHA-512",
+            })
+        ).signature,
+        "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
+    );
+
+    // Empty message is a valid HMAC input.
+    const emptyMsg = await call(client, "hmac_sign", {
+        text: "",
+        key: "Jefe",
+    });
+    assert.equal(emptyMsg.byteLength, 32);
+    assert.equal(emptyMsg.valid, undefined);
+});
+
+test("hmac_sign supports hex, base64, base64url encodings and key_encoding", async (t) => {
+    const client = await clientFor(t);
+
+    // key_encoding "base64" for "Jefe" ("SmVmZQ==") matches UTF-8 "Jefe".
+    const fromBase64Key = await call(client, "hmac_sign", {
+        text: "what do ya want for nothing?",
+        key: "SmVmZQ==",
+        key_encoding: "base64",
+    });
+    assert.equal(
+        fromBase64Key.signature,
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+    );
+
+    const b64 = await call(client, "hmac_sign", {
+        text: "what do ya want for nothing?",
+        key: "Jefe",
+        encoding: "base64",
+    });
+    assert.deepEqual(b64, {
+        algorithm: "SHA-256",
+        encoding: "base64",
+        signature: "W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=",
+        byteLength: 32,
+    });
+
+    // RFC 4231 Test Case 1 SHA-256 contains 0xfb/0xfe/etc.; verify base64url has no +, /, or =.
+    const b64url = await call(client, "hmac_sign", {
+        text: "Hi There",
+        key: "0b".repeat(20),
+        key_encoding: "hex",
+        encoding: "base64url",
+    });
+    assert.equal(b64url.encoding, "base64url");
+    assert.equal(b64url.byteLength, 32);
+    assert.doesNotMatch(b64url.signature, /[+/=]/);
+    assert.equal(
+        b64url.signature,
+        "sDRMYdjbOFNcqK_OrwvxK4gdwgDJgz2nJuk3bC4yz_c",
+    );
+});
+
+test("hmac_sign verifies expected signatures in constant time", async (t) => {
+    const client = await clientFor(t);
+    const hexSig =
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+
+    // Case-insensitive hex verification.
+    const validLower = await call(client, "hmac_sign", {
+        text: "what do ya want for nothing?",
+        key: "Jefe",
+        expected: hexSig,
+    });
+    assert.equal(validLower.valid, true);
+
+    const validUpper = await call(client, "hmac_sign", {
+        text: "what do ya want for nothing?",
+        key: "Jefe",
+        expected: hexSig.toUpperCase(),
+    });
+    assert.equal(validUpper.valid, true);
+
+    // Wrong digest (single nibble changed), wrong length, empty, non-hex.
+    for (const bad of [
+        `${hexSig.slice(0, -1)}2`,
+        hexSig.slice(0, 32),
+        `${hexSig}00`,
+        "",
+        "not-hex!",
+    ]) {
+        const res = await call(client, "hmac_sign", {
+            text: "what do ya want for nothing?",
+            key: "Jefe",
+            expected: bad,
+        });
+        assert.equal(res.valid, false, JSON.stringify(bad));
+    }
+
+    // Exact match for base64 and base64url.
+    const b64Sig = "W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=";
+    assert.equal(
+        (
+            await call(client, "hmac_sign", {
+                text: "what do ya want for nothing?",
+                key: "Jefe",
+                encoding: "base64",
+                expected: b64Sig,
+            })
+        ).valid,
+        true,
+    );
+    // Missing padding or altered case must fail exact match for base64.
+    for (const bad of [b64Sig.slice(0, -1), b64Sig.toLowerCase(), "short"]) {
+        assert.equal(
+            (
+                await call(client, "hmac_sign", {
+                    text: "what do ya want for nothing?",
+                    key: "Jefe",
+                    encoding: "base64",
+                    expected: bad,
+                })
+            ).valid,
+            false,
+            JSON.stringify(bad),
+        );
+    }
+
+    const b64urlSig = "sDRMYdjbOFNcqK_OrwvxK4gdwgDJgz2nJuk3bC4yz_c";
+    assert.equal(
+        (
+            await call(client, "hmac_sign", {
+                text: "Hi There",
+                key: "0b".repeat(20),
+                key_encoding: "hex",
+                encoding: "base64url",
+                expected: b64urlSig,
+            })
+        ).valid,
+        true,
+    );
+    // Padded base64url or standard base64 chars must fail exact match.
+    for (const bad of [
+        `${b64urlSig}=`,
+        b64urlSig.replaceAll("_", "/"),
+        b64urlSig.toUpperCase(),
+    ]) {
+        assert.equal(
+            (
+                await call(client, "hmac_sign", {
+                    text: "Hi There",
+                    key: "0b".repeat(20),
+                    key_encoding: "hex",
+                    encoding: "base64url",
+                    expected: bad,
+                })
+            ).valid,
+            false,
+            JSON.stringify(bad),
+        );
+    }
+});
+
+test("hmac_sign rejects invalid keys and invalid parameters", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { text: "hello", key: "" },
+        { text: "hello", key: "abc", key_encoding: "hex" },
+        { text: "hello", key: "zzzz", key_encoding: "hex" },
+        { text: "hello", key: "not-valid!!!", key_encoding: "base64" },
+        { text: "hello", key: "abc", key_encoding: "base64" },
+        { text: "hello", key: "====", key_encoding: "base64" },
+        { text: "hello", key: "secret", algorithm: "SHA-1" },
+        { text: "hello", key: "secret", encoding: "utf8" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "hmac_sign", arguments: args }))
                 .isError,
             true,
             JSON.stringify(args),

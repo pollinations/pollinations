@@ -7,6 +7,7 @@ import { currencyTools } from "./tools/currency.js";
 import { diffTools } from "./tools/diff.js";
 import { fractionTools } from "./tools/fraction.js";
 import { hashTools } from "./tools/hash.js";
+import { hmacTools } from "./tools/hmac.js";
 import { integerTools } from "./tools/integer.js";
 import { qrTools } from "./tools/qr.js";
 import { timeTools } from "./tools/time.js";
@@ -26,6 +27,7 @@ const handler = createMcpHandler(
             ...qrTools,
             ...currencyTools,
             ...hashTools,
+            ...hmacTools,
             ...baseTools,
             ...checkDigitTools,
             ...integerTools,

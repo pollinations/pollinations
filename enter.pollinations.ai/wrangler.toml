@@ -163,6 +163,11 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.production.ratelimits]]
+name = "KEY_CREATION_RATE_LIMITER"
+namespace_id = "1016"
+simple = { limit = 10, period = 10 }
+
 [env.production.vars]
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
@@ -234,6 +239,11 @@ id = "ba22195551794751b9792e4e67eb074a"
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "KEY_CREATION_RATE_LIMITER"
+namespace_id = "1017"
+simple = { limit = 10, period = 10 }
 
 [env.staging.vars]
 ENVIRONMENT = "staging"

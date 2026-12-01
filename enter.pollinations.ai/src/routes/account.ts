@@ -36,6 +36,7 @@ import {
     permissionRequired,
 } from "@shared/http/permission-required-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { rateLimit } from "@shared/rate-limit.ts";
 import {
     keyAllowsModelPermissions,
     toModelPermissions,
@@ -1187,6 +1188,12 @@ const usageResponseSchema = z.object({
  * checks; the dashboard uses a session token minted from its cookie.
  */
 export const accountRoutes = new Hono<Env>()
+    // Creating keys fans out to multiple D1 calls. Reject bursts before auth.
+    .on(
+        "POST",
+        "/keys",
+        rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
+    )
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,

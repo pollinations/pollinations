@@ -8,6 +8,7 @@ type RateLimitEnv = {
     Bindings: {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
+        KEY_CREATION_RATE_LIMITER?: RateLimit;
     };
 };
 
@@ -24,7 +25,13 @@ type RateLimitEnv = {
  * cannot be flooded into D1 with made-up keys. Cloudflare counts per
  * location, so this caps floods rather than enforcing an exact quota.
  */
-export function rateLimit({ byIp }: { byIp: boolean }) {
+export function rateLimit({
+    byIp,
+    binding = "EDGE_RATE_LIMITER",
+}: {
+    byIp: boolean;
+    binding?: "EDGE_RATE_LIMITER" | "KEY_CREATION_RATE_LIMITER";
+}) {
     return createMiddleware<RateLimitEnv>(async (c, next) => {
         const apiKey = extractApiKey(c.req.raw);
         const ip = `ip:${getRealClientIp(c)}`;
@@ -33,17 +40,13 @@ export function rateLimit({ byIp }: { byIp: boolean }) {
                 "SHA-256",
                 new TextEncoder().encode(apiKey),
             );
-            await limit(
-                c,
-                c.env.EDGE_RATE_LIMITER,
-                `key:${bytesToHex(digest)}`,
-            );
+            await limit(c, c.env[binding], `key:${bytesToHex(digest)}`);
             if (byIp) await limit(c, c.env.EDGE_IP_RATE_LIMITER, ip);
         } else if (byIp) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, c.env[binding], ip);
         }
         if (!byIp && c.req.header("cf-connecting-ip")) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, c.env[binding], ip);
         }
         await next();
     });

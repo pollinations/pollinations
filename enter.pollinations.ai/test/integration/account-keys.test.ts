@@ -1,19 +1,50 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { signGrantAgent } from "@shared/auth/agent-run-token.ts";
 import { communityModelId } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import {
     initialKeyEditValues,
     keyEditUpdates,
 } from "../../frontend/src/components/keys/key-edit-values.ts";
 import type { ApiKey } from "../../frontend/src/components/keys/types.ts";
+import worker from "../../src/index.ts";
 import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 describe("Account Key Management API", () => {
     describe("POST /api/account/keys (create)", () => {
+        test("rejects key creation over the edge limit before D1 auth", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Rejected requests must not reach D1");
+            });
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_test_key_creation_limit",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name: "test", type: "secret" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    KEY_CREATION_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(limit).toHaveBeenCalledWith({
+                key: expect.stringMatching(/^key:[a-f0-9]{64}$/),
+            });
+            expect(prepare).not.toHaveBeenCalled();
+        });
+
         test("should create a secret key via session auth", async ({
             accountToken,
         }) => {

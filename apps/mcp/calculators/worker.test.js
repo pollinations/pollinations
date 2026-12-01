@@ -74,6 +74,7 @@ for (const modern of [false, true])
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
+                "match_semver_range",
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
@@ -945,6 +946,277 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
                 .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("match_semver_range evaluates caret, tilde, hyphen, wildcard and union ranges", async (t) => {
+    const client = await clientFor(t);
+
+    // Caret ranges: ^1.2.3, ^0.2.3, ^0.0.3, ^0.0.0.
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^1.2.3",
+            versions: ["2.0.0", "1.9.0", "1.2.3", "1.2.2", "1.2.4"],
+        }),
+        {
+            range: "^1.2.3",
+            matching: ["1.2.3", "1.2.4", "1.9.0"],
+            nonMatching: ["1.2.2", "2.0.0"],
+            maxSatisfying: "1.9.0",
+            minSatisfying: "1.2.3",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^0.2.3",
+            versions: ["0.2.2", "0.2.3", "0.2.9", "0.3.0"],
+        }),
+        {
+            range: "^0.2.3",
+            matching: ["0.2.3", "0.2.9"],
+            nonMatching: ["0.2.2", "0.3.0"],
+            maxSatisfying: "0.2.9",
+            minSatisfying: "0.2.3",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^0.0.3",
+            versions: ["0.0.2", "0.0.3", "0.0.4", "0.1.0"],
+        }),
+        {
+            range: "^0.0.3",
+            matching: ["0.0.3"],
+            nonMatching: ["0.0.2", "0.0.4", "0.1.0"],
+            maxSatisfying: "0.0.3",
+            minSatisfying: "0.0.3",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^0.0.0",
+            versions: ["0.0.0", "0.0.1"],
+        }),
+        {
+            range: "^0.0.0",
+            matching: ["0.0.0"],
+            nonMatching: ["0.0.1"],
+            maxSatisfying: "0.0.0",
+            minSatisfying: "0.0.0",
+        },
+    );
+
+    // Tilde ranges: ~1.2.3, ~1.2, ~1.
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "~1.2.3",
+                versions: ["1.2.2", "1.2.3", "1.2.9", "1.3.0"],
+            })
+        ).matching,
+        ["1.2.3", "1.2.9"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "~1.2",
+                versions: ["1.1.9", "1.2.0", "1.2.5", "1.3.0"],
+            })
+        ).matching,
+        ["1.2.0", "1.2.5"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "~1",
+                versions: ["0.9.9", "1.0.0", "1.9.9", "2.0.0"],
+            })
+        ).matching,
+        ["1.0.0", "1.9.9"],
+    );
+
+    // Hyphen ranges: full and partial bounds.
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "1.2.3 - 2.3.4",
+                versions: ["1.2.2", "1.2.3", "2.0.0", "2.3.4", "2.3.5"],
+            })
+        ).matching,
+        ["1.2.3", "2.0.0", "2.3.4"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "1.2 - 2.3",
+                versions: ["1.1.9", "1.2.0", "2.3.9", "2.4.0"],
+            })
+        ).matching,
+        ["1.2.0", "2.3.9"],
+    );
+
+    // Wildcards and X-ranges.
+    for (const wild of ["*", "x", "X"]) {
+        assert.deepEqual(
+            (
+                await call(client, "match_semver_range", {
+                    range: wild,
+                    versions: ["0.0.1", "1.2.3", "2.0.0-rc.1"],
+                })
+            ).matching,
+            ["0.0.1", "1.2.3"],
+        );
+    }
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "1.x",
+                versions: ["0.9.0", "1.0.0", "1.9.9", "2.0.0"],
+            })
+        ).matching,
+        ["1.0.0", "1.9.9"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "1.2.x",
+                versions: ["1.1.9", "1.2.0", "1.2.9", "1.3.0"],
+            })
+        ).matching,
+        ["1.2.0", "1.2.9"],
+    );
+
+    // Bare, explicit comparators, space-separated AND, and || OR unions.
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "1.0.0 || >=1.5.0 <2.0.0 || =3.0.0",
+            versions: [
+                "0.9.0",
+                "1.0.0+build.1",
+                "1.4.9",
+                "1.5.0",
+                "1.9.9",
+                "2.0.0",
+                "3.0.0",
+            ],
+        }),
+        {
+            range: "1.0.0 || >=1.5.0 <2.0.0 || =3.0.0",
+            matching: ["1.0.0+build.1", "1.5.0", "1.9.9", "3.0.0"],
+            nonMatching: ["0.9.0", "1.4.9", "2.0.0"],
+            maxSatisfying: "3.0.0",
+            minSatisfying: "1.0.0+build.1",
+        },
+    );
+
+    // No matches yields null for maxSatisfying and minSatisfying.
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: ">2.0.0 <=2.5.0",
+            versions: ["1.0.0", "2.0.0", "2.5.1"],
+        }),
+        {
+            range: ">2.0.0 <=2.5.0",
+            matching: [],
+            nonMatching: ["1.0.0", "2.0.0", "2.5.1"],
+            maxSatisfying: null,
+            minSatisfying: null,
+        },
+    );
+});
+
+test("match_semver_range enforces the npm prerelease rule and include_prerelease", async (t) => {
+    const client = await clientFor(t);
+
+    // Without include_prerelease, only prereleases on a tuple named by a
+    // prerelease comparator in the same set can match.
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^1.2.3-alpha.1",
+            versions: [
+                "1.2.3-alpha.0",
+                "1.2.3-alpha.2",
+                "1.2.3",
+                "1.2.4-alpha.1",
+                "2.0.0-alpha.1",
+            ],
+        }),
+        {
+            range: "^1.2.3-alpha.1",
+            matching: ["1.2.3-alpha.2", "1.2.3"],
+            nonMatching: ["1.2.3-alpha.0", "1.2.4-alpha.1", "2.0.0-alpha.1"],
+            maxSatisfying: "1.2.3",
+            minSatisfying: "1.2.3-alpha.2",
+        },
+    );
+
+    // With include_prerelease, 1.2.4-alpha.1 matches ^1.2.3, while
+    // 2.0.0-alpha.1 still stays outside the <2.0.0-0 upper bound.
+    assert.deepEqual(
+        await call(client, "match_semver_range", {
+            range: "^1.2.3",
+            versions: [
+                "1.2.3-alpha.1",
+                "1.2.3",
+                "1.2.4-alpha.1",
+                "2.0.0-alpha.1",
+            ],
+            include_prerelease: true,
+        }),
+        {
+            range: "^1.2.3",
+            matching: ["1.2.3", "1.2.4-alpha.1"],
+            nonMatching: ["1.2.3-alpha.1", "2.0.0-alpha.1"],
+            maxSatisfying: "1.2.4-alpha.1",
+            minSatisfying: "1.2.3",
+        },
+    );
+
+    // Wildcard with include_prerelease matches 0.0.0-alpha.1 too.
+    assert.deepEqual(
+        (
+            await call(client, "match_semver_range", {
+                range: "*",
+                versions: ["0.0.0-alpha.1", "1.0.0-rc.1", "1.0.0"],
+                include_prerelease: true,
+            })
+        ).matching,
+        ["0.0.0-alpha.1", "1.0.0-rc.1", "1.0.0"],
+    );
+});
+
+test("match_semver_range rejects malformed ranges and invalid versions", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { range: "", versions: ["1.2.3"] },
+        { range: "   ", versions: ["1.2.3"] },
+        { range: "latest", versions: ["1.2.3"] },
+        { range: "^1.2.3 || ", versions: ["1.2.3"] },
+        { range: "|| ^1.2.3", versions: ["1.2.3"] },
+        { range: "^^1.2.3", versions: ["1.2.3"] },
+        { range: ">=", versions: ["1.2.3"] },
+        { range: "1.x.0", versions: ["1.2.3"] },
+        { range: "1.2-alpha.1", versions: ["1.2.3"] },
+        { range: "01.2.3", versions: ["1.2.3"] },
+        { range: "1.2.3 - ", versions: ["1.2.3"] },
+        { range: "1.0.0 - 2.0.0 - 3.0.0", versions: ["1.2.3"] },
+        { range: "^1.0.0 - 2.0.0", versions: ["1.2.3"] },
+        { range: "1.2.3 | 2.3.4", versions: ["1.2.3"] },
+        { range: "^1.2.3", versions: [] },
+        { range: "^1.2.3", versions: ["1.2"] },
+        { range: "^1.2.3", versions: ["v1.2.3"] },
+        { range: "^1.2.3", versions: ["not-a-version"] },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "match_semver_range",
+                    arguments: args,
+                })
+            ).isError,
             true,
             JSON.stringify(args),
         );

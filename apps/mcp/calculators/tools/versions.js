@@ -24,7 +24,7 @@ function compareIdentifiers(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function compareParsed(left, right) {
+export function compareSemver(left, right) {
     for (const part of ["major", "minor", "patch"]) {
         const result = compareIntegers(left[part], right[part]);
         if (result !== 0) return result;
@@ -46,7 +46,7 @@ function compareParsed(left, right) {
     return 0;
 }
 
-function parse(value) {
+export function parseSemver(value) {
     const match = SEMVER.exec(value);
     if (match === null) throw new Error(`Not a semantic version: ${value}`);
     return {
@@ -79,9 +79,9 @@ export const versionTools = [
         async ({ versions }) => {
             const parsed = versions.map((value) => ({
                 value,
-                parts: parse(value),
+                parts: parseSemver(value),
             }));
-            parsed.sort((a, b) => compareParsed(a.parts, b.parts));
+            parsed.sort((a, b) => compareSemver(a.parts, b.parts));
             // Build metadata does not affect precedence, so equal versions
             // keep the caller's order and original strings.
             const sorted = parsed.map((entry) => entry.value);
@@ -91,7 +91,7 @@ export const versionTools = [
                 oldest: sorted[0],
                 equal: parsed.every(
                     (entry) =>
-                        compareParsed(entry.parts, parsed[0].parts) === 0,
+                        compareSemver(entry.parts, parsed[0].parts) === 0,
                 ),
             };
         },

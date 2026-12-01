@@ -25,9 +25,10 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes eight tools using the MCP transport", async () => {
+test("private worker exposes nine tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
+        "devto_articles",
         "earthquake_event",
         "earthquake_search",
         "feed_read",
@@ -59,7 +60,7 @@ test("private worker exposes eight tools using the MCP transport", async () => {
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 8);
+    assert.equal((await c.listTools()).tools.length, 9);
     await c.close();
 });
 
@@ -438,4 +439,137 @@ test("history_on_this_day reads each offered type under its own key", async (t) 
     assert.match(missing.content[0].text, /Month 2 has no day 30/);
     assert.equal(paths.length, 3);
     await c.close();
+});
+
+test("devto_articles passes tag, top_days, and limit query params and maps article fields", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "dev.to");
+        assert.equal(url.pathname, "/api/articles");
+        assert.equal(url.searchParams.get("tag"), "javascript");
+        assert.equal(url.searchParams.get("top"), "7");
+        assert.equal(url.searchParams.get("per_page"), "5");
+        assert.equal(url.searchParams.has("username"), false);
+        assert.equal(url.searchParams.has("state"), false);
+        assert.equal(new Headers(init.headers).has("authorization"), false);
+        assert.equal(new Headers(init.headers).has("cookie"), false);
+        assert.ok(init.signal instanceof AbortSignal);
+        return Response.json([
+            {
+                id: 42,
+                title: "Building MCP Servers",
+                description: "A concise guide to MCP tools.",
+                url: "https://dev.to/alice/building-mcp-servers",
+                user: { name: "Alice Dev", username: "alice_dev" },
+                published_at: "2026-05-01T12:00:00Z",
+                reading_time_minutes: 6,
+                public_reactions_count: 128,
+                comments_count: 14,
+                tag_list: ["javascript", "mcp"],
+            },
+        ]);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "devto_articles",
+        arguments: { tag: " JavaScript ", top_days: 7, limit: 5 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+        count: 1,
+        articles: [
+            {
+                id: 42,
+                title: "Building MCP Servers",
+                description: "A concise guide to MCP tools.",
+                url: "https://dev.to/alice/building-mcp-servers",
+                author: "Alice Dev",
+                publishedAt: "2026-05-01T12:00:00Z",
+                readingTimeMinutes: 6,
+                reactions: 128,
+                comments: 14,
+                tags: ["javascript", "mcp"],
+            },
+        ],
+    });
+});
+
+test("devto_articles supports username and state filters and default limit", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "dev.to");
+        assert.equal(url.pathname, "/api/articles");
+        assert.equal(url.searchParams.get("username"), "ben_halpern");
+        assert.equal(url.searchParams.get("state"), "rising");
+        assert.equal(url.searchParams.get("per_page"), "10");
+        assert.equal(url.searchParams.has("tag"), false);
+        assert.equal(url.searchParams.has("top"), false);
+        return Response.json([
+            {
+                id: 99,
+                title: "Community Update",
+                description: null,
+                url: "https://dev.to/ben_halpern/community-update",
+                user: { username: "ben_halpern" },
+                published_timestamp: "2026-05-02T08:00:00Z",
+                reading_time_minutes: 3,
+                positive_reactions_count: 55,
+                comments_count: 4,
+                tags: "meta, community",
+            },
+        ]);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "devto_articles",
+        arguments: { username: " ben_halpern ", state: "rising" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+        count: 1,
+        articles: [
+            {
+                id: 99,
+                title: "Community Update",
+                description: "",
+                url: "https://dev.to/ben_halpern/community-update",
+                author: "ben_halpern",
+                publishedAt: "2026-05-02T08:00:00Z",
+                readingTimeMinutes: 3,
+                reactions: 55,
+                comments: 4,
+                tags: ["meta", "community"],
+            },
+        ],
+    });
+});
+
+test("devto_articles rejects invalid tag, username, state, top_days, and limit before fetch", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("must not fetch"),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    for (const args of [
+        { tag: "bad-tag" },
+        { tag: " " },
+        { tag: "a".repeat(41) },
+        { username: "bad-user!" },
+        { username: " " },
+        { username: "u".repeat(41) },
+        { state: "trending" },
+        { top_days: 0 },
+        { top_days: 366 },
+        { limit: 0 },
+        { limit: 31 },
+    ]) {
+        const result = await c.callTool({
+            name: "devto_articles",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
 });

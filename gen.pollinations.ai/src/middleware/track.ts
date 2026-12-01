@@ -112,7 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHolds } from "../utils/wallet-hold.ts";
+import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -436,7 +436,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
-                    const servedHold = c.var.walletHolds?.get(finalCandidate);
+                    const servedHold = c.var.walletHold;
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -467,7 +467,7 @@ export const track = (eventType: EventType) =>
                     c.var.balance.apiKeyReservation = undefined;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
-                        c.var.walletHolds?.delete(finalCandidate);
+                        c.set("walletHold", undefined);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
@@ -604,7 +604,7 @@ export const track = (eventType: EventType) =>
                     }
                     throw error;
                 })
-                .finally(() => releaseRequestHolds(c)),
+                .finally(() => releaseRequestHold(c)),
         );
     });
 

@@ -3132,14 +3132,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "minimax/minimax-m2.7": {
     "cost": {
-      "completionTextTokens": 0.0000011394,
-      "promptCachedTokens": 0.00000005697,
-      "promptTextTokens": 0.00000028485,
+      "completionTextTokens": 0.000001899,
+      "promptTextTokens": 0.000000633,
     },
     "price": {
-      "completionTextTokens": 0.0000011394,
-      "promptCachedTokens": 0.00000005697,
-      "promptTextTokens": 0.00000028485,
+      "completionTextTokens": 0.000001899,
+      "promptTextTokens": 0.000000633,
     },
   },
   "minimax/minimax-m3": {
@@ -5792,14 +5790,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "tencent/hy3": {
     "cost": {
-      "completionTextTokens": 0.0000006119,
-      "promptCachedTokens": 0.000000036925,
-      "promptTextTokens": 0.0000001477,
+      "completionTextTokens": 0.00000055704,
+      "promptCachedTokens": 0.000000034815,
+      "promptTextTokens": 0.00000013926,
     },
     "price": {
-      "completionTextTokens": 0.0000006119,
-      "promptCachedTokens": 0.000000036925,
-      "promptTextTokens": 0.0000001477,
+      "completionTextTokens": 0.00000055704,
+      "promptCachedTokens": 0.000000034815,
+      "promptTextTokens": 0.00000013926,
     },
   },
   "tencent/hy4-flash": {

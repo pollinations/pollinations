@@ -1,5 +1,6 @@
 import type { ErrorVariables } from "@shared/error.ts";
 import type { RequestIdVariables } from "hono/request-id";
+import type { KeyCreationGate } from "./durable-objects/key-creation-gate.ts";
 import type { LoggerVariables } from "./middleware/logger.ts";
 
 export type Env = {
@@ -8,6 +9,7 @@ export type Env = {
         DEVICE_POLL_RATE_LIMITER?: RateLimit;
         DEVICE_POLL_IP_RATE_LIMITER?: RateLimit;
         KEY_CREATION_RATE_LIMITER?: RateLimit;
+        KEY_CREATION_GATE?: DurableObjectNamespace<KeyCreationGate>;
         WEFT_SELLER_API_KEY?: string;
         WEFT_FACILITATOR_URL?: string;
         WEFT_PAY_TO?: string;

@@ -54,6 +54,7 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
+import { keyCreationGate } from "../middleware/key-creation-gate.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -1207,6 +1208,7 @@ export const accountRoutes = new Hono<Env>()
         "POST",
         "/keys",
         rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
+        keyCreationGate,
     )
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(

@@ -71,6 +71,8 @@ for (const modern of [false, true])
                 "check_digit",
                 "integer_math",
                 "diff_text",
+                "escape_html",
+                "unescape_html",
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
@@ -949,4 +951,62 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("escape_html escapes exactly the five markup characters", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "escape_html", {
+            text: '<a href="/x?a=1&b=2">Tom & "Jerry"</a>',
+        }),
+        {
+            escaped:
+                "&lt;a href=&quot;/x?a=1&amp;b=2&quot;&gt;Tom &amp; &quot;Jerry&quot;&lt;/a&gt;",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "escape_html", { text: "caf\u00e9 l'orange" }),
+        {
+            escaped: "caf\u00e9 l&#39;orange",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "escape_html", { text: "&amp; already escaped" }),
+        {
+            escaped: "&amp;amp; already escaped",
+        },
+    );
+});
+
+test("unescape_html decodes numeric and known named entities", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "unescape_html", {
+            text: "Tom &amp; Jerry &#8212; caf&#xe9; &copy; 3&lt;5",
+        }),
+        { decoded: "Tom & Jerry — café © 3<5", changed: true },
+    );
+    assert.deepEqual(
+        await call(client, "unescape_html", {
+            text: "&bogus; &#x110000; &amp",
+        }),
+        { decoded: "&bogus; &#x110000; &amp", changed: false },
+    );
+    assert.deepEqual(
+        await call(client, "unescape_html", { text: "plain text" }),
+        {
+            decoded: "plain text",
+            changed: false,
+        },
+    );
+});
+
+test("escape then unescape round-trips the original text", async (t) => {
+    const client = await clientFor(t);
+    const original = 'Mix <tags> & "quotes" &amp; entities — caf\u00e9';
+    const { escaped } = await call(client, "escape_html", { text: original });
+    assert.equal(
+        (await call(client, "unescape_html", { text: escaped })).decoded,
+        original,
+    );
 });

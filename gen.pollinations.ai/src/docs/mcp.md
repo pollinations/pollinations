@@ -23,6 +23,7 @@ then choose a server:
 | Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
 | Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
 | Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
+| Weather | `https://gen.pollinations.ai/mcp/weather` | Current conditions and daily forecasts for any place, from Open-Meteo | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/weather) |
 | Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems versions and npm download counts, OSV vulnerabilities and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/packages) |
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank indicators. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
@@ -41,6 +42,12 @@ return at most 4 KiB of text. DNS results are one resolver's cached view, not a
 propagation or safety check. CIDR and MAC inspection are local and do not scan hosts.
 RDAP uses authoritative registries; cached results last ten minutes and missing
 country or ownership fields remain null.
+
+Weather (`https://gen.pollinations.ai/mcp/weather`) provides free `weather_current`
+and `weather_forecast` tools. A key is still required. Give a place name or
+coordinates; forecasts cover 1-7 days (default 3). Data comes from Open-Meteo
+(open-meteo.com), which needs no key; place names resolve through its free
+geocoding API.
 
 Packages lookups are free but require a key. Queries go to the named public
 registry; caller credentials are not forwarded. OSV preserves pagination and

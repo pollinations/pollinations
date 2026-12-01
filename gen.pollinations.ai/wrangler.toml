@@ -21,6 +21,7 @@ services = [
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
+    { binding = "WEATHER_MCP", service = "pollinations-weather-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
@@ -629,6 +630,10 @@ BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 binding = "NETWORK_MCP"
 service = "pollinations-network-mcp"
 
+[[env.production.services]]
+binding = "WEATHER_MCP"
+service = "pollinations-weather-mcp"
+
 
 
 
@@ -636,12 +641,20 @@ service = "pollinations-network-mcp"
 binding = "NETWORK_MCP"
 service = "pollinations-network-mcp-staging"
 
+[[env.staging.services]]
+binding = "WEATHER_MCP"
+service = "pollinations-weather-mcp-staging"
+
 
 
 
 [[env.test.services]]
 binding = "NETWORK_MCP"
 service = "pollinations-network-mcp"
+
+[[env.test.services]]
+binding = "WEATHER_MCP"
+service = "pollinations-weather-mcp"
 
 [[env.production.services]]
 binding = "PACKAGES_MCP"

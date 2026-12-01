@@ -235,6 +235,18 @@ test("lists the MCP servers exposed through Gen", async () => {
                 },
             },
             {
+                id: "weather",
+                alpha: true,
+                name: "Weather",
+                description:
+                    "Current conditions and daily forecasts for any place, from Open-Meteo.",
+                url: "https://gen.pollinations.ai/mcp/weather",
+                pricing: {
+                    description: "Open-Meteo weather. Free.",
+                    rates: [],
+                },
+            },
+            {
                 id: "repo",
                 alpha: true,
                 name: "Pollinations Repo",

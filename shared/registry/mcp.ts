@@ -87,7 +87,8 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "WEATHER_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -398,6 +399,20 @@ export const MCP_SERVERS = [
         billing: "downstream",
         pricing: {
             description: "Research lookups are free. No additional MCP fee.",
+            rates: [],
+        },
+    },
+    {
+        id: "weather",
+        alpha: true,
+        name: "Weather",
+        description:
+            "Current conditions and daily forecasts for any place, from Open-Meteo.",
+        binding: "WEATHER_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Open-Meteo weather. Free.",
             rates: [],
         },
     },

@@ -10,6 +10,7 @@ interface CloudflareBindings {
     MACHINES_MCP: Fetcher;
     CALCULATORS_MCP: Fetcher;
     NETWORK_MCP: Fetcher;
+    WEATHER_MCP: Fetcher;
     PACKAGES_MCP: Fetcher;
     NEWS_MCP: Fetcher;
     RESEARCH_MCP: Fetcher;

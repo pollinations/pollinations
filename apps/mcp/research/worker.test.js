@@ -364,6 +364,8 @@ for (const modern of [false, true]) {
                 "list_countries",
                 "crossref_search",
                 "crossref_work",
+                "datacite_search",
+                "datacite_doi",
             ].sort(),
         );
     });
@@ -644,4 +646,179 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Nature");
+});
+
+test("DataCite search supports resource_type filtering and formats dataset and software DOI lookups", async (t) => {
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        requests.push(url);
+        assert.equal(url.hostname, "api.datacite.org");
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        if (url.pathname === "/dois") {
+            assert.equal(url.searchParams.get("query"), "climate model");
+            assert.equal(url.searchParams.get("page[size]"), "3");
+            assert.equal(url.searchParams.get("resource-type-id"), "dataset");
+            return Response.json({
+                meta: { total: 42 },
+                data: [
+                    {
+                        id: "10.5281/zenodo.1234567",
+                        type: "dois",
+                        attributes: {
+                            doi: "10.5281/zenodo.1234567",
+                            titles: [{ title: "Global Climate Dataset" }],
+                            creators: [
+                                { givenName: "Ada", familyName: "Lovelace" },
+                                { name: "Climate Consortium" },
+                            ],
+                            publisher: "Zenodo",
+                            publicationYear: 2024,
+                            types: { resourceTypeGeneral: "Dataset" },
+                            url: "https://zenodo.org/records/1234567",
+                            citationCount: 19,
+                        },
+                    },
+                ],
+            });
+        }
+        if (url.pathname === "/dois/10.5281%2Fzenodo.1234567") {
+            return Response.json({
+                data: {
+                    id: "10.5281/zenodo.1234567",
+                    type: "dois",
+                    attributes: {
+                        doi: "10.5281/zenodo.1234567",
+                        titles: [{ title: "Global Climate Dataset" }],
+                        creators: [
+                            { givenName: "Ada", familyName: "Lovelace" },
+                            { name: "Climate Consortium" },
+                        ],
+                        publisher: { name: "Zenodo" },
+                        publicationYear: 2024,
+                        types: { resourceTypeGeneral: "Dataset" },
+                        url: "https://zenodo.org/records/1234567",
+                        rightsList: [
+                            {
+                                rights: "Creative Commons Attribution 4.0 International",
+                                rightsIdentifier: "cc-by-4.0",
+                            },
+                        ],
+                        version: "2.1.0",
+                        citationCount: 19,
+                        descriptions: [
+                            {
+                                descriptionType: "Other",
+                                description: "Supplementary notes",
+                            },
+                            {
+                                descriptionType: "Abstract",
+                                description:
+                                    "<p>High-resolution climate observations.</p>",
+                            },
+                        ],
+                        subjects: [
+                            { subject: "climate" },
+                            { subject: "earth science" },
+                        ],
+                    },
+                },
+            });
+        }
+        return new Response("Not found", { status: 404 });
+    });
+
+    const c = await client(t);
+    const searchRes = await call(c, "datacite_search", {
+        query: "  climate model  ",
+        resource_type: "dataset",
+        limit: 3,
+    });
+    assert.notEqual(searchRes.isError, true, JSON.stringify(searchRes));
+    const searchVal = value(searchRes);
+    assert.equal(searchVal.query, "climate model");
+    assert.equal(searchVal.total, 42);
+    assert.deepEqual(searchVal.results, [
+        {
+            doi: "10.5281/zenodo.1234567",
+            title: "Global Climate Dataset",
+            creators: ["Ada Lovelace", "Climate Consortium"],
+            publisher: "Zenodo",
+            year: 2024,
+            resourceType: "Dataset",
+            url: "https://zenodo.org/records/1234567",
+            citationCount: 19,
+        },
+    ]);
+
+    for (const doiInput of [
+        "10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567",
+    ]) {
+        const doiRes = await call(c, "datacite_doi", { doi: doiInput });
+        assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
+        assert.deepEqual(value(doiRes), {
+            doi: "10.5281/zenodo.1234567",
+            title: "Global Climate Dataset",
+            creators: ["Ada Lovelace", "Climate Consortium"],
+            publisher: "Zenodo",
+            year: 2024,
+            resourceType: "Dataset",
+            url: "https://zenodo.org/records/1234567",
+            license: "cc-by-4.0",
+            version: "2.1.0",
+            citationCount: 19,
+            description: "High-resolution climate observations.",
+            subjects: ["climate", "earth science"],
+        });
+    }
+    assert.equal(requests.length, 3);
+});
+
+test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected fetch");
+    });
+    const c = await client(t);
+
+    for (const doi of [
+        "not-a-doi",
+        "../etc/passwd",
+        "10.5281/../other",
+        "10.5281/%2e%2e/other",
+        "10.5281/zenodo?foo=bar",
+        "10.5281/zenodo#frag",
+        "10.5281/zenodo\\escape",
+        "10.123/short-prefix",
+        "   ",
+    ]) {
+        const result = await call(c, "datacite_doi", { doi }).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(
+            result.isError,
+            true,
+            `expected rejection for DOI: ${doi}`,
+        );
+    }
+
+    for (const args of [
+        { query: "   " },
+        { query: "a".repeat(301) },
+        { query: "climate", resource_type: "invalid" },
+        { query: "climate", limit: 21 },
+    ]) {
+        const result = await call(c, "datacite_search", args).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(
+            result.isError,
+            true,
+            `expected rejection for search: ${JSON.stringify(args)}`,
+        );
+    }
+
+    assert.equal(count, 0);
 });

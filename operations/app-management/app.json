@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Make It Worse",
+    "url": "https://make-it-worse.pollinations.app",
+    "description": "Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share.",
+    "language": "en",
+    "category": "writing",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/make-it-worse",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-28",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20713",
+    "approvedDate": "2026-12-01",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/354d3356-114e-4abf-856a-a3a16646214e"
+  },
+  {
     "emoji": "💬",
     "name": "Drunk Grok vs Toxic Ex",
     "url": "https://grok-personas.pollinations.app",

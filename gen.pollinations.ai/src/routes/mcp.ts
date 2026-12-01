@@ -205,10 +205,17 @@ async function settleUsage(
     );
 }
 
-function mcpCallAttemptCost(
+type McpCall = {
+    jsonrpc?: unknown;
+    id?: unknown;
+    method?: unknown;
+    params?: { name?: unknown; arguments?: unknown };
+};
+
+function preflightMcpCall(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
-    params: { name?: unknown; arguments?: unknown } | undefined,
-): AttemptCost {
+    { jsonrpc, id, params }: McpCall,
+): AttemptCost | Response {
     const multiplier = server.priceMultiplier;
     if (multiplier === 0) return 0;
     const tool = params?.name;
@@ -227,8 +234,20 @@ function mcpCallAttemptCost(
                     : undefined;
             if (Array.isArray(urls) && urls.length > 0) {
                 if (urls.length > EXA_MAX_FETCH_URLS) {
-                    throw new HTTPException(400, {
-                        message: `web_fetch_exa accepts at most ${EXA_MAX_FETCH_URLS} URLs.`,
+                    const text = `web_fetch_exa accepts at most ${EXA_MAX_FETCH_URLS} URLs.`;
+                    if (
+                        jsonrpc !== "2.0" ||
+                        (typeof id !== "string" && typeof id !== "number")
+                    ) {
+                        throw new HTTPException(400, { message: text });
+                    }
+                    return Response.json({
+                        jsonrpc,
+                        id,
+                        result: {
+                            isError: true,
+                            content: [{ type: "text", text }],
+                        },
                     });
                 }
                 return {
@@ -279,10 +298,7 @@ export const mcpRoutes = new Hono<Env>()
             c.req.method === "POST"
                 ? await c.req.raw
                       .clone()
-                      .json<{
-                          method?: unknown;
-                          params?: { name?: unknown; arguments?: unknown };
-                      } | null>()
+                      .json<McpCall | null>()
                       .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
@@ -309,7 +325,8 @@ export const mcpRoutes = new Hono<Env>()
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const price = mcpCallAttemptCost(server, message.params);
+            const price = preflightMcpCall(server, message);
+            if (price instanceof Response) return price;
             // Repo searches are free; this caps what one account can cost us.
             if (server.id === "repo" && tool === "search_code") {
                 await limit(

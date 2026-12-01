@@ -61,6 +61,7 @@ for (const modern of [false, true])
         assert.deepEqual(
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
+                "business_days",
                 "currency_convert",
                 "currency_list",
                 "currency_rates",
@@ -944,6 +945,312 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     ]) {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("business_days counts business days across weekends, holidays, inclusive and reverse ranges", async (t) => {
+    const client = await clientFor(t);
+
+    // Default exclusive (start, end]: Mon -> Tue = 1, Fri -> Mon = 1, Mon -> Mon = 0.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-05",
+            end: "2026-01-06",
+        }),
+        {
+            start: "2026-01-05",
+            end: "2026-01-06",
+            inclusive: false,
+            businessDays: 1,
+            calendarDays: 1,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-02",
+            end: "2026-01-05",
+        }),
+        {
+            start: "2026-01-02",
+            end: "2026-01-05",
+            inclusive: false,
+            businessDays: 1,
+            calendarDays: 3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-05",
+            end: "2026-01-05",
+        }),
+        {
+            start: "2026-01-05",
+            end: "2026-01-05",
+            inclusive: false,
+            businessDays: 0,
+            calendarDays: 0,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Inclusive [start, end] includes start when it is a business day.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-05",
+            end: "2026-01-05",
+            inclusive: true,
+        }),
+        {
+            start: "2026-01-05",
+            end: "2026-01-05",
+            inclusive: true,
+            businessDays: 1,
+            calendarDays: 0,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-02",
+            end: "2026-01-05",
+            inclusive: true,
+        }),
+        {
+            start: "2026-01-02",
+            end: "2026-01-05",
+            inclusive: true,
+            businessDays: 2,
+            calendarDays: 3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Backward range (start > end) returns negative businessDays and calendarDays.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-05",
+            end: "2026-01-02",
+        }),
+        {
+            start: "2026-01-05",
+            end: "2026-01-02",
+            inclusive: false,
+            businessDays: -1,
+            calendarDays: -3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-06",
+            end: "2026-01-05",
+            inclusive: true,
+        }),
+        {
+            start: "2026-01-06",
+            end: "2026-01-05",
+            inclusive: true,
+            businessDays: -2,
+            calendarDays: -1,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Holidays on weekdays are skipped; weekend holidays are not double-counted; duplicates deduplicate.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-01",
+            end: "2026-01-09",
+            inclusive: true,
+            holidays: ["2026-01-01", "2026-01-01", "2026-01-03", "2026-01-06"],
+        }),
+        {
+            start: "2026-01-01",
+            end: "2026-01-09",
+            inclusive: true,
+            businessDays: 5,
+            calendarDays: 8,
+            isStartBusinessDay: false,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 2,
+        },
+    );
+});
+
+test("business_days adds and subtracts business days with custom weekends and holidays", async (t) => {
+    const client = await clientFor(t);
+
+    // Positive add across weekend.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-02",
+            add: 1,
+        }),
+        {
+            start: "2026-01-02",
+            add: 1,
+            result: "2026-01-05",
+            weekday: "monday",
+            calendarDays: 3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Negative add across weekend.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-05",
+            add: -1,
+        }),
+        {
+            start: "2026-01-05",
+            add: -1,
+            result: "2026-01-02",
+            weekday: "friday",
+            calendarDays: -3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Adding 0 returns the start date unchanged, reporting whether start is a business day.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-03",
+            add: 0,
+        }),
+        {
+            start: "2026-01-03",
+            add: 0,
+            result: "2026-01-03",
+            weekday: "saturday",
+            calendarDays: 0,
+            isStartBusinessDay: false,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Starting on a weekend and skipping a Monday holiday.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-03",
+            add: 1,
+            holidays: ["2026-01-05"],
+        }),
+        {
+            start: "2026-01-03",
+            add: 1,
+            result: "2026-01-06",
+            weekday: "tuesday",
+            calendarDays: 3,
+            isStartBusinessDay: false,
+            weekendDaysSkipped: 1,
+            holidaysSkipped: 1,
+        },
+    );
+
+    // Starting on a holiday and subtracting business days.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-01",
+            add: -1,
+            holidays: ["2026-01-01"],
+        }),
+        {
+            start: "2026-01-01",
+            add: -1,
+            result: "2025-12-31",
+            weekday: "wednesday",
+            calendarDays: -1,
+            isStartBusinessDay: false,
+            weekendDaysSkipped: 0,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Custom weekend ["FRI", "sat"] (case-insensitive): Thu 2026-01-01 + 1 -> Sun 2026-01-04.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-01",
+            add: 1,
+            weekend: ["FRI", "sat"],
+        }),
+        {
+            start: "2026-01-01",
+            add: 1,
+            result: "2026-01-04",
+            weekday: "sunday",
+            calendarDays: 3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+
+    // Custom weekend in count mode: Thu 2026-01-01 -> Sun 2026-01-04 skips Fri and Sat.
+    assert.deepEqual(
+        await call(client, "business_days", {
+            start: "2026-01-01",
+            end: "2026-01-04",
+            weekend: ["fri", "sat"],
+        }),
+        {
+            start: "2026-01-01",
+            end: "2026-01-04",
+            inclusive: false,
+            businessDays: 1,
+            calendarDays: 3,
+            isStartBusinessDay: true,
+            weekendDaysSkipped: 2,
+            holidaysSkipped: 0,
+        },
+    );
+});
+
+test("business_days rejects invalid modes, dates, and weekend definitions", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { start: "2026-01-05" },
+        { start: "2026-01-05", end: "2026-01-06", add: 1 },
+        { start: "2026-02-30", add: 1 },
+        { start: "2026-01-05", end: "2026-02-30" },
+        { start: "2026-01-05", add: 1, holidays: ["2026-02-30"] },
+        {
+            start: "2026-01-05",
+            add: 1,
+            weekend: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        },
+        { start: "2026-01-05", add: 1, weekend: ["funday"] },
+        { start: "2026-01-05", add: 10001 },
+        { start: "2026-01-05", add: -10001 },
+        { start: "2026-01-05", add: 1.5 },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "business_days", arguments: args }))
                 .isError,
             true,
             JSON.stringify(args),

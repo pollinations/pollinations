@@ -44,7 +44,7 @@ import {
     permissionRequired,
 } from "@shared/http/permission-required-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { actionRateLimit, limit, rateLimit } from "@shared/rate-limit.ts";
+import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
     keyAllowsModelPermissions,
     toModelPermissions,
@@ -1208,12 +1208,6 @@ const usageResponseSchema = z.object({
  * checks; the dashboard uses a session token minted from its cookie.
  */
 export const accountRoutes = new Hono<Env>()
-    // Creating keys fans out to multiple D1 calls. Reject bursts before auth.
-    .on(
-        "POST",
-        ["/keys", "/keys/"],
-        rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
-    )
     .on(
         "POST",
         ["/keys", "/keys/"],
@@ -2060,7 +2054,6 @@ export const accountRoutes = new Hono<Env>()
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "keys");
-            await limit(c, c.env.KEY_CREATION_RATE_LIMITER, `user:${user.id}`);
             if (
                 !(await claimActionCooldown(
                     c.env.DB,

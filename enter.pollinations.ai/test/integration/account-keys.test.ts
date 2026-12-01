@@ -20,7 +20,7 @@ import {
 
 describe("Account Key Management API", () => {
     describe("POST /api/account/keys (create)", () => {
-        test("rejects key creation over the edge limit before D1 auth", async () => {
+        test("the general API flood limit still runs before key creation auth", async () => {
             const prepare = vi.fn(() => {
                 throw new Error("Rejected requests must not reach D1");
             });
@@ -37,7 +37,7 @@ describe("Account Key Management API", () => {
                 {
                     ...env,
                     DB: { prepare } as unknown as D1Database,
-                    KEY_CREATION_RATE_LIMITER: { limit },
+                    EDGE_RATE_LIMITER: { limit },
                 },
                 createExecutionContext(),
             );
@@ -98,45 +98,6 @@ describe("Account Key Management API", () => {
                 );
                 expect(response.status).toBe(status);
             }
-        });
-
-        test("applies the same owner limit to dashboard and delegated key creation", async ({
-            accountToken,
-        }) => {
-            const parent = await createApiKeyViaApi(accountToken, {
-                name: "parent",
-                accountPermissions: ["keys"],
-            });
-            const owner = await drizzle(env.DB)
-                .select({ id: schema.user.id })
-                .from(schema.user)
-                .get();
-            const ownerKey = `user:${owner?.id}`;
-            const limit = vi.fn(async ({ key }: { key: string }) => ({
-                success: key !== ownerKey,
-            }));
-            for (const token of [accountToken, parent.key]) {
-                const response = await worker.fetch(
-                    new Request("http://localhost:3000/api/account/keys", {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${token}`,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({ name: "refused" }),
-                    }),
-                    { ...env, KEY_CREATION_RATE_LIMITER: { limit } },
-                    createExecutionContext(),
-                );
-                expect(response.status).toBe(429);
-                expect(response.headers.get("retry-after")).toBe("10");
-            }
-            expect(
-                await drizzle(env.DB)
-                    .select({ id: schema.apikey.id })
-                    .from(schema.apikey)
-                    .where(eq(schema.apikey.name, "refused")),
-            ).toHaveLength(0);
         });
 
         test("concurrent dashboard and delegated creation share one cooldown", async ({

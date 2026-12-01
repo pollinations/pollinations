@@ -8,7 +8,6 @@ type RateLimitEnv = {
     Bindings: {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
-        KEY_CREATION_RATE_LIMITER?: RateLimit;
         ACTION_RATE_LIMITER?: RateLimit;
     };
 };
@@ -26,14 +25,8 @@ type RateLimitEnv = {
  * cannot be flooded into D1 with made-up keys. Cloudflare counts per
  * location, so this caps floods rather than enforcing an exact quota.
  */
-export function rateLimit({
-    byIp,
-    binding = "EDGE_RATE_LIMITER",
-}: {
-    byIp: boolean;
-    binding?: "EDGE_RATE_LIMITER" | "KEY_CREATION_RATE_LIMITER";
-}) {
-    return edgeLimit(byIp, binding, 10);
+export function rateLimit({ byIp }: { byIp: boolean }) {
+    return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
 }
 
 /** Apply an independent burst limit to an expensive action before authentication. */
@@ -43,10 +36,7 @@ export function actionRateLimit(action: string) {
 
 function edgeLimit(
     byIp: boolean,
-    binding:
-        | "EDGE_RATE_LIMITER"
-        | "KEY_CREATION_RATE_LIMITER"
-        | "ACTION_RATE_LIMITER",
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
     period: number,
     action?: string,
 ) {

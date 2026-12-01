@@ -122,9 +122,7 @@
     "20988": {
       "merge_sha": "4ca486dbd3970a49e7668a220596589494595e12",
       "merged_at": "2026-12-01T13:01:46Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter"
-      ]
+      "required": []
     }
   },
   "production": "c7cffc24587832882b4b5918ec154caaf1e1e4ae",

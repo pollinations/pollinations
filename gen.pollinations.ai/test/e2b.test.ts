@@ -554,14 +554,9 @@ test("refuses keys without the scope, unpaid leases and closed endpoints", async
     await vi.waitFor(() => expect(e2b.leases()).toHaveLength(8));
 });
 
-test("sandbox create and connect bursts are rejected before authentication on both API versions", async () => {
+test("sandbox create bursts are rejected before authentication on both API versions", async () => {
     const limit = vi.fn(async () => ({ success: false }));
-    for (const path of [
-        "/sandboxes",
-        "/v2/sandboxes",
-        "/sandboxes/example/connect",
-        "/v2/sandboxes/example/connect",
-    ]) {
+    for (const path of ["/sandboxes", "/v2/sandboxes"]) {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request(`https://gen.pollinations.ai/alpha/e2b${path}`, {
@@ -575,8 +570,108 @@ test("sandbox create and connect bursts are rejected before authentication on bo
         expect(response.headers.get("Retry-After")).toBe("60");
         await waitOnExecutionContext(ctx);
     }
-    expect(limit).toHaveBeenCalledTimes(4);
+    expect(limit).toHaveBeenCalledTimes(2);
 });
+
+test("provider expiry frees a confirmed slot for the next create", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    for (let i = 0; i < 8; i++) {
+        expect(
+            (await createSandbox(owner.key, { autoPause: false })).status,
+        ).toBe(201);
+    }
+    // The provider killed it on expiry, outside Gen’s delete route.
+    e2b.sandboxes.pop();
+    expect((await createSandbox(owner.key)).status).toBe(201);
+    expect(e2b.sandboxes).toHaveLength(8);
+});
+
+test("v1 and v2 reconnect to a running sandbox without an action or capacity check", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    const sandbox = keptSandbox("active", owner.userId);
+    e2b.sandboxes.push(sandbox);
+    const limit = vi.fn(async () => ({ success: false }));
+    const providerFetch = globalThis.fetch;
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (url.origin === E2B)
+            requests.push(`${request.method} ${url.pathname}`);
+        return providerFetch(request);
+    });
+    const connect = async (path: string) => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/alpha/e2b${path}`, {
+                method: "POST",
+                headers: { "x-api-key": owner.key },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response.status;
+    };
+    for (const path of [
+        "/sandboxes/active/connect",
+        "/v2/sandboxes/active/connect",
+    ]) {
+        sandbox.state = "running";
+        expect(await connect(path)).toBe(200);
+        expect(requests.splice(0)).toEqual([
+            "GET /sandboxes/active",
+            `POST ${path}`,
+        ]);
+        expect(limit).not.toHaveBeenCalled();
+
+        sandbox.state = "paused";
+        expect(await connect(path)).toBe(429);
+        expect(limit).toHaveBeenCalledWith({
+            key: `sandbox-resume:user:${owner.userId}`,
+        });
+        expect(requests.splice(0)).toEqual(["GET /sandboxes/active"]);
+        limit.mockClear();
+    }
+});
+
+test.each([7, 8])(
+    "a pause racing connect rechecks capacity and billing with %i other sandboxes",
+    async (otherRunning) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey();
+        const sandbox = keptSandbox("racing", owner.userId);
+        e2b.sandboxes.push(sandbox);
+        const providerFetch = globalThis.fetch;
+        let raced = false;
+        vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) => {
+            const request = new Request(input, init);
+            if (
+                !raced &&
+                request.url === `${E2B}/v2/sandboxes/racing/connect`
+            ) {
+                raced = true;
+                sandbox.state = "paused";
+                for (let i = 0; i < otherRunning; i++)
+                    e2b.sandboxes.push(
+                        keptSandbox(`running${i}`, owner.userId),
+                    );
+            }
+            return providerFetch(request);
+        });
+        const before = await questPollen(owner.userId);
+        const response = await post(owner.key, "/v2/sandboxes/racing/connect");
+        const admitted = otherRunning < 8;
+        expect(response.status).toBe(admitted ? 201 : 429);
+        expect(sandbox.state).toBe(admitted ? "running" : "paused");
+        expect(await questPollen(owner.userId)).toBeCloseTo(
+            admitted ? before - LEASE_300S : before,
+            7,
+        );
+    },
+);
 
 test("a create and a resume share the last running slot across v1 and v2", async () => {
     const e2b = stubE2b();

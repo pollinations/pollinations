@@ -101,8 +101,9 @@ export type McpServerDefinition = McpServerDefinitionBase &
 export const FFMPEG_MCP_PRICE_PER_SECOND =
     0.25 * 0.00002 + 1 * 0.0000025 + 4 * 0.00000007;
 
-const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
-const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
+export const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_MAX_FETCH_URLS = 20;
 // What the Connectors and Computer Workers put in their receipts; Gen bills
 // from the registry rates below instead.
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;

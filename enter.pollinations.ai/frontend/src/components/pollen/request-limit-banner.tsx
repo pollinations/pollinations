@@ -3,6 +3,18 @@ import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
 
+/** The limit, worded once for both banners that show it. */
+export const RequestLimitText: FC<{ requestLimit: number }> = ({
+    requestLimit,
+}) => (
+    <>
+        <strong className="font-semibold text-theme-text-strong">
+            {`You can run up to ${requestLimit} requests at the same time:`}
+        </strong>{" "}
+        your first credit top-up removes this limit for good.
+    </>
+);
+
 /** Shown until the account tops up, which lifts its request limit for good. */
 export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
     requestLimit,
@@ -10,10 +22,7 @@ export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
     requestLimit ? (
         // Placed like the out-of-credit banner when it is the page's first item.
         <Alert className="max-lg:first:-mt-[3.25rem] max-lg:first:ml-14 max-sm:mr-3">
-            <strong className="font-semibold">
-                Running more than {requestLimit} requests at once?
-            </strong>{" "}
-            Top up once to lift the limit.{" "}
+            <RequestLimitText requestLimit={requestLimit} />{" "}
             <InlineLink
                 as={Link}
                 to="/pollen"

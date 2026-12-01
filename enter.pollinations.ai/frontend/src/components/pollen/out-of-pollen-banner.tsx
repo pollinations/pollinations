@@ -2,6 +2,7 @@ import { Alert, InlineLink } from "@pollinations/ui";
 import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
+import { RequestLimitText } from "./request-limit-banner.tsx";
 
 /** Neither balance has credit to spend. Locked Quest balance cannot be spent. */
 export const isOutOfCredit = ({
@@ -59,8 +60,7 @@ export const OutOfPollenBanner: FC<AccountBalance> = (balance) => {
             {/* The same top-up lifts the request limit, so it shares the banner. */}
             {requestLimit ? (
                 <p className="mt-1">
-                    <Lead>{`Up to ${requestLimit} requests at once`}</Lead>
-                    your first top-up lifts this limit.
+                    <RequestLimitText requestLimit={requestLimit} />
                 </p>
             ) : null}
         </Alert>

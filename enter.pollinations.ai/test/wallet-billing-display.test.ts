@@ -481,7 +481,9 @@ describe("out-of-pollen banner", () => {
             ),
         );
         expect(html).toContain("You’re out of credit");
-        expect(html).toContain("Up to 5 requests at once");
+        expect(html).toContain(
+            "You can run up to 5 requests at the same time:",
+        );
         expect(html.match(/href="/g)).toHaveLength(2);
     });
 
@@ -497,7 +499,9 @@ describe("out-of-pollen banner", () => {
                 createElement(RequestLimitBanner, { requestLimit: 5 }),
             ),
         );
-        expect(html).toContain("Running more than 5 requests at once?");
+        expect(html).toContain(
+            "your first credit top-up removes this limit for good.",
+        );
         expect(html).toContain('href="/pollen#buy-pollen"');
         expect(
             renderToStaticMarkup(createElement(RequestLimitBanner, {})),

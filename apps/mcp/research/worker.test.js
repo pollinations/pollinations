@@ -364,6 +364,7 @@ for (const modern of [false, true]) {
                 "list_countries",
                 "crossref_search",
                 "crossref_work",
+                "orcid_lookup",
             ].sort(),
         );
     });
@@ -644,4 +645,212 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Nature");
+});
+
+test("ORCID lookup parses researcher profile, affiliations, works, URLs and supports bare/full ORCID IDs and works_limit: 0", async (t) => {
+    const requestedPaths = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "pub.orcid.org");
+        assert.equal(
+            new Headers(init.headers).get("accept"),
+            "application/json",
+        );
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        requestedPaths.push(url.pathname);
+        return Response.json({
+            person: {
+                name: {
+                    "credit-name": { value: "Josiah Carberry" },
+                    "given-names": { value: "Josiah" },
+                    "family-name": { value: "Carberry" },
+                },
+                biography: {
+                    content: "Professor of Psychoceramics at Brown University.",
+                },
+                keywords: {
+                    keyword: [
+                        { content: "psychoceramics" },
+                        { content: "cracked pots" },
+                    ],
+                },
+                "researcher-urls": {
+                    "researcher-url": [
+                        {
+                            "url-name": "Homepage",
+                            url: { value: "https://example.edu/~carberry" },
+                        },
+                    ],
+                },
+            },
+            "activities-summary": {
+                employments: {
+                    "affiliation-group": [
+                        {
+                            summaries: [
+                                {
+                                    "employment-summary": {
+                                        organization: {
+                                            name: "Brown University",
+                                        },
+                                        "role-title": "Professor",
+                                        "department-name": "Psychoceramics",
+                                        "start-date": {
+                                            year: { value: "1929" },
+                                        },
+                                        "end-date": null,
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+                works: {
+                    group: [
+                        {
+                            "work-summary": [
+                                {
+                                    title: {
+                                        title: {
+                                            value: "Toward a Unified Theory of High-Energy Metaphysics",
+                                        },
+                                    },
+                                    type: "journal-article",
+                                    "publication-date": {
+                                        year: { value: "2012" },
+                                    },
+                                    "journal-title": {
+                                        value: "Journal of Psychoceramics",
+                                    },
+                                    "external-ids": {
+                                        "external-id": [
+                                            {
+                                                "external-id-type": "doi",
+                                                "external-id-value":
+                                                    "10.5555/12345678",
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                        {
+                            "work-summary": [
+                                {
+                                    title: {
+                                        title: {
+                                            value: "On the Fragility of Earthenware",
+                                        },
+                                    },
+                                    type: "conference-paper",
+                                    "publication-date": {
+                                        year: { value: "2015" },
+                                    },
+                                    "journal-title": null,
+                                    "external-ids": { "external-id": [] },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+        });
+    });
+
+    const c = await client(t);
+
+    // Bare ORCID iD
+    const bareRes = await call(c, "orcid_lookup", {
+        orcid: "0000-0002-1825-0097",
+    });
+    assert.notEqual(bareRes.isError, true, JSON.stringify(bareRes));
+    const bareVal = value(bareRes);
+    assert.equal(bareVal.orcid, "0000-0002-1825-0097");
+    assert.equal(bareVal.url, "https://orcid.org/0000-0002-1825-0097");
+    assert.equal(bareVal.name, "Josiah Carberry");
+    assert.equal(
+        bareVal.biography,
+        "Professor of Psychoceramics at Brown University.",
+    );
+    assert.deepEqual(bareVal.keywords, ["psychoceramics", "cracked pots"]);
+    assert.deepEqual(bareVal.urls, [
+        { name: "Homepage", url: "https://example.edu/~carberry" },
+    ]);
+    assert.deepEqual(bareVal.affiliations, [
+        {
+            organization: "Brown University",
+            role: "Professor",
+            department: "Psychoceramics",
+            startYear: "1929",
+            endYear: null,
+        },
+    ]);
+    assert.equal(bareVal.totalWorks, 2);
+    assert.equal(bareVal.works.length, 2);
+    assert.deepEqual(bareVal.works[0], {
+        title: "Toward a Unified Theory of High-Energy Metaphysics",
+        type: "journal-article",
+        year: "2012",
+        journal: "Journal of Psychoceramics",
+        doi: "10.5555/12345678",
+    });
+    assert.deepEqual(bareVal.works[1], {
+        title: "On the Fragility of Earthenware",
+        type: "conference-paper",
+        year: "2015",
+        journal: null,
+        doi: null,
+    });
+
+    // Full ORCID URL with X checksum digit and works_limit: 0
+    const urlRes = await call(c, "orcid_lookup", {
+        orcid: "https://orcid.org/0000-0002-1694-233x",
+        works_limit: 0,
+    });
+    assert.notEqual(urlRes.isError, true, JSON.stringify(urlRes));
+    const urlVal = value(urlRes);
+    assert.equal(urlVal.orcid, "0000-0002-1694-233X");
+    assert.equal(urlVal.url, "https://orcid.org/0000-0002-1694-233X");
+    assert.equal(urlVal.totalWorks, 2);
+    assert.deepEqual(urlVal.works, []);
+
+    assert.deepEqual(requestedPaths, [
+        "/v3.0/0000-0002-1825-0097/record",
+        "/v3.0/0000-0002-1694-233X/record",
+    ]);
+});
+
+test("ORCID lookup rejects invalid format and bad checksum before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected fetch");
+    });
+
+    const c = await client(t);
+
+    // Invalid formats
+    for (const badFormat of [
+        "not-an-orcid",
+        "0000-0002-1825-009",
+        "0000-0002-1825-00971",
+        "https://evil.example/0000-0002-1825-0097",
+    ]) {
+        const res = await call(c, "orcid_lookup", { orcid: badFormat });
+        assert.equal(res.isError, true);
+        assert.match(res.content[0].text, /Invalid ORCID iD format/);
+    }
+
+    // Valid format but wrong ISO 7064 MOD 11-2 checksum
+    for (const badChecksum of [
+        "0000-0002-1825-0098",
+        "0000-0002-1825-009X",
+        "https://orcid.org/0000-0002-1694-2330",
+    ]) {
+        const res = await call(c, "orcid_lookup", { orcid: badChecksum });
+        assert.equal(res.isError, true);
+        assert.match(res.content[0].text, /Invalid ORCID iD checksum/);
+    }
+
+    assert.equal(count, 0);
 });

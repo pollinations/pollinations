@@ -19,14 +19,14 @@ Find Pollinations through the standard well-known discovery infrastructure:
 
 ## Step 2 — Get an API key
 
-Pollinations uses Bearer Token authentication (API keys). Most generation endpoints require a key; some read-only endpoints (image generation, model listing) work without one.
+Pollinations uses Bearer Token authentication (API keys). Most generation endpoints require a key; some read-only endpoints (model listing) work without one.
 
 1. **Check your environment:** Look for `POLLINATIONS_API_KEY`.
 2. **If you don't have a key:**
-   - **x402 prepaid key (no account):** Buy with USDC on Base at `https://gen.pollinations.ai/docs/llm.txt?section=x402` — no sign-in required, from $0.01.
+   - **x402 prepaid key (no account):** Purchase with USDC on Base at `https://gen.pollinations.ai/docs/llm.txt?section=x402`. **This requires payment** — never run it without explicit authorization.
    - **Secret key (sk_):** Sign in at `https://enter.pollinations.ai/keys` and create a key.
-   - **Keyless image:** `GET https://gen.pollinations.ai/image/a%20cat%20in%20space` works without a key for a quick connectivity check.
-3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/status` or run `polli whoami` to confirm identity and balance.
+   - **Connectivity check (no key):** `GET https://gen.pollinations.ai/models` works without a key.
+3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/key` (requires `account:read` permission) and `GET https://gen.pollinations.ai/account/balance` (requires `balance:read` permission), or run `polli whoami`.
 
 ## Step 3 — First call
 
@@ -39,18 +39,20 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-A `200` response with generated text means success. A `401` means the key is invalid or missing — return to Step 2.
+A `200` response with generated text means success. A `401` means the key is invalid or missing — return to Step 2. A `402` means insufficient balance — add funds. A `429` means rate limited — back off and retry later.
 
 ## Step 4 — Verify
 
 - `200` with generated content = success
 - `401` = invalid or missing key
+- `402` = payment required / insufficient balance
+- `429` = rate limited
 - List models without auth: `https://gen.pollinations.ai/models`
 
 ## Step 5 — Next steps
 
 - **polli CLI:** `npm i -g @pollinations/cli`, then `polli auth login` and `polli gen text "..."`
-- **MCP servers:** Connect via `polli mcp install` or directly to `https://gen.pollinations.ai/mcp/:serverId`
+- **MCP servers:** `npm i -g @pollinations/cli`, then `polli mcp install <serverId>` to install a hosted MCP server, or connect directly to `https://gen.pollinations.ai/mcp/:serverId`
 - **Quests:** `polli quests` lists open community quests and rewards
 - **Publish an agent:** `https://gen.pollinations.ai/docs/llm.txt?section=publish-an-agent`
 - **Full docs:** `https://gen.pollinations.ai/llms-full.txt`

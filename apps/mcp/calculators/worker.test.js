@@ -74,6 +74,7 @@ for (const modern of [false, true])
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
+                "json_merge_patch",
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
@@ -945,6 +946,153 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
         assert.equal(
             (await client.callTool({ name: "integer_math", arguments: args }))
                 .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("json_merge_patch passes all RFC 7386 Appendix A test vectors", async (t) => {
+    const client = await clientFor(t);
+    const vectors = [
+        ['{"a":"b"}', '{"a":"c"}', { a: "c" }, true],
+        ['{"a":"b"}', '{"b":"c"}', { a: "b", b: "c" }, true],
+        ['{"a":"b"}', '{"a":null}', {}, true],
+        ['{"a":"b","b":"c"}', '{"a":null}', { b: "c" }, true],
+        ['{"a":["b"]}', '{"a":"c"}', { a: "c" }, true],
+        ['{"a":"c"}', '{"a":["b"]}', { a: ["b"] }, true],
+        [
+            '{"a":{"b":"c"}}',
+            '{"a":{"b":"d","c":null}}',
+            { a: { b: "d" } },
+            true,
+        ],
+        ['{"a":[{"b":"c"}]}', '{"a":[1]}', { a: [1] }, true],
+        ['["a","b"]', '["c","d"]', ["c", "d"], true],
+        ['{"a":"b"}', '["c"]', ["c"], true],
+        ['{"a":"foo"}', "null", null, true],
+        ['{"a":"foo"}', '"bar"', "bar", true],
+        ['{"e":null}', '{"a":1}', { e: null, a: 1 }, true],
+        ["[1,2]", '{"a":"b","c":null}', { a: "b" }, true],
+        ["{}", '{"a":{"bb":{"ccc":null}}}', { a: { bb: {} } }, true],
+    ];
+    for (const [target, patch, expected, changed] of vectors) {
+        assert.deepEqual(
+            await call(client, "json_merge_patch", { target, patch }),
+            { result: expected, changed },
+            `${target} + ${patch}`,
+        );
+    }
+});
+
+test("json_merge_patch handles RFC 7386 document updates, non-objects, and no-ops", async (t) => {
+    const client = await clientFor(t);
+
+    // RFC 7386 Section 3 example: nested removal, atomic array replacement, preserved sibling.
+    const doc = await call(client, "json_merge_patch", {
+        target: JSON.stringify({
+            title: "Goodbye!",
+            author: { givenName: "John", familyName: "Doe" },
+            tags: ["example", "sample"],
+            content: "This will be unchanged",
+        }),
+        patch: JSON.stringify({
+            title: "Hello!",
+            phoneNumber: "+01-123-456-7890",
+            author: { familyName: null },
+            tags: ["example"],
+        }),
+    });
+    assert.deepEqual(doc, {
+        result: {
+            title: "Hello!",
+            phoneNumber: "+01-123-456-7890",
+            author: { givenName: "John" },
+            tags: ["example"],
+            content: "This will be unchanged",
+        },
+        changed: true,
+    });
+
+    // Primitive target replaced by object or primitive, and unchanged patches report changed: false.
+    assert.deepEqual(
+        await call(client, "json_merge_patch", {
+            target: "42",
+            patch: '{"x":1,"y":null}',
+        }),
+        { result: { x: 1 }, changed: true },
+    );
+    assert.deepEqual(
+        await call(client, "json_merge_patch", {
+            target: "true",
+            patch: "true",
+        }),
+        { result: true, changed: false },
+    );
+    assert.deepEqual(
+        await call(client, "json_merge_patch", {
+            target: '{"a": 1, "b": 2}',
+            patch: '{"a": 1, "missing": null}',
+        }),
+        { result: { a: 1, b: 2 }, changed: false },
+    );
+    // Nulls inside arrays are preserved because arrays are replaced atomically, not merged.
+    assert.deepEqual(
+        await call(client, "json_merge_patch", {
+            target: "{}",
+            patch: '{"items":[{"keep":null}]}',
+        }),
+        { result: { items: [{ keep: null }] }, changed: true },
+    );
+});
+
+test("json_merge_patch handles prototype-related keys without polluting Object.prototype", async (t) => {
+    const client = await clientFor(t);
+    const merged = await call(client, "json_merge_patch", {
+        target: '{"__proto__":{"keep":1},"safe":true}',
+        patch: '{"__proto__":{"polluted":true},"constructor":{"x":2},"prototype":{"y":3}}',
+    });
+    assert.equal({}.polluted, undefined);
+    assert.equal(Object.hasOwn(Object.prototype, "polluted"), false);
+    assert.equal(merged.changed, true);
+    assert.deepEqual(
+        Object.getOwnPropertyDescriptor(merged.result, "__proto__")?.value,
+        { keep: 1, polluted: true },
+    );
+    assert.deepEqual(merged.result.constructor, { x: 2 });
+    assert.deepEqual(merged.result.prototype, { y: 3 });
+    assert.equal(merged.result.safe, true);
+});
+
+test("json_merge_patch rejects invalid JSON and excessive nesting depth", async (t) => {
+    const client = await clientFor(t);
+    const deep64 = `${'{"a":'.repeat(64)}1${"}".repeat(64)}`;
+    const deep65 = `${'{"a":'.repeat(65)}1${"}".repeat(65)}`;
+    const deepArray65 = `${"[".repeat(65)}1${"]".repeat(65)}`;
+
+    // Exactly 64 levels is allowed.
+    const ok = await call(client, "json_merge_patch", {
+        target: deep64,
+        patch: "{}",
+    });
+    assert.equal(ok.changed, false);
+
+    for (const args of [
+        { target: "", patch: "{}" },
+        { target: "{bad", patch: "{}" },
+        { target: "{}", patch: "{bad" },
+        { target: "undefined", patch: "{}" },
+        { target: deep65, patch: "{}" },
+        { target: "{}", patch: deep65 },
+        { target: deepArray65, patch: "{}" },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "json_merge_patch",
+                    arguments: args,
+                })
+            ).isError,
             true,
             JSON.stringify(args),
         );

@@ -4543,6 +4543,7 @@ Returns the balance visible to the caller. API keys with a budget always see the
 | `accountBalance.paid` * | `number` | Paid balance remaining, never below 0 |
 | `accountBalance.heldTier` | `number` | Locked Quest balance, excluded from total and tier |
 | `accountBalance.questPollenRestricted` | `boolean` | Whether Quest balance spending is locked until a purchase or account review |
+| `accountBalance.requestLimit` | `number` | Maximum concurrent paid requests. Omitted after a credit pack purchase of $2 or more through Stripe. |
 
 <sub>`*` = required field</sub>
 

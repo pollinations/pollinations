@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-30T06:11:19.088310+00:00",
+  "generated_at": "2026-12-01T06:10:04.435383+00:00",
   "models": [
     {
       "id": "2026-11-04:typesafe/jev-1.14",
@@ -3320,6 +3320,170 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-11-30:tencent/hy3",
+      "model_id": "tencent/hy3",
+      "title": "Hy3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-11-30",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001477",
+            "promptCachedTokens": "0.000000036925",
+            "completionTextTokens": "0.0000006119"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000013926",
+            "promptCachedTokens": "0.000000034815",
+            "completionTextTokens": "0.00000055704"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-11-30:minimax/minimax-m2.7",
+      "model_id": "minimax/minimax-m2.7",
+      "title": "MiniMax M2.7",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-11-30",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "context_length": {
+          "before": 200000,
+          "after": 196608
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000028485",
+            "promptCachedTokens": "0.00000005697",
+            "completionTextTokens": "0.0000011394"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000633",
+            "completionTextTokens": "0.000001899"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-11-30:nex-agi/nex-n2.5-mini",
+      "model_id": "nex-agi/nex-n2.5-mini",
+      "title": "Nex N2.5 Mini",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-11-30",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 262144,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000026375",
+            "promptCachedTokens": "0.000000002638",
+            "completionTextTokens": "0.0000001055"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-11-30:nex-agi/nex-n2.5-pro",
+      "model_id": "nex-agi/nex-n2.5-pro",
+      "title": "Nex N2.5 Pro",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-11-30",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 262144,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000079125",
+            "promptCachedTokens": "0.000000015825",
+            "completionTextTokens": "0.00000026375"
+          },
+          "after": null
+        }
+      }
     }
   ],
   "api": [
@@ -3632,6 +3796,17 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-11-30",
+      "emoji": "🤖",
+      "title": "Mention Polli in Discord",
+      "text": "Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour. [Join Discord](https://discord.gg/k9F7SyTgqn).",
+      "prs": [
+        20898,
+        20899
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-11-29",
       "emoji": "🔗",
@@ -4895,46 +5070,6 @@
       "text": "Scheduled probes check public community text and image models with little traffic or poor health. Owners can get warnings for repeated model errors or frequent fallback rescues.",
       "prs": [
         18907
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-10-31",
-      "emoji": "📱",
-      "title": "A clearer My Apps view",
-      "text": "Browse your apps in a card grid with 24-hour request counts beside their titles. The grid uses two columns on wider screens and one on phones.",
-      "prs": [
-        18875
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-10-31",
-      "emoji": "🤖",
-      "title": "Community model leaderboards",
-      "text": "Daily text and image boards show usage, speed, and success rates for public community models over the previous 24 hours. Text rankings require at least 50 requests per model; image rankings require at least 10. [Join Discord](https://discord.gg/k9F7SyTgqn).",
-      "prs": [
-        18880
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-10-31",
-      "emoji": "💡",
-      "title": "Community model status notices",
-      "text": "Community Watch posts when a listed community model relies substantially on fallbacks or moves in or out of model listings. A filtered model remains callable by its exact ID. [Join Discord](https://discord.gg/k9F7SyTgqn).",
-      "prs": [
-        18879
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-10-31",
-      "emoji": "🎯",
-      "title": "Request a Setup reward review",
-      "text": "If your Setup Quest rewards are on hold, you can request an account review from the dashboard and see whether it is pending or declined. Other Quest rewards remain claimable.",
-      "prs": [
-        18804
       ],
       "kind": "product"
     }

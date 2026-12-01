@@ -76,7 +76,7 @@ async function buyPack(userId: string, usd: number) {
 async function heldTotal(userId: string) {
     const row = await db.get<{ held: number }>(sql`
         SELECT COALESCE(SUM(amount), 0) AS held
-        FROM wallet_hold WHERE user_id = ${userId}`);
+        FROM wallet_hold WHERE user_id = ${userId} AND settlement_receipt IS NULL`);
     return row?.held ?? 0;
 }
 
@@ -125,6 +125,23 @@ describe("wallet hold ledger", () => {
         expect(await reserveWalletHold(db, hold(userId, "tier", 1))).toBe(true);
         expect(await getUserBalance(db, userId)).toMatchObject({
             tierBalance: 1,
+        });
+    });
+
+    it("only lets one of two simultaneous settlements receive the debit", async () => {
+        const { userId } = await account({ tier: 1, pack: 2 });
+        const first = hold(userId, "tier", 0.5);
+        expect(await reserveWalletHold(db, first)).toBe(true);
+        const results = await Promise.all([
+            settleWalletHold(db, userId, first.id, 0.3),
+            settleWalletHold(db, userId, first.id, 0.3),
+        ]);
+        expect(results.filter(Boolean)).toEqual([
+            expect.objectContaining({ bucket: "tier", tierBalance: 0.7 }),
+        ]);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: 0.7,
+            packBalance: 2,
         });
     });
 
@@ -770,6 +787,55 @@ describe("text requests through the gateway", () => {
             tierBalance: tier,
         });
     });
+
+    it.each(["before commit", "after commit", "both replies"] as const)(
+        "recovers a lost D1 connection (%s), recording one charge",
+        async (when) => {
+            const tier = 1;
+            const { key, userId } = await account({ tier });
+            const batch = env.DB.batch.bind(env.DB);
+            let interruptions = 0;
+            const dispatched = mockProvider(async () => {
+                // Let the real transaction commit before dropping its reply.
+                const fail = async (statements: D1PreparedStatement[]) => {
+                    if (when !== "before commit") await batch(statements);
+                    interruptions++;
+                    throw new Error("D1_ERROR: Network connection lost.");
+                };
+                const spy = vi
+                    .spyOn(env.DB, "batch")
+                    .mockImplementationOnce(fail);
+                if (when === "both replies") spy.mockImplementationOnce(fail);
+                return completion(100);
+            });
+
+            const response = await chat(key, request());
+            expect(interruptions).toBe(when === "both replies" ? 2 : 1);
+            expect(response.status, response.text).toBe(200);
+            expect(dispatched).toHaveLength(1);
+            const rows = vi
+                .mocked(globalThis.fetch)
+                .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
+                .map(([, init]) => JSON.parse(String(init?.body)));
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({
+                isFinal: true,
+                isBilledUsage: true,
+                selectedMeterSlug: "v1:meter:tier",
+                totalPrice: rows[0].devPrice,
+            });
+            expect(rows[0].totalPrice).toBeGreaterThan(0);
+            expect((await getUserBalance(db, userId)).tierBalance).toBeCloseTo(
+                tier - rows[0].totalPrice,
+                8,
+            );
+            expect(
+                await db.get(
+                    sql`SELECT id FROM wallet_hold WHERE user_id = ${userId}`,
+                ),
+            ).toBeUndefined();
+        },
+    );
 
     it("settles a streamed answer from its final usage", async () => {
         const body = request({ stream: true });

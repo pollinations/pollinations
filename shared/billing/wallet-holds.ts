@@ -1,12 +1,20 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { user } from "../db/better-auth.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
 
 const walletHold = sqliteTable("wallet_hold", {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
+    bucket: text("bucket").$type<HoldBucket>().notNull(),
+    amount: real("amount").notNull(),
+    receipt: text("settlement_receipt", { mode: "json" }).$type<{
+        attempt: string;
+        tierBalance: number | null;
+        packBalance: number | null;
+        lastPackPollen: number | null;
+    }>(),
 });
 
 export type HoldBucket = "tier" | "pack";
@@ -34,7 +42,7 @@ const boughtPackSql = (userId: string) => sql`EXISTS (
 const withinRequestLimit = (userId: string) => sql`(${boughtPackSql(userId)}
     OR (SELECT COUNT(*) FROM wallet_hold
         WHERE user_id = ${userId}
-            AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            AND settlement_receipt IS NULL AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
     ) < ${UNPAID_REQUESTS_AT_ONCE})`;
 
 const balanceColumn = {
@@ -45,7 +53,7 @@ const balanceColumn = {
 const held = (userId: string, bucket: HoldBucket) => sql`COALESCE((
     SELECT SUM(amount) FROM wallet_hold
     WHERE user_id = ${userId} AND bucket = ${bucket}
-        AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+        AND settlement_receipt IS NULL AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
 ), 0)`;
 
 /**
@@ -110,49 +118,96 @@ export async function releaseWalletHold(
 }
 
 /**
- * Debits the actual charge from the hold's bucket and removes the hold in one
- * transaction. A repeated settlement finds no hold and debits nothing.
+ * The same transaction debits the wallet and saves its result on the hold.
+ * Only this invocation can recover that result and continue with key budgets,
+ * rewards and usage. Request cleanup removes the receipt.
  */
 export async function settleWalletHold(
     db: DrizzleD1Database,
     userId: string,
     id: string,
     actual: number,
-): Promise<
-    | {
-          bucket: HoldBucket;
-          held: number;
-          tierBalance: number | null;
-          packBalance: number | null;
-          lastPackPollen: number | null;
-      }
-    | undefined
-> {
+) {
     if (!Number.isFinite(actual) || actual < 0)
         throw new RangeError(`Invalid wallet hold charge ${actual}`);
-    const hold = (column: "bucket" | "amount") =>
-        sql`SELECT ${sql.raw(column)} FROM wallet_hold
-            WHERE id = ${id} AND user_id = ${userId}`;
+    const attempt = crypto.randomUUID();
+    const ownHold = and(eq(walletHold.id, id), eq(walletHold.userId, userId));
+    const activeBucket = sql`SELECT bucket FROM wallet_hold
+        WHERE id = ${id} AND user_id = ${userId} AND settlement_receipt IS NULL`;
     const debit = (
         bucket: HoldBucket,
-    ) => sql`CASE WHEN (${hold("bucket")}) = ${bucket}
+    ) => sql`CASE WHEN (${activeBucket}) = ${bucket}
         THEN ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${actual}, ${POLLEN_BILLING_PRECISION})
         ELSE ${balanceColumn[bucket]} END`;
-    const [debited] = await db.batch([
-        db
-            .update(user)
-            .set({ tierBalance: debit("tier"), packBalance: debit("pack") })
-            .where(and(eq(user.id, userId), sql`EXISTS (${hold("bucket")})`))
-            .returning({
-                bucket: sql<HoldBucket>`(${hold("bucket")})`,
-                held: sql<number>`(${hold("amount")})`,
-                tierBalance: user.tierBalance,
-                packBalance: user.packBalance,
-                lastPackPollen: user.lastPackPollen,
-            }),
-        db
-            .delete(walletHold)
-            .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId))),
-    ]);
-    return debited[0];
+
+    const resultFields = {
+        bucket: walletHold.bucket,
+        held: walletHold.amount,
+        receipt: walletHold.receipt,
+    };
+    const settle = async () => {
+        const [, rows] = await db.batch([
+            db
+                .update(user)
+                .set({ tierBalance: debit("tier"), packBalance: debit("pack") })
+                .where(and(eq(user.id, userId), sql`EXISTS (${activeBucket})`)),
+            db
+                .update(walletHold)
+                .set({
+                    receipt: sql`COALESCE(settlement_receipt, (
+                        SELECT json_object('attempt', ${attempt},
+                            'tierBalance', tier_balance, 'packBalance', pack_balance,
+                            'lastPackPollen', last_pack_pollen)
+                        FROM user WHERE id = ${userId}
+                    ))`,
+                })
+                .where(
+                    and(
+                        ownHold,
+                        sql`(settlement_receipt IS NULL OR json_extract(settlement_receipt, '$.attempt') = ${attempt})`,
+                    ),
+                )
+                .returning(resultFields),
+        ]);
+        return rows[0];
+    };
+    let row: Awaited<ReturnType<typeof settle>> | undefined;
+    try {
+        row = await settle();
+    } catch (error) {
+        if (!isTransientD1Error(error)) throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, 500 + Math.random() * 1000),
+        );
+        try {
+            row = await settle();
+        } catch (retryError) {
+            // The final acknowledgement can also be lost. Read without writing.
+            row = await db
+                .select(resultFields)
+                .from(walletHold)
+                .where(ownHold)
+                .get();
+            if (row?.receipt?.attempt !== attempt) throw retryError;
+        }
+    }
+    if (!row?.receipt) return undefined;
+    const { tierBalance, packBalance, lastPackPollen } = row.receipt;
+    return {
+        bucket: row.bucket,
+        held: row.held,
+        tierBalance,
+        packBalance,
+        lastPackPollen,
+    };
+}
+
+function isTransientD1Error(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    return (
+        /overloaded|network connection lost|reset|timed? ?out|transient issue|disconnected from primary/i.test(
+            error.message,
+        ) ||
+        (error.cause instanceof Error && isTransientD1Error(error.cause))
+    );
 }

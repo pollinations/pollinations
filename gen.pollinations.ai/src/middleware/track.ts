@@ -465,9 +465,8 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                     c.var.balance.apiKeyReservation = undefined;
-                    // A settled hold is gone, so it needs no release below.
-                    if (servedHold && deduction.payerBucket)
-                        c.set("walletHold", undefined);
+                    // A settled hold keeps its receipt until cleanup, so it
+                    // is still released at the end of the request.
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;

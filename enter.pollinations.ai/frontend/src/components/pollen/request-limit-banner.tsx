@@ -1,4 +1,4 @@
-import { Alert, InlineLink } from "@pollinations/ui";
+import { Alert, InlineLink, LayersIcon } from "@pollinations/ui";
 import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
@@ -22,14 +22,24 @@ export const RequestLimitBanner: FC<Pick<AccountBalance, "requestLimit">> = ({
     requestLimit ? (
         // Placed like the out-of-credit banner when it is the page's first item.
         <Alert className="max-lg:first:-mt-[3.25rem] max-lg:first:ml-14 max-sm:mr-3">
-            <RequestLimitText requestLimit={requestLimit} />{" "}
-            <InlineLink
-                as={Link}
-                to="/pollen"
-                hash="buy-pollen"
-                external={false}
-            >
-                Top up
-            </InlineLink>
+            {/* Laid out like the advisory banner's icon, in the text colour:
+                a heads-up about running several at once, not a warning. */}
+            <div className="flex items-start gap-2">
+                <LayersIcon
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                />
+                <p>
+                    <RequestLimitText requestLimit={requestLimit} />{" "}
+                    <InlineLink
+                        as={Link}
+                        to="/pollen"
+                        hash="buy-pollen"
+                        external={false}
+                    >
+                        Top up
+                    </InlineLink>
+                </p>
+            </div>
         </Alert>
     ) : null;

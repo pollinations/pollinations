@@ -4,7 +4,10 @@ import {
     requireAccountPermission,
 } from "@shared/auth/account-permissions.ts";
 import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
-import type { AuthenticatedApiKey } from "@shared/auth/api-key.ts";
+import {
+    type AuthenticatedApiKey,
+    extractApiKey,
+} from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
     createApiKeyForUser,
@@ -16,6 +19,7 @@ import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
+import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import { getAvailableBalance } from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
@@ -1206,8 +1210,25 @@ export const accountRoutes = new Hono<Env>()
     // Creating keys fans out to multiple D1 calls. Reject bursts before auth.
     .on(
         "POST",
-        "/keys",
+        ["/keys", "/keys/"],
         rateLimit({ byIp: false, binding: "KEY_CREATION_RATE_LIMITER" }),
+        async (c, next) => {
+            // Session-token auth below verifies the signature before its first D1 lookup.
+            if (
+                c.env.KEY_CREATION_SESSION_ONLY === "on" &&
+                !extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
+            ) {
+                return c.json(
+                    {
+                        error: "session_required",
+                        message:
+                            "Create keys in the dashboard or use polli auth login to sign in through your browser.",
+                    },
+                    403,
+                );
+            }
+            await next();
+        },
     )
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
@@ -2018,7 +2039,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. Each account can create one key every 10 seconds across clients. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
+                'Create a new API key. Each account can create one key every 10 seconds across clients. Key creation currently requires a signed dashboard or browser consent session. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },

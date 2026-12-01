@@ -50,6 +50,56 @@ describe("Account Key Management API", () => {
             expect(prepare).not.toHaveBeenCalled();
         });
 
+        test("session-only mode refuses delegated and invalid session credentials before D1", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Unexpected D1 access");
+            });
+            for (const [path, token, status] of [
+                ["/keys", "sk_test_key", 403],
+                ["/keys/", "sk_test_key", 403],
+                ["/keys", "sess_invalid", 401],
+            ] as const) {
+                const response = await worker.fetch(
+                    new Request(`http://localhost:3000/api/account${path}`, {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "test" }),
+                    }),
+                    {
+                        ...env,
+                        KEY_CREATION_SESSION_ONLY: "on",
+                        DB: { prepare } as unknown as D1Database,
+                    },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+                expect(prepare).not.toHaveBeenCalled();
+            }
+        });
+
+        test("session-only mode admits a signed account token and enforces its cooldown", async ({
+            accountToken,
+        }) => {
+            for (const status of [200, 429]) {
+                const response = await worker.fetch(
+                    new Request("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${accountToken}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "dashboard" }),
+                    }),
+                    { ...env, KEY_CREATION_SESSION_ONLY: "on" },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+            }
+        });
+
         test("applies the same owner limit to dashboard and delegated key creation", async ({
             accountToken,
         }) => {

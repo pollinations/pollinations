@@ -183,14 +183,6 @@ name = "DEVICE_POLL_IP_RATE_LIMITER"
 namespace_id = "1022"
 simple = { limit = 60, period = 10 }
 
-[[env.production.durable_objects.bindings]]
-name = "KEY_CREATION_GATE"
-class_name = "KeyCreationGate"
-
-[[env.production.migrations]]
-tag = "key-creation-gate-v1"
-new_sqlite_classes = ["KeyCreationGate"]
-
 [env.production.vars]
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
@@ -282,14 +274,6 @@ simple = { limit = 1, period = 10 }
 name = "DEVICE_POLL_IP_RATE_LIMITER"
 namespace_id = "1023"
 simple = { limit = 60, period = 10 }
-
-[[env.staging.durable_objects.bindings]]
-name = "KEY_CREATION_GATE"
-class_name = "KeyCreationGate"
-
-[[env.staging.migrations]]
-tag = "key-creation-gate-v1"
-new_sqlite_classes = ["KeyCreationGate"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -395,14 +379,6 @@ id = "84512601e2a44679a4d3b0f7415d90ec"
 # Setup reward holds; development reuses the development KV namespace
 binding = "SETUP_HOLDS"
 id = "84512601e2a44679a4d3b0f7415d90ec"
-
-[[env.test.durable_objects.bindings]]
-name = "TEST_KEY_CREATION_GATE"
-class_name = "KeyCreationGate"
-
-[[env.test.migrations]]
-tag = "key-creation-gate-v1"
-new_sqlite_classes = ["KeyCreationGate"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

@@ -674,17 +674,13 @@ test.each([7, 8])(
 );
 
 test.each([
-    { outcome: "pause failed", deletes: 1, state: undefined, holds: 0 },
-    { outcome: "pause reply lost", deletes: 0, state: "paused", holds: 0 },
-    { outcome: "delete failed", deletes: 1, state: "running", holds: 1 },
+    { outcome: "pause failed", deletes: 1, state: undefined },
+    { outcome: "pause reply lost", deletes: 0, state: "paused" },
+    { outcome: "lookup failed", deletes: 0, state: "running" },
+    { outcome: "delete failed", deletes: 1, state: "running" },
 ])(
     "cleanup after an unexpected resume: $outcome",
-    async ({
-        outcome,
-        deletes: expectedDeletes,
-        state,
-        holds: expectedHolds,
-    }) => {
+    async ({ outcome, deletes: expectedDeletes, state }) => {
         const e2b = stubE2b();
         const owner = await sandboxKey();
         const sandbox = keptSandbox("racing", owner.userId, {
@@ -694,13 +690,22 @@ test.each([
         const providerFetch = globalThis.fetch;
         const sandboxUrl = `${E2B}/sandboxes/racing`;
         let deletes = 0;
+        let pauseAttempted = false;
         vi.stubGlobal(
             "fetch",
             async (input: RequestInfo, init?: RequestInit) => {
                 const request = new Request(input, init);
                 if (request.url === `${E2B}/v2/sandboxes/racing/connect`)
                     sandbox.state = "paused";
+                if (
+                    outcome === "lookup failed" &&
+                    pauseAttempted &&
+                    request.method === "GET" &&
+                    request.url === sandboxUrl
+                )
+                    return new Response("lookup failed", { status: 503 });
                 if (request.url === `${sandboxUrl}/pause`) {
+                    pauseAttempted = true;
                     if (outcome === "pause reply lost") {
                         await providerFetch(request);
                         throw new Error("Pause response lost");
@@ -715,9 +720,15 @@ test.each([
                 return providerFetch(request);
             },
         );
-        expect(
-            (await post(owner.key, "/v2/sandboxes/racing/connect")).status,
-        ).toBeGreaterThanOrEqual(500);
+        const response = await post(owner.key, "/v2/sandboxes/racing/connect");
+        if (outcome === "pause reply lost") {
+            expect(response.status).toBe(500);
+        } else {
+            expect(response.status).toBe(502);
+            expect(await response.json()).toMatchObject({
+                message: expect.stringContaining("pause failed"),
+            });
+        }
         expect(deletes).toBe(expectedDeletes);
         expect(e2b.sandboxes[0]?.state).toBe(state);
         expect(await questPollen(owner.userId)).toBe(10);
@@ -727,9 +738,44 @@ test.each([
         )
             .bind(owner.userId)
             .first<number>("n");
-        expect(holds).toBe(expectedHolds);
+        expect(holds).toBe(0);
     },
 );
+
+test("failed create releases the hold before DELETE and preserves the original error if DELETE fails", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    await env.DB.exec(
+        `CREATE TRIGGER fail_kept_lease BEFORE INSERT ON sandbox_keep WHEN EXISTS (SELECT 1 FROM wallet_hold) BEGIN SELECT RAISE(ABORT, 'keep write failed'); END;`,
+    );
+    const providerFetch = globalThis.fetch;
+    const countHolds = () =>
+        env.DB.prepare("SELECT count(*) FROM wallet_hold WHERE user_id = ?")
+            .bind(owner.userId)
+            .first<number>("count(*)");
+    let heldAtDelete: number | null | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (
+            request.url === `${E2B}/sandboxes/sbx1` &&
+            request.method === "DELETE"
+        ) {
+            heldAtDelete = await countHolds();
+            return new Response("delete failed", { status: 503 });
+        }
+        return providerFetch(request);
+    });
+    try {
+        const response = await createSandbox(owner.key, { timeout: 3600 });
+        expect(response.status).toBe(500);
+        expect(heldAtDelete).toBe(0);
+        expect(await countHolds()).toBe(0);
+        expect(e2b.leases()).toHaveLength(0);
+        expect(await questPollen(owner.userId)).toBe(10);
+    } finally {
+        await env.DB.exec("DROP TRIGGER fail_kept_lease");
+    }
+});
 
 test("a create and a resume share the last running slot across v1 and v2", async () => {
     const e2b = stubE2b();

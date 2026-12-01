@@ -313,13 +313,48 @@ async function sandboxInventory(c: E2bContext, known: string[]) {
 const capacity = (c: E2bContext) =>
     c.env.SANDBOX_CAPACITY.getByName(c.var.auth.requireUser().id);
 
-async function deleteUnpaidSandbox(c: E2bContext, id: string) {
-    const removed = await e2b(c.env, `/sandboxes/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-    });
-    if (!removed.ok && removed.status !== 404)
-        throw await upstreamError(removed);
-    await capacity(c).stopped(id);
+async function rollbackUnpaidSandbox(
+    c: E2bContext,
+    id: string,
+    hold: WalletHold | undefined,
+    operation: "create" | "resume",
+) {
+    // Cleanup failures belong in the logs. The caller receives the original error.
+    if (hold) {
+        try {
+            await releaseHold(c, hold);
+        } catch (error) {
+            c.var.log.error(
+                "Failed to release wallet hold {holdId} for sandbox {id}: {error}",
+                {
+                    holdId: hold.id,
+                    id,
+                    error: String(error),
+                },
+            );
+        }
+    }
+    try {
+        // A lost pause response can still mean the sandbox stopped.
+        if (
+            operation === "resume" &&
+            (await getSandbox(c.env, id))?.state !== "running"
+        )
+            return;
+        const removed = await e2b(
+            c.env,
+            `/sandboxes/${encodeURIComponent(id)}`,
+            { method: "DELETE" },
+        );
+        if (!removed.ok && removed.status !== 404)
+            throw await upstreamError(removed);
+        await capacity(c).stopped(id);
+    } catch (error) {
+        c.var.log.error(
+            "Cleanup failed after sandbox {operation} for {id}: {error}",
+            { operation, id, error: String(error) },
+        );
+    }
 }
 
 async function startWithCapacity(
@@ -528,12 +563,7 @@ async function extendLease(
             );
             if (!pause.ok) throw await upstreamError(pause);
         } catch (error) {
-            // A lost pause response can still mean the sandbox stopped. Preserve
-            // that snapshot; delete only a sandbox the provider says is running.
-            const current = await getSandbox(c.env, sandbox.sandboxID);
-            if (current?.state === "running")
-                await deleteUnpaidSandbox(c, sandbox.sandboxID);
-            if (hold) await releaseHold(c, hold);
+            await rollbackUnpaidSandbox(c, sandbox.sandboxID, hold, "resume");
             throw error;
         }
         if (hold) await releaseHold(c, hold);
@@ -821,9 +851,12 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 hold = await requireAccountFunds(c, bill.price);
                 if (until) await setKeep(c, created.sandboxID, until, idle);
             } catch (error) {
-                // Never leave an unpaid sandbox running.
-                await deleteUnpaidSandbox(c, created.sandboxID);
-                if (hold) await releaseHold(c, hold);
+                await rollbackUnpaidSandbox(
+                    c,
+                    created.sandboxID,
+                    hold,
+                    "create",
+                );
                 throw error;
             }
             await charge(c, bill, startTime, hold);

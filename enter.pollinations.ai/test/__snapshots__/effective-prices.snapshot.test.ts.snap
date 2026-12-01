@@ -2595,10 +2595,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "liquid/d1.3-ultra": {
     "cost": {
       "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004,
       "promptTextTokens": 0.00000004,
     },
     "price": {
       "completionTextTokens": 0,
+      "promptCachedTokens": 0.00000004,
       "promptTextTokens": 0.00000004,
     },
   },

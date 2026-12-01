@@ -4,7 +4,10 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { MCP_USAGE_HEADERS } from "../../../shared/registry/mcp.ts";
+import {
+    EXA_MAX_FETCH_URLS,
+    MCP_USAGE_HEADERS,
+} from "../../../shared/registry/mcp.ts";
 import { createWorker } from "./worker.js";
 
 function createHarness() {
@@ -79,6 +82,10 @@ test("lists Exa's default tools without usage", async () => {
         ["web_search_exa", "web_fetch_exa"],
     );
     assert.equal(tools[0].inputSchema.properties.numResults.maximum, 10);
+    assert.equal(
+        tools[1].inputSchema.properties.urls.maxItems,
+        EXA_MAX_FETCH_URLS,
+    );
     assert.equal(calls.length, 0);
     assert.equal(
         responses.some((response) =>
@@ -136,6 +143,25 @@ test("fetches multiple pages and reports per-page usage", async () => {
     const response = responses.at(-1);
     assert.equal(response.headers.get(MCP_USAGE_HEADERS.cost), "0.002");
     assert.equal(response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits), "2");
+    await client.close();
+});
+
+test("rejects web_fetch_exa calls with more URLs than EXA_MAX_FETCH_URLS before calling Exa", async () => {
+    const { calls, env, worker } = createHarness();
+    const responses = [];
+    const client = await connect(worker, env, responses);
+    const urls = Array.from(
+        { length: EXA_MAX_FETCH_URLS + 1 },
+        (_, i) => `https://example.com/page-${i + 1}`,
+    );
+    const result = await client.callTool({
+        name: "web_fetch_exa",
+        arguments: { urls },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /<=20|20|too big/i);
+    assert.equal(calls.length, 0);
+    assert.equal(responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost), false);
     await client.close();
 });
 

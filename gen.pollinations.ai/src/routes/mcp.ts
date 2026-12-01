@@ -12,6 +12,8 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_SEARCH_PRICE_PER_REQUEST,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -37,7 +39,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
+import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
@@ -201,6 +203,37 @@ async function settleUsage(
     );
 }
 
+function mcpCallAttemptCost(
+    server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
+    params: { name?: unknown; arguments?: unknown } | undefined,
+): AttemptCost {
+    const multiplier = server.priceMultiplier;
+    if (multiplier === 0) return 0;
+    const tool = params?.name;
+    if (typeof tool !== "string") return undefined;
+    const costs = server.toolCallCosts ?? {};
+    if (Object.hasOwn(costs, tool)) return costs[tool] * multiplier;
+    if (server.id === "exa") {
+        if (tool === "web_search_exa") {
+            return { atLeast: EXA_SEARCH_PRICE_PER_REQUEST * multiplier };
+        }
+        if (tool === "web_fetch_exa") {
+            const args = params?.arguments;
+            const urls =
+                args && typeof args === "object" && "urls" in args
+                    ? args.urls
+                    : undefined;
+            if (Array.isArray(urls) && urls.length > 0) {
+                return {
+                    atLeast:
+                        urls.length * EXA_CONTENTS_PRICE_PER_PAGE * multiplier,
+                };
+            }
+        }
+    }
+    return undefined;
+}
+
 const bodyLimitedMcpServers = new Set([
     "ask-jev",
     "computer",
@@ -240,7 +273,7 @@ export const mcpRoutes = new Hono<Env>()
                       .clone()
                       .json<{
                           method?: unknown;
-                          params?: { name?: unknown };
+                          params?: { name?: unknown; arguments?: unknown };
                       } | null>()
                       .catch(() => null)
                 : null;
@@ -268,18 +301,7 @@ export const mcpRoutes = new Hono<Env>()
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const multiplier = server.priceMultiplier;
-            const costs = server.toolCallCosts ?? {};
-            const cost =
-                typeof tool === "string" && Object.hasOwn(costs, tool)
-                    ? costs[tool]
-                    : undefined;
-            const price =
-                multiplier === 0
-                    ? 0
-                    : cost === undefined
-                      ? undefined
-                      : cost * multiplier;
+            const price = mcpCallAttemptCost(server, message.params);
             // Repo searches are free; this caps what one account can cost us.
             if (server.id === "repo" && tool === "search_code") {
                 await limit(

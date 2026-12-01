@@ -22,6 +22,7 @@ import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
+    type AttemptCost,
     reserveAttemptFunds,
     reserveFunds,
     type WalletHold,
@@ -123,15 +124,13 @@ export async function checkBalance(
  */
 export async function requireAccountFunds(
     c: Context<Env>,
-    price: number | undefined,
+    price: AttemptCost,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
+    const minimum = typeof price === "number" ? price : (price?.atLeast ?? 0);
     const balances = await requireFunds(
         c,
-        withByopMarkup(
-            price ?? 0,
-            Boolean(c.var.auth.apiKey?.byopMarkupApplies),
-        ),
+        withByopMarkup(minimum, Boolean(c.var.auth.apiKey?.byopMarkupApplies)),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
         { paidOnly: requiresPaidBalance(false, true) },
     );

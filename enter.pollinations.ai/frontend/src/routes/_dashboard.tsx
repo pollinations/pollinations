@@ -30,7 +30,10 @@ import {
 } from "../components/layout/dashboard-theme.ts";
 import { OutageBanner } from "../components/layout/outage-banner.tsx";
 import { SidebarBalance, SidebarEarnings } from "../components/pollen";
-import { OutOfPollenBanner } from "../components/pollen/out-of-pollen-banner.tsx";
+import {
+    isOutOfCredit,
+    OutOfPollenBanner,
+} from "../components/pollen/out-of-pollen-banner.tsx";
 import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
 import {
     forgetSandboxCount,
@@ -297,12 +300,14 @@ function DashboardLayout() {
                 <Suspense fallback={null}>
                     <Await promise={data.balance}>
                         {(balance) =>
-                            balance && (
-                                <>
-                                    <OutOfPollenBanner {...balance} />
-                                    <RequestLimitBanner {...balance} />
-                                </>
-                            )
+                            // One banner: out of credit, it also carries the
+                            // request limit.
+                            balance &&
+                            (isOutOfCredit(balance) ? (
+                                <OutOfPollenBanner {...balance} />
+                            ) : (
+                                <RequestLimitBanner {...balance} />
+                            ))
                         }
                     </Await>
                 </Suspense>

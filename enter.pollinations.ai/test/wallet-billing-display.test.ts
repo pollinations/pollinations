@@ -463,6 +463,27 @@ describe("out-of-pollen banner", () => {
         // A wallet with pollen renders nothing, not a banner without links.
         expect(html === "").toBe(links.length === 0);
     });
+    it("adds the request limit to the out-of-credit banner, with no second link", () => {
+        const router = createRouter({
+            routeTree: createRootRoute(),
+            history: createMemoryHistory(),
+        });
+        const html = renderToStaticMarkup(
+            createElement(
+                RouterContextProvider,
+                { router },
+                createElement(OutOfPollenBanner, {
+                    tierBalance: 0,
+                    packBalance: 0,
+                    questPollenRestricted: false,
+                    requestLimit: 5,
+                }),
+            ),
+        );
+        expect(html).toContain("lifts the limit of 5");
+        expect(html.match(/href="/g)).toHaveLength(2);
+    });
+
     it("asks accounts that haven't topped up to lift the request limit, and no one else", () => {
         const html = renderToStaticMarkup(
             createElement(RequestLimitBanner, { requestLimit: 5 }),

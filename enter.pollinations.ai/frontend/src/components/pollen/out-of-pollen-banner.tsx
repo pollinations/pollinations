@@ -3,16 +3,18 @@ import { Link } from "@tanstack/react-router";
 import type { FC } from "react";
 import type { AccountBalance } from "../../hooks/use-account-balance.ts";
 
-/** Point to ways to fund generation when neither balance has credit available. */
-export const OutOfPollenBanner: FC<AccountBalance> = ({
+/** Neither balance has credit to spend. Locked Quest balance cannot be spent. */
+export const isOutOfCredit = ({
     tierBalance,
     packBalance,
     questPollenRestricted,
-}) => {
-    // Locked Quest balance cannot be spent, and quests would only add to it.
-    if (packBalance > 0 || (!questPollenRestricted && tierBalance > 0)) {
-        return null;
-    }
+}: AccountBalance) =>
+    packBalance <= 0 && (questPollenRestricted || tierBalance <= 0);
+
+/** Point to ways to fund generation when neither balance has credit available. */
+export const OutOfPollenBanner: FC<AccountBalance> = (balance) => {
+    const { questPollenRestricted, requestLimit } = balance;
+    if (!isOutOfCredit(balance)) return null;
     return (
         // Folded, it shares the menu button's row (top-3, h-10) instead of
         // sitting under it, so the page starts higher too; only as the
@@ -50,7 +52,13 @@ export const OutOfPollenBanner: FC<AccountBalance> = ({
                     complete a Quest
                 </InlineLink>
             )}
-            .
+            .{/* One banner for both: the same top-up lifts the limit. */}
+            {requestLimit ? (
+                <span className="mt-1 block">
+                    Your first top-up also lifts the limit of {requestLimit}{" "}
+                    requests at once.
+                </span>
+            ) : null}
         </Alert>
     );
 };

@@ -39,20 +39,20 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-A `200` response with generated text means success. A `401` means the key is invalid or missing — return to Step 2. A `402` means insufficient balance — add funds. A `429` means rate limited — back off and retry later.
+A `200` response with generated text means success. A `401` means the key is invalid or missing — return to Step 2. A `402` means payment required — request human authorization before any payment. A `429` means rate limited — back off and retry later.
 
 ## Step 4 — Verify
 
 - `200` with generated content = success
 - `401` = invalid or missing key
-- `402` = payment required / insufficient balance
+- `402` = payment required — request human authorization before any payment
 - `429` = rate limited
 - List models without auth: `https://gen.pollinations.ai/models`
 
 ## Step 5 — Next steps
 
 - **polli CLI:** `npm i -g @pollinations/cli`, then `polli auth login` and `polli gen text "..."`
-- **MCP servers:** `npm i -g @pollinations/cli`, then `polli mcp install <serverId>` to install a hosted MCP server, or connect directly to `https://gen.pollinations.ai/mcp/:serverId`
+- **MCP servers:** `npm i -g @pollinations/cli`, then `polli mcp list` to discover available servers and `polli mcp install <client> [servers...]` to install, or connect directly to `https://gen.pollinations.ai/mcp/:serverId`
 - **Quests:** `polli quests` lists open community quests and rewards
 - **Publish an agent:** `https://gen.pollinations.ai/docs/llm.txt?section=publish-an-agent`
 - **Full docs:** `https://gen.pollinations.ai/llms-full.txt`

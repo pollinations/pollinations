@@ -13,8 +13,12 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+        maven: /^[A-Za-z0-9_-](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?:[A-Za-z0-9_-](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?$/,
     };
-    if (!patterns[ecosystem].test(name))
+    if (
+        !patterns[ecosystem].test(name) ||
+        (ecosystem === "maven" && name.includes(".."))
+    )
         throw new Error(`Invalid ${ecosystem} package name`);
     const encoded = encodeURIComponent(name);
     if (ecosystem === "npm") {
@@ -166,6 +170,36 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://pkg.go.dev/${name}@${encodeURIComponent(info.Version)}`,
         };
     }
+    if (ecosystem === "maven") {
+        const [groupId, artifactId] = name.split(":");
+        const query = version
+            ? `q=g:${encodeURIComponent(groupId)}+AND+a:${encodeURIComponent(artifactId)}+AND+v:${encodeURIComponent(version)}&core=gav&rows=1&wt=json`
+            : `q=g:${encodeURIComponent(groupId)}+AND+a:${encodeURIComponent(artifactId)}&rows=1&wt=json`;
+        const data = await fetchJson(
+            `https://search.maven.org/solrsearch/select?${query}`,
+        );
+        const doc = data.response?.docs?.[0];
+        if (!doc)
+            throw new Error(
+                version
+                    ? `Maven artifact ${name}:${version} not found`
+                    : `Maven artifact ${name} not found`,
+            );
+        const resolvedVersion = doc.latestVersion ?? doc.v;
+        return {
+            ecosystem,
+            name: `${doc.g}:${doc.a}`,
+            groupId: doc.g,
+            artifactId: doc.a,
+            version: resolvedVersion,
+            packaging: doc.p,
+            versionCount: doc.versionCount,
+            updatedAt: doc.timestamp
+                ? new Date(doc.timestamp).toISOString()
+                : undefined,
+            registryUrl: `https://central.sonatype.com/artifact/${encodeURIComponent(doc.g)}/${encodeURIComponent(doc.a)}/${encodeURIComponent(resolvedVersion)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const path =
@@ -203,7 +237,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/Maven Central (Java, as groupId:artifactId) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, Maven Central latest version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -213,9 +247,10 @@ export const packageTools = [
                     "rubygems",
                     "golang",
                     "packagist",
+                    "maven",
                 ])
                 .default("npm"),
-            name: z.string().trim().min(1).max(214),
+            name: z.string().trim().min(1).max(257),
             version: z
                 .string()
                 .trim()

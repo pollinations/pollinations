@@ -771,3 +771,127 @@ test("Docker Hub exact tag and rejected repository names", async (t) => {
     for (const image of ["node:22-alpine", "node@sha256:abc", "Node", "a/b/c"])
         await assert.rejects(imageTags({ image }), /tag|repository/i);
 });
+
+test("Maven Central latest, pinned version, not-found and coordinate validation", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(String(url));
+        assert.match(init.headers["User-Agent"], /hello@pollinations\.ai/);
+        assert.equal(init.headers.Authorization, undefined);
+        if (String(url).includes("a:missing")) {
+            return Response.json({ response: { numFound: 0, docs: [] } });
+        }
+        if (String(url).includes("core=gav")) {
+            return Response.json({
+                response: {
+                    numFound: 1,
+                    docs: [
+                        {
+                            id: "com.google.guava:guava:33.2.1-jre",
+                            g: "com.google.guava",
+                            a: "guava",
+                            v: "33.2.1-jre",
+                            p: "bundle",
+                            timestamp: 1716578912000,
+                        },
+                    ],
+                },
+            });
+        }
+        return Response.json({
+            response: {
+                numFound: 1,
+                docs: [
+                    {
+                        id: "com.google.guava:guava",
+                        g: "com.google.guava",
+                        a: "guava",
+                        latestVersion: "33.4.0-jre",
+                        p: "bundle",
+                        versionCount: 158,
+                        timestamp: 1734461234000,
+                    },
+                ],
+            },
+        });
+    });
+
+    const client = await clientFor(t);
+    const latest = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+    });
+    assert.deepEqual(latest, {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        groupId: "com.google.guava",
+        artifactId: "guava",
+        version: "33.4.0-jre",
+        packaging: "bundle",
+        versionCount: 158,
+        updatedAt: new Date(1734461234000).toISOString(),
+        registryUrl:
+            "https://central.sonatype.com/artifact/com.google.guava/guava/33.4.0-jre",
+    });
+
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        version: "33.2.1-jre",
+    });
+    assert.deepEqual(pinned, {
+        ecosystem: "maven",
+        name: "com.google.guava:guava",
+        groupId: "com.google.guava",
+        artifactId: "guava",
+        version: "33.2.1-jre",
+        packaging: "bundle",
+        updatedAt: new Date(1716578912000).toISOString(),
+        registryUrl:
+            "https://central.sonatype.com/artifact/com.google.guava/guava/33.2.1-jre",
+    });
+
+    await assert.rejects(
+        lookup({ ecosystem: "maven", name: "com.example:missing" }),
+        /not found/,
+    );
+    const missingPinned = await client.callTool({
+        name: "package_lookup",
+        arguments: {
+            ecosystem: "maven",
+            name: "com.example:missing",
+            version: "1.0.0",
+        },
+    });
+    assert.equal(missingPinned.isError, true);
+    assert.match(missingPinned.content[0].text, /not found/);
+
+    assert.deepEqual(urls, [
+        "https://search.maven.org/solrsearch/select?q=g:com.google.guava+AND+a:guava&rows=1&wt=json",
+        "https://search.maven.org/solrsearch/select?q=g:com.google.guava+AND+a:guava+AND+v:33.2.1-jre&core=gav&rows=1&wt=json",
+        "https://search.maven.org/solrsearch/select?q=g:com.example+AND+a:missing&rows=1&wt=json",
+        "https://search.maven.org/solrsearch/select?q=g:com.example+AND+a:missing+AND+v:1.0.0&core=gav&rows=1&wt=json",
+    ]);
+
+    const callsBeforeInvalid = urls.length;
+    for (const bad of [
+        "guava",
+        "com..google:guava",
+        "com.google:..",
+        ".com.google:guava",
+        "com.google.:guava",
+        "com.google:.guava",
+        "com.google:guava.",
+        "com.google:guava extra",
+        "com.google:guava:1.0",
+        ":guava",
+        "com.google:",
+        `${"a".repeat(129)}:guava`,
+    ]) {
+        await assert.rejects(
+            lookup({ ecosystem: "maven", name: bad }),
+            /Invalid maven package name/,
+        );
+    }
+    assert.equal(urls.length, callsBeforeInvalid);
+});

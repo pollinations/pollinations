@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-30",
+  "period_start": "2026-11-30",
+  "period_end": "2026-11-30",
+  "title": "Polli answers across Discord",
+  "summary": "Polli can answer across Discord, while billing work accounts for concurrent requests and a deploy workaround addresses Enter access interruptions.\n\nPolli Beta became Polli. Mentioning its bot account or @Polli role in any server channel it can read starts a thread. Polli also answers mentions inside threads and replies to its own messages in threads it created. Each person can get up to 10 answers per rolling hour.\n\nBillable attempts now set aside an estimated cost before calling a provider, across all of an account's API keys. Requests that cannot be covered get a 402 first. Text sizing also accounts for search, tools, predicted output, and attached files or media. Final charges can still exceed the estimate.\n\nThe Gen deployment workflow now reloads Enter to work around account access interruptions after deploys. It also retries an account-balance check. This is a workaround, not a root-cause fix.",
+  "pr_count": 5,
+  "prs": [
+    {
+      "number": 20898,
+      "date": "2026-11-30"
+    },
+    {
+      "number": 20899,
+      "date": "2026-11-30"
+    },
+    {
+      "number": 20912,
+      "date": "2026-11-30"
+    },
+    {
+      "number": 20935,
+      "date": "2026-11-30"
+    },
+    {
+      "number": 20951,
+      "date": "2026-11-30"
+    }
+  ],
+  "generated_at": "2026-12-01T06:08:22.653219+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Mention Polli in Discord",
+      "text": "Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour. [Join Discord](https://discord.gg/k9F7SyTgqn).",
+      "prs": [
+        20898,
+        20899
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

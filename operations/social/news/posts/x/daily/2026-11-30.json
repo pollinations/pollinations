@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-11-30",
+  "period_start": "2026-11-30",
+  "period_end": "2026-11-30",
+  "generated_at": "2026-12-01T06:08:22.653219+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/891e8b7c89f00c5efd84e02411b6cbba9ad9f12636c46f4e1765163dbf8bc686"
+    }
+  ],
+  "text": "Polli now answers mentions in Discord channels it can read. Mention the bot or @Polli role to start a thread. In threads, mention Polli or reply to its message in a thread it created. Limit: 10 answers per person per rolling hour."
+}

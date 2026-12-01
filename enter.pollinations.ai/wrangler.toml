@@ -184,6 +184,7 @@ namespace_id = "1022"
 simple = { limit = 60, period = 10 }
 
 [env.production.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
@@ -276,6 +277,7 @@ namespace_id = "1023"
 simple = { limit = 60, period = 10 }
 
 [env.staging.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"

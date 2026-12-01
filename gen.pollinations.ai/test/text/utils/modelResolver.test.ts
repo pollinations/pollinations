@@ -557,7 +557,7 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Hy3 to Novita on OpenRouter without fallback", () => {
+    it("pins Hy3 to Tencent FP8 on OpenRouter without fallback", () => {
         expect(findModelByName("tencent/hy3:openrouter:phala")).toBeNull();
         const result = resolveModelConfig(messages, {
             model: "tencent/hy3",
@@ -565,7 +565,7 @@ describe("resolveModelConfig", () => {
 
         expect(result.options.model).toBe("tencent/hy3");
         expect(result.options.provider).toEqual({
-            only: ["novita"],
+            only: ["tencent/fp8"],
             allow_fallbacks: false,
         });
     });
@@ -1479,7 +1479,7 @@ describe("resolveModelConfig", () => {
         ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe/bf16"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
-        ["minimax-m2.7", "minimax/minimax-m2.7", "novita/fp8"],
+        ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(
         "pins %s to %s through %s without fallback",
         (model, route, provider) => {

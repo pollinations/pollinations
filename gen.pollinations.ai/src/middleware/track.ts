@@ -103,12 +103,16 @@ import {
 } from "@/text/responses/tracking.ts";
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import { releaseApiKeyBudgetReservation } from "@/utils/generation-access.ts";
+import {
+    releaseApiKeyBudgetReservation,
+    requiresPaidBalance,
+} from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { releaseRequestHolds } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -432,6 +436,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
+                    const servedHold = c.var.walletHolds?.get(finalCandidate);
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -442,8 +447,14 @@ export const track = (eventType: EventType) =>
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
-                        modelPaidOnly: billingModel.definition.paidOnly,
+                        // Without a hold (a free model, an agent's own
+                        // price) the usual Quest-then-Paid order applies.
+                        modelPaidOnly: requiresPaidBalance(
+                            billingModel.definition.paidOnly,
+                            true,
+                        ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
+                        walletHoldId: servedHold?.id,
                         // A private endpoint only earns a reward when it backs
                         // its owner's public listing. Cross-owner private
                         // fallbacks are rejected when the fallback is linked.
@@ -454,6 +465,9 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                     c.var.balance.apiKeyReservation = undefined;
+                    // A settled hold is gone, so it needs no release below.
+                    if (servedHold && deduction.payerBucket)
+                        c.var.walletHolds?.delete(finalCandidate);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
@@ -583,12 +597,14 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })().catch(async (error) => {
-                if (!billingStarted) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                }
-                throw error;
-            }),
+            })()
+                .catch(async (error) => {
+                    if (!billingStarted) {
+                        await releaseApiKeyBudgetReservation(c.var, c.env);
+                    }
+                    throw error;
+                })
+                .finally(() => releaseRequestHolds(c)),
         );
     });
 
@@ -795,7 +811,7 @@ export async function trackResponse(
         // handler reports on the error (an xAI video rejected after generation).
         const usage =
             error instanceof UpstreamError ? error.billedUsage : undefined;
-        if (!usage) {
+        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
             return notBilled({
                 modelUsed,
                 ...trackJsonErrorUsage(
@@ -951,6 +967,19 @@ export async function trackResponse(
             modelUsed,
         });
     }
+    if (isImplausibleProxyUsage(eventType, candidate, modelUsage.usage)) {
+        return notBilled({
+            responseStatus: 502,
+            modelUsed,
+            usage: {},
+            contentFilterResults,
+            errorTracking: {
+                errorResponseCode: "usage_invalid",
+                errorMessage: `Community provider reported implausible usage: ${JSON.stringify(modelUsage.usage)}`,
+            },
+            errorOutput: { usage: modelUsage.usage },
+        });
+    }
     // Provider cost follows the serving route; price follows its caller choice.
     const {
         cost,
@@ -991,6 +1020,40 @@ export async function trackResponse(
                   )
                 : undefined,
     };
+}
+
+// A community proxy reports its own usage and its owner earns from it, so a
+// text call that claims more than this, summed over every prompt and every
+// completion bucket, is never charged.
+const MAX_PROXY_PROMPT_TOKENS = 2_000_000;
+const MAX_PROXY_COMPLETION_TOKENS = 200_000;
+
+function isImplausibleProxyUsage(
+    eventType: EventType,
+    candidate: FallbackCandidate,
+    usage: Usage,
+): boolean {
+    if (
+        eventType !== "generate.text" ||
+        candidate.communityEndpoint?.type !== "proxy"
+    ) {
+        return false;
+    }
+    let prompt = 0;
+    let completion = 0;
+    for (const [type, amount] of Object.entries(usage)) {
+        // Checked before it is summed: a negative count would cancel a large
+        // one, and text that reads as a number ("0x1") would turn the sum
+        // into text, which is never over a ceiling. Number.isFinite does
+        // not convert, so only a real number passes.
+        if (!Number.isFinite(amount) || amount < 0) return true;
+        if (type.startsWith("prompt")) prompt += amount;
+        else completion += amount;
+    }
+    return (
+        prompt > MAX_PROXY_PROMPT_TOKENS ||
+        completion > MAX_PROXY_COMPLETION_TOKENS
+    );
 }
 
 // A text answer reporting no tokens is billed at zero. Say why on its row,
@@ -1040,7 +1103,9 @@ function zeroUsageNote(
 }
 
 function streamErrorClass(code: string | undefined): string {
-    if (code === "usage_missing") return "UpstreamUsageError";
+    if (code === "usage_missing" || code === "usage_invalid") {
+        return "UpstreamUsageError";
+    }
     if (code === "upstream_stream_error") return "UpstreamStreamError";
     return "UpstreamFinishReasonError";
 }
@@ -1096,7 +1161,7 @@ function finishReasonError(
             if (!hasUsage && finish.finish_reason === "content_filter") {
                 return { status: CONTENT_POLICY_STATUS };
             }
-            if (finish.finish_reason === "error") {
+            if (finish.finish_reason === "error" || finish.error) {
                 return streamError(finish.error);
             }
         }

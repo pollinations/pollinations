@@ -1,3 +1,4 @@
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import {
     type CompletionUsage,
     CompletionUsageSchema,
@@ -7,7 +8,7 @@ import {
     GEMINI_SIGNATURE_PREFIX,
     messagesUsage,
     stopReason,
-    toolUseInput,
+    toolUseBlocks,
 } from "./translate.ts";
 
 // Claude Code aborts a stream after 300 seconds without bytes.
@@ -32,7 +33,11 @@ type ChatDelta = {
 
 type ChatChunk = {
     id?: string;
-    choices?: { delta?: ChatDelta; finish_reason?: string | null }[];
+    choices?: {
+        delta?: ChatDelta;
+        finish_reason?: string | null;
+        error?: unknown;
+    }[];
     usage?: CompletionUsage | null;
     error?: { message?: string };
 };
@@ -128,7 +133,11 @@ export function chatToMessagesStream(
                     });
                     closeBlock();
                 }
-                for (const call of toolCalls.values()) {
+                const toolUses = toolUseBlocks(
+                    [...toolCalls.values()],
+                    finishReason === "length",
+                );
+                for (const call of toolUses) {
                     startBlock({
                         type: "tool_use",
                         id: call.id,
@@ -139,9 +148,7 @@ export function chatToMessagesStream(
                         index: blockIndex,
                         delta: {
                             type: "input_json_delta",
-                            partial_json: JSON.stringify(
-                                toolUseInput(call.arguments),
-                            ),
+                            partial_json: JSON.stringify(call.input),
                         },
                     });
                     send("content_block_stop", { index: blockIndex });
@@ -150,7 +157,7 @@ export function chatToMessagesStream(
                     delta: {
                         stop_reason: stopReason(
                             finishReason,
-                            toolCalls.size > 0,
+                            toolUses.length > 0,
                         ),
                         stop_sequence: null,
                     },
@@ -162,6 +169,11 @@ export function chatToMessagesStream(
             const onChunk = (chunk: ChatChunk) => {
                 if (chunk.error) {
                     fail(chunk.error.message ?? "Provider stream failed");
+                    return;
+                }
+                const finishError = chatCompletionChoiceError(chunk);
+                if (finishError) {
+                    fail(finishError);
                     return;
                 }
                 if (chunk.usage) usage = chunk.usage;
@@ -262,9 +274,13 @@ export function chatToMessagesStream(
                     }
                     if (!ended) fail("Provider stream ended before completion");
                 } catch (error) {
-                    fail(
-                        error instanceof Error ? error.message : String(error),
-                    );
+                    if (!ended) {
+                        fail(
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                        );
+                    }
                 }
             })();
         },

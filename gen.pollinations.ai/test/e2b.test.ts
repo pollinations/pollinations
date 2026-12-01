@@ -365,6 +365,35 @@ test("create pays the lease up front and hides the sandbox from other users", as
     expect(e2b.sandboxes).toEqual([]);
 });
 
+test("with wallet holds on, create sets the lease aside, charges it once and leaves nothing held", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    const ctx = createExecutionContext();
+    const created = await worker.fetch(
+        new Request("https://gen.pollinations.ai/alpha/e2b/v2/sandboxes", {
+            method: "POST",
+            headers: {
+                "x-api-key": owner.key,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({ templateID: "base" }),
+        }),
+        { ...env },
+        ctx,
+    );
+    const body = await created.text();
+    await waitOnExecutionContext(ctx);
+    expect(created.status, body).toBe(201);
+    expect(await questPollen(owner.userId)).toBeCloseTo(10 - LEASE_300S, 8);
+    expect(e2b.leases()).toHaveLength(1);
+    const held = await env.DB.prepare(
+        "SELECT COUNT(*) AS holds FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(owner.userId)
+        .first<{ holds: number }>();
+    expect(held?.holds).toBe(0);
+});
+
 test("a lease that runs out pauses the sandbox unless the caller asks E2B to kill it", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
@@ -523,6 +552,268 @@ test("refuses keys without the scope, unpaid leases and closed endpoints", async
     expect((await createSandbox(owner.key)).status).toBe(429);
     expect(e2b.sandboxes).toHaveLength(8);
     await vi.waitFor(() => expect(e2b.leases()).toHaveLength(8));
+});
+
+test("sandbox create bursts are rejected before authentication on both API versions", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    for (const path of ["/sandboxes", "/v2/sandboxes"]) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/alpha/e2b${path}`, {
+                method: "POST",
+                headers: { "x-api-key": "sk_invalid-test-only" },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            ctx,
+        );
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        await waitOnExecutionContext(ctx);
+    }
+    expect(limit).toHaveBeenCalledTimes(2);
+});
+
+test("provider expiry frees a confirmed slot for the next create", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    for (let i = 0; i < 8; i++) {
+        expect(
+            (await createSandbox(owner.key, { autoPause: false })).status,
+        ).toBe(201);
+    }
+    // The provider killed it on expiry, outside Gen’s delete route.
+    e2b.sandboxes.pop();
+    expect((await createSandbox(owner.key)).status).toBe(201);
+    expect(e2b.sandboxes).toHaveLength(8);
+});
+
+test("v1 and v2 reconnect to a running sandbox without an action or capacity check", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    const sandbox = keptSandbox("active", owner.userId);
+    e2b.sandboxes.push(sandbox);
+    const limit = vi.fn(async () => ({ success: false }));
+    const providerFetch = globalThis.fetch;
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        if (url.origin === E2B)
+            requests.push(`${request.method} ${url.pathname}`);
+        return providerFetch(request);
+    });
+    const connect = async (path: string) => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/alpha/e2b${path}`, {
+                method: "POST",
+                headers: { "x-api-key": owner.key },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response.status;
+    };
+    for (const path of [
+        "/sandboxes/active/connect",
+        "/v2/sandboxes/active/connect",
+    ]) {
+        sandbox.state = "running";
+        expect(await connect(path)).toBe(200);
+        expect(requests.splice(0)).toEqual([
+            "GET /sandboxes/active",
+            `POST ${path}`,
+        ]);
+        expect(limit).not.toHaveBeenCalled();
+
+        sandbox.state = "paused";
+        expect(await connect(path)).toBe(429);
+        expect(limit).toHaveBeenCalledWith({
+            key: `sandbox-resume:user:${owner.userId}`,
+        });
+        expect(requests.splice(0)).toEqual(["GET /sandboxes/active"]);
+        limit.mockClear();
+    }
+});
+
+test.each([7, 8])(
+    "a pause racing connect rechecks capacity and billing with %i other sandboxes",
+    async (otherRunning) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey();
+        const sandbox = keptSandbox("racing", owner.userId);
+        e2b.sandboxes.push(sandbox);
+        const providerFetch = globalThis.fetch;
+        let raced = false;
+        vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) => {
+            const request = new Request(input, init);
+            if (
+                !raced &&
+                request.url === `${E2B}/v2/sandboxes/racing/connect`
+            ) {
+                raced = true;
+                sandbox.state = "paused";
+                for (let i = 0; i < otherRunning; i++)
+                    e2b.sandboxes.push(
+                        keptSandbox(`running${i}`, owner.userId),
+                    );
+            }
+            return providerFetch(request);
+        });
+        const before = await questPollen(owner.userId);
+        const response = await post(owner.key, "/v2/sandboxes/racing/connect");
+        const admitted = otherRunning < 8;
+        expect(response.status).toBe(admitted ? 201 : 429);
+        expect(sandbox.state).toBe(admitted ? "running" : "paused");
+        expect(await questPollen(owner.userId)).toBeCloseTo(
+            admitted ? before - LEASE_300S : before,
+            7,
+        );
+    },
+);
+
+test.each([
+    { outcome: "pause failed", deletes: 1, state: undefined },
+    { outcome: "pause reply lost", deletes: 0, state: "paused" },
+    { outcome: "lookup failed", deletes: 0, state: "running" },
+    { outcome: "delete failed", deletes: 1, state: "running" },
+])(
+    "cleanup after an unexpected resume: $outcome",
+    async ({ outcome, deletes: expectedDeletes, state }) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey();
+        const sandbox = keptSandbox("racing", owner.userId, {
+            endAt: inSeconds(10),
+        });
+        e2b.sandboxes.push(sandbox);
+        const providerFetch = globalThis.fetch;
+        const sandboxUrl = `${E2B}/sandboxes/racing`;
+        let deletes = 0;
+        let pauseAttempted = false;
+        vi.stubGlobal(
+            "fetch",
+            async (input: RequestInfo, init?: RequestInit) => {
+                const request = new Request(input, init);
+                if (request.url === `${E2B}/v2/sandboxes/racing/connect`)
+                    sandbox.state = "paused";
+                if (
+                    outcome === "lookup failed" &&
+                    pauseAttempted &&
+                    request.method === "GET" &&
+                    request.url === sandboxUrl
+                )
+                    return new Response("lookup failed", { status: 503 });
+                if (request.url === `${sandboxUrl}/pause`) {
+                    pauseAttempted = true;
+                    if (outcome === "pause reply lost") {
+                        await providerFetch(request);
+                        throw new Error("Pause response lost");
+                    }
+                    return new Response("pause failed", { status: 503 });
+                }
+                if (request.url === sandboxUrl && request.method === "DELETE") {
+                    deletes++;
+                    if (outcome === "delete failed")
+                        return new Response("delete failed", { status: 503 });
+                }
+                return providerFetch(request);
+            },
+        );
+        const response = await post(owner.key, "/v2/sandboxes/racing/connect");
+        if (outcome === "pause reply lost") {
+            expect(response.status).toBe(500);
+        } else {
+            expect(response.status).toBe(502);
+            expect(await response.json()).toMatchObject({
+                message: expect.stringContaining("pause failed"),
+            });
+        }
+        expect(deletes).toBe(expectedDeletes);
+        expect(e2b.sandboxes[0]?.state).toBe(state);
+        expect(await questPollen(owner.userId)).toBe(10);
+        expect(e2b.leases()).toHaveLength(0);
+        const holds = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(owner.userId)
+            .first<number>("n");
+        expect(holds).toBe(0);
+    },
+);
+
+test("failed create releases the hold before DELETE and preserves the original error if DELETE fails", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    await env.DB.exec(
+        `CREATE TRIGGER fail_kept_lease BEFORE INSERT ON sandbox_keep WHEN EXISTS (SELECT 1 FROM wallet_hold) BEGIN SELECT RAISE(ABORT, 'keep write failed'); END;`,
+    );
+    const providerFetch = globalThis.fetch;
+    const countHolds = () =>
+        env.DB.prepare("SELECT count(*) FROM wallet_hold WHERE user_id = ?")
+            .bind(owner.userId)
+            .first<number>("count(*)");
+    let heldAtDelete: number | null | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (
+            request.url === `${E2B}/sandboxes/sbx1` &&
+            request.method === "DELETE"
+        ) {
+            heldAtDelete = await countHolds();
+            return new Response("delete failed", { status: 503 });
+        }
+        return providerFetch(request);
+    });
+    try {
+        const response = await createSandbox(owner.key, { timeout: 3600 });
+        expect(response.status).toBe(500);
+        expect(heldAtDelete).toBe(0);
+        expect(await countHolds()).toBe(0);
+        expect(e2b.leases()).toHaveLength(0);
+        expect(await questPollen(owner.userId)).toBe(10);
+    } finally {
+        await env.DB.exec("DROP TRIGGER fail_kept_lease");
+    }
+});
+
+test("a create and a resume share the last running slot across v1 and v2", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    for (let i = 0; i < 8; i++) {
+        expect((await createSandbox(owner.key)).status).toBe(201);
+    }
+    const id = e2b.sandboxes[0].sandboxID;
+    expect((await post(owner.key, `/sandboxes/${id}/pause`)).ok).toBe(true);
+    const results = await Promise.all([
+        post(owner.key, "/sandboxes", { templateID: "base" }),
+        post(owner.key, `/v2/sandboxes/${id}/connect`),
+    ]);
+    expect(results.map((response) => response.status).sort()).toEqual([
+        201, 429,
+    ]);
+    expect(e2b.sandboxes.filter((box) => box.state === "running")).toHaveLength(
+        8,
+    );
+});
+
+test("invisible and uncertain provider starts keep their slot until released", async () => {
+    const slots = env.SANDBOX_CAPACITY.getByName(crypto.randomUUID());
+    const running = Array.from({ length: 7 }, (_, i) => `running-${i}`);
+    const inventory = async () => ({ running, stopped: [] as string[] });
+    const ticket = await slots.reserve(null, inventory);
+    if (!ticket) throw new Error("Expected the last slot to be available");
+    expect(await slots.reserve(null, inventory)).toBeNull();
+    await slots.finish(ticket, "just-created");
+    expect(
+        await slots.reserve(null, async () => ({
+            running: [...running, "just-created"],
+            stopped: [],
+        })),
+    ).toBeNull();
+    expect(await slots.reserve(null, inventory)).toBeNull();
+    await slots.stopped("just-created");
+    expect(await slots.reserve(null, inventory)).toBeTruthy();
 });
 
 test("a timeout over 10 minutes keeps the sandbox, paying 10 minutes at a time", async () => {
@@ -927,7 +1218,7 @@ test("anyone can read the prices, and they match what gen charges", async () => 
 test("the pollinations templates come logged in with a key from enter's key API", async () => {
     const e2b = stubE2b();
     const owner = await createTestApiKey({
-        accountPermissions: ["machines", "keys"],
+        accountPermissions: ["profile", "usage", "machines", "keys"],
         user: { tierBalance: 10 },
     });
 
@@ -938,7 +1229,9 @@ test("the pollinations templates come logged in with a key from enter's key API"
     const created = await createSandbox(owner.key, {
         templateID: "pollinations",
     });
-    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const { sandboxID, ...rest } = await created.json<{ sandboxID: string }>();
+    // An unlimited caller's login is unlimited too: nothing to fund.
+    expect(rest).not.toHaveProperty("notice");
     expect(e2b.files).toMatchObject([
         {
             sandboxID,
@@ -967,6 +1260,31 @@ test("the pollinations templates come logged in with a key from enter's key API"
         sandboxID,
         largeID,
     ]);
+});
+
+test("a caller with a budget logs the box in with its own permissions and a budget of 0", async () => {
+    const e2b = stubE2b();
+    // A narrow key like Mama Barbara's old sign-ins, with a budget.
+    const owner = await createTestApiKey({
+        accountPermissions: ["machines", "keys"],
+        pollenBudget: 5,
+        user: { tierBalance: 10 },
+    });
+
+    const created = await createSandbox(owner.key, {
+        templateID: "pollinations",
+    });
+    expect(created.status).toBe(201);
+    const { notice } = await created.json<{ notice: string }>();
+    const { apiKey } = JSON.parse(e2b.files[0].content);
+    // Rent bills the caller's budget, so the caller keeps it all.
+    expect(JSON.parse(apiKey).body).toMatchObject({
+        accountPermissions: ["machines"],
+        pollenBudget: 0,
+    });
+    expect(notice).toMatch(
+        /^This sandbox's polli login has a budget of \$0, because the key that created the sandbox has a budget\. Give the login a budget at https:\/\/\S+\/edit-key\?id=enter-stub-key&ref=sandbox_key_budget\.$/,
+    );
 });
 
 const SECRET = "a-webhook-secret-of-32-characters";
@@ -1436,11 +1754,10 @@ test("ports of team sandboxes without a Pollinations owner are not forwarded", a
     expect(e2b.portRequests).toEqual([]);
 });
 
-test("an unshared port is served like E2B's own host and wakes nothing, nor do a gone sandbox or a payer who can't pay", async () => {
+test("an unshared port is served like E2B's own host and wakes nothing, nor does a gone sandbox", async () => {
     const e2b = stubE2b();
     const db = drizzle(env.DB);
     const owner = await sandboxKey();
-    const broke = await sandboxKey(0);
     const created = await createSandbox(owner.key);
     const { sandboxID } = await created.json<{ sandboxID: string }>();
     const host = `4000-${sandboxID}.pollinations.app`;
@@ -1494,26 +1811,125 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor do a
         404,
     );
     expect(await db.select().from(sandboxPort)).toEqual([]);
-
-    e2b.sandboxes.push({
-        sandboxID: "asleep",
-        startedAt: inSeconds(-600),
-        endAt: inSeconds(-300),
-        cpuCount: 2,
-        memoryMB: 512,
-        state: "paused",
-        metadata: { pollinations_user: broke.userId },
-    });
-    expect((await sharePort(broke.key, "asleep", 4002)).status).toBe(200);
-    const refused = await visit("4002-asleep.pollinations.app");
-    expect(refused.status).toBe(402);
-    expect(await refused.text()).toMatch(
-        /^This sandbox is asleep and could not be woken: Insufficient balance\..*Top up at https:\/\//,
-    );
-    expect(e2b.sandboxes.at(-1)?.state).toBe("paused");
-    expect(e2b.portRequests).toHaveLength(4);
-    expect(await questPollen(broke.userId)).toBe(0);
 });
+
+test.each(
+    [
+        {
+            reason: "INSUFFICIENT_BALANCE",
+            tierBalance: 0.0003,
+            packBalance: 0.0004,
+            budget: 1,
+            path: "/top-up",
+            ownerDetails: ["One balance must cover"],
+            accountAmounts: ["$0.0003", "$0.0004"],
+        },
+        {
+            reason: "KEY_BUDGET_EXHAUSTED",
+            tierBalance: 1,
+            packBalance: 0,
+            budget: 0.0007,
+            path: "/edit-key",
+            ownerDetails: ["$0.0007"],
+            accountAmounts: [],
+        },
+        {
+            reason: "QUEST_POLLEN_ONLY",
+            tierBalance: 0.0003,
+            packBalance: 1,
+            budget: 1,
+            path: "/edit-key",
+            ownerDetails: ["Quest balance"],
+            accountAmounts: ["$0.0003"],
+        },
+        {
+            reason: "QUEST_POLLEN_RESTRICTED",
+            tierBalance: 1,
+            packBalance: 0,
+            budget: 1,
+            path: "/top-up",
+            ownerDetails: ["Quest balance", "locked"],
+            accountAmounts: [],
+        },
+    ].flatMap((scenario) =>
+        [false, true].map((usage) => ({ ...scenario, usage })),
+    ),
+)(
+    "a refused wake protects $reason details with account:usage=$usage",
+    async ({
+        reason,
+        tierBalance,
+        packBalance,
+        budget,
+        path,
+        ownerDetails,
+        accountAmounts,
+        usage,
+    }) => {
+        const e2b = stubE2b();
+        const db = drizzle(env.DB);
+        const owner = await createTestApiKey({
+            accountPermissions: usage ? ["machines", "usage"] : ["machines"],
+            pollenBudget: budget,
+            questPollenOnly: reason === "QUEST_POLLEN_ONLY",
+            user: { tierBalance, packBalance },
+        });
+        if (reason === "QUEST_POLLEN_RESTRICTED") {
+            await db
+                .update(user)
+                .set({ questPollenRestricted: true })
+                .where(eq(user.id, owner.userId));
+        }
+        e2b.sandboxes.push({
+            sandboxID: "asleep",
+            startedAt: inSeconds(-600),
+            endAt: inSeconds(-300),
+            cpuCount: 2,
+            memoryMB: 512,
+            state: "paused",
+            metadata: { pollinations_user: owner.userId },
+        });
+        expect((await sharePort(owner.key, "asleep", 4002)).status).toBe(200);
+
+        const visitor = await visit("4002-asleep.pollinations.app");
+        expect(visitor.status).toBe(402);
+        expect(await visitor.text()).toBe(
+            "This sandbox couldn't start. Contact its owner.\n",
+        );
+
+        const retry = await post(owner.key, "/sandboxes/asleep/connect", {
+            timeout: 300,
+        });
+        expect(retry.status).toBe(402);
+        const refusal = await retry.json<{
+            code: number;
+            message: string;
+            reason: string;
+            fixUrl: string;
+        }>();
+        expect(refusal).toMatchObject({ code: 402, reason });
+        const link = new URL(refusal.fixUrl);
+        expect(link.pathname).toBe(path);
+        if (path === "/edit-key")
+            expect(link.searchParams.get("id")).toBe(owner.id);
+        for (const detail of ownerDetails)
+            expect(refusal.message).toContain(detail);
+        for (const amount of accountAmounts)
+            expect(refusal.message.includes(amount)).toBe(usage);
+        expect(e2b.sandboxes[0].state).toBe("paused");
+        expect(e2b.portRequests).toHaveLength(0);
+        expect(e2b.leases()).toHaveLength(0);
+        expect(await getUserBalance(db, owner.userId)).toMatchObject({
+            tierBalance,
+            packBalance,
+        });
+        const [key] = await db
+            .select({ remaining: apikey.pollenBalance })
+            .from(apikey)
+            .where(eq(apikey.id, owner.id));
+        expect(key.remaining).toBe(budget);
+    },
+);
 
 test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turned off", async () => {
     const e2b = stubE2b();
@@ -1529,15 +1945,6 @@ test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turne
         idleTimeout: 60,
     });
     expect(short.status).toBe(400);
-    const azure = await createSandbox(owner.key, {
-        templateID: "pollinations-azure",
-        timeout: 3600,
-        idleTimeout: 900,
-    });
-    expect(await azure.json()).toEqual({
-        code: 400,
-        message: "Azure sandboxes have no idleTimeout.",
-    });
     expect(e2b.sandboxes).toEqual([]);
 
     const created = await createSandbox(owner.key, {

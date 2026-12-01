@@ -17,6 +17,7 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -61,8 +62,10 @@ import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
 
+export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
 export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
+export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
 
@@ -151,7 +154,7 @@ function llmsTxt(c: Context<Env>): Response {
 - [Agent Skills index](${origin}/.well-known/agent-skills/index.json): Install the polli skill with any Agent Skills discovery client.
 - [Direct REST API skill](${origin}/.well-known/agent-skills/pollinations-api/SKILL.md): Call the API with curl or fetch when the CLI cannot be installed.
 - [Pollinations SDK skill](${origin}/.well-known/agent-skills/pollinations-sdk/SKILL.md): Use the official npm SDK from code with an API key.
-- [Bring Your Own Pollen skill](${origin}/.well-known/agent-skills/bring-your-own-pollen/SKILL.md): Add user-paid Pollinations Connect (OAuth PKCE, fragment, or device flow) so each user spends their own Pollen.
+- [Pollinations Pay skill](${origin}/.well-known/agent-skills/bring-your-own-pollen/SKILL.md): Let users authorize your app with OAuth PKCE, the fragment flow, or the device flow and spend from their own balance.
 - [API catalog](${origin}/.well-known/api-catalog): RFC 9727 linkset pointing agents at the OpenAPI schema and the plain-text API guide.
 - [API quick start and reference](${origin}/docs/llm.txt): Plain-text API reference and guides.
 - [Interactive API docs](${origin}/docs): Browse endpoints and examples in a browser.
@@ -163,7 +166,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Guides
 
-- [Pollinations Pay (BYOP)](${origin}/docs/llm.txt?section=byop): Let users pay with their own Pollen.
+- [Pollinations Pay](${origin}/docs/llm.txt?section=pollinations-pay): Let users pay from their own balance.
 - [Publish an Agent](${origin}/docs/llm.txt?section=publish-an-agent): Publish a hosted agent.
 - [Publish a Model](${origin}/docs/llm.txt?section=publish-a-model): Connect your model endpoint.
 - [Sandboxes](${origin}/docs/llm.txt?section=sandboxes): Run code in a virtual machine.
@@ -174,13 +177,13 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Contribute
 
-- [Quest contributor agent skill](${origin}/.well-known/agent-skills/quest-contributor/SKILL.md): Find a POLLEN-QUEST issue, submit a PR, and claim the Pollen reward.
+- [Quest contributor agent skill](${origin}/.well-known/agent-skills/quest-contributor/SKILL.md): Find a community quest, submit a PR, and claim what you earned in Quest balance.
 
 ## Account
 
 - [Create a secret key](https://enter.pollinations.ai/keys): Sign in and manage keys.
 - [Buy a prepaid key with USDC (x402)](${origin}/docs/llm.txt?section=x402): No account or sign-in; pay from $0.01 on Base.
-- [Balance and Pollen](https://enter.pollinations.ai/pollen): Check available credits.
+- [Balance](https://enter.pollinations.ai/pollen): Check your available balance.
 `,
         {
             headers: {
@@ -219,6 +222,7 @@ function redirectLegacyDocs(c: Context<Env>): Response {
 
 app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
+    .use("*", nameD1Caller)
     .use("*", logger)
     .use("*", async (c, next) => {
         await next();
@@ -358,44 +362,64 @@ app.notFound(async (c: Context<Env>) => {
 app.onError(handleError);
 
 export default {
-    fetch: (request: Request, env, ctx) => {
-        // A port host belongs to a sandbox, a site's host to the site.
-        const port = sandboxPortHost(env, new URL(request.url).hostname);
-        if (port) {
-            return new Hono<Env>()
-                .use("*", edgeRateLimit)
-                .all("*", () => servePort(request, env, ctx, port))
-                .onError(handleError)
-                .fetch(request, env, ctx);
-        }
-        return serveSite(request, env) ?? app.fetch(request, env, ctx);
-    },
-    scheduled: async (controller, env, ctx) => {
-        if (controller.cron === "* * * * *") {
-            // infra-watch reads the heartbeat's age to spot a failing refresh.
-            await refreshCommunityModelRegistryCache(env)
-                .then(() =>
-                    env.KV.put(
-                        "heartbeat:community-catalog",
-                        Date.now().toString(),
-                    ),
-                )
-                .catch((error) => {
-                    console.error(
-                        "Community model catalog refresh failed",
-                        error,
-                    );
-                });
-            return;
-        }
-        // Every 5 minutes. Leases end only after the keeper has renewed the
-        // kept sandboxes; catalog refreshes do not change their cadence. A
-        // failed keeper still stops expired boxes: a lease outlives one run.
-        try {
-            await keepSandboxes(env, ctx);
-        } finally {
-            await stopExpiredAzureSandboxes(env);
-        }
-        await env.KV.put("heartbeat:sandbox-keeper", Date.now().toString());
-    },
+    fetch: (request: Request, env, ctx) =>
+        withD1Calls(
+            "gen",
+            env,
+            ctx,
+            () => ({ route_path: "", method: request.method }),
+            () => {
+                // A port host belongs to a sandbox, a site's host to the site.
+                const port = sandboxPortHost(
+                    env,
+                    new URL(request.url).hostname,
+                );
+                if (port) {
+                    return new Hono<Env>()
+                        .use("*", edgeRateLimit)
+                        .all("*", () => servePort(request, env, ctx, port))
+                        .onError(handleError)
+                        .fetch(request, env, ctx);
+                }
+                return serveSite(request, env) ?? app.fetch(request, env, ctx);
+            },
+        ),
+    scheduled: (controller, env, ctx) =>
+        withD1Calls(
+            "gen",
+            env,
+            ctx,
+            () => ({ route_path: controller.cron, method: "CRON" }),
+            () => runScheduled(controller, env, ctx),
+        ),
 } satisfies ExportedHandler<CloudflareBindings>;
+
+async function runScheduled(
+    controller: ScheduledController,
+    env: CloudflareBindings,
+    ctx: ExecutionContext,
+): Promise<void> {
+    if (controller.cron === "* * * * *") {
+        // infra-watch reads the heartbeat's age to spot a failing refresh.
+        await refreshCommunityModelRegistryCache(env)
+            .then(() =>
+                env.KV.put(
+                    "heartbeat:community-catalog",
+                    Date.now().toString(),
+                ),
+            )
+            .catch((error) => {
+                console.error("Community model catalog refresh failed", error);
+            });
+        return;
+    }
+    // Every 5 minutes. Leases end only after the keeper has renewed the
+    // kept sandboxes; catalog refreshes do not change their cadence. A
+    // failed keeper still stops expired boxes: a lease outlives one run.
+    try {
+        await keepSandboxes(env, ctx);
+    } finally {
+        await stopExpiredAzureSandboxes(env);
+    }
+    await env.KV.put("heartbeat:sandbox-keeper", Date.now().toString());
+}

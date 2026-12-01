@@ -54,9 +54,11 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     handleImageGeneration,
+    mediaRequestPrice,
     prepareOpenAIImageEditReplay,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
@@ -66,6 +68,7 @@ const factory = createFactory<Env>();
 const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     generateImageVideo,
 );
@@ -87,6 +90,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateDecision,
 );
@@ -115,6 +119,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
@@ -132,6 +137,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -155,6 +161,7 @@ generationExecutorRoutes.post(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateTextContent,
 );
@@ -166,6 +173,7 @@ generationExecutorRoutes.get(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateSimpleText,
 );
@@ -230,6 +238,7 @@ generationExecutorRoutes.post(
     prepareOpenAIImageGeneration,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );
@@ -241,6 +250,7 @@ generationExecutorRoutes.post(
     prepareOpenAIImageEditReplay,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );

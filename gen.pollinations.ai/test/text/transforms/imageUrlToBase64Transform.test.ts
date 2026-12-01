@@ -30,30 +30,6 @@ function imageMessage(urls: string[]) {
 }
 
 describe("imageUrlToBase64Transform", () => {
-    it("rejects invalid image URLs on the configured Nex Mini route", async () => {
-        const input = imageMessage(["http://127.0.0.1/image.png"]);
-        const resolved = resolveModelConfig(input, {
-            model: "nex-agi/nex-n2.5-mini",
-        });
-
-        await expect(transform(input, resolved.options)).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
-    it("rejects invalid image URLs on the configured Nex Pro route", async () => {
-        const input = imageMessage(["http://127.0.0.1/image.png"]);
-        const resolved = resolveModelConfig(input, {
-            model: "nex-agi/nex-n2.5-pro",
-        });
-
-        await expect(transform(input, resolved.options)).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
     it("uses the declared flag rather than the provider name", async () => {
         const input = imageMessage(["not-a-url"]);
         const result = await transform(input, {
@@ -190,6 +166,55 @@ describe("imageUrlToBase64Transform", () => {
             status: 400,
             errorCode: "image_too_large",
         });
+    });
+
+    it.each([
+        "x-ai/grok-4.3",
+        "x-ai/grok-4.6",
+        "x-ai/grok-4.20",
+        "mistralai/mistral-large-3",
+        "moonshotai/kimi-k3.1-pro",
+    ] as const)(
+        "inlines remote image URLs for %s, which cannot fetch them",
+        async (model) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(PNG_BYTES, {
+                    headers: { "content-type": "image/png" },
+                }),
+            );
+            const { options } = resolveModelConfig([], { model });
+
+            const result = await transform(
+                imageMessage(["https://example.com/image.png"]),
+                options,
+            );
+
+            const content = result.messages[0].content as {
+                image_url: { url: string };
+            }[];
+            expect(content[0].image_url.url).toMatch(
+                /^data:image\/png;base64,/,
+            );
+        },
+    );
+
+    it("inlines remote images on the reasoning Grok 4.20 deployment too", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response(PNG_BYTES, {
+                headers: { "content-type": "image/png" },
+            }),
+        );
+        const { options } = resolveModelConfig([], {
+            model: "x-ai/grok-4.20",
+            reasoning_effort: "low",
+        });
+        const result = await transform(
+            imageMessage(["https://example.com/image.png"]),
+            options,
+        );
+        expect(JSON.stringify(result.messages)).toContain(
+            "data:image/png;base64,",
+        );
     });
 
     it.each([

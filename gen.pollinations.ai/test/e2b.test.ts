@@ -554,6 +554,69 @@ test("refuses keys without the scope, unpaid leases and closed endpoints", async
     await vi.waitFor(() => expect(e2b.leases()).toHaveLength(8));
 });
 
+test("sandbox create and connect bursts are rejected before authentication on both API versions", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    for (const path of [
+        "/sandboxes",
+        "/v2/sandboxes",
+        "/sandboxes/example/connect",
+        "/v2/sandboxes/example/connect",
+    ]) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/alpha/e2b${path}`, {
+                method: "POST",
+                headers: { "x-api-key": "sk_invalid-test-only" },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            ctx,
+        );
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        await waitOnExecutionContext(ctx);
+    }
+    expect(limit).toHaveBeenCalledTimes(4);
+});
+
+test("a create and a resume share the last running slot across v1 and v2", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+    for (let i = 0; i < 8; i++) {
+        expect((await createSandbox(owner.key)).status).toBe(201);
+    }
+    const id = e2b.sandboxes[0].sandboxID;
+    expect((await post(owner.key, `/sandboxes/${id}/pause`)).ok).toBe(true);
+    const results = await Promise.all([
+        post(owner.key, "/sandboxes", { templateID: "base" }),
+        post(owner.key, `/v2/sandboxes/${id}/connect`),
+    ]);
+    expect(results.map((response) => response.status).sort()).toEqual([
+        201, 429,
+    ]);
+    expect(e2b.sandboxes.filter((box) => box.state === "running")).toHaveLength(
+        8,
+    );
+});
+
+test("invisible and uncertain provider starts keep their slot until released", async () => {
+    const slots = env.SANDBOX_CAPACITY.getByName(crypto.randomUUID());
+    const running = Array.from({ length: 7 }, (_, i) => `running-${i}`);
+    const inventory = async () => ({ running, stopped: [] as string[] });
+    const ticket = await slots.reserve(null, inventory);
+    if (!ticket) throw new Error("Expected the last slot to be available");
+    expect(await slots.reserve(null, inventory)).toBeNull();
+    await slots.finish(ticket, "just-created");
+    expect(
+        await slots.reserve(null, async () => ({
+            running: [...running, "just-created"],
+            stopped: [],
+        })),
+    ).toBeNull();
+    expect(await slots.reserve(null, inventory)).toBeNull();
+    await slots.stopped("just-created");
+    expect(await slots.reserve(null, inventory)).toBeTruthy();
+});
+
 test("a timeout over 10 minutes keeps the sandbox, paying 10 minutes at a time", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();

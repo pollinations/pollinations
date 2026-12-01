@@ -103,6 +103,7 @@ function generateUserCode(length: number): string {
  */
 export async function parseFormOrJsonBody<TEnv extends Env>(
     c: Context<TEnv>,
+    { numbers = false }: { numbers?: boolean } = {},
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
     const body = contentType.includes("form")
@@ -111,10 +112,63 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     // Valid JSON can still be null, a primitive or an array: no fields.
     if (!body || typeof body !== "object" || Array.isArray(body)) return {};
     return Object.fromEntries(
-        Object.entries(body).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
+        Object.entries(body).flatMap(([name, value]): [string, string][] => {
+            if (typeof value === "string") return [[name, value]];
+            // JSON clients send `"budget": 10`; forms can only send "10".
+            if (numbers && typeof value === "number")
+                return [[name, String(value)]];
+            return [];
+        }),
     );
+}
+
+const MAX_DEVICE_MODELS = 50;
+const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+
+type DeviceKeyDefaults = {
+    models: string | null;
+    budget: number | null;
+    expiryDays: number | null;
+};
+
+/**
+ * The key defaults /authorize takes as query parameters: `models` (comma
+ * separated), `budget` (dollars) and `expiry` (days). The consent page
+ * pre-fills them, clamps the budget like a link, and the user can change them.
+ */
+export function parseDeviceKeyDefaults(
+    body: Record<string, string>,
+): DeviceKeyDefaults | { error: string } {
+    let models: string | null = null;
+    if (body.models) {
+        const list = body.models
+            .split(",")
+            .map((model) => model.trim())
+            .filter(Boolean);
+        if (
+            list.length > MAX_DEVICE_MODELS ||
+            !list.every((model) => DEVICE_MODEL_PATTERN.test(model))
+        )
+            return {
+                error: `models must be a comma-separated list of at most ${MAX_DEVICE_MODELS} model IDs or categories`,
+            };
+        models = list.length ? list.join(",") : null;
+    }
+    const readNumber = (name: "budget" | "expiry", positive: boolean) => {
+        const raw = body[name]?.trim();
+        if (!raw) return null;
+        const value = Number(raw);
+        return Number.isFinite(value) && (positive ? value > 0 : value >= 0)
+            ? value
+            : undefined;
+    };
+    const budget = readNumber("budget", false);
+    if (budget === undefined)
+        return { error: "budget must be a number of dollars, 0 or more" };
+    const expiryDays = readNumber("expiry", true);
+    if (expiryDays === undefined)
+        return { error: "expiry must be a positive number of days" };
+    return { models, budget, expiryDays };
 }
 
 /**
@@ -129,7 +183,17 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  */
 export const deviceRoutes = new Hono<Env>()
     .post("/code", async (c) => {
-        const body = await parseFormOrJsonBody(c);
+        const body = await parseFormOrJsonBody(c, { numbers: true });
+        const keyDefaults = parseDeviceKeyDefaults(body);
+        if ("error" in keyDefaults) {
+            return c.json(
+                {
+                    error: "invalid_request",
+                    error_description: keyDefaults.error,
+                },
+                400,
+            );
+        }
         if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
             return c.json(
                 {
@@ -154,6 +218,7 @@ export const deviceRoutes = new Hono<Env>()
             expiresAt,
             clientId: body.client_id || null,
             scope: body.scope || null,
+            ...keyDefaults,
         });
         captureFromRequest(c, "device_code_issued", "", {
             flow_id: id,
@@ -199,6 +264,9 @@ export const deviceRoutes = new Hono<Env>()
             status: device.status,
             scope: device.scope || "",
             clientId: device.clientId || null,
+            models: device.models ? device.models.split(",") : null,
+            budget: device.budget ?? null,
+            expiry: device.expiryDays ?? null,
         });
     })
     .post(

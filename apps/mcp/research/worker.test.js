@@ -364,6 +364,8 @@ for (const modern of [false, true]) {
                 "list_countries",
                 "crossref_search",
                 "crossref_work",
+                "openalex_search",
+                "openalex_work",
             ].sort(),
         );
     });
@@ -644,4 +646,201 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Nature");
+});
+
+test("OpenAlex search applies filters, sort options, and caps authors", async (t) => {
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        requests.push(url);
+        assert.equal(url.hostname, "api.openalex.org");
+        assert.equal(url.pathname, "/works");
+        return Response.json({
+            meta: { count: 42 },
+            results: [
+                {
+                    id: "https://openalex.org/W2741809807",
+                    doi: "https://doi.org/10.7717/peerj.4375",
+                    display_name: "The state of OA: a large-scale analysis",
+                    publication_year: 2018,
+                    cited_by_count: 950,
+                    type: "article",
+                    open_access: {
+                        is_oa: true,
+                        oa_status: "gold",
+                        oa_url: "https://peerj.com/articles/4375.pdf",
+                    },
+                    primary_location: {
+                        source: { display_name: "PeerJ" },
+                    },
+                    authorships: Array.from({ length: 12 }, (_, i) => ({
+                        author: { display_name: `Author ${i + 1}` },
+                    })),
+                },
+            ],
+        });
+    });
+
+    const c = await client(t);
+    const filtered = await call(c, "openalex_search", {
+        query: "open access",
+        limit: 3,
+        sort: "cited_by_count",
+        from_year: 2018,
+        open_access_only: true,
+    });
+    assert.notEqual(filtered.isError, true, JSON.stringify(filtered));
+    assert.equal(requests[0].searchParams.get("search"), "open access");
+    assert.equal(requests[0].searchParams.get("per-page"), "3");
+    assert.equal(
+        requests[0].searchParams.get("filter"),
+        "publication_year:>=2018,is_oa:true",
+    );
+    assert.equal(requests[0].searchParams.get("sort"), "cited_by_count:desc");
+
+    const data = value(filtered);
+    assert.equal(data.query, "open access");
+    assert.equal(data.total, 42);
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.results[0], {
+        id: "W2741809807",
+        doi: "10.7717/peerj.4375",
+        title: "The state of OA: a large-scale analysis",
+        year: 2018,
+        citedByCount: 950,
+        type: "article",
+        isOpenAccess: true,
+        oaUrl: "https://peerj.com/articles/4375.pdf",
+        venue: "PeerJ",
+        authors: Array.from({ length: 10 }, (_, i) => `Author ${i + 1}`),
+    });
+
+    const recent = await call(c, "openalex_search", {
+        query: "transformers",
+        sort: "publication_date",
+    });
+    assert.notEqual(recent.isError, true, JSON.stringify(recent));
+    assert.equal(requests[1].searchParams.get("per-page"), "5");
+    assert.equal(requests[1].searchParams.get("filter"), null);
+    assert.equal(requests[1].searchParams.get("sort"), "publication_date:desc");
+
+    const relevant = await call(c, "openalex_search", {
+        query: "transformers",
+    });
+    assert.notEqual(relevant.isError, true, JSON.stringify(relevant));
+    assert.equal(requests[2].searchParams.get("sort"), null);
+});
+
+test("OpenAlex work lookup supports Work ID and DOI and reconstructs inverted-index abstracts", async (t) => {
+    const paths = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "api.openalex.org");
+        paths.push(url.pathname);
+        return Response.json({
+            id: "https://openalex.org/W2741809807",
+            doi: "https://doi.org/10.7717/peerj.4375",
+            display_name: "The state of OA: a large-scale analysis",
+            publication_year: 2018,
+            publication_date: "2018-02-13",
+            cited_by_count: 950,
+            type: "article",
+            open_access: {
+                is_oa: true,
+                oa_status: "gold",
+                oa_url: "https://peerj.com/articles/4375.pdf",
+            },
+            primary_location: {
+                source: { display_name: "PeerJ" },
+            },
+            authorships: [
+                { author: { display_name: "Heather Piwowar" } },
+                { author: { display_name: "Jason Priem" } },
+            ],
+            concepts: [
+                { display_name: "Open access", score: 0.9 },
+                { display_name: "Bibliometrics", score: 0.7 },
+            ],
+            abstract_inverted_index: {
+                Open: [0, 4],
+                access: [1, 5],
+                is: [2],
+                "growing;": [3],
+                works: [6],
+                "matter.": [7],
+            },
+        });
+    });
+
+    const c = await client(t);
+    const byId = await call(c, "openalex_work", {
+        id: "https://openalex.org/W2741809807",
+    });
+    assert.notEqual(byId.isError, true, JSON.stringify(byId));
+    assert.equal(paths[0], "/works/W2741809807");
+    assert.deepEqual(value(byId), {
+        id: "W2741809807",
+        doi: "10.7717/peerj.4375",
+        title: "The state of OA: a large-scale analysis",
+        year: 2018,
+        publicationDate: "2018-02-13",
+        citedByCount: 950,
+        type: "article",
+        isOpenAccess: true,
+        oaStatus: "gold",
+        oaUrl: "https://peerj.com/articles/4375.pdf",
+        venue: "PeerJ",
+        authors: ["Heather Piwowar", "Jason Priem"],
+        concepts: ["Open access", "Bibliometrics"],
+        abstract: "Open access is growing; Open access works matter.",
+    });
+
+    const byDoi = await call(c, "openalex_work", {
+        id: "10.7717/peerj.4375",
+    });
+    assert.notEqual(byDoi.isError, true, JSON.stringify(byDoi));
+    assert.equal(
+        paths[1],
+        `/works/${encodeURIComponent("https://doi.org/10.7717/peerj.4375")}`,
+    );
+});
+
+test("OpenAlex rejects invalid IDs, path traversal, and invalid queries before fetch", async (t) => {
+    let fetchCount = 0;
+    mock.method(globalThis, "fetch", async () => {
+        fetchCount++;
+        throw new Error("unexpected fetch");
+    });
+
+    const c = await client(t);
+    for (const id of [
+        "../W2741809807",
+        "W2741809807/../../authors",
+        "10.1038/foo/../bar",
+        "10.1038/foo%2e%2e/bar",
+        "not-an-id",
+        "   ",
+    ]) {
+        const result = await call(c, "openalex_work", { id }).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(result.isError, true, `expected error for id=${id}`);
+    }
+
+    for (const args of [
+        { query: "   " },
+        { query: "test", limit: 25 },
+        { query: "test", from_year: 1500 },
+    ]) {
+        const result = await call(c, "openalex_search", args).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(
+            result.isError,
+            true,
+            `expected error for args=${JSON.stringify(args)}`,
+        );
+    }
+
+    assert.equal(fetchCount, 0);
 });

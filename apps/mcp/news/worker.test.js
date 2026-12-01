@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes eight tools using the MCP transport", async () => {
+test("private worker exposes nine tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -36,6 +36,7 @@ test("private worker exposes eight tools using the MCP transport", async () => {
         "hn_search",
         "hn_stories",
         "wayback_snapshots",
+        "wikipedia_most_read",
     ]);
     await c.close();
     assert.equal(
@@ -59,7 +60,7 @@ test("private worker exposes eight tools using the MCP transport", async () => {
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 8);
+    assert.equal((await c.listTools()).tools.length, 9);
     await c.close();
 });
 
@@ -438,4 +439,144 @@ test("history_on_this_day reads each offered type under its own key", async (t) 
     assert.match(missing.content[0].text, /Month 2 has no day 30/);
     assert.equal(paths.length, 3);
     await c.close();
+});
+
+test("wikipedia_most_read fetches featured feed with explicit date, language, and limit", async (t) => {
+    let seenUrl;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        seenUrl = new URL(input);
+        assert.equal(seenUrl.hostname, "api.wikimedia.org");
+        assert.equal(new Headers(init.headers).has("authorization"), false);
+        assert.equal(new Headers(init.headers).has("cookie"), false);
+        return Response.json({
+            mostread: {
+                articles: [
+                    {
+                        title: "Main_Page",
+                        views: 5_000_000,
+                    },
+                    {
+                        title: "Special:Search",
+                        views: 1_000_000,
+                    },
+                    {
+                        title: "Albert_Einstein",
+                        normalizedtitle: "Albert Einstein",
+                        views: 250_000,
+                        description: "German-born theoretical physicist",
+                        extract:
+                            "Albert Einstein was a German-born theoretical physicist.",
+                        content_urls: {
+                            desktop: {
+                                page: "https://de.wikipedia.org/wiki/Albert_Einstein",
+                            },
+                        },
+                    },
+                    {
+                        title: "Quantenmechanik",
+                        views: 120_000,
+                        content_urls: {
+                            desktop: {
+                                page: "https://de.wikipedia.org/wiki/Quantenmechanik",
+                            },
+                        },
+                    },
+                    {
+                        title: "Relativitätstheorie",
+                        views: 90_000,
+                    },
+                ],
+            },
+        });
+    });
+
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: { date: "2026-03-15", language: "DE", limit: 2 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(seenUrl.pathname, "/feed/v1/wikipedia/de/featured/2026/03/15");
+    const parsed = JSON.parse(result.content[0].text);
+    assert.deepEqual(parsed, {
+        date: "2026-03-15",
+        language: "de",
+        totalAvailable: 3,
+        articles: [
+            {
+                rank: 1,
+                title: "Albert Einstein",
+                views: 250_000,
+                description: "German-born theoretical physicist",
+                extract:
+                    "Albert Einstein was a German-born theoretical physicist.",
+                url: "https://de.wikipedia.org/wiki/Albert_Einstein",
+            },
+            {
+                rank: 2,
+                title: "Quantenmechanik",
+                views: 120_000,
+                description: null,
+                extract: null,
+                url: "https://de.wikipedia.org/wiki/Quantenmechanik",
+            },
+        ],
+    });
+});
+
+test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread", async (t) => {
+    const yesterday = new Date(Date.now() - 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+    const [year, month, day] = yesterday.split("-");
+    let seenUrl;
+    t.mock.method(globalThis, "fetch", async (input) => {
+        seenUrl = new URL(input);
+        return Response.json({});
+    });
+
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: {},
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        seenUrl.pathname,
+        `/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`,
+    );
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+        date: yesterday,
+        language: "en",
+        totalAvailable: 0,
+        articles: [],
+    });
+});
+
+test("wikipedia_most_read rejects invalid date, language, and limit before fetch", async (t) => {
+    const stub = t.mock.method(globalThis, "fetch", () =>
+        assert.fail("must not fetch"),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    for (const args of [
+        { date: "2026-02-30" },
+        { date: "2026/03/15" },
+        { date: "not-a-date" },
+        { language: "../en" },
+        { language: "english" },
+        { language: "12" },
+        { limit: 0 },
+        { limit: 51 },
+        { limit: 2.5 },
+    ]) {
+        const result = await c.callTool({
+            name: "wikipedia_most_read",
+            arguments: args,
+        });
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(stub.mock.callCount(), 0);
 });

@@ -52,7 +52,8 @@ describe("Liquid d1.3 Ultra decision routes", () => {
         expect(fallbackRoute?.useSystemOneApi).toBe(true);
         expect(primaryRoute?.config()).toMatchObject({
             model: "liquid/d1.3-ultra",
-            directEndpoint: "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["liquid"] } },
             },

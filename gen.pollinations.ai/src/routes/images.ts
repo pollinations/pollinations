@@ -341,11 +341,10 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
 );
 
 /**
- * Prices an image or video request for the balance check. Where the options
- * set the price (duration, resolution, sound, references), the check uses that
- * price instead of the model's average. Each model of a caller's list is
- * priced on its own definition. Runs before the entry check and again in the
- * durable execution, which re-checks each model it tries.
+ * Prices an image or video request from its options (duration, resolution,
+ * sound, references). Each model of a caller's list is priced on its own
+ * definition. Runs before the entry check and again in the durable
+ * execution, which sets each attempt's price aside.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
     const quote = (
@@ -373,15 +372,8 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
-    c.var.balance.requestPrice = ({ resolved, definition }) =>
-        quote(
-            resolved,
-            definition,
-            resolved === c.var.model.resolved
-                ? c.var.model.communityEndpoint
-                : undefined,
-        );
-    // Each attempt sets aside its own model's price, a community fallback's too.
+    // The entry check and each attempt's hold use the same price, a
+    // community fallback's too.
     c.set(
         "attemptCost",
         ({ id, definition, communityEndpoint }) =>

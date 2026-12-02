@@ -1139,7 +1139,7 @@ test("model listings expose is_specialized so agents can tell specialist models 
     expect(retrieved.is_specialized, "typesafe/jev-1.14").toBe(true);
 });
 test("model listings expose flat_rate so agents can tell per-image from per-unit prices", async () => {
-    type ListedModel = { id: string;flat_rate?: boolean;  alpha?: boolean };
+    type ListedModel = { id: string; flat_rate?: boolean; alpha?: boolean };
     const list = (await (await fetchWorker("/v1/models")).json()) as {
         data: ListedModel[];
     };

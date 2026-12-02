@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🎮 Sprite Arcade](https://tomdacatto.github.io/pollinations-sprite-arcade) | Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 | [✍️ Stretchtext Anywhere](https://scalyxapp-jpg.github.io/stretchtext-anywhere) | Select any passage on a web page and it grows in place; click it again to get the original words back, with every stretch paid from your own Pollen. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [🖼️ BLOCKWORLD](https://12-production-3a725647.up.railway.app) | Open-world 3D voxel sandbox game in the browser with Survival/Creative modes, day/night & Moon phases, realistic water, 8 textured mobs, Ultra Lightweight mode, and a Pollinations AI Survival Guide. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
@@ -30,7 +31,6 @@
 | [📚 Look & Say](https://tomdacatto.github.io/pollinations-look-and-say) | Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays. | [@tomdacatto](https://github.com/tomdacatto) |
 | [📚 Warmup](https://1750030692.github.io/warmup) | Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance. | [@1750030692](https://github.com/1750030692) |
 | [🖼️ Made to Measure](https://github.com/patbing/made-to-measure) | An agent skill: your coding agent finds a project's empty image slots, Pollinations models draw them, and code measures size, weight, text contrast and subject before anything is wired in. | [@patbing](https://github.com/patbing) |
-| [📚 Second Look](https://patbing.github.io/second-look) | Point your camera. One model explains what is in the photo and pins each claim to a spot; a second model, shown only that spot, says if it is really there. BYOP. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Voice Gym",
+    "url": "https://danieljbinns.github.io/voice-gym",
+    "description": "Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/voice-gym",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20947",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7819bbae-0ffb-4ff0-9a76-63d1ba651c9d"
+  },
+  {
+    "emoji": "📚",
     "name": "Mechanism Lens",
     "url": "https://knu-acc3.github.io/mechanism-lens",
     "description": "Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations.",

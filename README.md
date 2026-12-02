@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Point & Ask](https://danieljbinns.github.io/point-and-ask) | Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🎬 AudioArc](https://audioarc.pollinations.app) | Pre-production & animatic studio for music videos and films: audio beat analysis, multi-track animatic timeline, Master Production Bible PDFs, and AI storyboards powered by Pollinations. | [@lordgriefo](https://github.com/lordgriefo) |
 | [🎮 DiLab Game Forge](https://creategames027.github.io/dilab-game-forge) | Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games. | [@creategames027](https://github.com/creategames027) |
 | [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
@@ -30,7 +31,6 @@
 | [🎮 Sprite Arcade](https://tomdacatto.github.io/pollinations-sprite-arcade) | Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 | [✍️ Stretchtext Anywhere](https://scalyxapp-jpg.github.io/stretchtext-anywhere) | Select any passage on a web page and it grows in place; click it again to get the original words back, with every stretch paid from your own Pollen. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [🖼️ BLOCKWORLD](https://12-production-3a725647.up.railway.app) | Open-world 3D voxel sandbox game in the browser with Survival/Creative modes, day/night & Moon phases, realistic water, 8 textured mobs, Ultra Lightweight mode, and a Pollinations AI Survival Guide. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
-| [🎮 Dream Arcade](https://patbing.github.io/dream-arcade) | Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

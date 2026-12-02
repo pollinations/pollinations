@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { crc32 } from "node:zlib";
 import {
     Client,
     StreamableHTTPClientTransport,
@@ -92,6 +93,12 @@ for (const modern of [false, true])
                 "next_rrule_runs",
                 "geohash_encode",
                 "geohash_decode",
+                "checksum_crc32",
+                "id_inspect",
+                "url_parse",
+                "levenshtein",
+                "transform_encoding",
+                "text_stats",
                 "time_math",
             ].sort(),
         );
@@ -2560,4 +2567,511 @@ test("geohash tools reject out-of-range and malformed input", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("CRC-32 matches Node's reference implementation over UTF-8 bytes", async (t) => {
+    const client = await clientFor(t);
+    for (const text of [
+        "123456789",
+        "Café — Ω 👋",
+        "line one\nline two",
+        "a".repeat(4000),
+    ]) {
+        const bytes = Buffer.from(text, "utf8"),
+            expected = crc32(bytes),
+            result = await call(client, "checksum_crc32", { text });
+        assert.equal(result.bytes, bytes.length);
+        assert.equal(result.decimal, expected);
+        assert.equal(result.crc32, expected.toString(16).padStart(8, "0"));
+    }
+    assert.equal(
+        (await call(client, "checksum_crc32", { text: "123456789" })).crc32,
+        "cbf43926",
+    );
+    for (const text of ["", "👋".repeat(4001)])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "checksum_crc32",
+                    arguments: { text },
+                })
+            ).isError,
+            true,
+            text.slice(0, 8) || "empty",
+        );
+});
+
+test("CRC-32C matches the published Castagnoli check values", async (t) => {
+    const client = await clientFor(t);
+    for (const [text, expected] of [
+        ["123456789", "e3069283"],
+        ["The quick brown fox jumps over the lazy dog", "22620404"],
+    ])
+        assert.equal(
+            (await call(client, "checksum_crc32", { text, variant: "crc32c" }))
+                .crc32,
+            expected,
+        );
+});
+
+test("id_inspect reads UUID versions, embedded timestamps and ULIDs", async (t) => {
+    const client = await clientFor(t);
+
+    const v4 = await call(client, "id_inspect", {
+        id: "9F1B1C2D-3A4B-4C5D-8E6F-7A8B9C0D1E2F",
+    });
+    assert.equal(v4.type, "uuid");
+    assert.equal(v4.uuid.version, 4);
+    assert.equal(v4.uuid.variant, "RFC 9562");
+    assert.equal(v4.uuid.timestamp, undefined);
+    assert.equal(v4.normalized, "9f1b1c2d-3a4b-4c5d-8e6f-7a8b9c0d1e2f");
+
+    const v1 = await call(client, "id_inspect", {
+        id: "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+    });
+    assert.equal(v1.uuid.version, 1);
+    assert.equal(new Date(v1.uuid.timestamp_ms).getUTCFullYear(), 1997);
+
+    // RFC 9562's v6 example: the same instant as v1, reordered so it sorts.
+    const rfcV6 = await call(client, "id_inspect", {
+        id: "1EC9414C-232A-6B00-B3C8-9E6BDECED846",
+    });
+    assert.equal(rfcV6.uuid.version, 6);
+    assert.equal(rfcV6.uuid.variant, "RFC 9562");
+    assert.equal(rfcV6.uuid.timestamp, "2022-02-22T19:22:22.000Z");
+
+    const nil = await call(client, "id_inspect", {
+        id: "00000000-0000-0000-0000-000000000000",
+    });
+    assert.match(nil.uuid.note, /Nil UUID/);
+
+    const milliseconds = Date.parse("2026-11-11T00:00:00Z");
+    const hex =
+        milliseconds.toString(16).padStart(12, "0") + "7abc8def0123456789ab";
+    const v7 = await call(client, "id_inspect", {
+        id: hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"),
+    });
+    assert.equal(v7.uuid.version, 7);
+    assert.equal(v7.uuid.timestamp_ms, milliseconds);
+    assert.equal(v7.uuid.timestamp, "2026-11-11T00:00:00.000Z");
+
+    const v6Ticks = (BigInt(milliseconds) + 12219292800000n) * 10000n;
+    const v6Hex =
+        ((v6Ticks >> 28n) & 0xffffffffn).toString(16).padStart(8, "0") +
+        ((v6Ticks >> 12n) & 0xffffn).toString(16).padStart(4, "0") +
+        "6" +
+        (v6Ticks & 0xfffn).toString(16).padStart(3, "0") +
+        "abc8def012345678";
+    assert.equal(v6Hex.length, 32);
+    const v6 = await call(client, "id_inspect", {
+        id: v6Hex.replace(
+            /^(.{8})(.{4})(.{4})(.{4})(.{12})$/,
+            "$1-$2-$3-$4-$5",
+        ),
+    });
+    assert.equal(v6.uuid.version, 6);
+    assert.equal(v6.uuid.timestamp_ms, milliseconds);
+    assert.equal(v6.uuid.timestamp, "2026-11-11T00:00:00.000Z");
+
+    const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let encoded = "";
+    for (
+        let rest = milliseconds;
+        encoded.length < 10;
+        rest = Math.floor(rest / 32)
+    )
+        encoded = crockford[rest % 32] + encoded;
+    const ulid = await call(client, "id_inspect", {
+        id: `${encoded}${"Z".repeat(16)}`.toLowerCase(),
+    });
+    assert.equal(ulid.type, "ulid");
+    assert.equal(ulid.ulid.timestamp_ms, milliseconds);
+    assert.equal(ulid.normalized, `${encoded}${"Z".repeat(16)}`);
+
+    assert.equal(
+        (await call(client, "id_inspect", { id: "not-an-id" })).type,
+        "unknown",
+    );
+    for (const id of ["", "a".repeat(201)])
+        assert.equal(
+            (await client.callTool({ name: "id_inspect", arguments: { id } }))
+                .isError,
+            true,
+        );
+});
+
+test("id_inspect rejects oversized ULIDs and ignores the version outside the RFC variant", async (t) => {
+    const client = await clientFor(t);
+    // A first character above 7 would need more than 48 timestamp bits.
+    assert.equal(
+        (await call(client, "id_inspect", { id: "8ZZZZZZZZZZZZZZZZZZZZZZZZZ" }))
+            .type,
+        "unknown",
+    );
+    assert.equal(
+        (await call(client, "id_inspect", { id: "7ZZZZZZZZZZZZZZZZZZZZZZZZZ" }))
+            .type,
+        "ulid",
+    );
+    // The v1 example with its variant nibble changed to Microsoft (c): no timestamp.
+    const guid = await call(client, "id_inspect", {
+        id: "f81d4fae-7dec-11d0-c765-00a0c91e6bf6",
+    });
+    assert.equal(guid.uuid.variant, "Microsoft");
+    assert.equal(guid.uuid.timestamp_ms, undefined);
+    assert.equal(guid.uuid.timestamp, undefined);
+    // Same for v6 and v7 outside the RFC variant.
+    for (const id of [
+        "1ec9414c-232a-6b00-c3cd-0e2c2c2f8f1b",
+        "017f22e2-79b0-7cc3-c8c4-dc0c0c07398f",
+    ])
+        assert.equal(
+            (await call(client, "id_inspect", { id })).uuid.timestamp_ms,
+            undefined,
+            id,
+        );
+    // A v1 UUID can predate 1970: tick 0 is the UUID epoch.
+    assert.equal(
+        (
+            await call(client, "id_inspect", {
+                id: "00000000-0000-1000-8000-000000000000",
+            })
+        ).uuid.timestamp,
+        "1582-10-15T00:00:00.000Z",
+    );
+});
+
+test("url_parse splits a URL and decodes repeated query keys", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "url_parse", {
+            url: "https://example.com/a/b?q=x%20y&q=z#top",
+        }),
+        {
+            absolute: true,
+            scheme: "https",
+            host: "example.com",
+            port: 443,
+            path: "/a/b",
+            query: { q: ["x y", "z"] },
+            fragment: "top",
+        },
+    );
+});
+
+test("url_parse reports the effective port and strips IPv6 brackets", async (t) => {
+    const client = await clientFor(t);
+
+    // An explicit default port and an omitted one describe the same endpoint, so they must
+    // not compare as different.
+    const omitted = await call(client, "url_parse", {
+        url: "https://example.com/",
+    });
+    const explicit = await call(client, "url_parse", {
+        url: "https://example.com:443/",
+    });
+    assert.deepEqual(omitted, explicit);
+    assert.equal(omitted.port, 443);
+
+    assert.equal(
+        (await call(client, "url_parse", { url: "https://example.com:8443/" }))
+            .port,
+        8443,
+    );
+    assert.equal(
+        (await call(client, "url_parse", { url: "ftp://h/" })).port,
+        21,
+    );
+
+    // Brackets delimit an IPv6 literal, they are not part of the address.
+    assert.equal(
+        (
+            await call(client, "url_parse", {
+                url: "http://[2001:db8::1]:8080/p",
+            })
+        ).host,
+        "2001:db8::1",
+    );
+
+    // A URL carrying credentials still parses, and the credentials are not echoed back.
+    const withCredentials = await call(client, "url_parse", {
+        url: "https://user:pw@example.com/x",
+    });
+    assert.equal(withCredentials.host, "example.com");
+    assert.equal(withCredentials.path, "/x");
+    assert.equal(JSON.stringify(withCredentials).includes("pw"), false);
+});
+
+test("url_parse resolves a relative reference against a base, and refuses without one", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "url_parse", {
+            url: "/rel/path?x=1",
+            base: "https://example.com/dir/",
+        }),
+        {
+            absolute: false,
+            scheme: "https",
+            host: "example.com",
+            port: 443,
+            path: "/rel/path",
+            query: { x: ["1"] },
+            fragment: "",
+        },
+    );
+
+    for (const args of [
+        { url: "foo" },
+        { url: "" },
+        { url: "not a url", base: "also not" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "url_parse", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("url_parse ignores a base when the URL is already absolute", async (t) => {
+    const client = await clientFor(t);
+
+    // An absolute URL needs no base, so a base that is not a URL must not reject it.
+    const withBadBase = await call(client, "url_parse", {
+        url: "https://example.com/x",
+        base: "not a url",
+    });
+    assert.equal(withBadBase.absolute, true);
+    assert.equal(withBadBase.host, "example.com");
+    assert.equal(withBadBase.path, "/x");
+
+    // A valid base cannot change an absolute URL either, and `absolute` still reports
+    // which of the two inputs the result came from.
+    const withGoodBase = await call(client, "url_parse", {
+        url: "https://example.com/x",
+        base: "https://elsewhere.test/dir/",
+    });
+    assert.equal(withGoodBase.absolute, true);
+    assert.equal(withGoodBase.host, "example.com");
+});
+
+test("url_parse keeps query keys that collide with object properties", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "url_parse", {
+        url: "https://example.com/?toString=x&__proto__=y&constructor=z",
+    });
+    assert.deepEqual(result.query.toString, ["x"]);
+    assert.deepEqual(result.query.__proto__, ["y"]);
+    assert.deepEqual(result.query.constructor, ["z"]);
+    // An unknown scheme named like an object property has no default port.
+    assert.equal(
+        (await call(client, "url_parse", { url: "constructor:foo" })).port,
+        null,
+    );
+    // Errors do not echo a URL's credentials.
+    const failed = await client.callTool({
+        name: "url_parse",
+        arguments: { url: "https://user:pw@example.com:invalid/" },
+    });
+    assert.equal(failed.isError, true);
+    assert.equal(JSON.stringify(failed.content).includes("pw"), false);
+});
+
+test("levenshtein calculates exact edit distance and normalized similarity", async (t) => {
+    const client = await clientFor(t);
+
+    // Identical strings
+    const same = await call(client, "levenshtein", {
+        a: "pollinations",
+        b: "pollinations",
+    });
+    assert.equal(same.distance, 0);
+    assert.equal(same.similarity, 1.0);
+    assert.equal(same.length_a, 12);
+    assert.equal(same.length_b, 12);
+
+    // Both empty strings
+    const empty = await call(client, "levenshtein", {
+        a: "",
+        b: "",
+    });
+    assert.equal(empty.distance, 0);
+    assert.equal(empty.similarity, 1.0);
+
+    // One empty string
+    const oneEmpty = await call(client, "levenshtein", {
+        a: "hello",
+        b: "",
+    });
+    assert.equal(oneEmpty.distance, 5);
+    assert.equal(oneEmpty.similarity, 0.0);
+
+    // Classic edit distance: kitten -> sitting (3 edits)
+    const kitten = await call(client, "levenshtein", {
+        a: "kitten",
+        b: "sitting",
+    });
+    assert.equal(kitten.distance, 3);
+    assert.equal(kitten.similarity, 0.5714);
+
+    // Case sensitivity toggle
+    const caseDiff = await call(client, "levenshtein", {
+        a: "Pollinations",
+        b: "pollinations",
+        case_sensitive: true,
+    });
+    assert.equal(caseDiff.distance, 1);
+    assert.equal(caseDiff.similarity, 0.9167);
+
+    const caseInsensitive = await call(client, "levenshtein", {
+        a: "Pollinations",
+        b: "pollinations",
+        case_sensitive: false,
+    });
+    assert.equal(caseInsensitive.distance, 0);
+    assert.equal(caseInsensitive.similarity, 1.0);
+});
+
+test("levenshtein rejects input past the string cap", async (t) => {
+    const client = await clientFor(t);
+    const oversized = "a".repeat(10001);
+    const result = await client.callTool({
+        name: "levenshtein",
+        arguments: { a: oversized, b: "hello" },
+    });
+    assert.equal(result.isError, true);
+});
+
+test("levenshtein counts code points, not UTF-16 units", async (t) => {
+    const client = await clientFor(t);
+    // Each emoji is two UTF-16 units but one character.
+    const result = await call(client, "levenshtein", { a: "a😀b", b: "a😃b" });
+    assert.equal(result.distance, 1);
+    assert.equal(result.length_a, 3);
+    assert.equal(result.length_b, 3);
+    assert.equal(result.similarity, 0.6667);
+    assert.equal(
+        (await call(client, "levenshtein", { a: "😀", b: "" })).distance,
+        1,
+    );
+});
+
+test("transform_encoding round-trips base64, base64url, url, and html", async (t) => {
+    const client = await clientFor(t);
+    for (const [format, sample, encoded] of [
+        ["base64", "Hello, دنیا!", "SGVsbG8sINiv2YbbjNinIQ=="],
+        ["base64url", "a+b/c=?", "YStiL2M9Pw"],
+        ["url", "a b&c=1", "a%20b%26c%3D1"],
+        [
+            "html",
+            "<tag attr=\"1\">&'2'",
+            "&lt;tag attr=&quot;1&quot;&gt;&amp;&#39;2&#39;",
+        ],
+    ]) {
+        const enc = await call(client, "transform_encoding", {
+            text: sample,
+            format,
+            direction: "encode",
+        });
+        assert.equal(enc.output, encoded);
+        const dec = await call(client, "transform_encoding", {
+            text: encoded,
+            format,
+            direction: "decode",
+        });
+        assert.equal(dec.output, sample);
+    }
+
+    assert.equal(
+        (
+            await client.callTool({
+                name: "transform_encoding",
+                arguments: {
+                    text: "not!valid!b64",
+                    format: "base64",
+                    direction: "decode",
+                },
+            })
+        ).isError,
+        true,
+    );
+});
+
+test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and decodes HTML entities", async (t) => {
+    const client = await clientFor(t);
+    const decode = (text, format) =>
+        call(client, "transform_encoding", {
+            text,
+            format,
+            direction: "decode",
+        });
+    // MIME and PEM wrap base64 across lines.
+    assert.equal(
+        (await decode("SGVs\nbG8s\r\n IQ==", "base64")).output,
+        "Hello,!",
+    );
+    // 0xff 0xfe is not UTF-8: the bytes come back as hex, with a note.
+    const binary = await decode("//4=", "base64");
+    assert.equal(binary.output, "fffe");
+    assert.match(binary.note, /not UTF-8/);
+    // A leading byte order mark survives decoding.
+    assert.equal(
+        (await decode("77u/aGVsbG8=", "base64")).output,
+        "\uFEFFhello",
+    );
+    assert.deepEqual(
+        await decode(
+            "Tom &amp; Jerry &#8212; caf&#xe9; &copy; 3&lt;5 &nbsp;",
+            "html",
+        ),
+        {
+            format: "html",
+            direction: "decode",
+            output: "Tom & Jerry — café © 3<5  ",
+            length: 26,
+        },
+    );
+    // Unknown, malformed and out-of-range references stay as written.
+    for (const text of [
+        "&bogus;",
+        "&#1a;",
+        "&#x110000;",
+        "&#xD800;",
+        "&amp",
+        "&constructor;",
+    ])
+        assert.equal((await decode(text, "html")).output, text, text);
+});
+
+test("text stats counts characters, words, lines and sentences", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "text_stats", {
+            text: "Hello world.\nSecond line! 你好。",
+        }),
+        {
+            characters: 29,
+            charactersNoWhitespace: 25,
+            words: 5,
+            lines: 2,
+            sentences: 3,
+        },
+    );
+    assert.deepEqual(await call(client, "text_stats", { text: "" }), {
+        characters: 0,
+        charactersNoWhitespace: 0,
+        words: 0,
+        lines: 0,
+        sentences: 0,
+    });
+    assert.equal(
+        (
+            await client.callTool({
+                name: "text_stats",
+                arguments: { text: "a".repeat(200001) },
+            })
+        ).isError,
+        true,
+    );
 });

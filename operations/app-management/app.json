@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💼",
+    "name": "Skyhive",
+    "url": "https://danieljbinns.github.io/skyhive",
+    "description": "A 3D tower of AI-run companies: ride up, step into offices where Pollinations agents research, pitch, build and report for the owner to decide. Lease a floor; you pay from your own balance.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/skyhive",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20955",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4383b27b-6271-4153-9120-d8c31306ae50"
+  },
+  {
     "emoji": "✍️",
     "name": "Branching Zine",
     "url": null,

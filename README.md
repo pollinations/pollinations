@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Voice Gym](https://danieljbinns.github.io/voice-gym) | Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [📚 Mechanism Lens](https://knu-acc3.github.io/mechanism-lens) | Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations. | [@knu-acc3](https://github.com/knu-acc3) |
 | [💬 LensLearn](https://ericbatistasilva.github.io/lenslearn-camera) | Point your phone or laptop camera at plants, rocks, landmarks, gadgets, or text to learn what you see with Pollinations vision AI, 5 learning lenses, voice readout, and a local journal. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
 | [📚 Point & Ask](https://danieljbinns.github.io/point-and-ask) | Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
 | [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
-| [🎮 Sprite Arcade](https://tomdacatto.github.io/pollinations-sprite-arcade) | Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

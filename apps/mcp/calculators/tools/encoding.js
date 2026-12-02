@@ -103,7 +103,11 @@ function fromBase64(input, urlSafe) {
     }
     try {
         return {
-            output: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+            output: new TextDecoder("utf-8", {
+                fatal: true,
+                // A leading byte order mark is part of the data, not a hint to drop.
+                ignoreBOM: true,
+            }).decode(bytes),
         };
     } catch {
         return {

@@ -21,8 +21,9 @@ function variantOf(nibble) {
 }
 function timestamps(milliseconds) {
     const facts = { timestamp_ms: milliseconds };
-    // Date only accepts values within ±8.64e15 ms; a wild tick count must not throw.
-    if (milliseconds >= 0 && milliseconds <= 8.64e15)
+    // Date only accepts values within ±8.64e15 ms; a wild tick count must not throw. A v1
+    // or v6 UUID can predate 1970, back to the UUID epoch in 1582.
+    if (Math.abs(milliseconds) <= 8.64e15)
         facts.timestamp = new Date(milliseconds).toISOString();
     return facts;
 }

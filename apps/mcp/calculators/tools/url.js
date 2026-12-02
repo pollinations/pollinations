@@ -57,14 +57,13 @@ export const urlTools = [
                 absolute = false;
                 if (base === undefined)
                     throw new Error(
-                        `${JSON.stringify(url)} is not an absolute URL, and no base was given to resolve it against.`,
+                        // Neither message quotes the input, which may carry credentials.
+                        "url is not an absolute URL, and no base was given to resolve it against.",
                     );
                 try {
                     parsed = new URL(url, base);
                 } catch {
-                    throw new Error(
-                        `${JSON.stringify(url)} cannot be resolved against ${JSON.stringify(base)}.`,
-                    );
+                    throw new Error("url cannot be resolved against base.");
                 }
             }
 
@@ -79,7 +78,11 @@ export const urlTools = [
                 // WHATWG keeps the brackets on an IPv6 hostname; they delimit the literal
                 // rather than being part of the address, so they come off here.
                 host: parsed.hostname.replace(/^\[(.*)\]$/, "$1"),
-                port: explicitPort ?? DEFAULT_PORTS[scheme] ?? null,
+                port:
+                    explicitPort ??
+                    (Object.hasOwn(DEFAULT_PORTS, scheme)
+                        ? DEFAULT_PORTS[scheme]
+                        : null),
                 path: parsed.pathname,
                 query: parseQuery(parsed.search),
                 fragment: parsed.hash.replace(/^#/, ""),

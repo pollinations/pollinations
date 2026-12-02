@@ -1245,6 +1245,25 @@ test("id_inspect rejects oversized ULIDs and ignores the version outside the RFC
     assert.equal(guid.uuid.variant, "Microsoft");
     assert.equal(guid.uuid.timestamp_ms, undefined);
     assert.equal(guid.uuid.timestamp, undefined);
+    // Same for v6 and v7 outside the RFC variant.
+    for (const id of [
+        "1ec9414c-232a-6b00-c3cd-0e2c2c2f8f1b",
+        "017f22e2-79b0-7cc3-c8c4-dc0c0c07398f",
+    ])
+        assert.equal(
+            (await call(client, "id_inspect", { id })).uuid.timestamp_ms,
+            undefined,
+            id,
+        );
+    // A v1 UUID can predate 1970: tick 0 is the UUID epoch.
+    assert.equal(
+        (
+            await call(client, "id_inspect", {
+                id: "00000000-0000-1000-8000-000000000000",
+            })
+        ).uuid.timestamp,
+        "1582-10-15T00:00:00.000Z",
+    );
 });
 
 test("url_parse splits a URL and decodes repeated query keys", async (t) => {
@@ -1370,6 +1389,18 @@ test("url_parse keeps query keys that collide with object properties", async (t)
     assert.deepEqual(result.query.toString, ["x"]);
     assert.deepEqual(result.query.__proto__, ["y"]);
     assert.deepEqual(result.query.constructor, ["z"]);
+    // An unknown scheme named like an object property has no default port.
+    assert.equal(
+        (await call(client, "url_parse", { url: "constructor:foo" })).port,
+        null,
+    );
+    // Errors do not echo a URL's credentials.
+    const failed = await client.callTool({
+        name: "url_parse",
+        arguments: { url: "https://user:pw@example.com:invalid/" },
+    });
+    assert.equal(failed.isError, true);
+    assert.equal(JSON.stringify(failed.content).includes("pw"), false);
 });
 
 test("levenshtein calculates exact edit distance and normalized similarity", async (t) => {
@@ -1509,6 +1540,11 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
     const binary = await decode("//4=", "base64");
     assert.equal(binary.output, "fffe");
     assert.match(binary.note, /not UTF-8/);
+    // A leading byte order mark survives decoding.
+    assert.equal(
+        (await decode("77u/aGVsbG8=", "base64")).output,
+        "\uFEFFhello",
+    );
     assert.deepEqual(
         await decode(
             "Tom &amp; Jerry &#8212; caf&#xe9; &copy; 3&lt;5 &nbsp;",

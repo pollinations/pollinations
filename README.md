@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [📚 Aloud](https://patbing.github.io/aloud) | Read a sentence aloud. A transcriber writes what it heard, code scores it word by word, and a clean synthetic reading shows which misses were the transcriber's, not yours. BYOP. | [@patbing](https://github.com/patbing) |
 | [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
 | [✍️ Make It Worse](https://make-it-worse.pollinations.app) | Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [🎬 Creator Studio for TikTok](https://www.mrpaloma.com/en/creator-studio-tiktok) | Edit subtitles and export videos for TikTok in your browser. Sign in with Pollinations to generate vertical covers, titles, and descriptions using your own balance. | [@rapidbuildlabai](https://github.com/rapidbuildlabai) |
 | [🖼️ Pollinations Image Studio](https://palmunix.github.io/pollinations-image-studio) | Gere imagens com IA direto no navegador usando o seu próprio saldo Pollinations. Escolha modelo e proporção, conecte sua conta e crie imagens sem precisar colar chaves. | [@palmunix](https://github.com/palmunix) |
 | [🛠️ polli-bridge](https://aibridge.bot.nu) | One OpenAI-compatible /v1 endpoint in front of Pollinations: text, images, speech, transcription, video. Self-hosted or try the live demo, one key per caller, MIT. | [@BalTac](https://github.com/BalTac) |
-| [🎮 Decision Arena — Grid Rush](https://decisionarena.edgeone.cool) | A game that AI models play. Decision models on Pollinations play Grid Rush, a deterministic snake-like collection game, and you watch them race. | [@NamanSoni78](https://github.com/NamanSoni78) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

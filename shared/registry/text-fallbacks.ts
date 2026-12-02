@@ -189,6 +189,18 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "stepfun/step-5": {
+        // Separate gateway to StepFun. Fallback cost includes the credit fee.
+        "stepfun/step-5:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1) * 1.055,
+                promptCachedTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(2.7) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5-preview": {
         // Same StepFun model through Vercel's AI Gateway pinned to DeepInfra
         // (2026-10-24), without OpenRouter's credit fee.

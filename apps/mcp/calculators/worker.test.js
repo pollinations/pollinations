@@ -955,6 +955,15 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
 
 test("geohash_encode matches the reference vector and sizes cells", async (t) => {
     const client = await clientFor(t);
+    // Cell edges belong to the upper cell: (0,0) encodes as s0000000, not 7zzzzzz.
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 0,
+            longitude: 0,
+            precision: 7,
+        }),
+        { geohash: "s000000", precision: 7 },
+    );
     // Wikipedia's example point (Denmark) at precision 11.
     assert.deepEqual(
         await call(client, "geohash_encode", {

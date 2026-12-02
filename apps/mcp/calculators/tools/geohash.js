@@ -23,7 +23,7 @@ function encode(latitude, longitude, precision) {
     while (hash.length < precision) {
         if (isLon) {
             const mid = (lonMin + lonMax) / 2;
-            if (longitude > mid) {
+            if (longitude >= mid) {
                 cell = (cell << 1) + 1;
                 lonMin = mid;
             } else {
@@ -32,7 +32,7 @@ function encode(latitude, longitude, precision) {
             }
         } else {
             const mid = (latMin + latMax) / 2;
-            if (latitude > mid) {
+            if (latitude >= mid) {
                 cell = (cell << 1) + 1;
                 latMin = mid;
             } else {

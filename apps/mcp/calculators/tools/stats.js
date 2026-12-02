@@ -43,10 +43,12 @@ function standardDeviation(values, sample) {
     // undefined rather than zero, so the result is null and the caller sees the difference.
     const divisor = sample ? values.length - 1 : values.length;
     if (divisor <= 0) return null;
+    // Identical values have no spread. Checked directly, because the rounded mean of
+    // [1e170, 1e170] can differ from 1e170 and invent a deviation that overflows when squared.
+    if (values.every((value) => value === values[0])) return 0;
     const average = mean(values);
     let scale = 0;
     for (const value of values) scale = Math.max(scale, Math.abs(value));
-    if (scale === 0) return 0;
     let total = 0;
     for (const value of values) total += ((value - average) / scale) ** 2;
     return Math.sqrt(total / divisor) * scale;

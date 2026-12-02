@@ -1201,6 +1201,12 @@ test("summarize_numbers reports mode and variance", async (t) => {
     assert.deepEqual(single.mode, [42]);
     assert.equal(single.variance, null);
     assert.equal(single.variance_population, 0);
+    // Identical large values have no spread, even where the rounded mean drifts.
+    const same = await call(client, "summarize_numbers", {
+        numbers: [1e170, 1e170, 1e170, 1e170, 1e170],
+    });
+    assert.equal(same.variance, 0);
+    assert.equal(same.variance_population, 0);
 });
 
 test("convert_units is exact where a float would not be", async (t) => {
@@ -1370,6 +1376,11 @@ test("convert_units covers area, speed and case-sensitive data sizes", async (t)
     // Results carry 12 significant digits.
     assert.equal(await convert("1", "mi2", "ha"), "258.998811034");
     assert.equal(await convert("1", "ft2", "in2"), "144");
+    // Spelled-out aliases resolve to the case-sensitive symbols.
+    assert.equal(await convert("36", "kph", "m/s"), "10");
+    assert.equal(await convert("1", "hectares", "m2"), "10000");
+    assert.equal(await convert("1", "GiB", "bytes"), "1073741824");
+    assert.equal(await convert("1", "gigabits", "MB"), "125");
 });
 
 test("evaluate_expression is exact where a float would drift", async (t) => {

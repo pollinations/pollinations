@@ -106,6 +106,49 @@ const CATEGORIES = {
     },
 };
 
+// Spelled-out names for the area, speed and data units, matched case-sensitively like the
+// symbols, so "bytes" is unambiguous where "b" (a bit) and "B" (a byte) are not.
+const ALIASES = {
+    hectare: "ha",
+    hectares: "ha",
+    acres: "acre",
+    mps: "m/s",
+    kph: "km/h",
+    kmh: "km/h",
+    knot: "kn",
+    knots: "kn",
+    kt: "kn",
+    fps: "ft/s",
+    byte: "B",
+    bytes: "B",
+    kilobyte: "kB",
+    kilobytes: "kB",
+    megabyte: "MB",
+    megabytes: "MB",
+    gigabyte: "GB",
+    gigabytes: "GB",
+    terabyte: "TB",
+    terabytes: "TB",
+    kibibyte: "KiB",
+    kibibytes: "KiB",
+    mebibyte: "MiB",
+    mebibytes: "MiB",
+    gibibyte: "GiB",
+    gibibytes: "GiB",
+    tebibyte: "TiB",
+    tebibytes: "TiB",
+    bits: "bit",
+    kilobit: "kbit",
+    kilobits: "kbit",
+    megabit: "Mbit",
+    megabits: "Mbit",
+    gigabit: "Gbit",
+    gigabits: "Gbit",
+};
+
+const canonical = (unit) =>
+    Object.hasOwn(ALIASES, unit) ? ALIASES[unit] : unit;
+
 // Temperature is affine rather than proportional: 0 °C is 32 °F, so a single factor cannot
 // express it. Every pair goes through Celsius, with 273.15 K = 0 °C kept exact as 27315/100.
 const TEMPERATURES = ["C", "F", "K"];
@@ -252,7 +295,7 @@ function fromCelsius(value, unit) {
 export const unitTools = [
     [
         "convert_units",
-        "Convert a value between units of length, mass, volume, area, speed, data size or temperature, using exact fractions instead of floating point, so 100 in to cm is 254 and not 253.99999999999997. Unit names are case-sensitive. Length: m, km, cm, mm, um, nm, in, ft, yd, mi, nmi. Mass: kg, g, mg, t, lb, oz, st. Volume: l, ml, cl, dl, m3, gal_us, gal_uk, floz_us, cup_us, tbsp_us, tsp_us. Area: m2, km2, cm2, ha, acre, ft2, in2, yd2, mi2. Speed: m/s, km/h, mph, kn, ft/s. Data: B, kB (or KB), MB, GB, TB, KiB, MiB, GiB, TiB in bytes; bit (b), kbit (kb), Mbit (Mb), Gbit (Gb) in bits. Temperature: C, F, K, which goes through Celsius because it is affine and not proportional. The value is a string so decimals arrive exact.",
+        "Convert a value between units of length, mass, volume, area, speed, data size or temperature, using exact fractions instead of floating point, so 100 in to cm is 254 and not 253.99999999999997. Unit names are case-sensitive. Length: m, km, cm, mm, um, nm, in, ft, yd, mi, nmi. Mass: kg, g, mg, t, lb, oz, st. Volume: l, ml, cl, dl, m3, gal_us, gal_uk, floz_us, cup_us, tbsp_us, tsp_us. Area: m2, km2, cm2, ha, acre, ft2, in2, yd2, mi2. Speed: m/s, km/h, mph, kn, ft/s. Data: B, kB (or KB), MB, GB, TB, KiB, MiB, GiB, TiB in bytes; bit (b), kbit (kb), Mbit (Mb), Gbit (Gb) in bits. Spelled-out names such as hectares, kph, knots, bytes or gigabits work too. Temperature: C, F, K, which goes through Celsius because it is affine and not proportional. The value is a string so decimals arrive exact.",
         {
             value: z
                 .string()
@@ -267,7 +310,9 @@ export const unitTools = [
                 .describe('Unit to convert from, such as "in".'),
             to: z.string().min(1).describe('Unit to convert to, such as "cm".'),
         },
-        ({ value, from, to }) => {
+        ({ value, from: fromName, to: toName }) => {
+            const from = canonical(fromName);
+            const to = canonical(toName);
             const amount = parseValue(value);
             const category = categoryOf(from);
             if (categoryOf(to) !== category)

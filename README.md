@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
 | [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
 | [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
@@ -30,7 +31,6 @@
 | [🎮 Dream Arcade](https://patbing.github.io/dream-arcade) | Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎮 Gamewright](https://marcus-mok-gh.github.io/gamewright) | Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
-| [📚 Look & Say](https://tomdacatto.github.io/pollinations-look-and-say) | Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

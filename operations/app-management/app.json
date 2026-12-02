@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Paper Cinema",
+    "url": null,
+    "description": "Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML.",
+    "language": "en",
+    "category": "image",
+    "platform": "library",
+    "githubUsername": "degradatione-cloud",
+    "githubUserId": "320158011",
+    "repositoryUrl": "https://github.com/degradatione-cloud/paper-cinema",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-21",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20445",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6446758b-7b41-4ea6-9b84-4cc8b969da71"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Pollinations Art Director",
     "url": null,
     "description": "Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations.",

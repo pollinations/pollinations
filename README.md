@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Echo Coach](https://rekty.github.io/echo-coach) | Record a line or a five-note melody: it transcribes your speech, measures your pitch in cents, and answers with three coaching tips read aloud, all from Pollinations models. | [@rekty](https://github.com/rekty) |
 | [📚 Voice Gym](https://danieljbinns.github.io/voice-gym) | Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [📚 Mechanism Lens](https://knu-acc3.github.io/mechanism-lens) | Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations. | [@knu-acc3](https://github.com/knu-acc3) |
 | [💬 LensLearn](https://ericbatistasilva.github.io/lenslearn-camera) | Point your phone or laptop camera at plants, rocks, landmarks, gadgets, or text to learn what you see with Pollinations vision AI, 5 learning lenses, voice readout, and a local journal. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
@@ -30,7 +31,6 @@
 | [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
 | [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
-| [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

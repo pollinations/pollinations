@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Echo Coach",
+    "url": "https://rekty.github.io/echo-coach",
+    "description": "Record a line or a five-note melody: it transcribes your speech, measures your pitch in cents, and answers with three coaching tips read aloud, all from Pollinations models.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/echo-coach",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20572",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e0b34744-1a07-4207-9bac-fc8d80b44da8"
+  },
+  {
     "emoji": "📚",
     "name": "Voice Gym",
     "url": "https://danieljbinns.github.io/voice-gym",

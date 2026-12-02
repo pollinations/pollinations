@@ -1190,3 +1190,98 @@ test("pubdev lookup returns normalized metadata and validates names", async (t) 
         /Invalid pubdev/,
     );
 });
+
+test("Clojars supports group/artifact and single-segment names, caps recent versions and rejects version or invalid names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.match(init.headers["User-Agent"], /hello@pollinations\.ai/);
+        assert.equal(init.headers.Authorization, undefined);
+        if (url.endsWith("/ring/ring-core"))
+            return Response.json({
+                group_name: "ring",
+                jar_name: "ring-core",
+                latest_release: "1.12.2",
+                latest_version: "1.13.0-RC1",
+                description: "Ring core libraries.",
+                homepage: "https://github.com/ring-clojure/ring",
+                downloads: 9876543,
+                recent_versions: Array.from({ length: 12 }, (_, i) => ({
+                    version: `1.12.${12 - i}`,
+                    downloads: 100 + i,
+                })),
+            });
+        return Response.json({
+            group_name: "hiccup",
+            jar_name: "hiccup",
+            latest_release: null,
+            latest_version: "2.0.0-RC3",
+            description: "Fast library for rendering HTML in Clojure",
+            homepage: "https://github.com/weavejester/hiccup",
+            downloads: 1234567,
+            recent_versions: [{ version: "2.0.0-RC3" }, { version: "1.0.5" }],
+        });
+    });
+
+    const client = await clientFor(t);
+    const ring = await call(client, "package_lookup", {
+        ecosystem: "clojars",
+        name: "ring/ring-core",
+    });
+    assert.deepEqual(ring, {
+        ecosystem: "clojars",
+        name: "ring/ring-core",
+        group: "ring",
+        artifact: "ring-core",
+        version: "1.12.2",
+        description: "Ring core libraries.",
+        homepage: "https://github.com/ring-clojure/ring",
+        downloads: 9876543,
+        recentVersions: [
+            "1.12.12",
+            "1.12.11",
+            "1.12.10",
+            "1.12.9",
+            "1.12.8",
+            "1.12.7",
+            "1.12.6",
+            "1.12.5",
+            "1.12.4",
+            "1.12.3",
+        ],
+        registryUrl: "https://clojars.org/ring/ring-core",
+    });
+
+    const hiccup = await call(client, "package_lookup", {
+        ecosystem: "clojars",
+        name: "hiccup",
+    });
+    assert.equal(hiccup.name, "hiccup/hiccup");
+    assert.equal(hiccup.group, "hiccup");
+    assert.equal(hiccup.artifact, "hiccup");
+    assert.equal(hiccup.version, "2.0.0-RC3");
+    assert.deepEqual(hiccup.recentVersions, ["2.0.0-RC3", "1.0.5"]);
+    assert.equal(hiccup.registryUrl, "https://clojars.org/hiccup/hiccup");
+
+    const withVersion = await client.callTool({
+        name: "package_lookup",
+        arguments: {
+            ecosystem: "clojars",
+            name: "ring/ring-core",
+            version: "1.12.2",
+        },
+    });
+    assert.equal(withVersion.isError, true);
+    assert.match(withVersion.content[0].text, /omit version/i);
+
+    for (const bad of ["../bad", "a/b/c", ".bad", "bad.", "a..b", "a/.bad"])
+        await assert.rejects(
+            lookup({ ecosystem: "clojars", name: bad }),
+            /Invalid clojars package name/,
+        );
+
+    assert.deepEqual(urls, [
+        "https://clojars.org/api/artifacts/ring/ring-core",
+        "https://clojars.org/api/artifacts/hiccup/hiccup",
+    ]);
+});

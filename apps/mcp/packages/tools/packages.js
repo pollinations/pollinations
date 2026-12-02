@@ -15,6 +15,8 @@ export async function lookup({ ecosystem, name, version }) {
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
         pubdev: /^[a-z][a-z0-9_]{0,63}$/,
         homebrew: /^(?!.*\.\.)[a-z0-9][a-z0-9+_@.-]{0,127}$/,
+        clojars:
+            /^(?!.*\.\.)[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?(?:\/[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)?$/,
     };
     if (!patterns[ecosystem].test(name))
         throw new Error(`Invalid ${ecosystem} package name`);
@@ -214,6 +216,30 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://pub.dev/packages/${encoded}/versions/${encodeURIComponent(target.version)}`,
         };
     }
+    if (ecosystem === "clojars") {
+        if (version)
+            throw new Error(
+                "Clojars artifact lookup returns the latest release and recent versions; omit version",
+            );
+        const [group, artifact = group] = name.split("/");
+        const data = await fetchJson(
+            `https://clojars.org/api/artifacts/${encodeURIComponent(group)}/${encodeURIComponent(artifact)}`,
+        );
+        return {
+            ecosystem,
+            name: `${data.group_name}/${data.jar_name}`,
+            group: data.group_name,
+            artifact: data.jar_name,
+            version: data.latest_release ?? data.latest_version,
+            description: data.description,
+            homepage: data.homepage,
+            downloads: data.downloads,
+            recentVersions: (data.recent_versions ?? [])
+                .slice(0, 10)
+                .map((v) => v.version),
+            registryUrl: `https://clojars.org/${encodeURIComponent(data.group_name)}/${encodeURIComponent(data.jar_name)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const path =
@@ -251,7 +277,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew). Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure) metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version). Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -263,6 +289,7 @@ export const packageTools = [
                     "packagist",
                     "pubdev",
                     "homebrew",
+                    "clojars",
                 ])
                 .default("npm"),
             name: z.string().trim().min(1).max(214),

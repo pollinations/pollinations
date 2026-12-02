@@ -32,6 +32,7 @@ const EXPECTED_TOOLS = [
     "listQuests",
     "listSites",
     "revokeKey",
+    "separateStems",
     "transcribeAudio",
 ];
 

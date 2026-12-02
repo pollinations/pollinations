@@ -157,6 +157,13 @@ export async function changeVoice(params, context) {
     });
 }
 
+export async function separateStems(params, context) {
+    return transformSpeech(params, context, {
+        endpoint: "/alpha/audio/stem-separation",
+        name: "Separated stems",
+    });
+}
+
 async function generateAudio(params, context) {
     requireApiKey(context);
 
@@ -342,5 +349,29 @@ export const audioTools = [
                 .describe("Audio output format (default: mp3)"),
         },
         changeVoice,
+    ],
+    [
+        "separateStems",
+        "Split a song or other mixed audio file into separate MP3 stems (vocals and instrumental, or vocals, drums, bass, guitar, piano, and other) and return a ZIP of them as a resource link. Billed per input second; use listModels with type=audio for pricing.",
+        {
+            source: z
+                .url()
+                .describe(
+                    "Direct public HTTPS URL of an audio file, up to 50 MB",
+                ),
+            stem_variation_id: z
+                .enum(["two_stems_v1", "six_stems_v1"])
+                .optional()
+                .describe(
+                    "two_stems_v1 for vocals and instrumental, six_stems_v1 for vocals, drums, bass, guitar, piano, and other (default)",
+                ),
+            model: z
+                .string()
+                .optional()
+                .describe(
+                    "Stem-separation model. Use listModels with type=audio for the live list",
+                ),
+        },
+        separateStems,
     ],
 ];

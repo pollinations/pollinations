@@ -34,6 +34,7 @@ For all Pollinations-hosted MCP servers, see the
 | `transcribeAudio` | Transcribe a public HTTPS audio URL | `/v1/audio/transcriptions` |
 | `isolateSpeech` | Remove background noise from a spoken audio or video URL | `/v1/audio/voice-isolator` |
 | `changeVoice` | Transform the speaker identity of an audio URL | `/v1/audio/voice-changer` |
+| `separateStems` | Split an audio URL into vocal and instrument stems (ZIP of MP3s) | `/alpha/audio/stem-separation` |
 | `generate3D` | Generate a GLB model | `/3d/{prompt}` |
 | `getGenerationJob` | Poll a media job started with `async=true`; returns the media link once it succeeds | `/v1/jobs/{id}`, `/v1/jobs/{id}/result` |
 | `createEmbeddings` | Create text or multimodal embeddings | `/v1/embeddings` |

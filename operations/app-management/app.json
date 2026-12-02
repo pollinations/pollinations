@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Repo anthem",
+    "url": null,
+    "description": "Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-repo-anthem",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20241",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/1fb75f07-f414-44e9-85ce-475b36ca7349"
+  },
+  {
     "emoji": "🎮",
     "name": "Sprite Arcade",
     "url": "https://tomdacatto.github.io/pollinations-sprite-arcade",

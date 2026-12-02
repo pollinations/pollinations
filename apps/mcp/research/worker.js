@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { fetchJson } from "./fetch.js";
 import { arxivTools } from "./tools/arxiv.js";
+import { clinicalTrialsTools } from "./tools/clinicaltrials.js";
 import { crossRefTools } from "./tools/crossref.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { gbifTools } from "./tools/gbif.js";
@@ -34,6 +35,7 @@ const handler = () =>
                 ...pubChemTools,
                 ...gbifTools,
                 ...uniProtTools,
+                ...clinicalTrialsTools,
             ]) {
                 server.registerTool(
                     name,

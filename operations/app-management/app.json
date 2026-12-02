@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Shiver Reels",
+    "url": "https://tojievfk.github.io/shiver-reels",
+    "description": "Type a spooky idea, get a 30-second vertical story reel. Pollinations writes the script, paints each scene and narrates it, using your own balance (a few cents a reel).",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "tojievfk",
+    "githubUserId": "361256481",
+    "repositoryUrl": "https://github.com/tojievfk/shiver-reels",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-25",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20615",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e13042c2-2c68-4df5-957a-e4f5cf40ade3"
+  },
+  {
     "emoji": "🖼️",
     "name": "Veil",
     "url": "https://kreggscode.github.io/veil-stego",

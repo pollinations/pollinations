@@ -1156,7 +1156,11 @@ export const e2bRoutes = new Hono<Env>()
             ),
         }),
     )
-    .all("/sandbox/*", (c) => proxyEnvd(c, `${E2B_PATH}/sandbox`))
+    // Rate-limited like the port hosts, which serve the same envd.
+    .use("/sandbox/*", edgeRateLimit)
+    .all("/sandbox/*", (c) =>
+        proxyEnvd(c, `${E2B_PATH}/sandbox`, (id) => madeByGen(c.env, id)),
+    )
     .on(
         "POST",
         ["/sandboxes", "/v2/sandboxes"],

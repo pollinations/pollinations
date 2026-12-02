@@ -1367,7 +1367,8 @@ test("convert_units covers area, speed and case-sensitive data sizes", async (t)
     assert.equal(await convert("1", "kn", "km/h"), "1.852");
     assert.equal(await convert("60", "mph", "km/h"), "96.56064");
     assert.equal(await convert("1", "acre", "m2"), "4046.8564224");
-    assert.equal(await convert("1", "mi2", "ha"), "258.9988110336");
+    // Results carry 12 significant digits.
+    assert.equal(await convert("1", "mi2", "ha"), "258.998811034");
     assert.equal(await convert("1", "ft2", "in2"), "144");
 });
 

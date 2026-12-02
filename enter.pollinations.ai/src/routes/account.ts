@@ -1229,6 +1229,7 @@ export const accountRoutes = new Hono<Env>()
             return next();
         }),
     )
+    .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
         "POST",
@@ -2198,6 +2199,10 @@ export const accountRoutes = new Hono<Env>()
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
                 409: { description: "Key changed during the update" },
+                429: {
+                    description:
+                        "Too many key update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateKeySchema),

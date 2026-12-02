@@ -81,6 +81,7 @@ for (const modern of [false, true])
                 "summarize_numbers",
                 "convert_units",
                 "evaluate_expression",
+                "factor_integer",
                 "time_math",
             ].sort(),
         );
@@ -1500,4 +1501,73 @@ test("evaluate_expression rejects malformed expressions and division by zero", a
         });
         assert.equal(result.isError, true, JSON.stringify(expression));
     }
+});
+
+test("factor_integer factors exactly and rejects non-integers", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(await call(client, "factor_integer", { value: "360" }), {
+        factors: [
+            { prime: "2", exponent: 3 },
+            { prime: "3", exponent: 2 },
+            { prime: "5", exponent: 1 },
+        ],
+    });
+    assert.deepEqual(await call(client, "factor_integer", { value: "97" }), {
+        factors: [{ prime: "97", exponent: 1 }],
+    });
+    // Fermat's fifth number is prime to a trial division of small primes but splits
+    // into two large ones, so it is the case a sieve alone would get wrong.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "4294967297" }),
+        {
+            factors: [
+                { prime: "641", exponent: 1 },
+                { prime: "6700417", exponent: 1 },
+            ],
+        },
+    );
+    // Both factors sit above the trial-division bound, so Pollard's rho has to find them.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "10002200057" }),
+        {
+            factors: [
+                { prime: "100003", exponent: 1 },
+                { prime: "100019", exponent: 1 },
+            ],
+        },
+    );
+    // The hardest accepted shape: 20 digits split into two 10-digit primes.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "99999999100000001881" }),
+        {
+            factors: [
+                { prime: "9999999943", exponent: 1 },
+                { prime: "9999999967", exponent: 1 },
+            ],
+        },
+    );
+    // A 20-digit input: the factors have to multiply back to it, or a digit was lost.
+    const large = await call(client, "factor_integer", {
+        value: "12345678901234567890",
+    });
+    assert.equal(
+        large.factors.reduce(
+            (total, { prime, exponent }) =>
+                total * BigInt(prime) ** BigInt(exponent),
+            1n,
+        ),
+        12345678901234567890n,
+    );
+    // More than 20 digits is refused.
+    for (const value of ["1", "0", "abc", "-5", "+7", "123456789012345678901"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "factor_integer",
+                    arguments: { value },
+                })
+            ).isError,
+            true,
+            `${value} should be rejected`,
+        );
 });

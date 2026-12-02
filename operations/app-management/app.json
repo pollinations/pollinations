@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Polli Game Forge",
+    "url": "https://oberoiraz-svg.github.io/polli-game-forge",
+    "description": "Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, powered by Pollinations with Bring Your Own Pollen.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "oberoiraz-svg",
+    "githubUserId": "252615316",
+    "repositoryUrl": "https://github.com/oberoiraz-svg/polli-game-forge",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-29",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20841",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e3497790-e261-4607-83ea-61ee0056a547"
+  },
+  {
+    "emoji": "🎮",
     "name": "Gamesmith",
     "url": "https://danieljbinns.github.io/gamesmith",
     "description": "Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen.",

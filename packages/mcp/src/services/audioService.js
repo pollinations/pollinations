@@ -6,6 +6,8 @@ import {
     createTextContent,
     fetchMediaLink,
     fetchResponseWithAuth,
+    readMediaLink,
+    requestMedia,
 } from "../utils/coreUtils.js";
 
 function publicAudioUrl(source) {
@@ -158,12 +160,11 @@ export async function changeVoice(params, context) {
 async function generateAudio(params, context) {
     requireApiKey(context);
 
-    const { text, ...options } = params;
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(`/audio/${encodeURIComponent(text)}`, options),
-        {},
-        context,
-    );
+    const { text, async: asyncFlag, ...options } = params;
+    const url = buildUrl(`/audio/${encodeURIComponent(text)}`, options);
+    const { job, response } = await requestMedia(url, {}, context, asyncFlag);
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -245,6 +246,12 @@ export const audioTools = [
                 .union([z.string(), z.boolean()])
                 .optional()
                 .describe("Pollinations safety options"),
+            async: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Return a job id immediately instead of waiting for the audio; poll getGenerationJob for the result",
+                ),
         },
         generateAudio,
     ],

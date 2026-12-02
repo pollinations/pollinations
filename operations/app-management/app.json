@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Aloud",
+    "url": "https://patbing.github.io/aloud",
+    "description": "Read a sentence aloud. A transcriber writes what it heard, code scores it word by word, and a clean synthetic reading shows which misses were the transcriber's, not yours. BYOP.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/aloud",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20044",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e8e52af7-4a20-4b8b-bd58-1d314fb2cae9"
+  },
+  {
     "emoji": "💬",
     "name": "Veto Chain",
     "url": "https://veto-chain.pollinations.app",

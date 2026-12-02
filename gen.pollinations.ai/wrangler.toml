@@ -189,7 +189,8 @@ binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-production"
 
 [env.production.dispatch_namespaces.outbound]
-service = "pollinations-enter-production"
+# With Enter as the outbound Worker, every Gen deploy unplugged the account API (#20954).
+service = "pollinations-code-agent-outbound-production"
 parameters = ["CODE_AGENT_CONTEXT"]
 
 # User sites (src/sites.ts): enter uploads them, gen serves their hosts.

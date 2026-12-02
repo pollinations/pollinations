@@ -93,6 +93,8 @@ jobs:
               - '.github/workflows/deploy-cloudflare-production.yml'
             gen:
               - 'gen.pollinations.ai/**'
+              # Bundled into Gen's code-agent outbound Worker.
+              - 'enter.pollinations.ai/src/services/code-agent-outbound.ts'
               - 'packages/mcp/**'
               - 'packages/ui/src/styles/tokens.css'
               - 'packages/ui/src/brand/lockup-horizontal-white.svg'
@@ -311,10 +313,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run push-secrets:production --workspace pollinations-enter
 
-  # Gen can roll out as soon as Enter is deployed. Refresh the code agents
-  # independently so their propagation wait stays off the migration path.
+  # Refresh the code agents after Gen's rollout (or its skip), so the call
+  # never lands while a Gen deploy is cutting over (#20954).
   redeploy-code-agents:
-    needs: deploy-enter
+    needs: [deploy-enter, deploy-gen]
     if: ${{ !cancelled() && needs.deploy-enter.result == 'success' }}
     runs-on: ubuntu-latest
     environment: production
@@ -391,14 +393,23 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
         run: npm run push-secrets:production --workspace pollinations-gen
 
-      # Since 2026-11-30, a Gen deploy leaves Enter answering Cloudflare 1105
-      # (Worker never invoked) until Enter itself reloads. Re-saving Enter's
-      # unchanged observability settings reloads it within seconds.
-      - name: Reload Enter after Gen deploy
+      # While Enter was Gen's code-agent outbound Worker, a Gen deploy left
+      # Enter answering Cloudflare 1105 (Worker never invoked) until Enter
+      # itself reloaded (#20954). Re-saving Enter's unchanged observability
+      # settings reloads it within seconds. Kept as a fallback until Gen
+      # deploys show no warning here; then delete this step.
+      - name: Reload Enter if Gen's deploy unplugged it
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: |
           set -euo pipefail
+          for attempt in 1 2 3; do
+            status=$(curl --silent --show-error --max-time 5 --output /dev/null \
+              --write-out '%{http_code}' https://gen.pollinations.ai/account/balance || true)
+            [ "$status" = 401 ] && { echo "Enter answers through Gen (HTTP 401)"; exit 0; }
+            sleep 2
+          done
+          echo "::warning::Enter unreachable through Gen after deploy (HTTP $status); reloading it"
           url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/pollinations-enter-production/script-settings"
           curl -fsS "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             | jq '{observability: .result.observability}' \

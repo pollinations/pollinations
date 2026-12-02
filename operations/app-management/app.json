@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Veil",
+    "url": "https://kreggscode.github.io/veil-stego",
+    "description": "Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen.",
+    "language": "en",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "kreggscode",
+    "githubUserId": "117812547",
+    "repositoryUrl": "https://github.com/kreggscode/veil-stego",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-10-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/18389",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4fb7c3ca-30f2-4bad-9412-a4ed62473bd0"
+  },
+  {
     "emoji": "🛠️",
     "name": "Premortem Ledger",
     "url": "https://premortem-ledger.pollinations.app",

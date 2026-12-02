@@ -1,7 +1,9 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { baseTools } from "./tools/bases.js";
+import { calendarTools } from "./tools/calendar.js";
 import { checkDigitTools } from "./tools/checkdigit.js";
+import { colorTools } from "./tools/color.js";
 import { combinatoricsTools } from "./tools/combinatorics.js";
 import { contrastTools } from "./tools/contrast.js";
 import { currencyTools } from "./tools/currency.js";
@@ -9,11 +11,15 @@ import { diffTools } from "./tools/diff.js";
 import { expressionTools } from "./tools/expression.js";
 import { factorTools } from "./tools/factor.js";
 import { fractionTools } from "./tools/fraction.js";
+import { geoTools } from "./tools/geo.js";
+import { geohashTools } from "./tools/geohash.js";
 import { hashTools } from "./tools/hash.js";
 import { integerTools } from "./tools/integer.js";
 import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
 import { qrTools } from "./tools/qr.js";
+import { roboticsTools } from "./tools/robotics.js";
+import { rruleTools } from "./tools/rrule.js";
 import { statsTools } from "./tools/stats.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
@@ -40,6 +46,12 @@ const handler = createMcpHandler(
             ...diffTools,
             ...fractionTools,
             ...versionTools,
+            ...calendarTools,
+            ...geoTools,
+            ...colorTools,
+            ...roboticsTools,
+            ...rruleTools,
+            ...geohashTools,
             ...statsTools,
             ...unitTools,
             ...expressionTools,

@@ -1,0 +1,45 @@
+{
+  "platform": "discord",
+  "scope": "models_weekly",
+  "date": "2026-12-02",
+  "previous_date": "2026-11-25",
+  "generated_at": "2026-12-02T14:05:09.195412+00:00",
+  "messages": [
+    {
+      "content": "## Official model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Google - Gemma 4 31B Turbo** · text, image → text · reasoning, tool calling · 💳 Paid\n- **inclusionAI - Ling 3.2 Flash** · text, image → text · reasoning, tool calling · 💳 Paid\n\n**🧭 Decision**\n- **Baseten - Bison 1** · text, image → text · 💳 Paid\n\n**🎨 Image**\n- **Recraft - Recraft V4.1 Pro Vector** · text → image · 💳 Paid\n\n**🎬 Video**\n- **Lightricks - LTX 2.5 Fast** · text, image → video, audio · 💳 Paid\n\n**🔊 Audio**\n- **OpenAI - Whisper Large V3 Turbo** · audio → text · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **MiniMax - MiniMax M2.7** 🔴 Text output 66.7% more expensive · 🔵 Cached input price removed · 🔴 Text input 122.2% more expensive · 🔵 Parameters removed: frequency\\_penalty, max\\_completion\\_tokens, presence\\_penalty, repetition\\_penalty, response\\_format, top\\_k; Context: 200000 → 196608\n- **Mistral - Mistral Large 4** 🟢 25% cheaper · 🔵 Now 🌱 Quest\n- **OpenAI - GPT-6 Astra** 🔵 Now 💳 Paid\n- **OpenAI - GPT-6.2 Sol** 🔵 Now 🌱 Quest\n- **OpenAI - GPT-OSS 20B** 🟢 Text output 22.2% cheaper · 🔵 Cached input price added · 🟢 Text input 40% cheaper\n- **Tencent - Hy3** 🟢 Text output 9% cheaper; Cached input 5.7% cheaper; Text input 5.7% cheaper · 🔵 Parameters added: max\\_completion\\_tokens, response\\_format; Parameters removed: frequency\\_penalty, presence\\_penalty, repetition\\_penalty, seed, top\\_k, top\\_p\n- **Tencent - Hy4 Flash** 🔴 100% more expensive · 🔵 Parameters added: frequency\\_penalty, logit\\_bias, logprobs, parallel\\_tool\\_calls, prediction, presence\\_penalty, seed, top\\_k, top\\_logprobs, top\\_p; Parameters removed: include\\_reasoning, reasoning, structured\\_outputs; Context: 1024000 → 524288; Now 🌱 Quest",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Nex AGI - Nex N2.5 Mini**\n- **Nex AGI - Nex N2.5 Pro**\n\n[Browse models](https://enter.pollinations.ai/models) · [API docs](https://gen.pollinations.ai/docs)",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "platform": "discord",
+  "scope": "community_weekly",
+  "date": "2026-12-02",
+  "previous_date": "2026-11-25",
+  "generated_at": "2026-12-02T14:05:15.858677+00:00",
+  "messages": [
+    {
+      "content": "## Community model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 Catniti · 75.3% success**\n- **Inkling 2 Mini** · text · reasoning, tool calling · 💳 Paid\n\n**👤 Davizigjojo · 87.9% success**\n- **FreeLLMAPI - Fusion** · text · reasoning, tool calling · 🌱 Quest\n- **FREELLMAPI - 🆓** · text · reasoning, tool calling · 🌱 Quest\n- **S5-Nano** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 JustScriptzz · 45.7% success**\n- **Gemini 4 Neon** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 MarcosFRG · 76.8% success**\n- **Qwen3.8 Flash \\(Paid\\)** · text · reasoning, tool calling · 💳 Paid\n\n**👤 sharktide · 85.8% success**\n- **Azure MAI Image 2.7 Flash** · image · 💳 Paid\n- **Azure OpenAI TTS-1** · audio · 💳 Paid\n- **Azure OpenAI TTS-1 HD** · audio · 💳 Paid\n- **MAI Image 2.6 through Azure \\(FLAT PRICING\\)** · image · 💳 Paid\n- **MAI Image 2.7 through Azure \\(FLAT PRICING\\)** · image · 💳 Paid\n\n**👤 vendouple · 76.6% success**\n- **Deepseek v4.1 Flash 1017 \\(Provider 2\\)** · text · reasoning, tool calling · 🌱 Quest\n- **Gemini 3.8 Flash \\(20K, Daily Limit\\)** · text · reasoning, tool calling · 🌱 Quest\n- **Gemini 4 Carbon** · text · reasoning, tool calling · 🌱 Quest\n- **Gemini 4 Neon** · text · reasoning, tool calling · 🌱 Quest\n- **GPT 6.1 Sol** · text · reasoning, tool calling · 🌱 Quest\n- **Kimi K3.1 Pro** · text · reasoning, tool calling · 🌱 Quest",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 MarcosFRG · 76.8% success**\n- **DeepSeek V4.1 Flash 1017** 🔵 Image input price added\n- **GLM 5.3 Flash** 🟢 16.7% cheaper\n\n**👤 vendouple · 76.6% success**\n- **Deepseek v4.1 Flash 1017** 🔵 Cache writes price added\n- **GPT 6 Luna** 🔵 Requests/min: unspecified → 3",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 JustScriptzz · 45.7% success**\nAgnes 3.0 Flash, Muse Spark Open\n\n**👤 MarcosFRG · 76.8% success**\nFLUX.1 Schnell \\(Paid\\), GLM 5.3 \\(Paid\\), Leonardo Lucid Origin, Leonardo Lucid Origin \\(Paid\\), Leonardo Phoenix 1.0, Leonardo Phoenix 1.0 \\(Paid\\), Stable Diffusion XL Lightning\n\n**👤 pegalink · 85.2% success**\nHunyuan 4 Preview\n\n**👤 sharktide · 85.8% success**\nMiMo V2.5\n\n**👤 vendouple · 76.6% success**\nDeepseek v4.1 Flash, Gemma 4 RP \\(20K, Daily Limit\\), GPT 6 Astra, GPT 6 Sol, Grok Imagine, Kimi K2.6, Kimi K3, Laguna S2.1 Free, Lucid Origin, Muse Glimmer \\(Free\\), Qwen Image 3.0 Pro\n\n**👤 YoannDev90 · 96.4% success**\nMuse Glimmer 30B",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "## Community agent updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 Davizigjojo · 87.9% success**\nBase: community/Davizigjojo/FreeLLMAPI-Fusion · pollinations models, reasoning, tool calling, web search · 🌱 Quest\n- **Orchestration Agent**",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 afanasevmylife · 97.3% success**\n- **The Memory Gazette** 🔵 Mcp servers: unspecified → computer\n\n**👤 aikhusus2025-ctrl · 95.5% success**\n- **Cinder, the Memory-Hoarding Dragon** 🔵 Mcp servers: unspecified → computer\n- **Sirius Elevator Leaderboard** 🔵 Mcp servers: unspecified → computer\n- **The Happy Vertical People Transporter** 🔵 Mcp servers: unspecified → none\n\n**👤 AkshayCoder48 · 0.5% success**\n- **Code Pair \\(Coders\\)** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations\n- **Free Clips \\(Video\\)** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations\n- **Free Voice \\(TTS\\)** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations\n- **Prompt to Art \\(Free\\)** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations\n- **Researcher \\(Web\\)** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations\n\n**👤 Catniti · 75.3% success**\n- **Catniti AI Agent** 🔵 Mcp servers: unspecified → ask-jev, calculators, computer, exa, ffmpeg, machines, network, news, packages, pollinations, research\n\n**👤 Creatneworld · 100.0% success**\n- **CatGPT Comic** 🔵 Mcp servers: unspecified → pollinations\n- **Lamplighter — one reply in the empty lane** 🔵 Mcp servers: unspecified → computer\n- **Pen** 🔵 Mcp servers: unspecified → computer\n- **Sirius Elevator — Chapter One \\(Descent\\)** 🔵 Mcp servers: unspecified → none\n\n**👤 danhquach · 99.3% success**\n- **Bug Report Writer** 🔵 Mcp servers: unspecified → none\n- **Prompt Enhancer** 🔵 Mcp servers: unspecified → none\n\n**👤 Derlifed · 96.0% success**\n- **Retail and Fast Food Interview Coach** 🔵 Mcp servers: unspecified → exa\n\n**👤 Guest453 · 100.0% success**\n- **Idea Judge** 🔵 Mcp servers: unspecified → ask-jev\n- **Show Your Work - maths reviewer** 🔵 Mcp servers: unspecified → computer\n\n**👤 iotserver24 · 83.9% success**\n- **supercharge** 🔵 Mcp servers: unspecified → computer, exa, ffmpeg, pollinations\n\n**👤 MarcosFRG · 76.8% success**\n- **MetraxAI** 🔵 Mcp servers: unspecified → ask-jev, computer, exa, ffmpeg, machines, pollinations\n\n**👤 Marcus-Mok-GH · 99.3% success**\n- **Copperline Bookkeeper** 🔵 Mcp servers: unspecified → none\n- **Emberforge Creative Director** 🔵 Mcp servers: unspecified → none\n- **Fieldnote Researcher** 🔵 Mcp servers: unspecified → none\n- **Harbor Health Triage** 🔵 Mcp servers: unspecified → none\n- **Lantern Media Writer** 🔵 Mcp servers: unspecified → none\n- **Leasing Officer** 🔵 Mcp servers: unspecified → none\n- **Lobby Concierge** 🔵 Mcp servers: unspecified → none\n- **Northwind Analyst** 🔵 Mcp servers: unspecified → none\n- **Orbit Recruiter** 🔵 Mcp servers: unspecified → none\n- **Quietloop Contract Reviewer** 🔵 Mcp servers: unspecified → none\n- **Tidepool Pricing Agent** 🔵 Mcp servers: unspecified → none\n\n**👤 mhmdrizki803-boop · 99.5% success**\n- **Aurora Copy Studio agent** 🔵 Mcp servers: unspecified → none\n- **Byte Foundry agent** 🔵 Mcp servers: unspecified → none\n- **Echo Support Desk agent** 🔵 Mcp servers: unspecified → none\n- **Hexa Research Lab agent** 🔵 Mcp servers: unspecified → none\n- **Ledger Owls Bookkeeping agent** 🔵 Mcp servers: unspecified → none\n- **Nova Outreach Desk agent** 🔵 Mcp servers: unspecified → none\n- **Pixel Bloom Studio agent** 🔵 Mcp servers: unspecified → none\n- **Signal Reports Desk agent** 🔵 Mcp servers: unspecified → none\n\n**👤 patbing · 99.6% success**\n- **Tower Researcher** 🔵 Mcp servers: unspecified → none\n- **Tower Reviewer** 🔵 Mcp servers: unspecified → none\n- **Tower Writer** 🔵 Mcp servers: unspecified → none\n\n**👤 pegalink · 85.2% success**\n- **Coding Agent \\| Hy4 Preview** 🔵 Features removed: reasoning, tool calling; Base model: community/pegalink/hy4-preview → unspecified; Context: 1000000 → unspecified; Mcp servers: unspecified → exa, pollinations\n\n**👤 pollinations-ai · 92.7% success**\n- **CatGPT** 🔵 Mcp servers: unspecified → pollinations\n- **Floret** 🔵 Mcp servers: unspecified → exa, ffmpeg, pollinations; Safety required: none → privacy, secrets, sexual, shield, violence",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**👤 pollinations-ai · 92.7% success**\n- **MIDI Journey** 🔵 Mcp servers: unspecified → none\n- **Opposite Prompt** 🔵 Base model: z-ai/glm-5.3-flash → openai/gpt-6-luna; Context: 1048576 → 1050000; Mcp servers: unspecified → pollinations\n- **Polli** 🔵 Features added: reasoning, tool calling; Base model: unspecified → openai/gpt-6.2-sol; Context: unspecified → 1050000; Mcp servers: unspecified → exa, repo, visuals; Safety required: none → privacy, secrets, sexual, shield, violence\n\n**👤 rekty · 99.6% success**\n- **Atlas Freight** 🔵 Mcp servers: unspecified → none\n- **Foundry Legal** 🔵 Mcp servers: unspecified → none\n- **Helios Grid** 🔵 Mcp servers: unspecified → none\n- **Kite Fulfilment** 🔵 Mcp servers: unspecified → none\n- **Lumen Health** 🔵 Mcp servers: unspecified → none\n- **Neon Games Studio** 🔵 Mcp servers: unspecified → none\n- **Orbit Education** 🔵 Mcp servers: unspecified → none\n- **Prism Media** 🔵 Mcp servers: unspecified → none\n- **Quill & Co.** 🔵 Mcp servers: unspecified → none\n- **Sky Brew Labs** 🔵 Mcp servers: unspecified → none\n- **Verdant Analytics** 🔵 Mcp servers: unspecified → none\n\n**👤 samueltargino0567-ux · 0.0% success**\n- **ESC BUS SIMULATOR SKIN** 🔵 Mcp servers: unspecified → none\n\n**👤 sharktide · 85.8% success**\n- **Kimi K2.7 Code Deep Logician** 🔵 Mcp servers: unspecified → computer, exa, ffmpeg, pollinations\n- **Lightning Text v2 \\(Expanded Knowledge\\)** 🔵 Mcp servers: unspecified → computer, exa, ffmpeg, pollinations\n- **LLM 3D Gen Orchestrator \\(BETA\\)** 🔵 Mcp servers: unspecified → pollinations\n\n**👤 smplstuff · 100.0% success**\n- **Title Generator** 🔵 Mcp servers: unspecified → none\n\n**👤 tomdacatto · 94.4% success**\n- **Fieldnotes** 🔵 Mcp servers: unspecified → none\n- **Gotcha Scout** 🔵 Mcp servers: unspecified → computer\n- **Kitchen Table** 🔵 Mcp servers: unspecified → none\n- **Lumen Repairs** 🔵 Mcp servers: unspecified → none\n- **Noticeboard** 🔵 Mcp servers: unspecified → none\n- **Patchwork** 🔵 Mcp servers: unspecified → none\n- **Seedbank** 🔵 Mcp servers: unspecified → none\n- **Stillwater** 🔵 Mcp servers: unspecified → none\n- **Tidewatch** 🔵 Mcp servers: unspecified → none\n\n**👤 voodoohop · 16.9% success**\n- **CatGPT Comic** 🔵 Mcp servers: unspecified → pollinations\n- **Important Email Finder** 🔵 Mcp servers: unspecified → none\n\n**👤 xiaotian1171 · 97.6% success**\n- **Atrium Concierge** 🔵 Mcp servers: unspecified → none\n- **Civic Atlas Lead Agent** 🔵 Mcp servers: unspecified → none\n- **ClearClause Lead Agent** 🔵 Mcp servers: unspecified → none\n- **FieldNotes Lead Agent** 🔵 Mcp servers: unspecified → none\n- **Loop & Loom Lead Agent** 🔵 Mcp servers: unspecified → none\n- **Mise en Place Lead** 🔵 Mcp servers: unspecified → none\n- **Northstar Climate Lead** 🔵 Mcp servers: unspecified → none\n- **PaperTrail Bio Lead** 🔵 Mcp servers: unspecified → none\n- **ShelfLife Lead Agent** 🔵 Mcp servers: unspecified → none\n- **SoundPost Lead Agent** 🔵 Mcp servers: unspecified → none\n- **TinyFactory Lead Agent** 🔵 Mcp servers: unspecified → none\n\n[Explore community models](https://enter.pollinations.ai/models?q=source%3Acommunity)",
+          "color": 5793266,
+          "footer": {
+            "text": "Publisher success over the last 7 days"
+          }
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

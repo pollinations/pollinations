@@ -22,6 +22,7 @@ const EXPECTED_TOOLS = [
     "getBalance",
     "getEarnings",
     "getModelStatus",
+    "getProfile",
     "getUsage",
     "isolateSpeech",
     "listKeys",

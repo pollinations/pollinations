@@ -544,6 +544,28 @@ test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     }
 });
 
+test("history_on_this_day reports the full count before the limit", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            selected: Array.from({ length: 5 }, (_, index) => ({
+                text: `entry ${index}`,
+                year: 2000 + index,
+                pages: [],
+            })),
+        }),
+    );
+    const c = await client();
+    const result = await c.callTool({
+        name: "history_on_this_day",
+        arguments: { month: 1, day: 15, limit: 2 },
+    });
+    assert.equal(result.isError, undefined);
+    const parsed = JSON.parse(result.content[0].text);
+    assert.equal(parsed.total, 5);
+    assert.equal(parsed.items.length, 2);
+    await c.close();
+});
+
 test("caller URL policy rejects credentials, localhost, IPs, and unsafe redirect hops", async (t) => {
     const mock = t.mock.method(
         globalThis,

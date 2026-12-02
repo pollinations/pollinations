@@ -26,7 +26,7 @@ Pollinations uses Bearer Token authentication (API keys). Most generation endpoi
    - **x402 prepaid key (no account):** Purchase with USDC on Base at `https://gen.pollinations.ai/docs/llm.txt?section=x402`. **This requires payment** — never run it without explicit authorization.
    - **Secret key (sk_):** Sign in at `https://enter.pollinations.ai/keys` and create a key.
    - **Connectivity check (no key):** `GET https://gen.pollinations.ai/models` works without a key.
-3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/key` (requires `account:read` permission) and `GET https://gen.pollinations.ai/account/balance` (requires `balance:read` permission), or run `polli whoami`.
+3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/key` to confirm validity, type, and remaining budget (no account scope required — only a valid API key). Call `GET https://gen.pollinations.ai/account/balance` to view balances: keys with their own budget see only the key's remaining balance without any scope; keys without a budget require the read-only `account:usage` permission to see the account total (Quest balance `tier` + paid balance `pack`). Unbudgeted keys without `account:usage` receive `403`. Or run `polli whoami`.
 
 ## Step 3 — First call
 
@@ -39,7 +39,7 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
 ```
 
-A `200` response with generated text means success. A `401` means the key is invalid or missing — return to Step 2. A `402` means payment required — request human authorization before any payment. A `429` means rate limited — back off and retry later.
+A `200` response with generated text means success. **Generation calls consume credits from the caller's balance** (Quest balance `tier` or paid balance `pack`); check `GET https://gen.pollinations.ai/account/balance` before and after to see the debit. A `401` means the key is invalid or missing — return to Step 2. A `402` means payment required — request human authorization before any payment. A `429` means rate limited — back off and retry later.
 
 ## Step 4 — Verify
 

@@ -16,10 +16,8 @@ import {
 } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
     const { default: worker } = await import("../src/index.ts");

@@ -55,6 +55,10 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -89,6 +93,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -257,6 +265,10 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -291,6 +303,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.production.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [env.production.vars]
 ENVIRONMENT = "production"
@@ -443,6 +459,10 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -477,6 +497,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.staging.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -591,6 +615,10 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -625,6 +653,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.test.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

@@ -2,6 +2,8 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
+    evictDurableObject,
+    runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -14,17 +16,19 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     type CommunityModelEnv,
+    communityCatalog,
     getCommunityModelRegistryEntries,
 } from "../src/community-models.ts";
 import worker from "../src/index.ts";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
     availableModels,
     supportsDirectResponses,
 } from "../src/text/availableModels.ts";
+import {
+    resetGenerationModelRegistryCache,
+    startCatalogInterval,
+} from "./helpers/catalog-cache.ts";
 
 afterEach(async () => {
     await resetGenerationModelRegistryCache(env);
@@ -57,6 +61,14 @@ function skewedDbBinding(): CloudflareBindings["DB"] {
             throw new Error("unused");
         },
     } as unknown as CloudflareBindings["DB"];
+}
+
+// Keep the real coordinator, storage, and D1. Bind the test's observed
+// services into the object's isolate, as the Azure wake fixtures do.
+async function useCatalogBindings(bindings: CloudflareBindings = env) {
+    await runInDurableObject(communityCatalog(env), (catalog) => {
+        Object.assign(catalog, { env: bindings });
+    });
 }
 
 describe("getGenerationModelRegistry", () => {
@@ -310,6 +322,7 @@ describe("getGenerationModelRegistry", () => {
 
     it("refreshes the catalog once on the minute tick before concurrent readers arrive", async () => {
         await resetGenerationModelRegistryCache(env);
+        await useCatalogBindings();
         const prepare = vi.spyOn(env.DB, "prepare");
         const context = createExecutionContext();
         await worker.scheduled(
@@ -362,11 +375,175 @@ describe("getGenerationModelRegistry", () => {
         const { keys } = await env.KV.list({ prefix: "community-catalog:" });
         await env.KV.delete(keys[0].name);
         vi.spyOn(Date, "now").mockReturnValue(now + 30_001);
+        await startCatalogInterval(env);
+        await useCatalogBindings();
         const prepare = vi.spyOn(env.DB, "prepare");
 
         await getGenerationModelRegistry(env);
 
         expect(prepare).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks a cold reader's publication and preserves it when only the heartbeat write fails", async () => {
+        await getCommunityModelRegistryEntries(env);
+        const firstHeartbeat = await env.KV.get("heartbeat:community-catalog");
+        expect(Number(firstHeartbeat)).toBeGreaterThan(0);
+        await resetGenerationModelRegistryCache(env);
+        await useCatalogBindings();
+        const put = env.KV.put.bind(env.KV);
+        const failure = new Error("heartbeat write unavailable");
+        vi.spyOn(env.KV, "put").mockImplementation((key, value, options) =>
+            key === "heartbeat:community-catalog"
+                ? Promise.reject(failure)
+                : put(key, value, options),
+        );
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const entries = await getCommunityModelRegistryEntries(env);
+        expect(entries).not.toBeNull();
+        expect(
+            await getCommunityModelRegistryEntries({
+                ...env,
+                DB: skewedDbBinding(),
+            }),
+        ).toEqual(entries);
+        expect(await env.KV.get("heartbeat:community-catalog")).toBe(
+            firstHeartbeat,
+        );
+        expect(log).toHaveBeenCalledWith(
+            "Community model catalog heartbeat write failed",
+            failure,
+        );
+    });
+
+    it("keeps the previous heartbeat when D1 succeeds but only the snapshot write fails", async () => {
+        await env.KV.put("heartbeat:community-catalog", "123");
+        const originalPut = env.KV.put.bind(env.KV);
+        const failure = new Error("snapshot too large");
+        const put = vi
+            .spyOn(env.KV, "put")
+            .mockImplementation((key, value, options) =>
+                key.startsWith("community-catalog:")
+                    ? Promise.reject(failure)
+                    : originalPut(key, value, options),
+            );
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(
+            prepare.mock.calls.filter(([sql]) =>
+                sql.includes('from "community_endpoint"'),
+            ),
+        ).toHaveLength(1);
+        expect(put).toHaveBeenCalledTimes(1);
+        expect(await env.KV.get("heartbeat:community-catalog")).toBe("123");
+        expect(log).toHaveBeenCalledWith(
+            "Community model catalog cache write failed",
+            {
+                bytes: expect.any(Number),
+                error: failure,
+            },
+        );
+        expect(
+            (await env.KV.list({ prefix: "community-catalog:" })).keys,
+        ).toHaveLength(0);
+    });
+
+    it("admits one cold rebuild across readers and the scheduled Worker when publication is unavailable", async () => {
+        await useCatalogBindings();
+        const failedPut = vi
+            .spyOn(env.KV, "put")
+            .mockRejectedValue(new Error("KV unavailable"));
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const readers = await Promise.all(
+            Array.from({ length: 20 }, () =>
+                getCommunityModelRegistryEntries(env),
+            ),
+        );
+        expect(readers.some((entries) => entries !== null)).toBe(true);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(failedPut).toHaveBeenCalledTimes(1);
+        failedPut.mockRestore();
+
+        // The separate scheduled entry point has working KV. After eviction its
+        // new Durable Object instance must still honor the consumed permit.
+        await evictDurableObject(communityCatalog(env));
+        const service = (exports as unknown as { default: ScheduledFetcher })
+            .default;
+        await service.scheduled({ cron: "* * * * *" });
+        expect(
+            (await env.KV.list({ prefix: "community-catalog:" })).keys,
+        ).toHaveLength(0);
+        expect(await env.KV.get("heartbeat:community-catalog")).toBeNull();
+
+        const fallback = await getGenerationModelRegistry(env);
+        expect(fallback.visibleEntries().length).toBeGreaterThan(0);
+        expect(
+            fallback.visibleEntries().every((e) => !e.communityEndpoint),
+        ).toBe(true);
+        expect(prepare).toHaveBeenCalledTimes(1);
+
+        // Start another recovery interval and confirm all readers use the
+        // newly published KV snapshot, even with D1 unavailable to them.
+        await startCatalogInterval(env);
+        await service.scheduled({ cron: "* * * * *" });
+        expect(
+            (await env.KV.list({ prefix: "community-catalog:" })).keys,
+        ).toHaveLength(1);
+        expect(await env.KV.get("heartbeat:community-catalog")).not.toBeNull();
+        await Promise.all(
+            Array.from({ length: 20 }, () =>
+                getCommunityModelRegistryEntries({
+                    ...env,
+                    DB: skewedDbBinding(),
+                }),
+            ),
+        );
+    });
+
+    it("coalesces healthy readers while their location still caches a KV miss", async () => {
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const reader: { get(key: string): Promise<string | null> } = env.KV;
+        vi.spyOn(reader, "get").mockResolvedValue(null);
+        const readers = await Promise.all(
+            Array.from({ length: 20 }, () =>
+                getCommunityModelRegistryEntries(env),
+            ),
+        );
+        expect(readers.every(Array.isArray)).toBe(true);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(await getCommunityModelRegistryEntries(env)).toEqual(readers[0]);
+        expect(prepare).toHaveBeenCalledTimes(1);
+    });
+
+    it("admits a new D1 scan at 30 seconds and never inside the interval", async () => {
+        await useCatalogBindings();
+        const prepare = vi.spyOn(env.DB, "prepare");
+        await runInDurableObject(communityCatalog(env), async (catalog) => {
+            const start = Date.now();
+            const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+            try {
+                await catalog.refresh();
+                clock.mockReturnValue(start + 29_999);
+                await catalog.refresh();
+                expect(prepare).toHaveBeenCalledTimes(1);
+                clock.mockReturnValue(start + 30_000);
+                await catalog.refresh();
+                expect(prepare).toHaveBeenCalledTimes(2);
+            } finally {
+                clock.mockRestore();
+            }
+        });
     });
 
     it("reports a failed scheduled refresh while preserving the expiring catalog", async () => {
@@ -378,6 +555,8 @@ describe("getGenerationModelRegistry", () => {
             .mockImplementation(() => {});
         const context = createExecutionContext();
         const bindings = { ...env, DB: skewedDbBinding() };
+        await startCatalogInterval(env);
+        await useCatalogBindings(bindings);
         await env.KV.delete("heartbeat:community-catalog");
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -413,13 +592,14 @@ describe("getGenerationModelRegistry", () => {
             ...env,
             DB: skewedDbBinding(),
         };
+        await useCatalogBindings({ ...env, DB: degradedEnv.DB });
         const degraded = await getGenerationModelRegistry(degradedEnv);
 
         const entries = degraded.visibleEntries();
         expect(entries.length).toBeGreaterThan(0);
         expect(entries.every((e) => !e.communityEndpoint)).toBe(true);
         expect(consoleError).toHaveBeenCalledWith(
-            "Community model registry unavailable",
+            "Community model catalog refresh failed",
             expect.any(Error),
         );
     });

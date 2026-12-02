@@ -2,6 +2,7 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
+    evictDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
@@ -107,21 +108,25 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import { getCommunityModelRegistryEntries } from "../src/community-models.ts";
+import {
+    communityCatalog,
+    getCommunityModelRegistryEntries,
+} from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
     communityEndpointFetch,
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
+import {
+    resetGenerationModelRegistryCache,
+    startCatalogInterval,
+} from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -246,7 +251,7 @@ fixtureTest(
             createdAt: new Date(),
             updatedAt: new Date(),
         });
-        const before = await getCommunityModelRegistryEntries(env);
+        const before = await loadedCommunityModels();
         expect(
             before.filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
@@ -256,6 +261,15 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
+        // A missing shared snapshot while recovery is throttled must not
+        // restore the owner's former permissions from stale community data.
+        const { keys } = await env.KV.list({ prefix: "community-catalog:" });
+        await env.KV.delete(keys[0].name);
+        await evictDurableObject(communityCatalog(env));
+        const unavailable = await getGenerationModelRegistry(env);
+        expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
+        expect(unavailable.resolve(before[0].id)).toBeNull();
+        await startCatalogInterval(env);
         const context = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -264,7 +278,7 @@ fixtureTest(
         );
         await waitOnExecutionContext(context);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(0);
@@ -274,12 +288,18 @@ fixtureTest(
             .where(eq(userTable.id, ownerUserId));
         await resetGenerationModelRegistryCache(env);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(2);
     },
 );
+
+async function loadedCommunityModels() {
+    const entries = await getCommunityModelRegistryEntries(env);
+    if (!entries) throw new Error("Expected a fresh community catalog");
+    return entries;
+}
 
 type CommunityEndpointInsert = typeof communityEndpointTable.$inferInsert;
 type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
@@ -8494,9 +8514,7 @@ fixtureTest(
                 completionTextPrice: 0.00002,
             },
         });
-        const pendingRegistryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const pendingRegistryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8541,7 +8559,7 @@ fixtureTest(
             fallbacks: [secondCreated.modelId],
         });
         await resetGenerationModelRegistryCache(env);
-        const privateEntry = (await getCommunityModelRegistryEntries(env)).find(
+        const privateEntry = (await loadedCommunityModels()).find(
             (entry) => entry.id === created.modelId,
         );
         expect(privateEntry?.communityEndpoint).toMatchObject({
@@ -8656,9 +8674,7 @@ fixtureTest(
 
         await resetGenerationModelRegistryCache(env);
 
-        const registryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const registryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8671,7 +8687,7 @@ fixtureTest(
         });
         expect(registryEntry?.communityEndpoint.perUserRpm).toBe(0.5);
 
-        const registryEntries = await getCommunityModelRegistryEntries(env);
+        const registryEntries = await loadedCommunityModels();
         expect(
             registryEntries.filter((entry) =>
                 [
@@ -9001,7 +9017,7 @@ fixtureTest(
             inputModalities: modalities,
             outputModalities,
         });
-        const entry = (await getCommunityModelRegistryEntries(env)).find(
+        const entry = (await loadedCommunityModels()).find(
             (entry) => entry.communityEndpoint.id === id,
         );
         expect(entry?.definition).toMatchObject({
@@ -9085,7 +9101,7 @@ fixtureTest(
                 capabilities,
             })),
         );
-        const entries = await getCommunityModelRegistryEntries(env);
+        const entries = await loadedCommunityModels();
         const [floret, polli, plain] = ids.map((id) =>
             entries.find((entry) => entry.communityEndpoint.id === id),
         );
@@ -9351,7 +9367,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     await expect(fallbackCandidatesResponse.json()).resolves.toEqual({
         data: [],
     });
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.id === registration.modelId,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -9470,9 +9486,9 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     );
     expect(invalidEndpointAgentUpdateResponse.status).toBe(400);
     await resetGenerationModelRegistryCache(env);
-    const endpointAgentRegistryEntry = (
-        await getCommunityModelRegistryEntries(env)
-    ).find((entry) => entry.communityEndpoint.id === endpointAgentId);
+    const endpointAgentRegistryEntry = (await loadedCommunityModels()).find(
+        (entry) => entry.communityEndpoint.id === endpointAgentId,
+    );
     expect(endpointAgentRegistryEntry?.communityEndpoint).toMatchObject({
         type: "endpoint_agent",
         api: "responses",
@@ -9686,7 +9702,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         deployedCommitSha: commit,
     });
 
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.communityEndpoint.id === agent.id,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({

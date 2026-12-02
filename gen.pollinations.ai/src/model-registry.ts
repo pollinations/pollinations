@@ -36,7 +36,7 @@ import { mediaPromptRoute } from "./media/prompt-route.ts";
 
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
-// seconds after D1 recovers, instead of being missing for a full TTL.
+// seconds after the shared snapshot recovers, instead of being missing for a full TTL.
 const DEGRADED_REGISTRY_TTL_MS = 5_000;
 const TEXT_MODEL_ENDPOINTS = [
     "/v1/chat/completions",
@@ -284,12 +284,11 @@ function buildRegistry(
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
 ): Promise<{ registry: GenerationModelRegistry; degraded: boolean }> {
-    let communityEntries: GenerationModelEntry[] = [];
-    let degraded = false;
+    let communityEntries: GenerationModelEntry[] | null = null;
     try {
-        communityEntries = (await getCommunityModelRegistryEntries(env)).map(
-            communityEntryToGenerationEntry,
-        );
+        const entries = await getCommunityModelRegistryEntries(env);
+        if (entries)
+            communityEntries = entries.map(communityEntryToGenerationEntry);
     } catch (error) {
         // Community models are additive: every request that resolves a model
         // goes through this registry, so letting a D1 failure escape turns a
@@ -297,12 +296,14 @@ async function loadGenerationModelRegistry(
         // trigger is schema skew — a migration lands before the Worker that
         // understands it — which is exactly when the static models are still
         // perfectly servable.
-        degraded = true;
         console.error("Community model registry unavailable", error);
     }
     return {
-        registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
-        degraded,
+        registry: buildRegistry([
+            ...STATIC_ENTRIES,
+            ...(communityEntries ?? []),
+        ]),
+        degraded: communityEntries === null,
     };
 }
 
@@ -320,7 +321,7 @@ export async function getGenerationModelRegistry(
     // Deliberately no in-flight promise cache: sharing one pending promise
     // across requests hands request A's D1 I/O to requests B..N, and if A is
     // cancelled the promise can never settle, wedging the isolate for good.
-    // Racing a few cheap SELECTs on cache expiry is the better trade.
+    // The shared catalog refresh permit bounds D1 work across requests.
     const dbBinding = env.DB;
     const { registry, degraded } = await loadGenerationModelRegistry(env);
     cachedRegistry = {

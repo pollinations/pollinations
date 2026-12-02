@@ -5788,6 +5788,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000001055,
     },
   },
+  "subquadratic/subq-snap-1.2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+  },
   "tencent/hy3": {
     "cost": {
       "completionTextTokens": 0.00000055704,

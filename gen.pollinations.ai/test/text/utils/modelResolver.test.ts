@@ -711,6 +711,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-snap-1.2",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            model: "subquadratic/subq-snap-1.2",
+        });
+    });
+
     it("pins Ling 3.0 Flash VL to DeepInfra fp16 on OpenRouter without fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

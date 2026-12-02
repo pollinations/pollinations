@@ -16,6 +16,7 @@
 
 <p align="center"><img src="https://media.pollinations.ai/e3273375-166e-49d5-bd78-b6bcc50494cf" alt="Polli sets a flower tile in a tabletop press while Monitor Robot lifts the fresh lime-green print." width="800" /></p>
 
+<!-- recent-apps:start -->
 ## 🆕 Recent Apps
 
 | Name | Description | Author |
@@ -127,7 +128,6 @@ Keep your `sk_` key on your server or in your shell. A public `pk_` key identifi
 
 **Client guides:** [Python and Node.js](APIDOCS.md#-use-any-openai-sdk) · [Vercel AI SDK](APIDOCS.md#-vercel-ai-sdk) · [MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers) · [Index for agents](https://gen.pollinations.ai/llms.txt)
 
-<!-- recent-apps:start -->
 ## 🗂️ Project Structure
 
 - [`pollinations.ai/`](./pollinations.ai/) — React website.

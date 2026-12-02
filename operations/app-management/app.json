@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "AudioArc",
+    "url": "https://audioarc.pollinations.app",
+    "description": "Pre-production & animatic studio for music videos and films: audio beat analysis, multi-track animatic timeline, Master Production Bible PDFs, and AI storyboards powered by Pollinations.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "lordgriefo",
+    "githubUserId": "210262227",
+    "repositoryUrl": "https://github.com/lordgriefo/audioarc-pollinations",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20515",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/55a9dff8-5c25-451e-8440-284a419d045f"
+  },
+  {
     "emoji": "🎮",
     "name": "DiLab Game Forge",
     "url": "https://creategames027.github.io/dilab-game-forge",

@@ -2,12 +2,23 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.38] - 2026-11-27
+## [5.1.0-alpha.42] - 2026-12-02
 
 ### Changed
 
 - The Responses chat transport reports every server-run tool call, not only `mcp__` ones, and emits `tool-input-start` as soon as a call begins. Calls to the caller's own `tools` are still ignored.
 - The Responses chat transport sends `file` parts with an image media type as `input_image` links, and other `file` parts as `input_file` links.
+
+## [5.1.0-alpha.41] - 2026-11-29
+
+### Changed
+
+- Rebuild the SDK with the patched esbuild toolchain.
+
+## [5.1.0-alpha.40] - 2026-11-28
+
+### Changed
+- Clarify what to check when a realtime connection fails before opening.
 
 ## [5.1.0-alpha.37] - 2026-11-26
 

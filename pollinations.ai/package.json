@@ -13,8 +13,6 @@
         "build:website-v2": "cross-env CLOUDFLARE_ENV=website-v2 vite build --mode=website-v2",
         "prebuild:production": "npm run build:ui",
         "build:production": "tsc && cross-env CLOUDFLARE_ENV=production vite build --mode=production",
-        "data:pr-history": "node scripts/update-community-pr-history.mjs",
-        "art": "node art/generate.mjs",
         "preview": "vite preview",
         "test": "vitest run",
         "deploy:staging": "npm run build:staging && wrangler deploy --config dist/pollinations_ai/wrangler.json",
@@ -44,5 +42,8 @@
         "vite": "^7.2.4",
         "vitest": "^4.1.12",
         "wrangler": "^4.49.0"
+    },
+    "overrides": {
+        "undici@7": "7.30.2"
     }
 }

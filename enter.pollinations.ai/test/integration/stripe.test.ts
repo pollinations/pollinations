@@ -95,7 +95,7 @@ test("eight failed cards are recorded without a webhook account ban", async ({
     ).toBe(302);
 });
 
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { createHmac } from "node:crypto";
 import {
     stripeCardFingerprintAttempt as stripeCardFingerprintAttemptTable,
@@ -116,6 +116,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
 import { expect, vi } from "vitest";
+import worker from "../../src/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
 import { test } from "../fixtures.ts";
@@ -129,6 +130,45 @@ const base = "http://localhost:3000/api/stripe";
 const stripeWebhookUrl = "http://localhost:3000/api/webhooks/stripe";
 const stripePmcId = "pmc_1SrYT96O03AauPe8ijLy6sZU";
 const checkoutAmounts = POLLEN_PACKS.map((pack) => `/checkout/${pack.packKey}`);
+
+test("limits all billing session creation for the same buyer while purchase status stays accessible", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const limit = vi.fn(async () => ({ success: false }));
+    const request = (path: string, method: string) =>
+        worker.fetch(
+            new Request(`${base}${path}`, {
+                method,
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            createExecutionContext(),
+        );
+
+    const hosted = await request("/checkout/p10", "GET");
+    expect(hosted.status).toBe(302);
+    const back = new URL(hosted.headers.get("location") ?? "");
+    expect(back.searchParams.get("checkout_error")).toBe("rate_limited");
+    for (const path of ["/checkout/p5/session", "/billing/portal"]) {
+        const response = await request(path, "POST");
+        expect(response.status).toBe(429);
+        expect(response.headers.get("retry-after")).toBe("60");
+        expect(await response.json()).toMatchObject({
+            error: expect.any(String),
+        });
+    }
+    const status = await request("/checkout/sessions/missing", "GET");
+    expect(status.status).toBe(404);
+    expect(limit.mock.calls).toEqual(
+        Array(3).fill([{ key: `stripe-session:user:${userId}` }]),
+    );
+    expect(mocks.stripe.state.checkoutSessions).toHaveLength(0);
+});
 
 function signStripeWebhookPayload(payload: string): string {
     const timestamp = Math.floor(Date.now() / 1000);

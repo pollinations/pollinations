@@ -1,19 +1,165 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { signGrantAgent } from "@shared/auth/agent-run-token.ts";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { communityModelId } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import {
     initialKeyEditValues,
     keyEditUpdates,
 } from "../../frontend/src/components/keys/key-edit-values.ts";
 import type { ApiKey } from "../../frontend/src/components/keys/types.ts";
-import { createApiKeyViaApi, test } from "../fixtures.ts";
+import worker from "../../src/index.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "../fixtures.ts";
 
 describe("Account Key Management API", () => {
     describe("POST /api/account/keys (create)", () => {
+        test("the general API flood limit still runs before key creation auth", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Rejected requests must not reach D1");
+            });
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_test_key_creation_limit",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name: "test", type: "secret" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    EDGE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(limit).toHaveBeenCalledWith({
+                key: expect.stringMatching(/^key:[a-f0-9]{64}$/),
+            });
+            expect(prepare).not.toHaveBeenCalled();
+        });
+
+        test("session-only mode refuses delegated and invalid session credentials before D1", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Unexpected D1 access");
+            });
+            for (const [path, token, status] of [
+                ["/keys", "sk_test_key", 403],
+                ["/keys/", "sk_test_key", 403],
+                ["/keys", "sess_invalid", 401],
+            ] as const) {
+                const response = await worker.fetch(
+                    new Request(`http://localhost:3000/api/account${path}`, {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "test" }),
+                    }),
+                    {
+                        ...env,
+                        KEY_CREATION_SESSION_ONLY: "on",
+                        DB: { prepare } as unknown as D1Database,
+                    },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+                expect(prepare).not.toHaveBeenCalled();
+            }
+        });
+
+        test("session-only mode admits a signed account token and enforces its cooldown", async ({
+            accountToken,
+        }) => {
+            for (const status of [200, 429]) {
+                const response = await worker.fetch(
+                    new Request("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${accountToken}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "dashboard" }),
+                    }),
+                    { ...env, KEY_CREATION_SESSION_ONLY: "on" },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+            }
+        });
+
+        test("concurrent dashboard and delegated creation share one cooldown", async ({
+            accountToken,
+        }) => {
+            const parent = await createApiKeyViaApi(accountToken, {
+                name: "parent",
+                accountPermissions: ["keys"],
+            });
+            const responses = await Promise.all(
+                [accountToken, parent.key].map((token) =>
+                    SELF.fetch("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "concurrent" }),
+                    }),
+                ),
+            );
+            expect(responses.map((r) => r.status).sort()).toEqual([200, 429]);
+            expect(
+                responses
+                    .find((r) => r.status === 429)
+                    ?.headers.get("Retry-After"),
+            ).toBe("10");
+            expect(
+                await drizzle(env.DB)
+                    .select({ id: schema.apikey.id })
+                    .from(schema.apikey)
+                    .where(eq(schema.apikey.name, "concurrent")),
+            ).toHaveLength(1);
+        });
+
+        test("another account can create a key during the first account's cooldown", async ({
+            accountToken,
+        }) => {
+            const id = "other-key-owner";
+            await drizzle(env.DB)
+                .insert(schema.user)
+                .values({ id, name: "Other", email: "other@example.test" });
+            const otherToken = await signSessionToken({
+                secret: env.BETTER_AUTH_SECRET,
+                userId: id,
+            });
+            for (const token of [accountToken, otherToken]) {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "independent" }),
+                    },
+                );
+                expect(response.status).toBe(200);
+            }
+        });
+
         test("should create a secret key via session auth", async ({
             accountToken,
         }) => {
@@ -78,6 +224,7 @@ describe("Account Key Management API", () => {
                 "file://localhost/tmp/callback",
                 "http://app.example/callback",
             ]) {
+                await expireKeyCreationCooldown();
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
                     {
@@ -165,7 +312,8 @@ describe("Account Key Management API", () => {
             ]);
             expect(child.metadata.createdByApiKeyId).toBe(parentKey.id);
 
-            // The child can mint its own key in turn.
+            await expireKeyCreationCooldown();
+            // The child can mint its own key once the cooldown expires.
             const createGrandchild = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -523,13 +671,15 @@ describe("Account Key Management API", () => {
     });
 
     describe("keys managed with an API key stay within it", () => {
-        const call = (
+        const call = async (
             key: string,
             path: string,
             method: string,
             body?: unknown,
-        ) =>
-            SELF.fetch(`http://localhost:3000/api/account${path}`, {
+        ) => {
+            if (method === "POST" && path === "/keys")
+                await expireKeyCreationCooldown();
+            return SELF.fetch(`http://localhost:3000/api/account${path}`, {
                 method,
                 headers: {
                     "Content-Type": "application/json",
@@ -537,6 +687,7 @@ describe("Account Key Management API", () => {
                 },
                 body: body === undefined ? undefined : JSON.stringify(body),
             });
+        };
         const budgetOf = async (key: string) =>
             (
                 await (

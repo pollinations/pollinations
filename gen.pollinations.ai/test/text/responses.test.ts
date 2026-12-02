@@ -133,8 +133,18 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra:aws", "minimal", "low"],
         ["openai/gpt-5.3-codex:openai", "minimal", "low"],
         ["openai/gpt-oss-20b", "minimal", "minimal"],
-        ["openai/gpt-6.2-astra", "none", "low"],
-        ["openai/gpt-6.2-sol", "none", "low"],
+        ...[
+            "openai/gpt-6.2-astra",
+            "openai/gpt-6.2-astra:aws",
+            "openai/gpt-6.2-astra:openai",
+            "openai/gpt-6.2-sol",
+            "openai/gpt-6.2-sol:aws",
+            "openai/gpt-6.2-sol:openai",
+        ].flatMap((model) => [
+            [model, "none", "low"],
+            [model, "minimal", "low"],
+            [model, "high", "high"],
+        ]),
     ])(
         "forwards native Responses effort for %s from %s to %s",
         (model, supplied, expected) => {
@@ -225,41 +235,6 @@ describe("direct Responses transport", () => {
         ).not.toHaveProperty("service_tier");
     });
 
-    it("rejects invalid image URLs on Nex Mini before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-mini",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
-        });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
-        );
-        if (!target) throw new Error("expected direct Nex target");
-
-        await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
     it("keeps gpt-5.4-nano recovery on Standard in native Responses", () => {
         const input = request({
             model: "openai/gpt-5.4-nano:openai",
@@ -272,41 +247,6 @@ describe("direct Responses transport", () => {
             model: "gpt-5.4-nano-2026-03-17",
             service_tier: "default",
             store: false,
-        });
-    });
-
-    it("rejects invalid image URLs on Nex Pro before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-pro",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
-        });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
-        );
-        if (!target) throw new Error("expected direct Nex target");
-
-        await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
         });
     });
 

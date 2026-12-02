@@ -18,10 +18,10 @@
     "@hono/standard-validator": "^0.2.2",
     "busboy": "^1.6.0",
     "drizzle-orm": "0.45.2",
-    "hono": "^4.6.0",
+    "hono": "^4.13.23",
     "hono-openapi": "^1.2.0",
     "picscrub": "^1.2.0",
-    "zod": "4.5.4"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.3",

@@ -10,6 +10,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
 import {
@@ -44,8 +45,10 @@ import { generateRandomId } from "@/util.ts";
 import {
     releaseApiKeyBudgetReservation,
     requireGenerationAccess,
+    requiresPaidBalance,
     reserveApiKeyBudget,
 } from "@/utils/generation-access.ts";
+import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
 import {
     GEMINI_LIVE,
@@ -147,33 +150,36 @@ async function createSafetyIdentifier(
     return bytesToHex(await crypto.subtle.digest("SHA-256", data));
 }
 
-function buildUpstreamUrl(model: AzureRealtimeModelName): string {
-    const route = REALTIME_ROUTES[model];
-    const upstreamUrl = new URL(route.endpoint);
-    if ("intent" in route) {
-        upstreamUrl.searchParams.set("intent", route.intent);
-    } else {
-        upstreamUrl.searchParams.set("model", route.deployment);
-    }
-    return upstreamUrl.toString();
-}
-
-async function connectAzureRealtime(
+async function connectOpenAIRealtime(
     c: Context<Env>,
     userId: string,
     model: AzureRealtimeModelName,
-): Promise<WebSocket | Response> {
+    direct: boolean,
+): Promise<{ socket: WebSocket; deployment: string }> {
     const route = REALTIME_ROUTES[model];
-    const apiKey = c.env[route.apiKeyEnv];
+    const apiKey = c.env[direct ? "OPENAI_API_KEY" : route.apiKeyEnv];
     if (!apiKey) {
         throw new HTTPException(503, {
-            message: "Azure realtime provider is not configured.",
+            message: `${direct ? "OpenAI" : "Azure"} realtime provider is not configured.`,
         });
     }
 
-    const response = (await fetch(buildUpstreamUrl(model), {
+    const deployment = direct
+        ? model.slice("openai/".length)
+        : route.deployment;
+    const endpoint = new URL(
+        direct ? "https://api.openai.com/v1/realtime" : route.endpoint,
+    );
+    if ("intent" in route) {
+        endpoint.searchParams.set("intent", route.intent);
+    } else {
+        endpoint.searchParams.set("model", deployment);
+    }
+    const response = (await fetch(endpoint.toString(), {
         headers: {
-            "api-key": apiKey,
+            ...(direct
+                ? { Authorization: `Bearer ${apiKey}` }
+                : { "api-key": apiKey }),
             "OpenAI-Safety-Identifier": await createSafetyIdentifier(
                 userId,
                 c.env.BETTER_AUTH_SECRET,
@@ -185,16 +191,12 @@ async function connectAzureRealtime(
     const upstreamSocket = response.webSocket;
     if (upstreamSocket) {
         upstreamSocket.binaryType = "arraybuffer";
-        return upstreamSocket;
+        return { socket: upstreamSocket, deployment };
     }
 
-    return new Response(await response.text(), {
-        status: response.status,
-        headers: {
-            "Content-Type":
-                response.headers.get("Content-Type") || "application/json",
-            "Cache-Control": "no-store",
-        },
+    await ensureUpstreamOk(response, endpoint);
+    throw new UpstreamError(502, {
+        message: "Realtime provider returned no WebSocket.",
     });
 }
 
@@ -905,7 +907,9 @@ async function settleRealtimeSession(
             apiKeyPollenBalance: tracking.apiKeyPollenBalance,
             apiKeyReservedAmount: tracking.apiKeyReservedAmount,
             byopClientKeyId: tracking.byopClientKeyId,
-            modelPaidOnly: tracking.modelDefinition.paidOnly,
+            modelPaidOnly: requiresPaidBalance(
+                tracking.modelDefinition.paidOnly,
+            ),
             questPollenOnly: tracking.questPollenOnly,
         });
         c.var.balance.apiKeyReservation = undefined;
@@ -1056,6 +1060,7 @@ function proxyRealtimeWebSockets(
     c: Context<Env>,
     upstream: WebSocket,
     tracking: RealtimeBillingContext,
+    deployment: string,
 ): Response {
     const pair = new WebSocketPair();
     const [client, downstream] = Object.values(pair) as [WebSocket, WebSocket];
@@ -1065,7 +1070,6 @@ function proxyRealtimeWebSockets(
     const transcriptionModel = mai
         ? MAI_STREAMING_MODEL
         : "openai/gpt-live-transcribe";
-    const deployment = REALTIME_ROUTES[transcriptionModel].deployment;
     let maiStarted = false;
     let maiConfigured = false;
 
@@ -1163,13 +1167,7 @@ function proxyRealtimeWebSockets(
                       );
                   })()
             : (data) =>
-                  rewriteSessionModel(
-                      data,
-                      REALTIME_ROUTES[
-                          c.var.model.resolved as AzureRealtimeModelName
-                      ].deployment,
-                      c.var.model.resolved,
-                  ),
+                  rewriteSessionModel(data, deployment, c.var.model.resolved),
     );
     wireClose(c, downstream, upstream, tracking);
     wireClose(c, upstream, downstream, tracking);
@@ -1635,17 +1633,44 @@ export async function handleRealtimeWebSocket(
         return startAdapter(() => proxyScribeOpenAIRealtime(c, tracking));
     }
 
-    const upstream = await connectAzureRealtime(
-        c,
-        userId,
-        c.var.model.resolved as AzureRealtimeModelName,
+    const model = c.var.model.resolved as AzureRealtimeModelName;
+    const directRoute = `${model}:openai`;
+    const candidates = fallbackCandidates(c.var.model).filter(
+        ({ id }) => id === model || id === directRoute,
     );
-    if (upstream instanceof Response) return upstream;
+    let upstream: WebSocket;
+    let deployment: string;
+    try {
+        const { result, candidate } = await withModelFallback(
+            candidates,
+            ({ id }) =>
+                connectOpenAIRealtime(c, userId, model, id === directRoute),
+        );
+        ({ socket: upstream, deployment } = result);
+        if (candidate.id === directRoute && candidate.definition) {
+            tracking.servingRoute = {
+                id: candidate.id,
+                definition: candidate.definition,
+            };
+        }
+    } catch (error) {
+        if (!(error instanceof UpstreamError) || !error.upstreamStatus)
+            throw error;
+        return new Response(error.responseBody, {
+            status: error.upstreamStatus,
+            headers: {
+                "Content-Type":
+                    error.upstreamHeaders?.["content-type"] ||
+                    "application/json",
+                "Cache-Control": "no-store",
+            },
+        });
+    }
 
     await reserveApiKeyBudget(c.var, c.env);
     tracking.apiKeyReservedAmount = c.var.balance.apiKeyReservation?.amount;
     try {
-        return proxyRealtimeWebSockets(c, upstream, tracking);
+        return proxyRealtimeWebSockets(c, upstream, tracking, deployment);
     } catch (error) {
         await releaseApiKeyBudgetReservation(c.var, c.env);
         closeSocket(upstream, 1011, "Unable to start realtime session");

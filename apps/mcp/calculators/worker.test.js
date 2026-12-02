@@ -83,6 +83,7 @@ for (const modern of [false, true])
                 "evaluate_expression",
                 "factor_integer",
                 "modular_power",
+                "combinatorics",
                 "time_math",
             ].sort(),
         );
@@ -1639,6 +1640,103 @@ test("modular_power keeps huge exponents exact and rejects bad moduli", async (t
     ])
         assert.equal(
             (await client.callTool({ name: "modular_power", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("combinatorics is exact past the range of a double", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "combinatorics", { operation: "factorial", n: "0" }),
+        { result: "1" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "factorial",
+            n: "20",
+        }),
+        { result: "2432902008176640000" },
+    );
+    // 100! is carried to the last digit; a double loses everything past the 16th.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "factorial",
+            n: "100",
+        }),
+        {
+            result: "93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "52",
+            k: "5",
+        }),
+        { result: "2598960" },
+    );
+    // The symmetry C(n, k) = C(n, n-k) has to give the same number both ways.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "100",
+            k: "50",
+        }),
+        { result: "100891344545564193334812497256" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "52",
+            k: "47",
+        }),
+        { result: "2598960" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "permutations",
+            n: "10",
+            k: "3",
+        }),
+        { result: "720" },
+    );
+    // Selecting more than there is returns 0 rather than an error.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "5",
+            k: "9",
+        }),
+        { result: "0" },
+    );
+    // Repeats allowed: 2 scoops from 5 flavours is C(6, 2), and with repetition k may
+    // exceed n.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations_with_replacement",
+            n: "5",
+            k: "2",
+        }),
+        { result: "15" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations_with_replacement",
+            n: "2",
+            k: "5",
+        }),
+        { result: "6" },
+    );
+    for (const args of [
+        { operation: "combinations", n: "5" },
+        { operation: "factorial", n: "10001" },
+        { operation: "factorial", n: "-1" },
+        { operation: "permutations", n: "5", k: "2.5" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "combinatorics", arguments: args }))
                 .isError,
             true,
             JSON.stringify(args),

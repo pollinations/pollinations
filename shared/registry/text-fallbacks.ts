@@ -1360,6 +1360,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "z-ai/glm-5.4": {
+        "z-ai/glm-5.4:openrouter": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
+            provider: "openrouter",
+            // Standard listed rates plus the 5.5% credit fee (2026-12-02).
+            // Budget for standard routes rather than the lowest promotional quote.
+            cost: {
+                promptTextTokens: perMillion(1.4) * 1.055,
+                promptCachedTokens: perMillion(0.26) * 1.055,
+                completionTextTokens: perMillion(4.4) * 1.055,
+            },
+        },
+    },
     "z-ai/glm-5.3": {
         "z-ai/glm-5.3:deepinfra": {
             supportedParameters: [

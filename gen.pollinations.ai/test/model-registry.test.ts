@@ -175,6 +175,19 @@ describe("getGenerationModelRegistry", () => {
         }
     });
 
+    it("routes GLM-5.4 through Vercel with an OpenRouter fallback", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const model = registry.resolve("z-ai/glm-5.4");
+        expect(model?.definition.provider).toBe("vercel");
+        expect(model?.definition.paidOnly).toBe(true);
+        expect(model?.definition.fallbacks).toEqual([
+            "z-ai/glm-5.4:openrouter",
+        ]);
+        expect(
+            registry.resolve("z-ai/glm-5.4:openrouter")?.definition.provider,
+        ).toBe("openrouter");
+    });
+
     it("keeps the coder's catalog aligned with its serving route", async () => {
         const registry = await getGenerationModelRegistry(env);
         const model = registry.resolve("qwen-coder");

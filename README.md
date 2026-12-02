@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 DiLab Game Forge](https://creategames027.github.io/dilab-game-forge) | Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games. | [@creategames027](https://github.com/creategames027) |
 | [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
 | [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
@@ -30,7 +31,6 @@
 | [🖼️ BLOCKWORLD](https://12-production-3a725647.up.railway.app) | Open-world 3D voxel sandbox game in the browser with Survival/Creative modes, day/night & Moon phases, realistic water, 8 textured mobs, Ultra Lightweight mode, and a Pollinations AI Survival Guide. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
 | [🎮 Dream Arcade](https://patbing.github.io/dream-arcade) | Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎮 Gamewright](https://marcus-mok-gh.github.io/gamewright) | Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
-| [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

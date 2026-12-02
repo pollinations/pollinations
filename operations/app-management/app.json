@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "DiLab Game Forge",
+    "url": "https://creategames027.github.io/dilab-game-forge",
+    "description": "Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "creategames027",
+    "githubUserId": "248679802",
+    "repositoryUrl": "https://github.com/creategames027/dilab-game-forge",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20576",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/45d9d1e9-1271-42f8-b667-692929b7f68d"
+  },
+  {
     "emoji": "🖼️",
     "name": "Paper Cinema",
     "url": null,

@@ -483,6 +483,45 @@ describe("x402 prepaid API keys", () => {
                 },
             });
 
+        test("independent purchases can read only their own key usage", async ({
+            accountToken,
+            mocks,
+        }) => {
+            const owner = await holdingOwner(accountToken, "usage-owner");
+            const purchases: { id: string; key: string }[] = [];
+            const fixtureFetch = globalThis.fetch;
+            for (const pack of ["p2", "p5"]) {
+                const buyer = await payment(owner, pack);
+                stubFacilitator();
+                const response = await send(owner, pack, {
+                    "payment-signature": buyer.signature,
+                });
+                vi.unstubAllGlobals();
+                expect(response.status).toBe(200);
+                purchases.push(
+                    await response.json<{ id: string; key: string }>(),
+                );
+            }
+            expect(purchases[0].id).not.toBe(purchases[1].id);
+            // The facilitator fixture swaps global fetch. Route usage through
+            // this test's Tinybird fixture for both authenticated reads.
+            globalThis.fetch = fixtureFetch;
+            await mocks.enable("tinybird");
+            for (const { key } of purchases) {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/key/usage",
+                    { headers: { Authorization: `Bearer ${key}` } },
+                );
+                expect(response.status).toBe(200);
+            }
+            const calls = mocks.tinybird.state.pipeCalls.filter((call) =>
+                call.url.includes("activity_usage_transactions.json"),
+            );
+            expect(calls.map((call) => call.query.api_key_ids)).toEqual(
+                purchases.map((purchase) => purchase.id),
+            );
+        });
+
         test("never returns a key for a recorded payment", async ({
             accountToken,
         }) => {

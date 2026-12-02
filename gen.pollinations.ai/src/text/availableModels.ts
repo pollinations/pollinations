@@ -1301,6 +1301,16 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "liquid/d1.3-ultra",
+        config: portkeyConfig["liquid/d1.3-ultra"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "liquid/d1.3-ultra:openrouter",
+        config: portkeyConfig["liquid/d1.3-ultra:openrouter"],
+        useSystemOneApi: true,
+    },
+    {
         name: "liquid/d1.2",
         config: portkeyConfig["liquid/d1.2"],
         useSystemOneApi: true,

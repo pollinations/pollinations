@@ -91,6 +91,19 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "liquid/d1.3-ultra": {
+        "liquid/d1.3-ultra:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            // OpenRouter lists $0.042/M input; include its 5.5% funding fee.
+            // Fallback is a separate gateway to the same Liquid backend.
+            cost: {
+                promptTextTokens: perMillion(0.042) * 1.055,
+                promptCachedTokens: perMillion(0.042) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
     "liquid/d1": {
         // Same Liquid backend; covers gateway failures, not Liquid outages.
         "liquid/d1:openrouter": {

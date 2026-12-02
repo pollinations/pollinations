@@ -1,5 +1,6 @@
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
+    COMPOSIO_MAX_MULTI_EXECUTE_TOOLS,
     COMPOSIO_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -386,6 +387,26 @@ export function createWorker({ fetchImpl }) {
                     .clone()
                     .json()
                     .catch(() => null);
+                if (Array.isArray(payload)) {
+                    throw new ComposioFailure(
+                        400,
+                        "MCP batch requests are not supported",
+                    );
+                }
+                const tools =
+                    payload?.method === "tools/call" &&
+                    payload.params?.name === "COMPOSIO_MULTI_EXECUTE_TOOL"
+                        ? payload.params.arguments?.tools
+                        : undefined;
+                if (
+                    Array.isArray(tools) &&
+                    tools.length > COMPOSIO_MAX_MULTI_EXECUTE_TOOLS
+                ) {
+                    throw new ComposioFailure(
+                        400,
+                        `COMPOSIO_MULTI_EXECUTE_TOOL accepts at most ${COMPOSIO_MAX_MULTI_EXECUTE_TOOLS} tools.`,
+                    );
+                }
                 response = await proxyRouter(
                     request,
                     userId,

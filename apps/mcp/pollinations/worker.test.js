@@ -21,7 +21,9 @@ const EXPECTED_TOOLS = [
     "generateVideo",
     "getBalance",
     "getEarnings",
+    "getGenerationJob",
     "getModelStatus",
+    "getProfile",
     "getUsage",
     "isolateSpeech",
     "listKeys",
@@ -30,6 +32,7 @@ const EXPECTED_TOOLS = [
     "listQuests",
     "listSites",
     "revokeKey",
+    "separateStems",
     "transcribeAudio",
 ];
 

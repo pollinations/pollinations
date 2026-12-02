@@ -109,8 +109,11 @@ describe("Better Auth OAuth Provider", () => {
         );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
-        const tokenResponse = await exchangeCode(code, "wrong-verifier");
-        expect(tokenResponse.status).toBe(401);
+        const tokenResponse = await exchangeCode(code, "x".repeat(43));
+        expect(tokenResponse.status).toBe(400);
+        expect(await tokenResponse.json()).toMatchObject({
+            error: "invalid_grant",
+        });
     });
 
     test("does not exchange the same code twice", async ({ sessionToken }) => {

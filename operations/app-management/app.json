@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Made to Measure",
+    "url": null,
+    "description": "An agent skill: your coding agent finds a project's empty image slots, Pollinations models draw them, and code measures size, weight, text contrast and subject before anything is wired in.",
+    "language": "en",
+    "category": "image",
+    "platform": "library",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/made-to-measure",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20070",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/d7e8bb9f-62f7-4a84-aa23-902ce76bcfb4"
+  },
+  {
     "emoji": "📚",
     "name": "Second Look",
     "url": "https://patbing.github.io/second-look",

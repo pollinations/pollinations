@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Motion Manga",
+    "url": null,
+    "description": "An Agent Skill that turns a Pollinations anime keyframe into a restrained, shareable motion comic with camera movement, atmosphere, title treatment and optional dialogue.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "Ansatt",
+    "githubUserId": "68022241",
+    "repositoryUrl": "https://github.com/Ansatt/motion-manga",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-29",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20835",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c15542c1-8028-4054-aa71-7e224e30801a"
+  },
+  {
     "emoji": "🎮",
     "name": "Polli Game Forge",
     "url": "https://oberoiraz-svg.github.io/polli-game-forge",

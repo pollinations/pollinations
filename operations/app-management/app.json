@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Branching Zine",
+    "url": null,
+    "description": "An agent skill creates branching interactive fiction using Pollinations and the reader's authorized balance.",
+    "language": "en",
+    "category": "writing",
+    "platform": "cli",
+    "githubUsername": "knu-acc3",
+    "githubUserId": "327171895",
+    "repositoryUrl": "https://github.com/knu-acc3/pollinations-branching-zine",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20655",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/aa69a855-3e36-424e-bdf0-1bf78541dfa5"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pocket Field Guide",
     "url": "https://danieljbinns.github.io/pocket-field-guide",

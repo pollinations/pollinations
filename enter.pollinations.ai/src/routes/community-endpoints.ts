@@ -1064,6 +1064,10 @@ export const communityEndpointsRoutes = new Hono<Env>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Community endpoint not found" },
+                429: {
+                    description:
+                        "Too many model update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateEndpointSchema),

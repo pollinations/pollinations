@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-01T06:10:04.435383+00:00",
+  "generated_at": "2026-12-02T06:10:29.465998+00:00",
   "models": [
     {
       "id": "2026-11-04:typesafe/jev-1.14",
@@ -5040,36 +5040,6 @@
       "prs": [
         19007,
         19012
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-01",
-      "emoji": "📱",
-      "title": "Usage and earnings together",
-      "text": "Explore Usage and Earnings in one Activity view. Switch metrics, filter by model or key, inspect chart and table data, and export CSV.",
-      "prs": [
-        18980
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-01",
-      "emoji": "🎯",
-      "title": "Claimable Quests come first",
-      "text": "Claimable Quests now appear at the top with a prominent Claim button. Open and completed Quests follow in that order.",
-      "prs": [
-        18970
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-01",
-      "emoji": "🤖",
-      "title": "Community model checks",
-      "text": "Scheduled probes check public community text and image models with little traffic or poor health. Owners can get warnings for repeated model errors or frequent fallback rescues.",
-      "prs": [
-        18907
       ],
       "kind": "product"
     }

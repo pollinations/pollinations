@@ -392,52 +392,6 @@ it("skips an opening alarm when its first complete window already recovered", as
     expect((await stored(stub, "state")).open[KEY]).toBeUndefined();
 });
 
-it("closes the original card when the model leaves both Gen and the monitor registry", async () => {
-    const stub = watch();
-    const start = Date.now();
-    const time = vi.spyOn(Date, "now").mockReturnValue(start);
-    world.rows = BAD;
-    await stub.check();
-
-    // Neither a failed read nor a catalog without any official models is
-    // enough to conclude that this particular model was retired.
-    for (const catalog of [
-        null,
-        [{ name: "community/o/m", community: true }],
-    ]) {
-        world.catalog = catalog;
-        await stub.check();
-        expect((await stored(stub, "state")).open[KEY]).toBeDefined();
-    }
-
-    world.catalog = [{ name: "b/model" }];
-    time.mockReturnValue(start + 5 * MINUTE);
-    await healthyGpuPools();
-    const reads = world.sampleReads.length;
-    await checks(stub, 2);
-    expect((await stored(stub, "state")).open[KEY]).toBeUndefined();
-    const card = edits("m1").at(-1);
-    expect(card.text).toContain("RETIRED · a/model");
-    expect(card.text).not.toContain("Recovered");
-    expect(card.text).toContain("2 unique accounts hit overall");
-    expect(card.users).toEqual([]);
-    expect(posted()).toHaveLength(1);
-    expect(world.sampleReads).toHaveLength(reads);
-});
-
-it("keeps a bundled model's card open if a catalog response omits it", async () => {
-    const model = getModels().find(
-        (id) => !getRegistryModelDefinition(id).hidden,
-    );
-    const stub = watch();
-    world.catalog = [{ name: model }];
-    world.rows = [row(10, 40, model)];
-    await stub.check();
-    world.catalog = [{ name: "b/model" }];
-    await stub.check();
-    expect((await stored(stub, "state")).open[`model:${model}`]).toBeDefined();
-});
-
 it("closes an existing card at its last clean window when only idle entries followed", async () => {
     const stub = watch();
     const start = Math.floor(Date.now() / MINUTE) * MINUTE;

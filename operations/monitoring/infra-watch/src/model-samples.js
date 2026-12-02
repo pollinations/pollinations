@@ -118,13 +118,7 @@ const clean = (sample) =>
     sample.routes?.some((route) => route.attempts > 0) &&
     !hasRouteFailure(sample);
 
-export async function measureModel(incident, model, now, tinybird, official) {
-    // A retired model cannot produce a clean window. Confirm its removal in
-    // both the monitor's registry and Gen's populated official catalog.
-    if (official.size && !official.has(model) && !bundledModels.has(model)) {
-        incident.retired = true;
-        return now;
-    }
+export async function measureModel(incident, model, now, tinybird) {
     const minute = Math.floor(now / MINUTE) * MINUTE;
     const opened = Math.floor(incident.openedAt / MINUTE) * MINUTE;
     const incidentFrom = Math.max(

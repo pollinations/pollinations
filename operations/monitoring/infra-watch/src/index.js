@@ -472,7 +472,6 @@ export class Watch extends DurableObject {
                     model,
                     now,
                     tinybird,
-                    data.official,
                 );
                 if (closedAt != null) {
                     incident.closedAt = Math.max(incident.openedAt, closedAt);

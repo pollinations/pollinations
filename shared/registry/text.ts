@@ -4703,19 +4703,16 @@ const TEXT_BASE_SERVICES = {
     "stepfun/step-5": {
         supportedParameters: CHAT_PARAMETERS.step5,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "StepFun",
         category: "text",
         addedDate: new Date("2026-11-30").getTime(),
         paidOnly: true,
-        priceMultiplier: 1, // Billed at cost, no margin.
+        priceMultiplier: 1,
         cost: {
-            // OpenRouter stepfun/step-5 endpoint rates (2026-11-30): prompt
-            // $1.00/M, cache read $0.10/M, completion $2.70/M, plus
-            // OpenRouter's 5.5% credit fee.
-            promptTextTokens: perMillion(1) * 1.055,
-            promptCachedTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(2.7) * 1.055,
+            promptTextTokens: perMillion(1),
+            promptCachedTokens: perMillion(0.1),
+            completionTextTokens: perMillion(2.7),
         },
         title: "Step 5",
         description:

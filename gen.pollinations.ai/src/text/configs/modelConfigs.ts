@@ -1620,6 +1620,14 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "stepfun/step-3.5-flash",
         }),
     "stepfun/step-5": () =>
+        createVercelAIGatewayModelConfig({
+            model: "stepfun/step-5",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["stepfun"] } },
+            },
+        }),
+    "stepfun/step-5:openrouter": () =>
         createOpenRouterModelConfig({
             model: "stepfun/step-5",
             defaultOptions: {

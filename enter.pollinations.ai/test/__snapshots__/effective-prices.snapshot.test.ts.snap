@@ -5768,14 +5768,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "stepfun/step-5": {
     "cost": {
-      "completionTextTokens": 0.0000028485,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.000001055,
+      "completionTextTokens": 0.0000027,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000001,
     },
     "price": {
-      "completionTextTokens": 0.0000028485,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.000001055,
+      "completionTextTokens": 0.0000027,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000001,
     },
   },
   "stepfun/step-5-preview": {
@@ -5800,6 +5800,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000027,
       "promptCachedTokens": 0.0000001,
       "promptTextTokens": 0.000001,
+    },
+  },
+  "stepfun/step-5:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.0000028485,
+      "promptCachedTokens": 0.0000001055,
+      "promptTextTokens": 0.000001055,
+    },
+    "price": {
+      "completionTextTokens": 0.0000028485,
+      "promptCachedTokens": 0.0000001055,
+      "promptTextTokens": 0.000001055,
     },
   },
   "tencent/hy3": {

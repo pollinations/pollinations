@@ -677,12 +677,23 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Step 5 to StepFun without fallback providers", () => {
-        const resolved = resolveModelConfig(messages, {
+    it("pins Step 5 to StepFun on Vercel and OpenRouter", () => {
+        const primary = resolveModelConfig(messages, {
             model: "stepfun/step-5",
         });
-        expect(resolved.options.model).toBe("stepfun/step-5");
-        expect(resolved.options.provider).toEqual({
+        expect(primary.options.model).toBe("stepfun/step-5");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["stepfun"] },
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "stepfun/step-5:openrouter",
+        });
+        expect(fallback.options.model).toBe("stepfun/step-5");
+        expect(fallback.options.provider).toEqual({
             only: ["stepfun/fp8"],
             allow_fallbacks: false,
         });

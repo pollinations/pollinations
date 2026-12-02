@@ -750,6 +750,11 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
+        name: "stepfun/step-5:openrouter",
+        config: portkeyConfig["stepfun/step-5:openrouter"],
+        transform: mandatoryReasoning,
+    },
+    {
         name: "stepfun/step-5-preview",
         config: portkeyConfig["stepfun/step-5-preview"],
         transform: mandatoryReasoning,

@@ -14,7 +14,7 @@ permissions:
 # pull request diff without fetching the full repository history.
 
 jobs:
-  project-manager:
+  weaver:
     name: Test PR classification and gist enrichment
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -22,10 +22,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
-      - name: Check for project manager changes
+      - name: Check for Weaver and news changes
         id: changes
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/project-manager operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
+          if ! git diff --quiet HEAD^1 HEAD -- apps/agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v6
@@ -37,7 +37,9 @@ jobs:
         run: pip install requests pyyaml
       - name: Test PR classification and gist enrichment
         if: steps.changes.outputs.changed == 'true'
-        run: python3 -m unittest operations/infrastructure/project-manager/test_project_manager.py operations/news/scripts/test_news.py
+        run: |
+          python3 -m unittest discover -s apps/agents/weaver
+          python3 -m unittest operations/news/scripts/test_news.py
 
   gpu-tunnels:
     name: Test GPU tunnel recovery
@@ -177,7 +179,6 @@ jobs:
           operations/app-management/performance/*.test.js
           operations/infrastructure/deployment/*.test.cjs
           operations/monitoring/community-leaderboards/*.test.js
-          operations/community-monitor/*.test.mjs
           operations/monitoring/model-evals/*.test.js
           operations/dashboards/model-monitor/src/*.test.js
 
@@ -414,20 +415,19 @@ jobs:
           if [ -z "$FILTER" ] || grep -q '^packages/mcp/' "$RUNNER_TEMP/changed.txt"; then
             echo "core=true" >> "$GITHUB_OUTPUT"
           fi
-          # apps/mcp is the hosted server built on packages/mcp.
+          # apps/mcp/pollinations is the hosted server built on packages/mcp.
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps $FILTER)
           APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(apps.filter(({ name }) => /(^|-)mcp$/.test(name)).map(({ path }) => path).join(" "))' "$APPS")
           echo "MCP applications: $APPS"
           echo "apps=$APPS" >> "$GITHUB_OUTPUT"
 
-      - name: Install shared MCP handlers
-        if: steps.mcp.outputs.core == 'true' || contains(format(' {0} ', steps.mcp.outputs.apps), ' apps/mcp ') || contains(format(' {0} ', steps.mcp.outputs.apps), ' apps/code-mode-mcp ')
-        run: npm ci --prefix packages/mcp --workspaces=false
-
       - name: Test packages/mcp
         if: steps.mcp.outputs.core == 'true'
-        run: npm test --prefix packages/mcp
+        run: |
+          npm ci --prefix packages/mcp
+          npm test --prefix packages/mcp
 
+      # Installs each server as its deploy.json `install` does.
       - name: Test changed MCP applications
         if: steps.mcp.outputs.apps != ''
         env:
@@ -435,12 +435,7 @@ jobs:
         run: |
           for app in $APPS; do
             echo "::group::$app"
-            if [[ "$app" == apps/mcp || "$app" == apps/code-mode-mcp ]]; then
-              npm ci --prefix "$app" --workspaces=false
-            else
-              (cd "$app" && bash -c "$(node -p 'require("./deploy.json").install')")
-            fi
-            npm test --prefix "$app"
+            (cd "$app" && bash -c "$(node -p 'require("./deploy.json").install')" && npm test)
             echo "::endgroup::"
           done
 

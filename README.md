@@ -21,16 +21,16 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
+| [✍️ Make It Worse](https://make-it-worse.pollinations.app) | Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share. | [@danieljbinns](https://github.com/danieljbinns) |
+| [💬 Drunk Grok vs Toxic Ex](https://grok-personas.pollinations.app) | Ask one question. Drunk Grok rambles, Toxic Ex guilt-trips: two locked Grok personas side by side, with a chainable Make it worse button. | [@danieljbinns](https://github.com/danieljbinns) |
+| [💬 Consensus Forge](https://consensus-forge.pollinations.app) | Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score. | [@danieljbinns](https://github.com/danieljbinns) |
+| [🎮 Caption Trap](https://caption-trap.pollinations.app) | An AI looks at a picture and makes 4-6 claims about it. One is a planted lie. Spot it to build a streak before you lose three lives. | [@danieljbinns](https://github.com/danieljbinns) |
+| [🎬 Creator Studio for TikTok](https://www.mrpaloma.com/en/creator-studio-tiktok) | Edit subtitles and export videos for TikTok in your browser. Sign in with Pollinations to generate vertical covers, titles, and descriptions using your own balance. | [@rapidbuildlabai](https://github.com/rapidbuildlabai) |
 | [🖼️ Pollinations Image Studio](https://palmunix.github.io/pollinations-image-studio) | Gere imagens com IA direto no navegador usando o seu próprio saldo Pollinations. Escolha modelo e proporção, conecte sua conta e crie imagens sem precisar colar chaves. | [@palmunix](https://github.com/palmunix) |
 | [🛠️ polli-bridge](https://aibridge.bot.nu) | One OpenAI-compatible /v1 endpoint in front of Pollinations: text, images, speech, transcription, video. Self-hosted or try the live demo, one key per caller, MIT. | [@BalTac](https://github.com/BalTac) |
 | [🎮 Decision Arena — Grid Rush](https://decisionarena.edgeone.cool) | A game that AI models play. Decision models on Pollinations play Grid Rush, a deterministic snake-like collection game, and you watch them race. | [@NamanSoni78](https://github.com/NamanSoni78) |
-| [🎮 Herd Check](https://patbing.github.io/herd-check) | Nine models get one question that code can answer. See the anonymous vote, pick the answer you trust, then reveal who was right. 66 recorded rounds: the herd never lost. BYOP. | [@patbing](https://github.com/patbing) |
-| [🎮 Schelling Table](https://tomdacatto.github.io/pollinations-schelling-table) | A game AI agents play over MCP: each picks one option in secret and scores for matching others. Connect any MCP agent, or use your balance to seat Pollinations models. | [@tomdacatto](https://github.com/tomdacatto) |
-| [📚 Where It Slips](https://tomdacatto.github.io/pollinations-where-it-slips) | A tiny real computer written in code checks a model playing it: every step is diffed cell by cell, so you see where each model first slips. You pay from your own balance. | [@tomdacatto](https://github.com/tomdacatto) |
-| [🎮 Idle Hands](https://tomdacatto.github.io/pollinations-idle-hands) | Put up to four Pollinations models on a small island with nothing to do. Plain code runs the world and counts what each one did; a timeline shows every turn. You pay from your own balance. | [@tomdacatto](https://github.com/tomdacatto) |
-| [🎮 Read On](https://patbing.github.io/read-on) | Three paragraphs on one topic: one by a person before LLMs, two by a model, one told to write plainly. Find the person, blind. A slop-score detector plays the same round against you. BYOP. | [@patbing](https://github.com/patbing) |
-| [🎮 Under Oath](https://patbing.github.io/under-oath) | One AI keeps a sealed word, another gets 20 yes/no questions. Code judges the guess, a referee model re-checks every answer, a hash seals the word. Race the Asker. BYOP. | [@patbing](https://github.com/patbing) |
-| [📚 Science Explainer](https://mhmdrizki803-boop.github.io/science-explainer) | Name a science topic and a Pollinations model writes rival explanations, each with a prediction. You run observations and the explanations that fail are falsified. Pay from your own balance. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
+| [🎮 Herd Check](https://patbing.github.io/herd-check) | Nine models get one question that code can answer. See the anonymous vote, pick the answer you trust, then reveal who was right. 66 recorded rounds: the herd never lost. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->
@@ -44,7 +44,7 @@
 - **Unified endpoint**: single API at `gen.pollinations.ai` for all generation
 - **Prepaid credit**: simple pay-as-you-go, priced in dollars
 - **All models, one place**: Flux, GPT, Claude, Gemini, Seedream, and more
-- **API keys**: secret keys for model usage, app keys for tracking BYOP apps.
+- **API keys**: secret keys for API requests, App Keys for identifying apps that use Pollinations Pay.
 - **CLI**: `npx @pollinations/cli` for humans and AI agents ([source](packages/polli-cli))
 - **Agent discovery**: [gen.pollinations.ai/llms.txt](https://gen.pollinations.ai/llms.txt) indexes the CLI skill, MCP server catalog, OpenAPI schema, and Agent Skills in one request
 
@@ -54,16 +54,16 @@
 
 <!-- Updated daily by .github/workflows/repo-update-readme.yml from the news index. -->
 <!-- news:start -->
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Record and create in Play**](https://pollinations.ai/play) <sub>Nov 20</sub><br>Record, import, and preview media in Play. Image, Video, and Audio keep their drafts when you switch tabs, and model-specific controls cover options such as GIF frames, video sound, and audio stem separation.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Ask Play to Decide**](https://pollinations.ai/play) <sub>Nov 20</sub><br>Ask a yes/no question, choose between options, or score a scale in Play’s Decide workspace. See the answer and its probabilities, then copy a JSON curl request for the decisions API.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Seedream 5.5 images**](https://enter.pollinations.ai/models?q=bytedance-seed/seedream-5-5) <sub>Nov 20</sub><br>Generate or edit images with paid-only `bytedance-seed/seedream-5-5`. Use up to ten reference images and choose 1K or 2K output.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **MiniMax H3 Image**](https://enter.pollinations.ai/models?q=minimax/minimax-h3-image) <sub>Nov 20</sub><br>Generate and edit images with paid-only `minimax/minimax-h3-image`. It accepts up to 16 reference images and supports 1K, 2K, and 4K output.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **MiniMax H3 Image Highspeed**](https://enter.pollinations.ai/models?q=minimax/minimax-h3-image-highspeed) <sub>Nov 20</sub><br>Try the separate paid-only `minimax/minimax-h3-image-highspeed` model for generation and edits with up to 16 references at 1K, 2K, or 4K.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Kling 3.0 Pro video**](https://enter.pollinations.ai/models) <sub>Nov 20</sub><br>Make paid-only 1080p video from text or images with Kling 3.0 Pro. Use up to two reference frames, choose 3 to 15 seconds, and optionally add synchronized audio.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Seedance 2.5 Flash video**](https://enter.pollinations.ai/models?q=bytedance/seedance-2.5-flash) <sub>Nov 20</sub><br>Generate paid-only video with `bytedance/seedance-2.5-flash` from a prompt, up to two first and last keyframes, or image, video, and audio references. Keyframes and references cannot be combined in one request.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **HeyGen Avatar 6**](https://enter.pollinations.ai/models?q=heygen/heygen-avatar-6) <sub>Nov 20</sub><br>Animate a photo or illustrated-character reference video with paid-only `heygen/heygen-avatar-6`. Supply one speech audio reference to set the video length, then choose 1080p or 2K output.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **HeyGen Avatar 6 Turbo**](https://enter.pollinations.ai/models?q=heygen/heygen-avatar-6-turbo) <sub>Nov 20</sub><br>Use paid-only `heygen/heygen-avatar-6-turbo` to animate a photo or reference video from one speech audio track. Speech sets the duration; output supports 1080p or 2K.
-- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Muse Ember text model**](https://enter.pollinations.ai/models?q=meta/muse-ember) <sub>Nov 20</sub><br>Try paid-only `meta/muse-ember` with text or image input. It supports tools and reasoning, with a 1,048,576-token context window.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Mention Polli in Discord**](https://discord.gg/k9F7SyTgqn) <sub>Nov 30</sub><br>Mention Polli in any server channel it can read to start a thread. Bot and @Polli role mentions both work, and Polli can answer in threads too. Each person can get up to 10 answers per rolling hour.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Search the Pollinations repo**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The Repo MCP can search Pollinations code, docs, and config, then read files from main. Its tools work with a Pollinations key even at zero balance; search is limited to 30 calls per minute per account.
+- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Render charts and diagrams**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Nov 29</sub><br>The alpha Visuals MCP renders Vega-Lite charts, Mermaid diagrams, and tables as hosted PNGs. Tables can have up to 60 rows and 12 columns; rendering is charged by time and can use a Quest balance.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **LTX 2.5 Fast video**](https://enter.pollinations.ai/models?q=LTX%202.5%20Fast) <sub>Nov 28</sub><br>Generate paid videos from text or start and end frames, with optional synchronized audio; durations are even numbers from 6 to 20 seconds, and videos over 10 seconds require 720p or 1080p at 24 or 25 FPS.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Recraft vector illustrations**](https://enter.pollinations.ai/models?q=recraft%2Frecraft-v4.1-pro-vector) <sub>Nov 28</sub><br>Generate editable SVG illustrations from text with paid-only `recraft/recraft-v4.1-pro-vector`; reference images are not supported.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Gemma 4 Turbo**](https://enter.pollinations.ai/models?q=google%2Fgemma-4-31b-it%3Aturbo) <sub>Nov 28</sub><br>Use paid-only `google/gemma-4-31b-it:turbo` for text, tools, and reasoning, with up to 10 input images and a 262,144-token context window.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Ling 3.2 Flash**](https://enter.pollinations.ai/models?q=inclusionai%2Fling-3.2-flash) <sub>Nov 28</sub><br>Use paid-only `inclusionai/ling-3.2-flash` with text or image input, tools, reasoning, and a 1,048,576-token context window.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Mistral Large 4 on Quests**](https://enter.pollinations.ai/models) <sub>Nov 28</sub><br>Use Quest or Paid balance with Mistral Large 4, which retains its 524,288-token context window.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Hy4 Flash on Quests**](https://enter.pollinations.ai/models?q=tencent%2Fhy4-flash) <sub>Nov 28</sub><br>Use Quest balance with `tencent/hy4-flash` instead of needing Paid balance; its advertised context window is now 524,288 tokens.
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Classic gets longer replies**](https://gen.pollinations.ai/text/{prompt}) <sub>Nov 27</sub><br>Classic text now uses GPT-6 Luna, with replies up to 1,500 tokens. Existing caller model names still work, and reasoning tokens no longer take up the reply cap.
 <!-- news:end -->
 
 [More news on enter.pollinations.ai →](https://enter.pollinations.ai/news)
@@ -106,7 +106,7 @@
 
 | Guide | Purpose |
 | --- | --- |
-| [Pollinations Pay (BYOP)](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let users pay from their own balance |
+| [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) | Let users pay from their own balance |
 | [Publish an Agent](https://gen.pollinations.ai/docs#tag/publish-an-agent) | Publish a hosted agent |
 | [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model) | Connect your model endpoint |
 | [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes) | Run code in a virtual machine |
@@ -139,7 +139,7 @@ See [Coding Harnesses](./CODING_HARNESSES.md) for supported harnesses and how to
 
 Community members connect their own OpenAI-compatible text, image, image-editing, and speech-to-text endpoints to Pollinations.
 
-- **Host your own model**: follow [Publish a Model](./BRING_YOUR_OWN_MODEL.md) to test and register an upstream endpoint, then keep it private or publish it to the catalog.
+- **Publish a model**: follow [Publish a Model](./BRING_YOUR_OWN_MODEL.md) to test and register an upstream endpoint, then keep it private or publish it to the catalog.
 - **Automatic fallback routing**: nominate up to three compatible backup models so generations keep moving when an upstream model goes down.
 - **Discover and monitor**: browse community models via [gen.pollinations.ai/v1/models](https://gen.pollinations.ai/v1/models) and watch live health and community leaderboards at [model-monitor.pollinations.ai](https://model-monitor.pollinations.ai).
 

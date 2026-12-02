@@ -66,7 +66,10 @@ export const stripeRoutes = new Hono<Env>()
             if (isPollenPackKey(packKey))
                 back.searchParams.set("pack", packKey);
             if (session.status !== 401)
-                back.searchParams.set("checkout_error", "failed");
+                back.searchParams.set(
+                    "checkout_error",
+                    session.status === 429 ? "rate_limited" : "failed",
+                );
             return c.redirect(back.toString());
         }
         // Redirect to Stripe Checkout (will use checkout.pollinations.ai custom domain)
@@ -185,6 +188,8 @@ export const stripeRoutes = new Hono<Env>()
      */
     .post("/billing/portal", async (c) => {
         const user = await requireSessionUser(c);
+        const limited = await limitStripeSession(c, user.id);
+        if (limited) return limited;
 
         const body = (await c.req.json().catch(() => null)) as {
             return?: unknown;
@@ -340,6 +345,8 @@ async function createPackCheckoutSession(
     }
 
     const userId = session.user.id;
+    const limited = await limitStripeSession(c, userId);
+    if (limited) return limited;
 
     // Create Stripe client
     const stripe = createStripeClient(c.env);
@@ -523,6 +530,22 @@ function walletReturnUrl(c: Context<Env>): URL {
     const appRedirect = c.req.query("redirect");
     if (appRedirect) url.searchParams.set("redirect", appRedirect);
     return url;
+}
+
+/** All ways of opening Stripe share the buyer's session-creation allowance. */
+async function limitStripeSession(c: Context<Env>, userId: string) {
+    const limiter = c.env.ACTION_RATE_LIMITER;
+    if (
+        limiter &&
+        !(await limiter.limit({ key: `stripe-session:user:${userId}` })).success
+    ) {
+        return c.json(
+            { error: "Too many billing sessions. Try again in a minute." },
+            429,
+            { "Retry-After": "60" },
+        );
+    }
+    return null;
 }
 
 async function requireSessionUser(c: Context<Env>) {

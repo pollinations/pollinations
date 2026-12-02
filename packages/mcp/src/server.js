@@ -1,4 +1,9 @@
-import { createMcpHandler, McpServer, z } from "./sdk.js";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { accountTools } from "./services/accountService.js";
 import { audioTools } from "./services/audioService.js";
 import { discoveryTools } from "./services/discoveryService.js";
@@ -20,7 +25,7 @@ const tools = [
     ...accountTools,
 ];
 
-export { createMcpHandler };
+export { createMcpHandler, McpServer, readRequestBody, z };
 
 const SERVER_INSTRUCTIONS = `# Pollinations MCP Server v${SERVER_VERSION}
 

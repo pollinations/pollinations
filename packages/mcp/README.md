@@ -18,7 +18,7 @@ Authorization: Bearer YOUR_KEY
 ```
 
 Get a key from [enter.pollinations.ai](https://enter.pollinations.ai/keys).
-Calls use that key's wallet, permissions, and budget.
+Calls use your account balance and follow the key’s permissions and spending limit.
 
 ### Code Mode for external agents
 
@@ -36,7 +36,7 @@ async () => {
 To generate an image, call `pollinations.generateImage({ model, prompt, seed })` and read
 `data[0].url`. Keep the model, prompt, seed and options identical when retrying to rejoin
 a generation or fetch its cached image. Completed generations are billed even if the script fails.
-The [staging replay](../../apps/code-mode-mcp/staging-replay.js) checks three images and their wallet charges.
+The [staging replay](../../apps/mcp/code-mode/staging-replay.js) checks three images and their wallet charges.
 
 Each run allows four tool attempts, 100 ms of sandbox CPU and three minutes elapsed, with no direct
 network access. Each account gets ten runs per minute at each Cloudflare location.
@@ -63,7 +63,7 @@ For all Pollinations-hosted MCP servers, see the
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
 | `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
-| `getEarnings` | Developer earnings from BYOP apps and community models; requires `account:usage` | `/account/earnings` |
+| `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
 | `listQuests` | Quests with reward and claim state; requires `account:usage` | `/account/quests` |
 | `listKeys` | List API keys; requires `account:keys` | `/account/keys` |
 | `createKey` | Create a secret or publishable app key; requires `account:keys` | `POST /account/keys` |
@@ -91,7 +91,7 @@ Requires Node.js 20 or newer. Run the tests with:
 npm test
 ```
 
-The hosted Cloudflare Worker lives in [`apps/mcp/`](../../apps/mcp/) and is
+The hosted Cloudflare Worker lives in [`apps/mcp/pollinations/`](../../apps/mcp/pollinations/) and is
 routed through Gen.
 
 ## Previous stdio server

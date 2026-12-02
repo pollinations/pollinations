@@ -193,40 +193,49 @@ describe("BYOP markup", () => {
             auth: { user: { id: userId } },
             balance: {
                 getBalance: (id: string) => getUserBalance(db, id),
-                requestPrice: ({ resolved }: { resolved: string }) =>
-                    prices[resolved],
             },
+            attemptCost: ({ id }: { id: string }) => prices[id],
             model: testModel(model),
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
         const refusedAt = (price: string) => ({
             status: 402,
             message: expect.stringContaining(
-                `This request costs about ${price}`,
+                `This request needs ${price} available.`,
             ),
         });
 
         // A short clip is affordable although the average request is not.
         await expect(
-            checkBalance(vars, fakeStatsEnv(5, model)),
+            checkBalance(vars, fakeStatsEnv(5, model), vars.model, true),
         ).resolves.toBeUndefined();
 
         // A long clip is refused although the average request is affordable.
         prices[model] = 2.8;
         await expect(
-            checkBalance(vars, fakeStatsEnv(0.3, model)),
+            checkBalance(vars, fakeStatsEnv(0.3, model), vars.model, true),
         ).rejects.toMatchObject(refusedAt("$2.8000"));
 
         // Another model in the caller's list is checked on its own price,
         prices[other] = 1.5;
         await expect(
-            checkBalance(vars, fakeStatsEnv(0.3, other), testModel(other)),
+            checkBalance(
+                vars,
+                fakeStatsEnv(0.3, other),
+                testModel(other),
+                true,
+            ),
         ).rejects.toMatchObject(refusedAt("$1.5000"));
 
-        // and on its average when that price cannot be calculated.
+        // and needs only a positive balance when that price cannot be calculated.
         prices[other] = undefined;
         await expect(
-            checkBalance(vars, fakeStatsEnv(0.3, other), testModel(other)),
+            checkBalance(
+                vars,
+                fakeStatsEnv(0.3, other),
+                testModel(other),
+                true,
+            ),
         ).resolves.toBeUndefined();
     });
 
@@ -357,14 +366,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1.25),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1.25),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
 
         expect(vars.balance.balanceCheckResult?.balances).toEqual({
             "v1:meter:tier": 1,
@@ -735,14 +750,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
     });
 
     it("discards a Tinybird average that is wildly above the defined per-request price", async () => {
@@ -797,7 +818,12 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, fakeStatsEnv(33.3433, "vendouple/zimage"));
+        await checkBalance(
+            vars,
+            fakeStatsEnv(33.3433, "vendouple/zimage"),
+            undefined,
+            true,
+        );
     });
 
     it("402s community flat-rate preflight against the defined price, not Tinybird", async () => {
@@ -833,7 +859,9 @@ describe("BYOP markup", () => {
             checkBalance(vars, fakeStatsEnv(33.3433, "vendouple/zimage")),
         ).rejects.toMatchObject({
             status: 402,
-            message: expect.stringContaining("costs about $0.0100"),
+            message: expect.stringContaining(
+                "This request needs $0.0100 available.",
+            ),
         });
     });
 

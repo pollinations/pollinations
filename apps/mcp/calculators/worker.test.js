@@ -78,6 +78,8 @@ for (const modern of [false, true])
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
+                "date_weekday",
+                "add_business_days",
                 "time_math",
             ].sort(),
         );
@@ -1085,4 +1087,147 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("weekdays and business days come from the calendar, not the clock", async (t) => {
+    const client = await clientFor(t);
+    for (const [date, weekday, dayOfWeek] of [
+        ["2026-09-19", "Saturday", 6],
+        ["2026-09-17", "Thursday", 4],
+        ["1900-01-01", "Monday", 1],
+        ["2000-01-01", "Saturday", 6],
+        ["2024-02-29", "Thursday", 4],
+        ["2026-12-25", "Friday", 5],
+    ])
+        assert.deepEqual(
+            await call(client, "date_weekday", { date }),
+            { weekday, iso: date, dayOfWeek },
+            date,
+        );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-09-17",
+                days: 5,
+            })
+        ).dates,
+        ["2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-09-18",
+                days: 2,
+            })
+        ).dates,
+        ["2026-09-21", "2026-09-22"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-12-31",
+                days: 1,
+            })
+        ).dates,
+        ["2027-01-01"],
+    );
+    for (const date of ["2026-02-29", "2026-13-01", "2026-04-31"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "date_weekday",
+                    arguments: { date },
+                })
+            ).isError,
+            true,
+            date,
+        );
+    for (const args of [
+        { from: "2026-02-29", days: 1 },
+        { from: "2026-9-17", days: 1 },
+        { from: "2026-09-17", days: 0 },
+        { from: "9999-12-31", days: 1 },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "add_business_days",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("add_business_days takes custom weekends, holidays and a count-until mode", async (t) => {
+    const client = await clientFor(t);
+    // 2026-01-01 is a Thursday. The holiday on Friday 2 January is skipped.
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-01-01",
+                days: 2,
+                holidays: ["2026-01-02"],
+            })
+        ).dates,
+        ["2026-01-05", "2026-01-06"],
+    );
+    // A Friday-Saturday weekend makes Sunday a working day.
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-01-01",
+                days: 2,
+                weekend: ["fri", "sat"],
+            })
+        ).dates,
+        ["2026-01-04", "2026-01-05"],
+    );
+    // (Thu 1 Jan, Fri 9 Jan]: six weekdays, minus the Tuesday holiday. The
+    // Saturday holiday is a weekend day already, and a repeat counts once.
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2026-01-01",
+            until: "2026-01-09",
+            holidays: ["2026-01-06", "2026-01-06", "2026-01-03", "2026-01-01"],
+        }),
+        { business_days: 5 },
+    );
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2026-01-05",
+            until: "2026-01-05",
+        }),
+        { business_days: 0 },
+    );
+    // 2024 has 262 weekdays; Monday 1 January itself is excluded.
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2024-01-01",
+            until: "2024-12-31",
+        }),
+        { business_days: 261 },
+    );
+    for (const args of [
+        { from: "2026-01-01" },
+        { from: "2026-01-01", days: 1, until: "2026-01-09" },
+        { from: "2026-01-09", until: "2026-01-01" },
+        {
+            from: "2026-01-01",
+            days: 1,
+            weekend: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        },
+        { from: "2026-01-01", days: 1, holidays: ["2026-02-30"] },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "add_business_days",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
 });

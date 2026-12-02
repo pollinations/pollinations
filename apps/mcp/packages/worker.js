@@ -6,6 +6,7 @@ import { lifecycleTools } from "./tools/lifecycle.js";
 import { nugetTools } from "./tools/nuget.js";
 import { osvTools } from "./tools/osv.js";
 import { packageTools } from "./tools/packages.js";
+import { spdxTools } from "./tools/spdx.js";
 
 const handler = createMcpHandler(
     () => {
@@ -20,6 +21,7 @@ const handler = createMcpHandler(
             ...osvTools,
             ...hfTools,
             ...lifecycleTools,
+            ...spdxTools,
         ]) {
             server.registerTool(
                 name,

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Gamewright",
+    "url": "https://marcus-mok-gh.github.io/gamewright",
+    "description": "Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "Marcus-Mok-GH",
+    "githubUserId": "133474899",
+    "repositoryUrl": "https://github.com/Marcus-Mok-GH/gamewright",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20260",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/32f0a884-650c-4395-8f7b-175056cabb7a"
+  },
+  {
     "emoji": "🎬",
     "name": "Reelwright",
     "url": null,

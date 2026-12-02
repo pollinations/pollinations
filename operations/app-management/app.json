@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Gamesmith",
+    "url": "https://danieljbinns.github.io/gamesmith",
+    "description": "Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/gamesmith",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20948",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/57ccce3f-4187-429f-8bb1-d65ec611020e"
+  },
+  {
     "emoji": "📚",
     "name": "Tough Room",
     "url": "https://tough-room.jm716111.chatgpt.site",

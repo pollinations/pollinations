@@ -26,7 +26,7 @@ Pollinations uses Bearer Token authentication (API keys). Most generation endpoi
    - **x402 prepaid key (no account):** Purchase with USDC on Base at `https://gen.pollinations.ai/docs/llm.txt?section=x402`. **This requires payment** — never run it without explicit authorization.
    - **Secret key (sk_):** Sign in at `https://enter.pollinations.ai/keys` and create a key.
    - **Connectivity check (no key):** `GET https://gen.pollinations.ai/models` works without a key. If no authorized key is available, stop after discovery and ask the user for access; do not buy a key automatically.
-3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/key` to confirm validity, type, and permissions (no extra account scope required). Call `GET https://gen.pollinations.ai/account/balance`: budgeted keys can see their remaining key budget without extra scope. Unbudgeted keys require the read-only `account:usage` scope to view the account total; otherwise they receive `403`. With that scope, `accountBalance: { total, tier, paid }` also shows the Quest and paid balances separately. See the [account guide](https://gen.pollinations.ai/docs/llm.txt?section=account) for details.
+3. **Verify the key:** Call `GET https://gen.pollinations.ai/account/key` to confirm validity, type, and permissions (no extra account scope required). Call `GET https://gen.pollinations.ai/account/balance`: budgeted keys can see their remaining key budget without extra scope. Unbudgeted keys require the read-only `account:usage` scope to view the account total; otherwise they receive `403`. With that scope, `accountBalance: { total, tier, paid }` also shows the Quest and paid balances separately. See the [Account section of the API guide](https://gen.pollinations.ai/docs/llm.txt?section=api) for details.
 
 ## Step 3 — First call
 
@@ -48,7 +48,7 @@ curl https://gen.pollinations.ai/v1/chat/completions \
 - `402`: key budget or account balance cannot cover the request. Inspect `error.code` and `error.message`; do not retry blindly or make a payment without explicit human authorization.
 - `403`: missing permission; request only the required scope.
 - `429`: rate limited; respect `Retry-After` when present.
-- See the [errors guide](https://gen.pollinations.ai/docs/llm.txt?section=errors) for details.
+- See the [Errors section of the API guide](https://gen.pollinations.ai/docs/llm.txt?section=api) for details.
 - List models without auth: `https://gen.pollinations.ai/models`
 
 ## Step 5 — Next steps

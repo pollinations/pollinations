@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-01",
+  "period_start": "2026-12-01",
+  "period_end": "2026-12-01",
+  "title": "More predictable request funding",
+  "summary": "A day of steadier request funding, repaired text routes, four community apps, and tighter account capacity rules.\n\nRequests now check the amount they need to set aside before joining a shared generation. Automatic provider fallbacks keep the primary model’s wallet hold, so a funded request does not need a larger reservation to use a backup. Balance refusals also give clearer amounts and explain when running requests are holding funds. Accounts without a completed Stripe credit-pack purchase of $2 or more can run up to five paid requests at once across their keys; the balance response exposes the limit while it applies.\n\nThe team repaired the Kilo text route and moved MiniMax M2.7 and Hy3 to new pinned OpenRouter providers. MiniMax M2.7 now lists a 196,608-token context length, and both models advertise parameters that match their routes. The community change retired `nex-agi/nex-n2.5-mini` and `nex-agi/nex-n2.5-pro` without replacements. The documented text-model list was regenerated.\n\nFour apps by @danieljbinns joined the catalog: Caption Trap asks players to spot a false claim about an image, Consensus Forge compares five models’ votes on a claim, Drunk Grok vs Toxic Ex puts two personas side by side, and Make It Worse repeatedly rewrites text. All four also joined the README’s recent-apps list.",
+  "pr_count": 18,
+  "prs": [
+    {
+      "number": 20918,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20953,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20960,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20962,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20963,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20973,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20974,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20975,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20976,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20977,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20978,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20982,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20983,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20985,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20988,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20990,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 20992,
+      "date": "2026-12-01"
+    },
+    {
+      "number": 21020,
+      "date": "2026-12-01"
+    }
+  ],
+  "generated_at": "2026-12-02T06:09:28.966884+00:00",
+  "daily": [],
+  "changelog": []
+}

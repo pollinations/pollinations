@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-01",
+  "period_start": "2026-12-01",
+  "period_end": "2026-12-01",
+  "generated_at": "2026-12-02T06:09:28.966884+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/0d2b8349b8b0973851636dc2050216d0b644ae966b79e4bdffaa208803c04af1"
+    }
+  ],
+  "text": "Repaired the Kilo text route and pinned MiniMax M2.7 and Hy3 to new OpenRouter providers. M2.7 now lists a 196,608-token context window. Retired both Nex N2.5 models without replacements. Routing is mostly keeping the map honest."
+}

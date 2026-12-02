@@ -84,6 +84,8 @@ for (const modern of [false, true])
                 "convert_color",
                 "inverse_planar_arm",
                 "next_rrule_runs",
+                "geohash_encode",
+                "geohash_decode",
                 "time_math",
             ].sort(),
         );
@@ -1711,4 +1713,96 @@ test("next_rrule_runs expands YEARLY BYMONTHDAY across months and skips ahead to
             "2026-01-10T09:00:00Z",
         ],
     );
+});
+
+test("geohash_encode matches the reference vector and sizes cells", async (t) => {
+    const client = await clientFor(t);
+    // Cell edges belong to the upper cell: (0,0) encodes as s0000000, not 7zzzzzz.
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 0,
+            longitude: 0,
+            precision: 7,
+        }),
+        { geohash: "s000000", precision: 7 },
+    );
+    // Wikipedia's example point (Denmark) at precision 11.
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 57.64911,
+            longitude: 10.40744,
+            precision: 11,
+        }),
+        { geohash: "u4pruydqqvj", precision: 11 },
+    );
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 57.64911,
+            longitude: 10.40744,
+            precision: 1,
+        }),
+        { geohash: "u", precision: 1 },
+    );
+});
+
+test("geohash_decode returns center and bounds, and round-trips", async (t) => {
+    const client = await clientFor(t);
+    const decoded = await call(client, "geohash_decode", {
+        geohash: "U4PRUYDQQVJ",
+    });
+    assert.equal(decoded.geohash, "u4pruydqqvj");
+    assert.equal(decoded.precision, 11);
+    assert.ok(
+        Math.abs(decoded.latitude_center - 57.64911) < 0.00001,
+        decoded.latitude_center,
+    );
+    assert.ok(
+        Math.abs(decoded.longitude_center - 10.40744) < 0.00001,
+        decoded.longitude_center,
+    );
+    assert.ok(decoded.bounds.south < decoded.latitude_center);
+    assert.ok(decoded.latitude_center < decoded.bounds.north);
+    assert.ok(decoded.bounds.west < decoded.longitude_center);
+    assert.ok(decoded.longitude_center < decoded.bounds.east);
+    const reencoded = await call(client, "geohash_encode", {
+        latitude: decoded.latitude_center,
+        longitude: decoded.longitude_center,
+        precision: 11,
+    });
+    assert.equal(reencoded.geohash, "u4pruydqqvj");
+});
+
+test("geohash tools reject out-of-range and malformed input", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 90.5, longitude: 0, precision: 7 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: -180.5, precision: 7 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 0 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 13 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 2.5 },
+        },
+        { name: "geohash_decode", arguments: { geohash: "uai" } },
+        { name: "geohash_decode", arguments: { geohash: "u4pruydqqvja" } },
+        { name: "geohash_decode", arguments: { geohash: "u4pr ydqqvj" } },
+    ]) {
+        assert.equal(
+            (await client.callTool(args)).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
 });

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Mechanism Lens",
+    "url": "https://knu-acc3.github.io/mechanism-lens",
+    "description": "Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "knu-acc3",
+    "githubUserId": "327171895",
+    "repositoryUrl": "https://github.com/knu-acc3/mechanism-lens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-26",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20657",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/fa826e8e-ea54-4a1a-b109-116b00408de3"
+  },
+  {
     "emoji": "💬",
     "name": "LensLearn",
     "url": "https://ericbatistasilva.github.io/lenslearn-camera",

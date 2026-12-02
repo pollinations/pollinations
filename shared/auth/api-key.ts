@@ -65,10 +65,7 @@ export interface ApiKeyAuthBindings {
 }
 
 export class BannedAccountError extends Error {
-    constructor(
-        message = "Account banned",
-        readonly banExpires?: Date | string | null,
-    ) {
+    constructor(message = "Account banned") {
         super(message);
         this.name = "BannedAccountError";
     }
@@ -219,7 +216,6 @@ export function assertNotBanned(user: {
     if (!isUserBanned(user)) return;
     throw new BannedAccountError(
         user.banReason ? `Account banned: ${user.banReason}` : "Account banned",
-        user.banExpires,
     );
 }
 
@@ -273,11 +269,15 @@ export async function authenticateApiKeyRequest(opts: {
     try {
         result = toActiveAuthResult(row, rawApiKey, opts.env);
     } catch (error) {
-        if (error instanceof BannedAccountError) {
-            const remainingSeconds = error.banExpires
+        // BYOP users regain access as soon as the app owner's ban is lifted.
+        if (
+            error instanceof BannedAccountError &&
+            row &&
+            isUserBanned(row.user)
+        ) {
+            const remainingSeconds = row.user.banExpires
                 ? Math.floor(
-                      (new Date(error.banExpires).getTime() - Date.now()) /
-                          1000,
+                      (row.user.banExpires.getTime() - Date.now()) / 1000,
                   )
                 : BANNED_KEY_CACHE_SECONDS;
             const seconds = Math.min(

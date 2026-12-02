@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { crc32 } from "node:zlib";
 import {
     Client,
     StreamableHTTPClientTransport,
@@ -78,6 +79,7 @@ for (const modern of [false, true])
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
+                "checksum_crc32",
                 "time_math",
             ].sort(),
         );
@@ -1085,4 +1087,49 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("CRC-32 matches Node's reference implementation over UTF-8 bytes", async (t) => {
+    const client = await clientFor(t);
+    for (const text of [
+        "123456789",
+        "Café — Ω 👋",
+        "line one\nline two",
+        "a".repeat(4000),
+    ]) {
+        const bytes = Buffer.from(text, "utf8"),
+            expected = crc32(bytes),
+            result = await call(client, "checksum_crc32", { text });
+        assert.equal(result.bytes, bytes.length);
+        assert.equal(result.decimal, expected);
+        assert.equal(result.crc32, expected.toString(16).padStart(8, "0"));
+    }
+    assert.equal(
+        (await call(client, "checksum_crc32", { text: "123456789" })).crc32,
+        "cbf43926",
+    );
+    for (const text of ["", "👋".repeat(4001)])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "checksum_crc32",
+                    arguments: { text },
+                })
+            ).isError,
+            true,
+            text.slice(0, 8) || "empty",
+        );
+});
+
+test("CRC-32C matches the published Castagnoli check values", async (t) => {
+    const client = await clientFor(t);
+    for (const [text, expected] of [
+        ["123456789", "e3069283"],
+        ["The quick brown fox jumps over the lazy dog", "22620404"],
+    ])
+        assert.equal(
+            (await call(client, "checksum_crc32", { text, variant: "crc32c" }))
+                .crc32,
+            expected,
+        );
 });

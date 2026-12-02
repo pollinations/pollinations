@@ -99,11 +99,14 @@ export function replyMedia(
 
 /** The files one tool call returned. */
 export function toolMedia(call: AgentToolCall): string[] {
-    const output = call.result?.output as
-        | { content?: { type?: string; uri?: string }[] }
-        | undefined;
-    return (output?.content ?? []).flatMap((part) =>
-        part.type === "resource_link" && part.uri?.startsWith(MEDIA_HOST)
+    // A tool's output is untrusted and need not be MCP-shaped.
+    const content = (call.result?.output as { content?: unknown } | undefined)
+        ?.content;
+    if (!Array.isArray(content)) return [];
+    return content.flatMap((part) =>
+        part?.type === "resource_link" &&
+        typeof part.uri === "string" &&
+        part.uri.startsWith(MEDIA_HOST)
             ? [part.uri]
             : [],
     );

@@ -30,9 +30,10 @@ function reply(text: string, end = "response.completed"): Response {
 
 let chat: Chat;
 let auth: Auth;
+let upload = async (_file: File) => "";
 
 function Page({ agent }: { agent?: string }) {
-    chat = useAgentChat(agent, async () => "");
+    chat = useAgentChat(agent, (file) => upload(file));
     auth = useAuthActions();
     return chat.turns.map((turn) => (
         <Reply
@@ -73,6 +74,7 @@ async function ask(response: Response): Promise<ReactTestRenderer> {
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    upload = async () => "";
 });
 
 it("shows media from other hosts as links and loads nothing from them", async () => {
@@ -157,4 +159,21 @@ it("keeps the text of a reply that was cut off and says why", async () => {
         items: [{ type: "text", text: "Half an ans" }],
     });
     expect(chat.turns[0].output).toBeUndefined();
+});
+
+it("stops a reply while its files are still uploading", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(globalThis, "fetch");
+    upload = () => new Promise(() => {});
+    await act(async () => {
+        create(page(AGENT));
+    });
+    await act(async () => auth.setApiKey("sk_test"));
+    await act(async () =>
+        chat.send("hi", [new File(["x"], "a.png", { type: "image/png" })]),
+    );
+    expect(chat.busy).toBe(true);
+    await act(async () => chat.stop());
+    await settled(() => expect(chat.turns[0].status).toBe("stopped"));
+    expect(fetch).not.toHaveBeenCalled();
 });

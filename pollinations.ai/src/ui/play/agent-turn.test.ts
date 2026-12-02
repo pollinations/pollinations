@@ -3,6 +3,7 @@ import {
     type AgentItem,
     finalMedia,
     replyMedia,
+    toolMedia,
     userParts,
     withoutMedia,
 } from "./agent-turn";
@@ -48,6 +49,25 @@ it("treats only files on the media host as reply media", () => {
     expect(shown).toContain("javascript:alert(1)");
     expect(shown).toContain("https://cdn.example/x.png");
     expect(shown).not.toContain("media.pollinations.ai");
+});
+
+it("finds no files in a tool output of another shape", () => {
+    for (const output of [
+        null,
+        "done",
+        { content: "done" },
+        { content: { type: "resource_link" } },
+        { content: [null, "x", { type: "resource_link", uri: 1 }] },
+    ])
+        expect(
+            toolMedia({
+                type: "tool",
+                callId: "1",
+                name: "t",
+                arguments: {},
+                result: { output },
+            }),
+        ).toEqual([]);
 });
 
 it("takes the last files made as the result and the rest as process", () => {

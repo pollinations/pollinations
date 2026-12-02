@@ -215,13 +215,23 @@ export function useAgentChat(
         try {
             const attachments =
                 turn.attachments ??
-                (await Promise.all(
-                    (turn.files ?? []).map(async (file) => ({
-                        url: await upload(file),
-                        mediaType: file.type,
-                        filename: file.name,
-                    })),
-                ));
+                (await Promise.race([
+                    Promise.all(
+                        (turn.files ?? []).map(async (file) => ({
+                            url: await upload(file),
+                            mediaType: file.type,
+                            filename: file.name,
+                        })),
+                    ),
+                    // Stop does not wait for the uploads to finish.
+                    new Promise<never>((_, reject) =>
+                        request.signal.addEventListener(
+                            "abort",
+                            () => reject(request.signal.reason),
+                            { once: true },
+                        ),
+                    ),
+                ]));
             show({ attachments });
             const stream = await transport.sendMessages({
                 messages: chatMessages(

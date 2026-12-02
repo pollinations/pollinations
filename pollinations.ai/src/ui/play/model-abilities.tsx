@@ -115,6 +115,8 @@ const MCP_SERVER_ABILITIES: Record<
     network: OTHER_TOOLS,
     calculators: OTHER_TOOLS,
     "ask-jev": OTHER_TOOLS,
+    repo: OTHER_TOOLS,
+    visuals: OTHER_TOOLS,
 };
 
 export function modelAbilities(model: AbilityModel) {

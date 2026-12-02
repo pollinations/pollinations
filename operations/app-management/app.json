@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Tough Room",
+    "url": "https://tough-room.jm716111.chatgpt.site",
+    "description": "Rehearse an interview, pitch, or oral exam. An AI interviewer asks a hard question aloud, listens to your answer, and scores clarity, evidence, structure, and delivery.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/tough-room",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20893",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/d358f717-7b19-4c03-8713-c86abab2616f"
+  },
+  {
     "emoji": "🎬",
     "name": "Echo Coach",
     "url": "https://rekty.github.io/echo-coach",

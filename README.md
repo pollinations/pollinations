@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Tough Room](https://tough-room.jm716111.chatgpt.site) | Rehearse an interview, pitch, or oral exam. An AI interviewer asks a hard question aloud, listens to your answer, and scores clarity, evidence, structure, and delivery. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎬 Echo Coach](https://rekty.github.io/echo-coach) | Record a line or a five-note melody: it transcribes your speech, measures your pitch in cents, and answers with three coaching tips read aloud, all from Pollinations models. | [@rekty](https://github.com/rekty) |
 | [📚 Voice Gym](https://danieljbinns.github.io/voice-gym) | Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [📚 Mechanism Lens](https://knu-acc3.github.io/mechanism-lens) | Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations. | [@knu-acc3](https://github.com/knu-acc3) |
@@ -30,7 +31,6 @@
 | [🎮 DiLab Game Forge](https://creategames027.github.io/dilab-game-forge) | Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games. | [@creategames027](https://github.com/creategames027) |
 | [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
 | [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
-| [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

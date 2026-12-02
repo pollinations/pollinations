@@ -711,6 +711,18 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Savant 1.4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-savant-1.4",
+        });
+
+        expect(result.options.model).toBe("subquadratic/subq-savant-1.4");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "subquadratic/subq-savant-1.4",
+        });
+    });
+
     it("pins Ling 3.0 Flash VL to DeepInfra fp16 on OpenRouter without fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

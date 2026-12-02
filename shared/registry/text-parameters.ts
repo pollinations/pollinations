@@ -371,6 +371,13 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
+    // Accepts sampling; always reasons (low/high/max).
+    vercelSubqSavant: [
+        ...SAMPLED_CHAT,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "structured_outputs",
+    ],
     // OpenRouter endpoint parameters (2026-10-12); Meta is its only endpoint.
     openRouterMuseWonder: [
         ...TOOL_CHAT,

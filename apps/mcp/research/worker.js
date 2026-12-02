@@ -5,6 +5,7 @@ import { arxivTools } from "./tools/arxiv.js";
 import { crossRefTools } from "./tools/crossref.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
+import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
 import { wikidataTools } from "./tools/wikidata.js";
 import { wikipediaTools } from "./tools/wikipedia.js";
@@ -28,6 +29,7 @@ const handler = () =>
                 ...openLibraryTools,
                 ...worldBankTools,
                 ...crossRefTools,
+                ...pubChemTools,
             ]) {
                 server.registerTool(
                     name,

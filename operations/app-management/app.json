@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "LensLearn",
+    "url": "https://ericbatistasilva.github.io/lenslearn-camera",
+    "description": "Point your phone or laptop camera at plants, rocks, landmarks, gadgets, or text to learn what you see with Pollinations vision AI, 5 learning lenses, voice readout, and a local journal.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "ericbatistasilva",
+    "githubUserId": "188717109",
+    "repositoryUrl": "https://github.com/ericbatistasilva/lenslearn-camera",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20943",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c2c9c8fe-2217-41eb-9ffc-f4226a686720"
+  },
+  {
     "emoji": "📚",
     "name": "Point & Ask",
     "url": "https://danieljbinns.github.io/point-and-ask",

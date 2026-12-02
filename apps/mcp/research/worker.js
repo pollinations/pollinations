@@ -4,6 +4,7 @@ import { fetchJson } from "./fetch.js";
 import { arxivTools } from "./tools/arxiv.js";
 import { crossRefTools } from "./tools/crossref.js";
 import { europePmcTools } from "./tools/europe-pmc.js";
+import { gbifTools } from "./tools/gbif.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
@@ -30,6 +31,7 @@ const handler = () =>
                 ...worldBankTools,
                 ...crossRefTools,
                 ...pubChemTools,
+                ...gbifTools,
             ]) {
                 server.registerTool(
                     name,

@@ -99,21 +99,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "vllm-sr/d3",
         decisionsProtocol: "vllm-sr",
     }),
-    "stealth/glyph-cluster": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stealth/glyph-cluster",
-            responsesEndpoint: undefined,
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["stealth"] } },
-            },
-        }),
-    "stealth/glyph-cluster:kilo": () => ({
-        provider: "openai",
-        authKey: textEnvironmentValue("KILO_API_KEY"),
-        model: "stealth/glyph-cluster",
-        directEndpoint: "https://ai-gateway.kilo.ai/api/v1/chat/completions",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",

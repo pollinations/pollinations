@@ -928,7 +928,8 @@ function modelCard(model, incident) {
           : lastCountUnavailable
             ? NEUTRAL
             : COLOR.PRIMARY_WEAK;
-    const label = closed ? "RECOVERED" : "OPEN";
+    const closedLabel = incident.retired ? "Retired" : "Recovered";
+    const label = closed ? closedLabel.toUpperCase() : "OPEN";
     const title = `${label} · ${model}`;
     const panelRows = [];
     // A long model ID wraps as a value instead of making the box wider than a phone.
@@ -942,7 +943,7 @@ function modelCard(model, incident) {
         panel(title.length > ROW_MAX ? label : title, panelRows, color, {
             whole: true,
         }),
-        `Detected ${localTime(openedAt)}${closed ? ` · Recovered ${localTime(closedAt)}` : ""}`,
+        `Detected ${localTime(openedAt)}${closed ? ` · ${closedLabel} ${localTime(closedAt)}` : ""}`,
     ];
     const footer = `\n\n${cardFooter(incident)}`;
     const omitted = "\n_Earlier updates omitted._";
@@ -975,7 +976,7 @@ function modelCard(model, incident) {
     }
     return {
         text: `${heading}${truncated ? omitted : ""}${history}${footer}`,
-        ping: incident.pinged ?? pings(incident),
+        ping: !incident.retired && (incident.pinged ?? pings(incident)),
         color,
     };
 }

@@ -39,46 +39,6 @@ export const DEFAULT_TEXT_MODEL = "openai/gpt-5.4-nano" as const;
 export type TextModelName = keyof typeof TEXT_SERVICES;
 
 const TEXT_BASE_SERVICES = {
-    "stealth/glyph-cluster": {
-        aliases: [],
-        supportedParameters: [
-            "max_tokens",
-            "stream",
-            "temperature",
-            "stop",
-            "tools",
-            "tool_choice",
-            "reasoning_effort",
-            "reasoning",
-            "include_reasoning",
-        ],
-        provider: "vercel",
-        // Vercel returned 429 bursts during light testing.
-        perUserRpm: 8,
-        publisher: "Stealth",
-        category: "text",
-        addedDate: new Date("2026-10-08").getTime(),
-        priceMultiplier: 1,
-        paidOnly: false,
-        // Free only during stealth; expiry and subsequent rates are unpublished.
-        // https://vercel.com/ai-gateway/models/glyph-cluster
-        cost: {
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
-            promptCachedTokens: perMillion(0),
-        },
-        title: "Glyph Cluster (Stealth)",
-        description:
-            "Explore long coding problems with tools. Zero data retention is unavailable, and prompts and replies may be retained and used for training.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        contextLength: 256000,
-        // The Gateway rejects required and named tool choices; auto/none work.
-        tools: true,
-        reasoning: true,
-        isSpecialized: false,
-        alpha: true,
-    },
     "openai/gpt-5.4-nano": {
         supportedParameters: CHAT_PARAMETERS.azureGpt,
         aliases: ["gpt-5.4-nano", "openai"],

@@ -14,6 +14,7 @@ import { integerTools } from "./tools/integer.js";
 import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { qrTools } from "./tools/qr.js";
+import { textTools } from "./tools/text.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
 import { urlTools } from "./tools/url.js";
@@ -44,6 +45,7 @@ const handler = createMcpHandler(
             ...urlTools,
             ...levenshteinTools,
             ...encodingTools,
+            ...textTools,
         ]) {
             server.registerTool(
                 name,

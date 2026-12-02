@@ -116,6 +116,7 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -255,7 +256,7 @@ const chatCompletionHandlers = factory.createHandlers(
     }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
@@ -269,7 +270,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateDecision,
 );
@@ -294,7 +295,7 @@ const responsesHandlers = factory.createHandlers(
     resolveModel("generate.text", { supportedEndpoint: "/v1/responses" }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -973,7 +974,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateTextContent,
@@ -1015,7 +1016,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateSimpleText,
@@ -1314,7 +1315,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         validator("json", CreateImageRequestSchema),
@@ -1370,7 +1371,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         // Editing defaults to a cheap model that reads the source image; the

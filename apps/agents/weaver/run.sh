@@ -2,37 +2,32 @@
 set -e
 
 weaver_dir="$(dirname "$0")"
-if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
-  export WEAVER_EVENT_PATH="$GITHUB_EVENT_PATH"
-  exec python "$weaver_dir/organizer.py"
-fi
-
 export GH_TOKEN="$GITHUB_TOKEN"
 
-# $1 = event key (pull_request|issue), $2 = number
+# Reads the item as it is now, so comments and manual runs see what an opening sees.
 organize() {
-  case "$2" in
-    ''|*[!0-9]*) echo "Skipping invalid number: $2"; return 0 ;;
+  case "$1" in
+    ''|*[!0-9]*) echo "Invalid number: $1"; return 1 ;;
   esac
-  if [ "$1" = pull_request ]; then
-    event=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$2" --jq '{pull_request: .}') || return 1
+  if [ "$(gh api "repos/$GITHUB_REPOSITORY/issues/$1" --jq 'has("pull_request")')" = true ]; then
+    event=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$1" --jq '{pull_request: .}')
   else
-    event=$(gh api "repos/$GITHUB_REPOSITORY/issues/$2" \
-      --jq 'if .pull_request then error("#\(.number) is a pull request") else {issue: .} end') || return 1
+    event=$(gh api "repos/$GITHUB_REPOSITORY/issues/$1" --jq '{issue: .}')
   fi
   GITHUB_EVENT="$event" python "$weaver_dir/organizer.py"
 }
-prs="$PR_NUMBERS"
-if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-  # Daily: dated drafts ("🕒 YYYY-MM-DD |") whose date is within a week or past, so they rise to High in time.
-  cutoff=$(date -u -d '+7 days' +%F)
-  prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --draft --limit 500 --json number,title |
-    jq -r --arg cutoff "$cutoff" '.[] | select(.title | test("^🕒 [0-9]{4}-[0-9]{2}-[0-9]{2} [|]")) | select(.title[2:12] <= $cutoff) | .number')
-elif [ -z "$PR_NUMBERS$ISSUE_NUMBERS" ]; then
-  prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number --jq '.[].number')
-fi
-failed=0
-for number in $prs; do organize pull_request "$number" || failed=$((failed + 1)); done
-for number in $ISSUE_NUMBERS; do organize issue "$number" || failed=$((failed + 1)); done
-echo "Failed items: $failed"
-[ "$failed" -eq 0 ]
+
+case "$GITHUB_EVENT_NAME" in
+  workflow_dispatch) organize "$NUMBER" ;;
+  issue_comment) organize "$(jq -r .issue.number "$GITHUB_EVENT_PATH")" ;;
+  schedule)
+    # Dated drafts ("🕒 YYYY-MM-DD |") whose date is within a week or past, so they rise to High in time.
+    cutoff=$(date -u -d '+7 days' +%F)
+    failed=0
+    for number in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --draft --limit 500 --json number,title |
+      jq -r --arg cutoff "$cutoff" '.[] | select(.title | test("^🕒 [0-9]{4}-[0-9]{2}-[0-9]{2} [|]")) | select(.title[2:12] <= $cutoff) | .number'); do
+      organize "$number" || failed=$((failed + 1))
+    done
+    [ "$failed" -eq 0 ] ;;
+  *) WEAVER_EVENT_PATH="$GITHUB_EVENT_PATH" exec python "$weaver_dir/organizer.py" ;;
+esac

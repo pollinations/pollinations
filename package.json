@@ -34,6 +34,9 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
     "undici@7": "7.30.2"
   }
 }

@@ -4,14 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
-const TARGETS = new Set(["pages", "worker", "script", "vps"]);
-const CREDENTIALS = new Set([
-    "apps",
-    "myceli",
-    "observability",
-    "polli",
-    "none",
-]);
+const TARGETS = new Set(["pages", "worker", "script"]);
+const CREDENTIALS = new Set(["apps", "myceli", "observability", "none"]);
 
 function readManifest(appPath, repoRoot = REPO_ROOT) {
     const filePath = path.join(repoRoot, appPath, "deploy.json");
@@ -31,9 +25,18 @@ function readManifest(appPath, repoRoot = REPO_ROOT) {
     if (manifest.verify !== undefined && !Array.isArray(manifest.verify)) {
         throw new Error(`${appPath}/deploy.json verify must be an array`);
     }
+    let name = path.basename(appPath);
+    let deploymentId = appPath;
+    if (path.dirname(appPath) === "apps/mcp") {
+        // Keep manual selectors, deployment locks, and release tracking IDs
+        // stable when the source moves under the MCP group.
+        name = name === "pollinations" ? "mcp" : `${name}-mcp`;
+        deploymentId = `apps/${name}`;
+    }
     return {
-        name: path.basename(appPath),
+        name,
         path: appPath,
+        deploymentId,
         target: manifest.target,
         credentials: manifest.credentials || "none",
         sops: manifest.sops || "none",

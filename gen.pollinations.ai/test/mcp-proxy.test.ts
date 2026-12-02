@@ -265,6 +265,27 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "visuals",
+                alpha: true,
+                name: "Visuals",
+                description:
+                    "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+                url: "https://gen.pollinations.ai/mcp/visuals",
+                pricing: {
+                    rates: [
+                        {
+                            name: "cloudflare.browser_run.v1",
+                            label: "Rendering",
+                            kind: "compute",
+                            price: "0.000025",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "second",
+                        },
+                    ],
+                },
+            },
         ],
     });
 });
@@ -437,7 +458,7 @@ test.for(
 
 test("proxies FFmpeg without caller credentials and bills reported usage", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { packBalance: 1 },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/ffmpeg",
@@ -464,14 +485,42 @@ test("proxies FFmpeg without caller credentials and bills reported usage", async
         expect(response.headers.has(header)).toBe(false);
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-        tierBalance: 0.75,
-        packBalance: 0,
+        tierBalance: 0,
+        packBalance: 0.75,
+    });
+});
+
+test("bills Visuals' reported browser time from the paid balance", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+    });
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/visuals",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: "visuals proxied" }] },
+    });
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 0.875,
     });
 });
 
 test("proxies Exa without caller credentials and bills reported usage", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { packBalance: 1 },
     });
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
         method: "POST",
@@ -495,14 +544,14 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
         expect(response.headers.has(header)).toBe(false);
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-        tierBalance: 0.993,
-        packBalance: 0,
+        tierBalance: 0,
+        packBalance: 0.993,
     });
 });
 
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { packBalance: 1 },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/composio",
@@ -526,7 +575,7 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations"])(
+test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();
@@ -553,7 +602,7 @@ test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations"])(
 
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1, githubId: 583231, githubUsername: "octocat" },
+        user: { packBalance: 1, githubId: 583231, githubUsername: "octocat" },
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/computer",
@@ -584,8 +633,8 @@ test("routes a streamed Computer call and bills the authenticated user", async (
         expect(response.headers.has(header)).toBe(false);
     }
     expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-        tierBalance: 0.9998,
-        packBalance: 0,
+        tierBalance: 0,
+        packBalance: 0.9998,
     });
 });
 
@@ -615,7 +664,7 @@ test("refuses agent run tokens on Connectors", async () => {
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {
     const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { packBalance: 1 },
     });
     const computerFor = async (authorization: string) => {
         const response = await SELF.fetch(
@@ -659,7 +708,7 @@ test.for(["composio", "computer"])(
     "routes the account owner's dashboard session to %s",
     async (serverId) => {
         const { userId } = await createTestApiKey({
-            user: { tierBalance: 1 },
+            user: { packBalance: 1 },
         });
         const token = await signSessionToken({
             secret: env.BETTER_AUTH_SECRET,
@@ -789,7 +838,7 @@ test("bills a two-action Connectors call at today's price and records its estima
     await mocks.enable("tinybird");
     onTestFinished(teardownFetchMock);
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
     const ctx = createExecutionContext();
     // A two-action call; the Connectors test stub answers with the deployed
@@ -820,7 +869,7 @@ test("bills a two-action Connectors call at today's price and records its estima
     expect(response.status).toBe(200);
     await waitOnExecutionContext(ctx);
     const balance = await getUserBalance(drizzle(env.DB), userId);
-    expect(balance.tierBalance).toBeCloseTo(1 - 0.0004, 8);
+    expect(balance.packBalance).toBeCloseTo(1 - 0.0004, 8);
     expect(tinybird.state.events).toEqual([
         expect.objectContaining({
             eventType: "mcp.call",
@@ -935,7 +984,7 @@ test("rejects MCP batch requests at the proxy", async () => {
 
 test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () => {
     const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { packBalance: 1 },
     });
     const token = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
@@ -967,7 +1016,7 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
         expect(response.headers.has(header)).toBe(false);
     }
     expect(await getUserBalance(drizzle(env.DB), parent.userId)).toEqual({
-        tierBalance: 0.75,
-        packBalance: 0,
+        tierBalance: 0,
+        packBalance: 0.75,
     });
 });

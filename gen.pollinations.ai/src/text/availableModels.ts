@@ -32,10 +32,9 @@ const fireworksThinking = createReasoningEffortTransform("toggle");
 // they accept (probed 2026-11-15, #19784).
 const maxToXhigh = { max: "xhigh" };
 const maxToHigh = { max: "high" };
-const noneToLow = { none: "low" };
 const minimalToLow = { minimal: "low" };
 const maxToXhighAndMinimalToLow = { ...maxToXhigh, ...minimalToLow };
-const noneAndMinimalToLow = { ...noneToLow, ...minimalToLow };
+const noneAndMinimalToLow = { none: "low", ...minimalToLow };
 const effortMaxToXhigh = remapReasoningEffort(maxToXhigh);
 const gptOssEffort = remapReasoningEffort({
     none: "low",
@@ -408,6 +407,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-5.6-terra:openai",
+        config: portkeyConfig["gpt-5.6-terra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.1-terra",
         config: portkeyConfig["gpt-6.1-terra"],
         transform: omitOpenAISampling,
@@ -417,6 +423,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6.1-terra:aws",
         config: portkeyConfig["gpt-6.1-terra-bedrock"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.1-terra:openai",
+        config: portkeyConfig["gpt-6.1-terra-openai"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
@@ -436,6 +449,13 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-5.6-luna:openai",
+        config: portkeyConfig["gpt-5.6-luna-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-5.6-luna",
         config: portkeyConfig["gpt-5.6-luna"],
         transform: omitOpenAISampling,
@@ -447,6 +467,13 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["gpt-6-astra-bedrock"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6-astra:openai",
+        config: portkeyConfig["gpt-6-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
@@ -492,29 +519,52 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
+        name: "openai/gpt-6.1-sol:openai",
+        config: portkeyConfig["gpt-6.1-sol-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
         name: "openai/gpt-6.2-astra",
         config: portkeyConfig["gpt-6.2-astra"],
         transform: omitOpenAISampling,
-        reasoningEffortMap: noneToLow,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
         name: "openai/gpt-6.2-astra:aws",
         config: portkeyConfig["gpt-6.2-astra-bedrock"],
         transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.2-astra:openai",
+        config: portkeyConfig["gpt-6.2-astra-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
         name: "openai/gpt-6.2-sol",
         config: portkeyConfig["gpt-6.2-sol"],
         transform: omitOpenAISampling,
-        reasoningEffortMap: noneToLow,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
         name: "openai/gpt-6.2-sol:aws",
         config: portkeyConfig["gpt-6.2-sol-bedrock"],
         transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.2-sol:openai",
+        config: portkeyConfig["gpt-6.2-sol-openai"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
     },
     {
@@ -534,6 +584,13 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna:aws",
         config: portkeyConfig["gpt-6-luna-bedrock"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: minimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6-luna:openai",
+        config: portkeyConfig["gpt-6-luna-openai"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
@@ -1568,14 +1625,6 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.1-flash:vercel:novita",
         config: portkeyConfig["inclusionai/ling-3.1-flash:vercel:novita"],
-    },
-    {
-        name: "nex-agi/nex-n2.5-mini",
-        config: portkeyConfig["nex-agi/nex-n2.5-mini"],
-    },
-    {
-        name: "nex-agi/nex-n2.5-pro",
-        config: portkeyConfig["nex-agi/nex-n2.5-pro"],
     },
     {
         name: "inclusionai/ling-3.0-flash-vl",

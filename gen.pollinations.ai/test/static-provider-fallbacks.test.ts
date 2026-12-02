@@ -1352,6 +1352,7 @@ describe("static provider fallbacks", () => {
         const model = "openai/gpt-5.6-luna";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([
             "openai/gpt-5.6-luna:aws",
+            "openai/gpt-5.6-luna:openai",
         ]);
         expect(TEXT_SERVICES["openai/gpt-5.6-luna:aws"]).toMatchObject({
             provider: "aws",
@@ -1750,6 +1751,7 @@ describe("static provider fallbacks", () => {
         const model = "openai/gpt-5.6-terra";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([
             "openai/gpt-5.6-terra:aws",
+            "openai/gpt-5.6-terra:openai",
         ]);
         expect(TEXT_SERVICES["openai/gpt-5.6-terra:aws"]).toMatchObject({
             provider: "aws",

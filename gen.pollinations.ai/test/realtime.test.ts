@@ -569,7 +569,7 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const { key, userId } = await createTestApiKey({
         name: "gpt-live-transcribe-quest-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
     const upstream = mockRealtimeProvider();
     const { response, ctx } = await fetchWorkerWithContext(
@@ -693,8 +693,9 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const balances = await getUserBalances(userId);
     const expectedCost = 0.017;
     const expectedPrice = roundPollenLedgerAmount(expectedCost * 0.75);
-    expect(balances?.tierBalance).toBeCloseTo(1 - expectedPrice, 8);
-    expect(balances?.packBalance).toBe(0);
+    // Live sessions have no cost known up front, so the paid balance pays.
+    expect(balances?.packBalance).toBeCloseTo(1 - expectedPrice, 8);
+    expect(balances?.tierBalance).toBe(0);
     expect(telemetry.resolvedModelRequested).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelUsed).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelProviderUsed).toBe("azure");
@@ -1419,7 +1420,7 @@ test.each([
             `This key has $${budget.toFixed(4)} left.`,
         );
         expect(body.error.message).toContain(
-            `Opening a session needs ${expectedEstimate}. Nothing was charged.`,
+            `Opening a session needs ${expectedEstimate}.`,
         );
         expect(new URL(body.error.fixUrl).searchParams.get("id")).toBe(id);
         expect(upstream.maybeServer).toBeUndefined();

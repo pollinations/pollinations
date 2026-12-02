@@ -93,7 +93,7 @@ How to read a status row:
 Your answer is added as one line to the incident's card, under the alert's panel and your previous lines. Reply with one line of plain text, at most two short sentences and under 250 characters:
 - open: the verdict (an outage, a provider fault, our fault, a single caller, or unclear), then the cause, naming the provider and the kind of error.
 - change: what changed and what it means now, without repeating your previous lines.
-- closed: what caused it and what ended it. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
+- closed: what caused it and what ended it. For payments, say an invoice was credited only if alert.credited is true. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
 Do not repeat the panel's numbers, request ids or caveats, and no markdown.
 
 Use only facts from the data and tool results. If they cannot explain the alert, say it is unclear.`;
@@ -155,9 +155,9 @@ const TOOL_SPECS = [
     },
 ];
 
-// Every outage gets AI lines: when it opens, changes and closes. A sign-up
-// burst is about one email domain's accounts, not an outage.
-export const investigates = (kind) => kind !== "SIGNUP_BURST";
+// Model cards use measured timeline entries. Sign-up bursts use account facts.
+export const investigates = (kind) =>
+    !["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));
@@ -410,25 +410,6 @@ export async function ask(
             }
         }
     });
-}
-
-// A closed incident's footprint over up to 24 hours: its requests and those
-// that ended in a server error, its callers (accounts) and those that got
-// one. Null if Tinybird can't say.
-export async function lost(model, minutes, tinybird) {
-    try {
-        const [row] = await pipe(
-            "infra_watch_callers",
-            { model, minutes: Math.min(Math.max(Math.ceil(minutes), 1), 1440) },
-            { fetchImpl: fetch, ...tinybird },
-        );
-        if (!row) return null;
-        const { requests, failures, callers, failing_callers } = row;
-        return { requests, failures, callers, failing_callers };
-    } catch (error) {
-        console.error(`lost: ${error.message}`);
-        return null;
-    }
 }
 
 // Counts AI calls per UTC day; null once the day's limit is used.

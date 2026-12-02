@@ -83,6 +83,7 @@ for (const modern of [false, true])
                 "distance_between",
                 "convert_color",
                 "inverse_planar_arm",
+                "next_rrule_runs",
                 "time_math",
             ].sort(),
         );
@@ -1428,4 +1429,286 @@ test("inverse_planar_arm returns both reachable configurations and reports unrea
         assert.ok(Math.abs(Math.cos(a) + Math.cos(a + b) - 1e-8) < 1e-14);
         assert.ok(Math.abs(Math.sin(a) + Math.sin(a + b)) < 1e-14);
     }
+});
+
+test("next_rrule_runs evaluates DAILY, WEEKLY (with WKST), MONTHLY and YEARLY rules", async (t) => {
+    const client = await clientFor(t);
+
+    const daily = await call(client, "next_rrule_runs", {
+        rrule: "RRULE:FREQ=DAILY;INTERVAL=3",
+        dtstart: "2026-01-01T09:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        daily.runs.map((r) => r.utc),
+        [
+            "2026-01-01T09:00:00Z",
+            "2026-01-04T09:00:00Z",
+            "2026-01-07T09:00:00Z",
+            "2026-01-10T09:00:00Z",
+        ],
+    );
+    assert.equal(daily.truncated, false);
+    assert.equal(typeof daily.runs[0].unixMillis, "number");
+
+    // WKST changes which days fall in the same bi-weekly bucket.
+    const wkstMo = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=MO",
+        dtstart: "2026-01-03T10:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        wkstMo.runs.map((r) => r.utc),
+        [
+            "2026-01-03T10:00:00Z",
+            "2026-01-04T10:00:00Z",
+            "2026-01-17T10:00:00Z",
+            "2026-01-18T10:00:00Z",
+        ],
+    );
+    const wkstSu = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=SU",
+        dtstart: "2026-01-03T10:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        wkstSu.runs.map((r) => r.utc),
+        [
+            "2026-01-03T10:00:00Z",
+            "2026-01-11T10:00:00Z",
+            "2026-01-17T10:00:00Z",
+            "2026-01-25T10:00:00Z",
+        ],
+    );
+
+    // MONTHLY with positive and negative BYDAY ordinals.
+    const secondMon = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYDAY=2MO",
+        dtstart: "2026-01-01T08:30:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        secondMon.runs.map((r) => r.utc),
+        [
+            "2026-01-12T08:30:00Z",
+            "2026-02-09T08:30:00Z",
+            "2026-03-09T08:30:00Z",
+        ],
+    );
+    const lastFri = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYDAY=-1FR",
+        dtstart: "2026-01-01T17:00:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        lastFri.runs.map((r) => r.utc),
+        [
+            "2026-01-30T17:00:00Z",
+            "2026-02-27T17:00:00Z",
+            "2026-03-27T17:00:00Z",
+        ],
+    );
+
+    // MONTHLY with BYMONTHDAY=31 skips Feb and Apr; BYMONTHDAY=-1 hits month end.
+    const day31 = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=31",
+        dtstart: "2026-01-01T00:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        day31.runs.map((r) => r.utc),
+        [
+            "2026-01-31T00:00:00Z",
+            "2026-03-31T00:00:00Z",
+            "2026-05-31T00:00:00Z",
+            "2026-07-31T00:00:00Z",
+        ],
+    );
+    const lastDay = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=-1",
+        dtstart: "2024-01-01T00:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        lastDay.runs.map((r) => r.utc),
+        [
+            "2024-01-31T00:00:00Z",
+            "2024-02-29T00:00:00Z",
+            "2024-03-31T00:00:00Z",
+            "2024-04-30T00:00:00Z",
+        ],
+    );
+
+    // YEARLY with BYMONTH + BYDAY (4th Thursday of November).
+    const thanksgiving = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH",
+        dtstart: "2026-01-01T12:00:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        thanksgiving.runs.map((r) => r.utc),
+        [
+            "2026-11-26T12:00:00Z",
+            "2027-11-25T12:00:00Z",
+            "2028-11-23T12:00:00Z",
+        ],
+    );
+});
+
+test("next_rrule_runs handles COUNT, UNTIL, after, exdates, DST and bounded impossible rules", {
+    timeout: 10000,
+}, async (t) => {
+    const client = await clientFor(t);
+
+    // COUNT caps occurrences; EXDATE removes from the COUNT set without extending it.
+    const withCountAndExdate = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=4",
+        dtstart: "2026-05-01T09:00:00",
+        exdates: ["2026-05-02", "2026-05-04T09:00:00Z"],
+        count: 10,
+    });
+    assert.deepEqual(
+        withCountAndExdate.runs.map((r) => r.utc),
+        ["2026-05-01T09:00:00Z", "2026-05-03T09:00:00Z"],
+    );
+    assert.equal(withCountAndExdate.truncated, false);
+
+    // UNTIL in compact UTC and exclusive after bound.
+    const withUntilAndAfter = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;UNTIL=20260505T090000Z",
+        dtstart: "2026-05-01T09:00:00Z",
+        after: "2026-05-02T09:00:00Z",
+        count: 10,
+    });
+    assert.deepEqual(
+        withUntilAndAfter.runs.map((r) => r.utc),
+        [
+            "2026-05-03T09:00:00Z",
+            "2026-05-04T09:00:00Z",
+            "2026-05-05T09:00:00Z",
+        ],
+    );
+    assert.equal(withUntilAndAfter.truncated, false);
+
+    // DST spring-forward in Europe/Berlin (2026-03-29): local wall-clock stays 09:00, UTC shifts +01:00 -> +02:00.
+    const dst = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-03-28T09:00:00",
+        timezone: "Europe/Berlin",
+        count: 3,
+    });
+    assert.deepEqual(
+        dst.runs.map((r) => r.local),
+        [
+            "2026-03-28T09:00:00+01:00[Europe/Berlin]",
+            "2026-03-29T09:00:00+02:00[Europe/Berlin]",
+            "2026-03-30T09:00:00+02:00[Europe/Berlin]",
+        ],
+    );
+    assert.deepEqual(
+        dst.runs.map((r) => r.utc),
+        [
+            "2026-03-28T08:00:00Z",
+            "2026-03-29T07:00:00Z",
+            "2026-03-30T07:00:00Z",
+        ],
+    );
+
+    // DST gap time (02:30 on 2026-03-29 in Europe/Berlin) resolves via compatible disambiguation.
+    const dstGap = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-03-28T02:30:00",
+        timezone: "Europe/Berlin",
+        count: 2,
+    });
+    assert.equal(
+        dstGap.runs[1].local,
+        "2026-03-29T03:30:00+02:00[Europe/Berlin]",
+    );
+
+    // Impossible calendar recurrence terminates within the bounded horizon.
+    const feb30 = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
+        dtstart: "2026-01-01T00:00:00",
+        count: 5,
+    });
+    assert.deepEqual(feb30.runs, []);
+    assert.equal(feb30.truncated, true);
+});
+
+test("next_rrule_runs rejects invalid rules, zones and impossible dates", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        {
+            rrule: "FREQ=DAILY;COUNT=5;UNTIL=20261231T000000Z",
+            dtstart: "2026-01-01",
+        },
+        { rrule: "FREQ=DAILY;BYSETPOS=1", dtstart: "2026-01-01" },
+        { rrule: "FREQ=DAILY;UNKNOWN=1", dtstart: "2026-01-01" },
+        { rrule: "FREQ=HOURLY", dtstart: "2026-01-01" },
+        { rrule: "INTERVAL=2", dtstart: "2026-01-01" },
+        { rrule: "FREQ=WEEKLY;BYDAY=2MO", dtstart: "2026-01-01" },
+        { rrule: "FREQ=MONTHLY;BYMONTHDAY=0", dtstart: "2026-01-01" },
+        { rrule: "FREQ=DAILY", dtstart: "2026-01-01", timezone: "Not/AZone" },
+        { rrule: "FREQ=DAILY", dtstart: "2026-02-30T09:00:00" },
+        { rrule: "FREQ=DAILY;UNTIL=20260230", dtstart: "2026-01-01" },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "next_rrule_runs",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("next_rrule_runs expands YEARLY BYMONTHDAY across months and skips ahead to a far after", {
+    timeout: 10000,
+}, async (t) => {
+    const client = await clientFor(t);
+    // Without BYMONTH, a yearly BYMONTHDAY applies to every month (RFC 5545).
+    const monthly15th = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTHDAY=15",
+        dtstart: "2026-01-01T00:00:00Z",
+        count: 3,
+    });
+    assert.deepEqual(
+        monthly15th.runs.map((r) => r.utc),
+        [
+            "2026-01-15T00:00:00Z",
+            "2026-02-15T00:00:00Z",
+            "2026-03-15T00:00:00Z",
+        ],
+    );
+    // A far-future after on a daily rule stays cheap.
+    const far = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-01-01T09:00:00Z",
+        after: "2200-01-01T00:00:00Z",
+        count: 2,
+    });
+    assert.deepEqual(
+        far.runs.map((r) => r.utc),
+        ["2200-01-01T09:00:00Z", "2200-01-02T09:00:00Z"],
+    );
+    // Skipped occurrences before after still count toward COUNT.
+    const counted = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=10",
+        dtstart: "2026-01-01T09:00:00Z",
+        after: "2026-01-05T09:00:00Z",
+    });
+    assert.deepEqual(
+        counted.runs.map((r) => r.utc),
+        [
+            "2026-01-06T09:00:00Z",
+            "2026-01-07T09:00:00Z",
+            "2026-01-08T09:00:00Z",
+            "2026-01-09T09:00:00Z",
+            "2026-01-10T09:00:00Z",
+        ],
+    );
 });

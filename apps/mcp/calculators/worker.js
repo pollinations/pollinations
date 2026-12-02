@@ -14,6 +14,7 @@ import { integerTools } from "./tools/integer.js";
 import { loanTools } from "./tools/loan.js";
 import { qrTools } from "./tools/qr.js";
 import { roboticsTools } from "./tools/robotics.js";
+import { rruleTools } from "./tools/rrule.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
 import { versionTools } from "./tools/versions.js";
@@ -42,6 +43,7 @@ const handler = createMcpHandler(
             ...geoTools,
             ...colorTools,
             ...roboticsTools,
+            ...rruleTools,
         ]) {
             server.registerTool(
                 name,

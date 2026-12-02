@@ -124,7 +124,10 @@ function toResponsesInput(messages: ChatMessage[]): unknown[] {
                                 ? { type: "input_image", image_url: part.url }
                                 : {
                                       type: "input_file",
-                                      file_url: part.url,
+                                      // useChat attaches local files as data URLs.
+                                      ...(part.url?.startsWith("data:")
+                                          ? { file_data: part.url }
+                                          : { file_url: part.url }),
                                       ...(part.filename
                                           ? { filename: part.filename }
                                           : {}),

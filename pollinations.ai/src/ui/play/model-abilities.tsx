@@ -1,10 +1,6 @@
 import {
-    AudioIcon,
     GlobeIcon,
-    ImageIcon,
-    LayersIcon,
     SparklesIcon,
-    SpeakerIcon,
     TerminalIcon,
     ToolIcon,
     VideoIcon,
@@ -16,21 +12,17 @@ type AbilityModel = {
     agent: boolean;
     inputModalities: string[];
     capabilities: string[];
-    videoCapabilities: readonly string[];
     /** The tool servers a hosted agent can call, from the catalog. */
     mcpServers?: string[];
 };
 
 type Ability = {
     label: string;
-    Icon: typeof ImageIcon;
+    Icon: typeof ToolIcon;
     /** The upload tiles or settings below already say it, so the row under the picker leaves it out. */
     shownByInputs?: true;
     applies: (model: AbilityModel) => boolean;
 };
-
-const video = (model: AbilityModel, capability: string) =>
-    model.category === "video" && model.videoCapabilities.includes(capability);
 
 /**
  * What a model or agent can do beyond the basics of its tab, read from the
@@ -53,44 +45,6 @@ const ABILITIES: Ability[] = [
         label: "Runs code",
         Icon: TerminalIcon,
         applies: (model) => model.capabilities.includes("code_execution"),
-    },
-    {
-        label: "With sound",
-        shownByInputs: true,
-        Icon: SpeakerIcon,
-        applies: (model) => video(model, "audio_output"),
-    },
-    {
-        label: "Start and end frames",
-        shownByInputs: true,
-        Icon: ImageIcon,
-        applies: (model) =>
-            video(model, "start_frame") && video(model, "end_frame"),
-    },
-    {
-        label: "Start frame",
-        shownByInputs: true,
-        Icon: ImageIcon,
-        applies: (model) =>
-            video(model, "start_frame") && !video(model, "end_frame"),
-    },
-    {
-        label: "Reference images",
-        shownByInputs: true,
-        Icon: LayersIcon,
-        applies: (model) => video(model, "reference_images"),
-    },
-    {
-        label: "Reference video",
-        shownByInputs: true,
-        Icon: VideoIcon,
-        applies: (model) => video(model, "reference_videos"),
-    },
-    {
-        label: "Reference audio",
-        shownByInputs: true,
-        Icon: AudioIcon,
-        applies: (model) => video(model, "reference_audios"),
     },
 ];
 

@@ -118,11 +118,17 @@ function saveThreads(apiKey: string, threads: Threads) {
             STORAGE_KEY,
             JSON.stringify({
                 owner: ownerTag(apiKey),
-                // A File cannot be saved; its uploaded link can.
+                // A File cannot be saved; its uploaded link can. A turn whose
+                // files never uploaded is left out: a retry would drop them.
                 threads: Object.fromEntries(
                     Object.entries(threads).map(([agent, turns]) => [
                         agent,
-                        turns.map(({ files: _files, ...turn }) => turn),
+                        turns
+                            .filter(
+                                (turn) =>
+                                    turn.attachments || !turn.files?.length,
+                            )
+                            .map(({ files: _files, ...turn }) => turn),
                     ]),
                 ),
             }),
@@ -157,7 +163,12 @@ export function useAgentChat(
     useEffect(() => {
         if (apiKey) saveThreads(apiKey, threads);
         // Disconnecting clears them; a page that has not read its key yet does not.
-        else if (signedIn.current) tabStorage()?.removeItem(STORAGE_KEY);
+        else if (signedIn.current)
+            try {
+                tabStorage()?.removeItem(STORAGE_KEY);
+            } catch {
+                // Storage is blocked: there is nothing saved to clear.
+            }
         signedIn.current = apiKey;
     }, [apiKey, threads]);
     useEffect(

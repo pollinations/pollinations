@@ -400,7 +400,7 @@ describe("responses chat transport", () => {
         ]);
     });
 
-    it("sends other attached files as input_file links", async () => {
+    it("sends other attached files as input_file links or data", async () => {
         const fetchMock = vi
             .spyOn(globalThis, "fetch")
             .mockResolvedValue(
@@ -427,6 +427,12 @@ describe("responses chat transport", () => {
                                 mediaType: "video/mp4",
                                 url: "https://media.example/film",
                             },
+                            {
+                                type: "file",
+                                mediaType: "application/pdf",
+                                url: "data:application/pdf;base64,JVBERi0=",
+                                filename: "a.pdf",
+                            },
                         ],
                     },
                 ],
@@ -442,6 +448,11 @@ describe("responses chat transport", () => {
                 filename: "clip.mp3",
             },
             { type: "input_file", file_url: "https://media.example/film" },
+            {
+                type: "input_file",
+                file_data: "data:application/pdf;base64,JVBERi0=",
+                filename: "a.pdf",
+            },
         ]);
     });
 

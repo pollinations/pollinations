@@ -13,7 +13,6 @@ const base = {
     agent: false,
     inputModalities: ["text"],
     capabilities: ["tool_calling", "reasoning"],
-    videoCapabilities: [],
 };
 
 it("shows an agent's image input and tools, not the common signals", () => {
@@ -32,22 +31,6 @@ it("shows an agent's image input and tools, not the common signals", () => {
         }),
     ).toEqual(["Makes media", "Web search"]);
     expect(labels({ ...base, category: "text", agent: true })).toEqual([]);
-});
-
-it("reads a video model's frames, sound and references", () => {
-    expect(
-        labels({
-            ...base,
-            category: "video",
-            inputModalities: ["text", "image"],
-            videoCapabilities: [
-                "start_frame",
-                "end_frame",
-                "audio_output",
-                "reference_videos",
-            ],
-        }),
-    ).toEqual(["With sound", "Start and end frames", "Reference video"]);
 });
 
 it("adds one chip per tool server, without repeating a capability", () => {

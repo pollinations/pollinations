@@ -177,3 +177,40 @@ it("stops a reply while its files are still uploading", async () => {
     await settled(() => expect(chat.turns[0].status).toBe("stopped"));
     expect(fetch).not.toHaveBeenCalled();
 });
+
+it("leaves out a turn whose files were still uploading at reload", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => saved.set(key, value),
+        removeItem: (key: string) => saved.delete(key),
+    });
+    const first = await ask(reply("Hello"));
+    upload = () => new Promise(() => {});
+    await act(async () =>
+        chat.send("and this?", [
+            new File(["x"], "a.png", { type: "image/png" }),
+        ]),
+    );
+    await act(async () => first.unmount());
+
+    await act(async () => {
+        create(page(AGENT));
+    });
+    await act(async () => auth.setApiKey("sk_test"));
+    expect(chat.turns.map((turn) => turn.prompt)).toEqual(["hi"]);
+});
+
+it("disconnects when tab storage is blocked", async () => {
+    const blocked = () => {
+        throw new DOMException("Blocked", "SecurityError");
+    };
+    vi.stubGlobal("sessionStorage", {
+        getItem: blocked,
+        setItem: blocked,
+        removeItem: blocked,
+    });
+    await ask(reply("Hello"));
+    await act(async () => auth.logout());
+    expect(chat.turns).toHaveLength(0);
+});

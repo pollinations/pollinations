@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Minefield Sprint",
+    "url": "https://measurerain-hash.github.io/minefield-sprint",
+    "description": "Language models pilot bots across a grid of walls and mines to the flag. Each of the four pilots uses a different free model and a different strategy; the engine decides every rule.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "measurerain-hash",
+    "githubUserId": "356748801",
+    "repositoryUrl": "https://github.com/measurerain-hash/minefield-sprint",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-02",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21114",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7ed1709b-b726-4dea-b460-7fb42d356519"
+  },
+  {
     "emoji": "💼",
     "name": "Skyhive",
     "url": "https://danieljbinns.github.io/skyhive",

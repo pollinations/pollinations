@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes eleven tools using the MCP transport", async () => {
+test("private worker exposes twelve tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -36,6 +36,7 @@ test("private worker exposes eleven tools using the MCP transport", async () => 
         "hn_item",
         "hn_search",
         "hn_stories",
+        "lobsters_stories",
         "wayback_snapshots",
         "weather_alert",
         "weather_alerts",
@@ -62,7 +63,7 @@ test("private worker exposes eleven tools using the MCP transport", async () => 
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 11);
+    assert.equal((await c.listTools()).tools.length, 12);
     await c.close();
 });
 
@@ -820,4 +821,44 @@ test("weather rejects a lowercase area and an out-of-range limit before any I/O"
         );
     }
     assert.equal(stub.mock.callCount(), 0);
+});
+
+test("lobsters_stories fetches hottest and tag feeds", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return Response.json([
+            {
+                short_id: "abc123",
+                title: "Minimalist Workers",
+                url: "https://example.com/post",
+                comments_url: "https://lobste.rs/s/abc123/minimalist_workers",
+                score: 42,
+                comment_count: 7,
+                tags: ["web", "perf"],
+                submitter_user: "alice",
+                created_at: "2026-11-26T00:00:00.000Z",
+            },
+        ]);
+    });
+    const c = await client();
+    const hottest = await c.callTool({
+        name: "lobsters_stories",
+        arguments: { list: "hottest", limit: 5 },
+    });
+    assert.equal(hottest.isError, undefined);
+    const parsed = JSON.parse(hottest.content[0].text);
+    assert.equal(parsed[0].short_id, "abc123");
+    assert.equal(parsed[0].submitter, "alice");
+
+    const tagged = await c.callTool({
+        name: "lobsters_stories",
+        arguments: { tag: "rust", limit: 3 },
+    });
+    assert.equal(tagged.isError, undefined);
+    assert.deepEqual(urls, [
+        "https://lobste.rs/hottest.json",
+        "https://lobste.rs/t/rust.json",
+    ]);
+    await c.close();
 });

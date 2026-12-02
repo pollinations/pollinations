@@ -78,6 +78,12 @@ for (const modern of [false, true])
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
+                "summarize_numbers",
+                "convert_units",
+                "evaluate_expression",
+                "factor_integer",
+                "modular_power",
+                "combinatorics",
                 "time_math",
             ].sort(),
         );
@@ -1085,4 +1091,700 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
             JSON.stringify(args),
         );
     }
+});
+
+test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "summarize_numbers", {
+        numbers: [1, 2, 3, 4, 5, 100],
+        percentiles: [10, 90],
+    });
+
+    assert.equal(result.count, 6);
+    assert.equal(result.sum, 115);
+    assert.equal(result.min, 1);
+    assert.equal(result.max, 100);
+    assert.equal(result.range, 99);
+    // Median of an even count is interpolated, not an observed value.
+    assert.equal(result.median, 3.5);
+    assert.equal(result.quartiles.q1, 2.25);
+    assert.equal(result.quartiles.q3, 4.75);
+    assert.equal(result.interquartile_range, 2.5);
+    // 100 sits above the upper fence of 8.5; nothing else is an outlier.
+    assert.equal(result.outliers.upper_fence, 8.5);
+    assert.deepEqual(result.outliers.values, [100]);
+    assert.equal(result.percentiles[90], 52.5);
+});
+
+test("summarize_numbers distinguishes an undefined sample spread from zero", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "summarize_numbers", { numbers: [7] });
+
+    // One value has no sample spread, but its population spread is genuinely zero.
+    assert.equal(result.standard_deviation, null);
+    assert.equal(result.standard_deviation_population, 0);
+    assert.equal(result.median, 7);
+    assert.deepEqual(result.outliers.values, []);
+});
+
+test("summarize_numbers rejects empty, non-finite and out-of-range input", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { numbers: [] },
+        { numbers: [1, Number.NaN] },
+        { numbers: [1, Number.POSITIVE_INFINITY] },
+        { numbers: [1], percentiles: [101] },
+        // A finite sum can still hide an infinite spread: 1.7e308 - (-1.7e308).
+        { numbers: [1.7e308, -1.7e308] },
+        // The spread fits, but the Tukey fences 1.5 IQR past the quartiles do not.
+        { numbers: [-8e307, -8e307, 8e307, 8e307] },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "summarize_numbers",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("summarize_numbers stays accurate at extreme magnitudes", async (t) => {
+    const client = await clientFor(t);
+
+    // Naive summation loses the small term: 1e16 + 1 - 1e16 is 0 without compensation.
+    const cancellation = await call(client, "summarize_numbers", {
+        numbers: [1e16, 1, -1e16],
+    });
+    assert.equal(cancellation.sum, 1);
+
+    // Squaring deviations of 1e-300 underflows float64; the spread is still real.
+    const tiny = await call(client, "summarize_numbers", {
+        numbers: [1e-300, 2e-300],
+    });
+    assert.equal(tiny.mean, 1.5e-300);
+    assert.equal(tiny.standard_deviation, 7.07106781187e-301);
+    assert.equal(tiny.standard_deviation_population, 5e-301);
+
+    // A sum that overflows to Infinity would reach the caller as null through JSON,
+    // which is indistinguishable from a missing field, so it is rejected instead.
+    const result = await client.callTool({
+        name: "summarize_numbers",
+        arguments: { numbers: [1e308, 1e308] },
+    });
+    assert.equal(result.isError, true);
+});
+
+test("summarize_numbers reports mode and variance", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "summarize_numbers", {
+        numbers: [2, 4, 4, 4, 5, 5, 7, 9],
+    });
+    assert.deepEqual(result.mode, [4]);
+    assert.equal(result.variance_population, 4);
+    assert.equal(result.variance, 4.57142857143);
+    assert.equal(result.standard_deviation_population, 2);
+    // Every value once: no value is more typical than another.
+    assert.deepEqual(
+        (await call(client, "summarize_numbers", { numbers: [3, 1, 2] })).mode,
+        [],
+    );
+    assert.deepEqual(
+        (await call(client, "summarize_numbers", { numbers: [2, 1, 2, 1] }))
+            .mode,
+        [1, 2],
+    );
+    const single = await call(client, "summarize_numbers", { numbers: [42] });
+    assert.deepEqual(single.mode, [42]);
+    assert.equal(single.variance, null);
+    assert.equal(single.variance_population, 0);
+    // Identical large values have no spread, even where the rounded mean drifts.
+    const same = await call(client, "summarize_numbers", {
+        numbers: [1e170, 1e170, 1e170, 1e170, 1e170],
+    });
+    assert.equal(same.variance, 0);
+    assert.equal(same.variance_population, 0);
+});
+
+test("convert_units is exact where a float would not be", async (t) => {
+    const client = await clientFor(t);
+
+    // 100 in is exactly 254 cm. Through a double it lands on 253.99999999999997.
+    assert.deepEqual(
+        await call(client, "convert_units", {
+            value: "100",
+            from: "in",
+            to: "cm",
+        }),
+        { result: "254", unit: "cm" },
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "mi",
+                to: "km",
+            })
+        ).result,
+        "1.609344",
+    );
+    // A cubic metre is exactly 1000 litres, and a stone exactly 14 pounds.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "m3",
+                to: "l",
+            })
+        ).result,
+        "1000",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "st",
+                to: "lb",
+            })
+        ).result,
+        "14",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "oz",
+                to: "g",
+            })
+        ).result,
+        "28.349523125",
+    );
+});
+
+test("convert_units keeps US and imperial apart and handles affine temperature", async (t) => {
+    const client = await clientFor(t);
+
+    // A US gallon is not an imperial gallon: 1 gal_us is 0.8326742 gal_uk.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "gal_us",
+                to: "gal_uk",
+            })
+        ).result,
+        "0.832674184629",
+    );
+
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "0",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "32",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "100",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "212",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "32",
+                from: "F",
+                to: "C",
+            })
+        ).result,
+        "0",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "0",
+                from: "C",
+                to: "K",
+            })
+        ).result,
+        "273.15",
+    );
+    // -40 is the one point where Celsius and Fahrenheit agree.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "-40",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "-40",
+    );
+});
+
+test("convert_units rejects units from different categories and bad numbers", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { value: "1", from: "kg", to: "l" },
+        { value: "1", from: "m", to: "C" },
+        { value: "1", from: "parsec", to: "m" },
+        { value: "1", from: "m", to: "parsec" },
+        { value: "abc", from: "m", to: "cm" },
+        { value: "1e3", from: "m", to: "cm" },
+        { value: "", from: "m", to: "cm" },
+        { value: "1.2.3", from: "m", to: "cm" },
+        // Unknown even when both sides agree, and no inherited object keys.
+        { value: "1", from: "parsec", to: "parsec" },
+        { value: "1", from: "toString", to: "m" },
+        { value: "1", from: "__proto__", to: "__proto__" },
+        // Case-sensitive: "mb" is neither a megabyte nor a megabit.
+        { value: "1", from: "mb", to: "B" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "convert_units", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("convert_units covers area, speed and case-sensitive data sizes", async (t) => {
+    const client = await clientFor(t);
+    const convert = async (value, from, to) =>
+        (await call(client, "convert_units", { value, from, to })).result;
+    // Binary prefixes stay exact: 1 TiB is 2^40 bytes.
+    assert.equal(await convert("1", "TiB", "B"), "1099511627776");
+    // kB is a kilobyte, kb a kilobit.
+    assert.equal(await convert("1", "kB", "kb"), "8");
+    assert.equal(await convert("1", "MB", "Mbit"), "8");
+    assert.equal(await convert("1", "GiB", "MB"), "1073.741824");
+    assert.equal(await convert("36", "km/h", "m/s"), "10");
+    assert.equal(await convert("1", "kn", "km/h"), "1.852");
+    assert.equal(await convert("60", "mph", "km/h"), "96.56064");
+    assert.equal(await convert("1", "acre", "m2"), "4046.8564224");
+    // Results carry 12 significant digits.
+    assert.equal(await convert("1", "mi2", "ha"), "258.998811034");
+    assert.equal(await convert("1", "ft2", "in2"), "144");
+    // Spelled-out aliases resolve to the case-sensitive symbols.
+    assert.equal(await convert("36", "kph", "m/s"), "10");
+    assert.equal(await convert("1", "hectares", "m2"), "10000");
+    assert.equal(await convert("1", "GiB", "bytes"), "1073741824");
+    assert.equal(await convert("1", "gigabits", "MB"), "125");
+});
+
+test("evaluate_expression is exact where a float would drift", async (t) => {
+    const client = await clientFor(t);
+    // 0.1 + 0.2 is 0.30000000000000004 in Number, and 0.3 here.
+    assert.deepEqual(
+        await call(client, "evaluate_expression", {
+            expression: "0.1 + 0.2",
+        }),
+        { expression: "0.1 + 0.2", value: "0.3", exact: true },
+    );
+    // Above 2^53 Number loses the last digit; BigInt keeps it.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "9007199254740993 + 1",
+            })
+        ).value,
+        "9007199254740994",
+    );
+    // Precedence, unary signs and parentheses.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "-2 + 3 * (4 - 1)",
+            })
+        ).value,
+        "7",
+    );
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "1e3 - 0.25",
+            })
+        ).value,
+        "999.75",
+    );
+    // A non-terminating result is rounded to the requested places and carries
+    // the exact fraction alongside.
+    assert.deepEqual(
+        await call(client, "evaluate_expression", {
+            expression: "1 / 3",
+            digits: 4,
+        }),
+        {
+            expression: "1 / 3",
+            value: "0.3333",
+            exact: false,
+            fraction: "1/3",
+        },
+    );
+    // Half away from zero, not banker's rounding.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "2 / 3",
+                digits: 2,
+            })
+        ).value,
+        "0.67",
+    );
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "-2 / 3",
+                digits: 2,
+            })
+        ).value,
+        "-0.67",
+    );
+    // digits: 0 gives a bare integer.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "10 / 4",
+                digits: 0,
+            })
+        ).value,
+        "3",
+    );
+    // The sign survives a value under one unit at the printed precision.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "-2/3",
+                digits: 0,
+            })
+        ).value,
+        "-1",
+    );
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "-0.006",
+                digits: 2,
+            })
+        ).value,
+        "-0.01",
+    );
+    // A value smaller than the printed precision is not "-0".
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "0 - 1 / 1000",
+                digits: 2,
+            })
+        ).value,
+        "0",
+    );
+});
+
+test("evaluate_expression rejects malformed expressions and division by zero", async (t) => {
+    const client = await clientFor(t);
+    for (const expression of [
+        "",
+        "1 +",
+        "+",
+        "()",
+        "1 2",
+        "2(3)",
+        "1 / 0",
+        "1 / (2 - 2)",
+        "1 $ 2",
+        "1..2",
+        "1e999",
+        "(((((((((((((((((((((1)))))))))))))))))))))",
+        "1 + 2)",
+    ]) {
+        const result = await client.callTool({
+            name: "evaluate_expression",
+            arguments: { expression },
+        });
+        assert.equal(result.isError, true, JSON.stringify(expression));
+    }
+});
+
+test("factor_integer factors exactly and rejects non-integers", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(await call(client, "factor_integer", { value: "360" }), {
+        factors: [
+            { prime: "2", exponent: 3 },
+            { prime: "3", exponent: 2 },
+            { prime: "5", exponent: 1 },
+        ],
+    });
+    assert.deepEqual(await call(client, "factor_integer", { value: "97" }), {
+        factors: [{ prime: "97", exponent: 1 }],
+    });
+    // Fermat's fifth number is prime to a trial division of small primes but splits
+    // into two large ones, so it is the case a sieve alone would get wrong.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "4294967297" }),
+        {
+            factors: [
+                { prime: "641", exponent: 1 },
+                { prime: "6700417", exponent: 1 },
+            ],
+        },
+    );
+    // Both factors sit above the trial-division bound, so Pollard's rho has to find them.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "10002200057" }),
+        {
+            factors: [
+                { prime: "100003", exponent: 1 },
+                { prime: "100019", exponent: 1 },
+            ],
+        },
+    );
+    // The hardest accepted shape: 20 digits split into two 10-digit primes.
+    assert.deepEqual(
+        await call(client, "factor_integer", { value: "99999999100000001881" }),
+        {
+            factors: [
+                { prime: "9999999943", exponent: 1 },
+                { prime: "9999999967", exponent: 1 },
+            ],
+        },
+    );
+    // A 20-digit input: the factors have to multiply back to it, or a digit was lost.
+    const large = await call(client, "factor_integer", {
+        value: "12345678901234567890",
+    });
+    assert.equal(
+        large.factors.reduce(
+            (total, { prime, exponent }) =>
+                total * BigInt(prime) ** BigInt(exponent),
+            1n,
+        ),
+        12345678901234567890n,
+    );
+    // More than 20 digits is refused.
+    for (const value of ["1", "0", "abc", "-5", "+7", "123456789012345678901"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "factor_integer",
+                    arguments: { value },
+                })
+            ).isError,
+            true,
+            `${value} should be rejected`,
+        );
+});
+
+test("modular_power keeps huge exponents exact and rejects bad moduli", async (t) => {
+    const client = await clientFor(t);
+    // The classical worked example: 4 ** 13 is 67108864, which is 445 modulo 497.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "4",
+            exponent: "13",
+            modulus: "497",
+        }),
+        { result: "445" },
+    );
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "2",
+            exponent: "10",
+            modulus: "1000",
+        }),
+        { result: "24" },
+    );
+    // Computing the power first would need a billion digits, so this pins the
+    // square-and-multiply path rather than plain exponentiation.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "123456789",
+            exponent: "987654321",
+            modulus: "1000000007",
+        }),
+        { result: "652541198" },
+    );
+    // Anything modulo 1 is 0, including the empty product of exponent 0.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "5",
+            exponent: "0",
+            modulus: "1",
+        }),
+        { result: "0" },
+    );
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "5",
+            exponent: "0",
+            modulus: "7",
+        }),
+        { result: "1" },
+    );
+    // A negative base is reduced into 0..modulus-1, so -8 modulo 5 is 2, not -3.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "-2",
+            exponent: "3",
+            modulus: "5",
+        }),
+        { result: "2" },
+    );
+    for (const args of [
+        { base: "2", exponent: "3", modulus: "0" },
+        { base: "2", exponent: "-1", modulus: "5" },
+        { base: "2.5", exponent: "3", modulus: "5" },
+        { base: "2", exponent: "3", modulus: "abc" },
+        // Over the 1000-digit cap that keeps one call inside the CPU budget.
+        { base: "2", exponent: "9".repeat(1001), modulus: "7" },
+        { base: "2", exponent: "3", modulus: "9".repeat(1001) },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "modular_power", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("combinatorics is exact past the range of a double", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "combinatorics", { operation: "factorial", n: "0" }),
+        { result: "1" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "factorial",
+            n: "20",
+        }),
+        { result: "2432902008176640000" },
+    );
+    // 100! is carried to the last digit; a double loses everything past the 16th.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "factorial",
+            n: "100",
+        }),
+        {
+            result: "93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000",
+        },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "52",
+            k: "5",
+        }),
+        { result: "2598960" },
+    );
+    // The symmetry C(n, k) = C(n, n-k) has to give the same number both ways.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "100",
+            k: "50",
+        }),
+        { result: "100891344545564193334812497256" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "52",
+            k: "47",
+        }),
+        { result: "2598960" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "permutations",
+            n: "10",
+            k: "3",
+        }),
+        { result: "720" },
+    );
+    // Selecting more than there is returns 0 rather than an error.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations",
+            n: "5",
+            k: "9",
+        }),
+        { result: "0" },
+    );
+    // Repeats allowed: 2 scoops from 5 flavours is C(6, 2), and with repetition k may
+    // exceed n.
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations_with_replacement",
+            n: "5",
+            k: "2",
+        }),
+        { result: "15" },
+    );
+    assert.deepEqual(
+        await call(client, "combinatorics", {
+            operation: "combinations_with_replacement",
+            n: "2",
+            k: "5",
+        }),
+        { result: "6" },
+    );
+    for (const args of [
+        { operation: "combinations", n: "5" },
+        { operation: "factorial", n: "10001" },
+        { operation: "factorial", n: "-1" },
+        { operation: "permutations", n: "5", k: "2.5" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "combinatorics", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("integer_math bitwise operators are exact past the width of a machine word", async (t) => {
+    const client = await clientFor(t);
+    const math = async (a, operator, b) =>
+        (await call(client, "integer_math", { a, operator, b })).result;
+    // 2**128 - 1 AND its low byte.
+    assert.equal(
+        await math("340282366920938463463374607431768211455", "and", "255"),
+        "255",
+    );
+    assert.equal(await math("240", "or", "15"), "255");
+    assert.equal(await math("255", "xor", "15"), "240");
+    // Infinite two's complement: -1 has every bit set.
+    assert.equal(await math("-1", "and", "1234"), "1234");
+    assert.equal(
+        await math("1", "shift_left", "128"),
+        "340282366920938463463374607431768211456",
+    );
+    // An arithmetic right shift rounds toward negative infinity, like BigInt.
+    assert.equal(await math("-7", "shift_right", "1"), "-4");
+    for (const args of [
+        { a: "5", operator: "shift_left", b: "-1" },
+        { a: "5", operator: "shift_left", b: "100001" },
+        { a: "5", operator: "shift_right", b: "100001" },
+        { a: "7.5", operator: "or", b: "1" },
+        { a: "1", operator: "not", b: "1" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
 });

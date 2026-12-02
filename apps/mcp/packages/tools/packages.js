@@ -13,7 +13,7 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
-        pubdev: /^[a-z][a-z0-9_]{0,63}$/,
+        pubdev: /^[a-z_][a-z0-9_]{0,63}$/,
         homebrew: /^(?!.*\.\.)[a-z0-9][a-z0-9+_@.-]{0,127}$/,
         clojars:
             /^(?!.*\.\.)[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?(?:\/[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)?$/,

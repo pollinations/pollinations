@@ -12,7 +12,7 @@ export const lobstersTools = [
             tag: z
                 .string()
                 .trim()
-                .regex(/^[a-z0-9-]+$/)
+                .regex(/^[a-z0-9+-]+$/)
                 .max(32)
                 .optional()
                 .describe("Optional Lobsters tag (e.g. rust, ai, security)"),

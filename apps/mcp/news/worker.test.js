@@ -876,12 +876,12 @@ test("lobsters_stories fetches hottest and tag feeds", async (t) => {
 
     const tagged = await c.callTool({
         name: "lobsters_stories",
-        arguments: { tag: "rust", limit: 3 },
+        arguments: { tag: "c++", limit: 3 },
     });
     assert.equal(tagged.isError, undefined);
     assert.deepEqual(urls, [
         "https://lobste.rs/hottest.json",
-        "https://lobste.rs/t/rust.json",
+        "https://lobste.rs/t/c%2B%2B.json",
     ]);
     await c.close();
 });

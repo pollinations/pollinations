@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Stretchtext Anywhere",
+    "url": "https://scalyxapp-jpg.github.io/stretchtext-anywhere",
+    "description": "Select any passage on a web page and it grows in place; click it again to get the original words back, with every stretch paid from your own Pollen.",
+    "language": "en",
+    "category": "writing",
+    "platform": "browser-ext",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/stretchtext-anywhere",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21024",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0a967bff-bde4-44ed-a6ef-85e4aa2201d1"
+  },
+  {
     "emoji": "🖼️",
     "name": "BLOCKWORLD",
     "url": "https://12-production-3a725647.up.railway.app",

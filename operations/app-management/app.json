@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "BLOCKWORLD",
+    "url": "https://12-production-3a725647.up.railway.app",
+    "description": "Open-world 3D voxel sandbox game in the browser with Survival/Creative modes, day/night & Moon phases, realistic water, 8 textured mobs, Ultra Lightweight mode, and a Pollinations AI Survival Guide.",
+    "language": "pt",
+    "category": "image",
+    "platform": "web",
+    "githubUsername": "ericbatistasilva",
+    "githubUserId": "188717109",
+    "repositoryUrl": "https://github.com/ericbatistasilva/12/tree/feat/blockworld-ultra-realism",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20900",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/51862590-e860-4b35-96eb-7b8596dec555"
+  },
+  {
     "emoji": "🎮",
     "name": "Dream Arcade",
     "url": "https://patbing.github.io/dream-arcade",

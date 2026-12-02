@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ BLOCKWORLD](https://12-production-3a725647.up.railway.app) | Open-world 3D voxel sandbox game in the browser with Survival/Creative modes, day/night & Moon phases, realistic water, 8 textured mobs, Ultra Lightweight mode, and a Pollinations AI Survival Guide. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
 | [🎮 Dream Arcade](https://patbing.github.io/dream-arcade) | Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎮 Gamewright](https://marcus-mok-gh.github.io/gamewright) | Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
@@ -30,7 +31,6 @@
 | [📚 Second Look](https://patbing.github.io/second-look) | Point your camera. One model explains what is in the photo and pins each claim to a spot; a second model, shown only that spot, says if it is really there. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎬 Shiver Reels](https://tojievfk.github.io/shiver-reels) | Type a spooky idea, get a 30-second vertical story reel. Pollinations writes the script, paints each scene and narrates it, using your own balance (a few cents a reel). | [@tojievfk](https://github.com/tojievfk) |
 | [🖼️ Veil](https://kreggscode.github.io/veil-stego) | Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen. | [@kreggscode](https://github.com/kreggscode) |
-| [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -86,16 +86,10 @@ function parseDmarc(record) {
     };
 }
 
-// SPF term list adapted from mhmdrizzzki (#19864). These terms cost a DNS
-// lookup when evaluated (RFC 7208 section 4.6.4); ip4, ip6, all and exp do not.
-const SPF_LOOKUP_TERMS = new Set([
-    "include",
-    "a",
-    "mx",
-    "ptr",
-    "exists",
-    "redirect",
-]);
+// SPF term list adapted from mhmdrizzzki (#19864). These mechanisms and the
+// redirect modifier cost a DNS lookup (RFC 7208 section 4.6.4); ip4, ip6, all,
+// exp and unknown modifiers do not.
+const SPF_LOOKUP_MECHANISMS = new Set(["include", "a", "mx", "ptr", "exists"]);
 
 function spfTerms(record) {
     return record
@@ -110,9 +104,11 @@ function spfTerms(record) {
             return {
                 term: body,
                 qualifier: modifier ? null : qualifier || "+",
-                dns_lookup: SPF_LOOKUP_TERMS.has(
-                    body.split(/[:=/]/, 1)[0].toLowerCase(),
-                ),
+                dns_lookup: modifier
+                    ? /^redirect=/i.test(body)
+                    : SPF_LOOKUP_MECHANISMS.has(
+                          body.split(/[:/]/, 1)[0].toLowerCase(),
+                      ),
             };
         });
 }

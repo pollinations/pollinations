@@ -676,7 +676,7 @@ test("email domain check counts the SPF record's own lookup terms", async (t) =>
                 Answer: [
                     {
                         type: 16,
-                        data: '"v=spf1 ip4:198.51.100.0/24 a ~mx:mail.example.net redirect=_spf.example.net"',
+                        data: '"v=spf1 ip4:198.51.100.0/24 a ~mx:mail.example.net a=unknown.example redirect=_spf.example.net"',
                     },
                 ],
             });
@@ -687,6 +687,8 @@ test("email domain check counts the SPF record's own lookup terms", async (t) =>
         { term: "ip4:198.51.100.0/24", qualifier: "+", dns_lookup: false },
         { term: "a", qualifier: "+", dns_lookup: true },
         { term: "mx:mail.example.net", qualifier: "~", dns_lookup: true },
+        // Unknown modifiers are ignored by SPF, even when named like a mechanism.
+        { term: "a=unknown.example", qualifier: null, dns_lookup: false },
         {
             term: "redirect=_spf.example.net",
             qualifier: null,

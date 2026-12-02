@@ -21,6 +21,7 @@ const EXPECTED_TOOLS = [
     "generateVideo",
     "getBalance",
     "getEarnings",
+    "getMediaJob",
     "getModelStatus",
     "getUsage",
     "isolateSpeech",

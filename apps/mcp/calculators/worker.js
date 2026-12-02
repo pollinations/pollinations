@@ -13,6 +13,7 @@ import { qrTools } from "./tools/qr.js";
 import { statsTools } from "./tools/stats.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
+import { unitTools } from "./tools/units.js";
 import { versionTools } from "./tools/versions.js";
 
 const handler = createMcpHandler(
@@ -36,6 +37,7 @@ const handler = createMcpHandler(
             ...fractionTools,
             ...versionTools,
             ...statsTools,
+            ...unitTools,
         ]) {
             server.registerTool(
                 name,

@@ -79,6 +79,7 @@ for (const modern of [false, true])
                 "rank_palette",
                 "time_convert",
                 "summarize_numbers",
+                "convert_units",
                 "time_math",
             ].sort(),
         );
@@ -1196,4 +1197,172 @@ test("summarize_numbers reports mode and variance", async (t) => {
     assert.deepEqual(single.mode, [42]);
     assert.equal(single.variance, null);
     assert.equal(single.variance_population, 0);
+});
+
+test("convert_units is exact where a float would not be", async (t) => {
+    const client = await clientFor(t);
+
+    // 100 in is exactly 254 cm. Through a double it lands on 253.99999999999997.
+    assert.deepEqual(
+        await call(client, "convert_units", {
+            value: "100",
+            from: "in",
+            to: "cm",
+        }),
+        { result: "254", unit: "cm" },
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "mi",
+                to: "km",
+            })
+        ).result,
+        "1.609344",
+    );
+    // A cubic metre is exactly 1000 litres, and a stone exactly 14 pounds.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "m3",
+                to: "l",
+            })
+        ).result,
+        "1000",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "st",
+                to: "lb",
+            })
+        ).result,
+        "14",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "oz",
+                to: "g",
+            })
+        ).result,
+        "28.349523125",
+    );
+});
+
+test("convert_units keeps US and imperial apart and handles affine temperature", async (t) => {
+    const client = await clientFor(t);
+
+    // A US gallon is not an imperial gallon: 1 gal_us is 0.8326742 gal_uk.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "1",
+                from: "gal_us",
+                to: "gal_uk",
+            })
+        ).result,
+        "0.832674184629",
+    );
+
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "0",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "32",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "100",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "212",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "32",
+                from: "F",
+                to: "C",
+            })
+        ).result,
+        "0",
+    );
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "0",
+                from: "C",
+                to: "K",
+            })
+        ).result,
+        "273.15",
+    );
+    // -40 is the one point where Celsius and Fahrenheit agree.
+    assert.equal(
+        (
+            await call(client, "convert_units", {
+                value: "-40",
+                from: "C",
+                to: "F",
+            })
+        ).result,
+        "-40",
+    );
+});
+
+test("convert_units rejects units from different categories and bad numbers", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        { value: "1", from: "kg", to: "l" },
+        { value: "1", from: "m", to: "C" },
+        { value: "1", from: "parsec", to: "m" },
+        { value: "1", from: "m", to: "parsec" },
+        { value: "abc", from: "m", to: "cm" },
+        { value: "1e3", from: "m", to: "cm" },
+        { value: "", from: "m", to: "cm" },
+        { value: "1.2.3", from: "m", to: "cm" },
+        // Unknown even when both sides agree, and no inherited object keys.
+        { value: "1", from: "parsec", to: "parsec" },
+        { value: "1", from: "toString", to: "m" },
+        { value: "1", from: "__proto__", to: "__proto__" },
+        // Case-sensitive: "mb" is neither a megabyte nor a megabit.
+        { value: "1", from: "mb", to: "B" },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "convert_units", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("convert_units covers area, speed and case-sensitive data sizes", async (t) => {
+    const client = await clientFor(t);
+    const convert = async (value, from, to) =>
+        (await call(client, "convert_units", { value, from, to })).result;
+    // Binary prefixes stay exact: 1 TiB is 2^40 bytes.
+    assert.equal(await convert("1", "TiB", "B"), "1099511627776");
+    // kB is a kilobyte, kb a kilobit.
+    assert.equal(await convert("1", "kB", "kb"), "8");
+    assert.equal(await convert("1", "MB", "Mbit"), "8");
+    assert.equal(await convert("1", "GiB", "MB"), "1073.741824");
+    assert.equal(await convert("36", "km/h", "m/s"), "10");
+    assert.equal(await convert("1", "kn", "km/h"), "1.852");
+    assert.equal(await convert("60", "mph", "km/h"), "96.56064");
+    assert.equal(await convert("1", "acre", "m2"), "4046.8564224");
+    assert.equal(await convert("1", "mi2", "ha"), "258.9988110336");
+    assert.equal(await convert("1", "ft2", "in2"), "144");
 });

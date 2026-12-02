@@ -13,9 +13,7 @@ Generate text using OpenAI-compatible Chat Completions and stateless Responses A
 
 ### Caller-selected fallbacks
 
-Set `model` to a comma-separated list of up to four model IDs or aliases, such as `"model-a,model-b,model-a"`. Models are tried in the supplied order on retryable upstream failures; repeated entries request separate attempts. All entries must have the same model category and support the requested endpoint. Listed alternatives excluded by the API key's permissions are skipped. List requests are cached per API key or signed-in session user because their alternatives depend on that caller’s permissions and budget.
-
-An explicit list replaces each model's configured fallback routes. The model that serves determines the price and whether the paid balance is required; balance checks, key budgets and rate limits apply before its attempt. A single-model request keeps its configured fallback routes and original pricing rules. Find model IDs, categories and supported endpoints in [`GET /v1/models`](https://gen.pollinations.ai/v1/models).
+Set `model` to a comma-separated list of up to four models, such as `"openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash"`, to try them in order. Each model is charged at its own price, and only the model that answers is charged. See Model lists under [Models](https://gen.pollinations.ai/docs#tag/models) for when the next model is tried and when the list stops.
 
 ### Responses API
 

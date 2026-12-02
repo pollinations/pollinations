@@ -828,6 +828,14 @@ const videoModels = await getModels('video'); // also 'audio', 'embeddings'
 console.log(textModels.map(m => m.name));
 ```
 
+Any `model` option also takes a comma-separated list of up to four models of the same category. They are tried in order on retryable upstream failures; each is charged at its own price, and only the model that answers is charged. See [Model lists](https://gen.pollinations.ai/docs#tag/models) for when the next model is tried.
+
+```javascript
+const text = await generateText('Say hello.', {
+  model: 'openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash',
+});
+```
+
 ### Model status
 
 ```javascript

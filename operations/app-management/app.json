@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Pollinations Art Director",
+    "url": null,
+    "description": "Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations.",
+    "language": "en",
+    "category": "image",
+    "platform": "library",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/pollinations-creative-skill",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20465",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5180acd9-0074-4423-8904-62e3e6106541"
+  },
+  {
     "emoji": "🎮",
     "name": "game_icon_generator",
     "url": null,

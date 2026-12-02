@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Pollinations Art Director](https://github.com/benjaminkincses/pollinations-creative-skill) | Agent skill that turns a topic into an illustrated, narrated storybook: a text model writes the story, an image model draws consistent pages, a speech model narrates, all on Pollinations. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 game_icon_generator](https://github.com/PsionicSnowdream/game_icon_generator) | Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background | [@PsionicSnowdream](https://github.com/PsionicSnowdream) |
 | [🎬 Repo anthem](https://github.com/tomdacatto/pollinations-repo-anthem) | Agent skill: your coding agent writes a spoken theme (or a song, with paid Pollen) and a cover for your repo via polli. Code checks every quote in its brief against the repo's own files. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🎮 Sprite Arcade](https://tomdacatto.github.io/pollinations-sprite-arcade) | Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
@@ -30,7 +31,6 @@
 | [🎮 Gamewright](https://marcus-mok-gh.github.io/gamewright) | Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 | [📚 Look & Say](https://tomdacatto.github.io/pollinations-look-and-say) | Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays. | [@tomdacatto](https://github.com/tomdacatto) |
-| [📚 Warmup](https://1750030692.github.io/warmup) | Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance. | [@1750030692](https://github.com/1750030692) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

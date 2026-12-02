@@ -140,13 +140,10 @@ export async function postChatCompletion(body, context) {
 }
 
 /**
- * @param {string} url - URL to fetch
- * @param {Object} [options] - Fetch options, such as method and body
- * @param {Object} context - Request context carrying the caller's bearer token
+ * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
  */
-export async function fetchMediaLink(url, options = {}, context) {
-    const response = await fetchResponseWithAuth(url, options, context);
+export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
@@ -157,6 +154,38 @@ export async function fetchMediaLink(url, options = {}, context) {
     if (!mediaUrl)
         throw new Error("Media generation returned no public file URL");
     return { contentType, mediaUrl };
+}
+
+/**
+ * @param {string} url - URL to fetch
+ * @param {Object} [options] - Fetch options, such as method and body
+ * @param {Object} context - Request context carrying the caller's bearer token
+ * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
+ */
+export async function fetchMediaLink(url, options = {}, context) {
+    return readMediaLink(await fetchResponseWithAuth(url, options, context));
+}
+
+/**
+ * MCP response for a media generation the gateway answered with a job id
+ * instead of the file, because the caller asked for `respond_async`.
+ *
+ * @param {{id: string, status: string, status_url: string}} job - HTTP 202 body
+ * @returns {Object} - MCP response pointing the caller at getMediaJob
+ */
+export function createAsyncJobResponse(job) {
+    if (!job?.id) throw new Error("Media generation returned no job id");
+    return createMCPResponse([
+        createTextContent(
+            {
+                id: job.id,
+                status: job.status,
+                status_url: job.status_url,
+                next: "Poll this job with getMediaJob; it returns the stored media link once the status is succeeded.",
+            },
+            true,
+        ),
+    ]);
 }
 
 /**

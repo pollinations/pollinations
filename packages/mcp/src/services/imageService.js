@@ -2,10 +2,11 @@ import { z } from "zod";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
+    createAsyncJobResponse,
     createMCPResponse,
     createTextContent,
-    fetchJsonWithAuth,
-    fetchMediaLink,
+    fetchResponseWithAuth,
+    readMediaLink,
 } from "../utils/coreUtils.js";
 import { validateImageModel, validateVideoModel } from "../utils/models.js";
 
@@ -36,15 +37,23 @@ async function generateImage(params, context) {
         transparent: params.transparent,
         guidance_scale: params.guidance_scale,
     };
-    const result = await fetchJsonWithAuth(
+    const preferAsync = params.respond_async === true;
+    const response = await fetchResponseWithAuth(
         buildUrl("/v1/images/generations"),
         {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json",
+                ...(preferAsync && { Prefer: "respond-async" }),
+            },
             body: JSON.stringify(body),
         },
         context,
     );
+    if (preferAsync && response.status === 202) {
+        return createAsyncJobResponse(await response.json());
+    }
+    const result = await response.json();
     const image = result.data?.[0];
     if (!image?.url) throw new Error("Image API returned no image URL");
 
@@ -100,11 +109,16 @@ async function generateVideo(params, context) {
         params,
         context,
     );
-    const { contentType, mediaUrl } = await fetchMediaLink(
+    const preferAsync = params.respond_async === true;
+    const response = await fetchResponseWithAuth(
         buildUrl(`/video/${encodedPrompt}`, queryParams),
-        {},
+        { headers: preferAsync ? { Prefer: "respond-async" } : {} },
         context,
     );
+    if (preferAsync && response.status === 202) {
+        return createAsyncJobResponse(await response.json());
+    }
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -161,6 +175,12 @@ const imageParamsSchema = {
         .number()
         .optional()
         .describe("Guidance scale where supported"),
+    respond_async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the media; poll it with getMediaJob",
+        ),
 };
 
 const videoParamsSchema = {
@@ -187,6 +207,12 @@ const videoParamsSchema = {
         .union([z.string(), z.boolean()])
         .optional()
         .describe("Pollinations safety options"),
+    respond_async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the media; poll it with getMediaJob",
+        ),
 };
 
 export const imageTools = [

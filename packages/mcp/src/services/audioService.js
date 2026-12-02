@@ -2,10 +2,12 @@ import { z } from "zod";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
+    createAsyncJobResponse,
     createMCPResponse,
     createTextContent,
     fetchJsonWithAuth,
-    fetchMediaLink,
+    fetchResponseWithAuth,
+    readMediaLink,
 } from "../utils/coreUtils.js";
 
 function publicAudioUrl(source) {
@@ -84,10 +86,12 @@ async function transformSpeech(params, context, { endpoint, name }) {
         if (value !== undefined) form.append(field, value);
     }
 
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(endpoint),
-        { method: "POST", body: form },
-        context,
+    const { contentType, mediaUrl } = await readMediaLink(
+        await fetchResponseWithAuth(
+            buildUrl(endpoint),
+            { method: "POST", body: form },
+            context,
+        ),
     );
     return createMCPResponse([
         {
@@ -143,12 +147,16 @@ export async function changeVoice(params, context) {
 async function generateAudio(params, context) {
     requireApiKey(context);
 
-    const { text, ...options } = params;
-    const { contentType, mediaUrl } = await fetchMediaLink(
+    const { text, respond_async: preferAsync, ...options } = params;
+    const response = await fetchResponseWithAuth(
         buildUrl(`/audio/${encodeURIComponent(text)}`, options),
-        {},
+        { headers: preferAsync ? { Prefer: "respond-async" } : {} },
         context,
     );
+    if (preferAsync && response.status === 202) {
+        return createAsyncJobResponse(await response.json());
+    }
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -230,6 +238,12 @@ export const audioTools = [
                 .union([z.string(), z.boolean()])
                 .optional()
                 .describe("Pollinations safety options"),
+            respond_async: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Return a job id immediately instead of waiting for the media; poll it with getMediaJob",
+                ),
         },
         generateAudio,
     ],

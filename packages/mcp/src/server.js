@@ -9,6 +9,7 @@ import { audioTools } from "./services/audioService.js";
 import { discoveryTools } from "./services/discoveryService.js";
 import { embeddingTools } from "./services/embeddingService.js";
 import { imageTools } from "./services/imageService.js";
+import { jobTools } from "./services/jobService.js";
 import { model3dTools } from "./services/model3dService.js";
 import { textTools } from "./services/textService.js";
 import { validateApiBaseUrl } from "./utils/coreUtils.js";
@@ -23,6 +24,7 @@ const tools = [
     ...model3dTools,
     ...discoveryTools,
     ...accountTools,
+    ...jobTools,
 ];
 
 export { createMcpHandler, readRequestBody };
@@ -47,6 +49,7 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - generateText can invoke any listed text model or agent. Use listModels with agent=true to discover agents. generateImage can invoke any listed image model.
 - transcribeAudio converts spoken audio from a public HTTPS URL into text.
 - isolateSpeech removes background noise and music from a spoken audio or video URL; changeVoice transforms the speaker's identity while keeping the words and timing.
+- Every media generation accepts respond_async and then returns a job id instead of the file; getMediaJob reads that job and returns the stored media link once it has succeeded.
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.

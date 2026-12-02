@@ -2,9 +2,11 @@ import { z } from "zod";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
+    createAsyncJobResponse,
     createMCPResponse,
     createTextContent,
-    fetchMediaLink,
+    fetchResponseWithAuth,
+    readMediaLink,
 } from "../utils/coreUtils.js";
 import { validateModel3d } from "../utils/models.js";
 
@@ -21,12 +23,16 @@ async function generate3D(params, context) {
         }
     }
 
-    const { prompt, ...options } = params;
-    const { contentType, mediaUrl } = await fetchMediaLink(
+    const { prompt, respond_async: preferAsync, ...options } = params;
+    const response = await fetchResponseWithAuth(
         buildUrl(`/3d/${encodeURIComponent(prompt)}`, options),
-        {},
+        { headers: preferAsync ? { Prefer: "respond-async" } : {} },
         context,
     );
+    if (preferAsync && response.status === 202) {
+        return createAsyncJobResponse(await response.json());
+    }
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -60,6 +66,12 @@ export const model3dTools = [
             resolution: z.enum(["low", "medium", "high"]).optional(),
             seed: z.number().int().optional(),
             safe: z.union([z.string(), z.boolean()]).optional(),
+            respond_async: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Return a job id immediately instead of waiting for the media; poll it with getMediaJob",
+                ),
         },
         generate3D,
     ],

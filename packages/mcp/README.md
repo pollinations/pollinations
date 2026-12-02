@@ -49,6 +49,12 @@ For all Pollinations-hosted MCP servers, see the
 | `listSites` | Static sites and limits; requires `account:machines` | `/account/sites` |
 | `deploySite` | Publish inline files at `https://<name>.pollinations.app`; requires `account:machines` | `PUT /account/sites/{name}` |
 | `deleteSite` | Take a site offline; requires `account:machines` | `DELETE /account/sites/{name}` |
+| `getMediaJob` | Read an async media job's status; a finished job also returns its stored media link | `/v1/jobs/{id}`, `/v1/jobs/{id}/result` |
+
+Every media generation accepts `respond_async: true`, answers with a job id
+instead of holding the request open for the whole generation, and lets
+`getMediaJob` return the resource link once the gateway reports `succeeded`.
+Polling never starts a second generation or a second charge.
 
 Generated media is returned as an MCP resource link using the API's existing
 public Media URL. No download or re-upload is needed, and binary data does not

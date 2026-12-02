@@ -1,3 +1,4 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import {
     type CreateChatCompletionRequest,
@@ -7,6 +8,7 @@ import {
 import { SafeSchema, type SafeValue } from "@shared/schemas/safety.ts";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { generateCommunityEmbeddings } from "@/embeddings/communityEndpoint.ts";
@@ -28,6 +30,29 @@ import {
 import { withModelFallbackResponse } from "../fallback.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
+import { textAttemptCost } from "../utils/wallet-hold.ts";
+
+/**
+ * What each text attempt sets aside, sized from the request as sent. The
+ * entry check uses the same number, so it refuses before a shared run. An
+ * agent's work is its own model calls, each set aside when it runs, so the
+ * call to the agent itself holds nothing.
+ */
+export const textRequestCost = createMiddleware<Env>(async (c, next) => {
+    const body =
+        c.req.method === "POST"
+            ? (c.req.valid("json" as never) as object)
+            : {
+                  ...(c.req.valid("query" as never) as object),
+                  messages: [{ role: "user", content: c.req.param("prompt") }],
+              };
+    c.set("attemptCost", ({ definition, communityEndpoint }) =>
+        communityEndpoint && usesAgentRunToken(communityEndpoint)
+            ? 0
+            : textAttemptCost(definition, body),
+    );
+    await next();
+});
 
 export const textBodyLimit = bodyLimit({
     maxSize: 32 * 1024 * 1024,
@@ -242,10 +267,13 @@ export async function generateSimpleText(c: Context<Env>): Promise<Response> {
     const query = c.req.valid(
         "query" as never,
     ) as GenerateTextRequestQueryParams;
+    const { prompt: rawPrompt } = c.req.valid("param" as never) as {
+        prompt: string;
+    };
     const textInputs =
         typeof query.system === "string"
-            ? [c.req.param("prompt"), query.system]
-            : [c.req.param("prompt")];
+            ? [rawPrompt, query.system]
+            : [rawPrompt];
     const [prompt, system] = await applySafetyToInput(
         c,
         textInputs,

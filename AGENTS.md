@@ -27,7 +27,7 @@ Guild ID `885844321461485618` (https://discord.gg/k9F7SyTgqn) — use for Discor
 - `packages/sdk/` — `@pollinations/sdk` (client + React hooks)
 - `packages/mcp/` — shared handlers for the hosted stateless MCP server (see `packages/mcp/AGENTS.md`)
 - `shared/` — auth, registry, IP queue; `shared/registry/` holds model registries
-- `apps/` — Applications maintained in this repository
+- `apps/` — Applications maintained in this repository. Hosted agent source lives in `apps/agents/`.
 - `operations/app-management/` — Community app catalog and automation
 - `operations/` — Internal dashboards, monitoring, data sync, news, app management and infrastructure; folder map in `operations/README.md`
 - `operations/news/` — News pipeline: daily, weekly and monthly posts, per-PR Discord posts and the News page data
@@ -117,9 +117,9 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 ## Production D1 Query Safety (CRITICAL)
 
 - Gen and Enter share the production D1 database. A slow query can delay requests that use D1. If the queue fills, D1 returns `D1_OVERLOADED` errors.
-- Query production D1 directly (`wrangler d1 execute --env production --remote` or the D1 REST API) only for live support or incident checks: one read-only `SELECT` for one known record or account, by equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns you need. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
-- Before a new query shape, run `EXPLAIN QUERY PLAN` for the exact SQL on staging. Use it on production only if the plan shows `SEARCH` on the lookup key; any `SCAN`, including `SCAN … USING COVERING INDEX`, is not allowed. Staging plans are a screening check, not a guarantee.
-- Run counts, joins, `json_extract` filters and exploration on staging D1 or on the Tinybird snapshots (`d1_user`, `d1_apikey`, `d1_account`, `d1_session`), which lag production.
+- This policy applies to every manual query path, including the Cloudflare dashboard D1 console, Wrangler, and the D1 REST API. Query production D1 directly only for live support or incident checks. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
+- Before a new query shape, run `EXPLAIN QUERY PLAN` for the exact SQL on staging. Use it on production only if the plan shows `SEARCH` on the lookup key. Any `SCAN`, including `SCAN … USING COVERING INDEX`, is prohibited. Recheck the plan after changing the query. A `LIMIT` or a small result can still read many rows.
+- Never run audits, backfill dry runs, or exploratory SQL against live production D1, even if read-only. Run counts, joins, `json_extract` filters, and other multi-account analysis on staging D1 or an existing snapshot with the required tables. Tinybird snapshots (`d1_user`, `d1_apikey`, `d1_account`, `d1_session`) lag production.
 - To find a slow query, use D1 Query Insights for timing (it is sampled) and the Cloudflare account audit log to see who sent it.
 
 ## Tinybird Deployment Safety (CRITICAL)
@@ -272,9 +272,9 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 - Myceli.AI OÜ is the registered legal entity and data controller. Preserve its legal name, copyright and ownership attribution, contributor identities, provider-account identities, infrastructure hostnames, and entity-specific operational contacts.
 - Never replace Myceli entity or infrastructure references merely because they differ from the Pollinations product brand. Change them only as part of an explicitly requested legal-entity or infrastructure migration.
 
-## GitHub Project Manager
+## GitHub Project Manager (Weaver)
 
-A bot sets the Dev project Area on every new issue and PR, plus the issue type and Priority on issues, following `operations/infrastructure/project-manager/project-manager.md`. That file is the one definition of areas, types and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, `MERGE-HOLD`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
+Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
 
 ## Contributor Attribution
 

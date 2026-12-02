@@ -154,8 +154,6 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
-node_modules/
-.DS_Store
 
 # Tmp folder
 tmp

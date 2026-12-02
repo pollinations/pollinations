@@ -239,6 +239,8 @@ export type ModelDefinition = {
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
+    /** Reserved for one account: to every other caller the model doesn't exist, as with a private community endpoint. */
+    ownerUserId?: string;
     /** Change when the same request starts producing different media, so old cached results are not served. */
     cacheVersion?: string;
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
@@ -261,6 +263,12 @@ export type ModelDefinition = {
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
     supportsJsonMode?: boolean;
+    /** False when the fallback cannot return requested log probabilities. */
+    supportsLogprobs?: boolean;
+    /** False when the fallback's Chat adapter cannot forward verbosity. */
+    supportsChatVerbosity?: boolean;
+    /** False when the fallback only supports automatic prompt caching. */
+    supportsExplicitPromptCache?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };

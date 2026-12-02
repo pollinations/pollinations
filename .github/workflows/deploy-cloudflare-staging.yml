@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [mcp, calculators-mcp, network-mcp, packages-mcp, news-mcp, research-mcp]
+        app: [pollinations, calculators, network, packages, news, research, repo, visuals]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -113,22 +113,26 @@ jobs:
           check-latest: true
 
       - name: Install dependencies
-        working-directory: ./apps/${{ matrix.app }}
+        working-directory: ./apps/mcp/${{ matrix.app }}
         run: |
           npm ci --workspaces=false
-          if [ "${{ matrix.app }}" = "mcp" ]; then
-            npm ci --prefix ../../packages/mcp --workspaces=false
+          if [ "${{ matrix.app }}" = "pollinations" ]; then
+            npm ci --prefix ../../../packages/mcp --workspaces=false
           fi
 
       - name: Deploy to Cloudflare
-        working-directory: ./apps/${{ matrix.app }}
+        working-directory: ./apps/mcp/${{ matrix.app }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run deploy:staging
 
   deploy-gen:
-    needs: [migrate, deploy-mcp]
-    if: inputs.service == 'all' || inputs.service == 'gen'
+    needs: [migrate, deploy-mcp, deploy-enter]
+    if: >-
+      !cancelled() &&
+      needs.migrate.result == 'success' &&
+      needs.deploy-mcp.result == 'success' &&
+      (inputs.service == 'gen' || (inputs.service == 'all' && needs.deploy-enter.result == 'success'))
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}

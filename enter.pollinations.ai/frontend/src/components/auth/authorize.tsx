@@ -51,7 +51,9 @@ type Attribution = {
     earningsEnabled?: boolean;
 };
 
-async function readAttribution(response: Response): Promise<Attribution> {
+async function readAttribution(
+    response: Pick<Response, "json">,
+): Promise<Attribution> {
     return (await response.json()) as Attribution;
 }
 

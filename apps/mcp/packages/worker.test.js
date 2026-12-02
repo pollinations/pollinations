@@ -1285,3 +1285,78 @@ test("Clojars supports group/artifact and single-segment names, caps recent vers
         "https://clojars.org/api/artifacts/hiccup/hiccup",
     ]);
 });
+test("CRAN latest and pinned versions return package metadata", async (t) => {
+    const latest = {
+        Package: "ggplot2",
+        Version: "3.5.2",
+        Title: "Create Elegant Data Visualisations Using the Grammar of Graphics",
+        Description: "A system for declaratively creating graphics.",
+        License: "MIT + file LICENSE",
+        Maintainer: "Thomas Lin Pedersen <thomas.pedersen@posit.co>",
+        URL: "https://ggplot2.tidyverse.org, https://github.com/tidyverse/ggplot2",
+        Depends: { R: ">= 3.5" },
+        Imports: { cli: "*", glue: "*", rlang: ">= 1.1.0" },
+        "Date/Publication": "2025-04-09 16:00:02 UTC",
+    };
+    const pinned = {
+        ...latest,
+        Version: "3.5.1",
+        "Date/Publication": "2024-04-23 09:00:03 UTC",
+    };
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        return Response.json(url.endsWith("/3.5.1") ? pinned : latest);
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "cran",
+        name: "ggplot2",
+    });
+    assert.deepEqual(data, {
+        ecosystem: "cran",
+        name: "ggplot2",
+        version: "3.5.2",
+        title: latest.Title,
+        description: latest.Description,
+        license: latest.License,
+        maintainer: latest.Maintainer,
+        url: latest.URL,
+        depends: latest.Depends,
+        imports: latest.Imports,
+        publishedAt: latest["Date/Publication"],
+        registryUrl: "https://cran.r-project.org/package=ggplot2",
+    });
+    const exact = await call(client, "package_lookup", {
+        ecosystem: "cran",
+        name: "ggplot2",
+        version: "3.5.1",
+    });
+    assert.equal(exact.version, "3.5.1");
+    assert.equal(exact.publishedAt, "2024-04-23 09:00:03 UTC");
+    assert.equal(
+        exact.registryUrl,
+        "https://cran.r-project.org/package=ggplot2",
+    );
+    assert.deepEqual(urls, [
+        "https://crandb.r-pkg.org/ggplot2",
+        "https://crandb.r-pkg.org/ggplot2/3.5.1",
+    ]);
+});
+test("CRAN rejects invalid package names without upstream calls", async (t) => {
+    t.mock.method(globalThis, "fetch", () => {
+        assert.fail("Unexpected upstream call");
+    });
+    const client = await clientFor(t);
+    for (const name of ["a", "1pkg", "pkg.", "foo..bar"]) {
+        await assert.rejects(
+            lookup({ ecosystem: "cran", name }),
+            /Invalid cran package name/,
+        );
+        const result = await client.callTool({
+            name: "package_lookup",
+            arguments: { ecosystem: "cran", name },
+        });
+        assert.equal(result.isError, true);
+    }
+});

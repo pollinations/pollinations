@@ -1,4 +1,8 @@
-import { DynamicWorkerExecutor, jsonSchemaToType } from "@cloudflare/codemode";
+import {
+    DynamicWorkerExecutor,
+    jsonSchemaToType,
+    normalizeCode,
+} from "@cloudflare/codemode";
 import {
     createMcpHandler,
     McpServer,
@@ -26,6 +30,26 @@ const signatures = Array.from(tools, ([name, { schema }]) =>
     jsonSchemaToType(z.toJSONSchema(schema), `${name}Input`),
 ).join("\n");
 const description = `Run a JavaScript async function, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. pollinations.listModels(listModelsInput) returns the live model array with names and pricing. pollinations.generateImage(generateImageInput) bills your key and returns the image API JSON with data[0].url. Up to ${MAX_CALLS} calls per execution, including failures. Rejoin a generation by sending identical image parameters.\n${signatures}`;
+
+// Serialize and cap the result inside the sandbox, so at most
+// MAX_RESULT_CHARS cross back to this Worker. Logs are not returned, so the
+// sandbox keeps none. codemode 0.5.6 keeps the `;` of `async () => 1;`,
+// which then fails to parse as `(async () => 1;)()`.
+function boundedCode(code) {
+    return `async () => {
+    console.log = console.warn = console.error = () => {};
+    try {
+        const text = JSON.stringify(await (
+${normalizeCode(code).replace(/;\s*$/, "")}
+        )());
+        if (text === undefined) throw new Error("Return a JSON value from the code function");
+        if (text.length > ${MAX_RESULT_CHARS}) throw new Error("Return at most ${MAX_RESULT_CHARS} characters of JSON");
+        return text;
+    } catch (error) {
+        throw new Error(String(error?.message ?? error).slice(0, ${MAX_RESULT_CHARS}));
+    }
+}`;
+}
 
 async function runCode(loader, code, context) {
     const executor = new DynamicWorkerExecutor({
@@ -65,20 +89,13 @@ async function runCode(loader, code, context) {
             );
         });
         const { result, error } = await Promise.race([
-            executor.execute(code, [], {
+            executor.execute(boundedCode(code), [], {
                 connectors: [{ name: "pollinations", binding }],
             }),
             deadline,
         ]);
         if (error) throw new Error(error);
-        const text = JSON.stringify(result);
-        if (text === undefined)
-            throw new Error("Return a JSON value from the code function");
-        if (text.length > MAX_RESULT_CHARS)
-            throw new Error(
-                `Return at most ${MAX_RESULT_CHARS} characters of JSON`,
-            );
-        return { content: [{ type: "text", text }] };
+        return { content: [{ type: "text", text: result }] };
     } catch (error) {
         return {
             isError: true,

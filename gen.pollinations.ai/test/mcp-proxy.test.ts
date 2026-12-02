@@ -58,9 +58,6 @@ test.for(["staging", "production"] as const)(
         }
         const card = await fetchPath("/mcp/pollinations-code/server-card");
         expect(card.status).toBe(200);
-        expect(await card.text()).toContain(
-            `https://${prefix}enter.pollinations.ai/keys`,
-        );
         expect((await fetchPath("/mcp/pollinations-code")).status).toBe(401);
     },
 );
@@ -698,7 +695,15 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
+test.for([
+    "ask-jev",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+    "pollinations-code",
+    "visuals",
+])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();

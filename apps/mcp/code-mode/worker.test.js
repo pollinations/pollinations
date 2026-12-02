@@ -174,6 +174,22 @@ test("refuses oversized scripts and JSON results", async () => {
     assert.match(result.content[0].text, /Return at most/);
 });
 
+test("caps huge results, errors and logs inside the sandbox, then keeps serving", async () => {
+    for (const code of [
+        "async () => 'a'.repeat(50_000_000)",
+        "async () => new Array(1_000).fill('a'.repeat(1_000_000))",
+        "async () => { throw new Error('a'.repeat(1_000_000)); }",
+        "async () => { for (let i = 0; i < 40; i++) console.log('a'.repeat(1_000_000)); return 1; }",
+    ]) {
+        const result = await run(code);
+        assert.ok(
+            result.content[0].text.length <= 32_768,
+            result.content[0].text.slice(0, 200),
+        );
+    }
+    assert.equal(value(await run("async () => 1;")), 1);
+});
+
 test("isolates keys across concurrent external clients", async (t) => {
     const second = await connect("second-test-client", {
         versionNegotiation: { mode: "auto" },

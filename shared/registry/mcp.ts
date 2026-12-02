@@ -411,6 +411,7 @@ export const MCP_SERVERS = [
         description:
             "Run JavaScript that combines Pollinations discovery and generation tools.",
         binding: "POLLINATIONS_CODE_MCP",
+        priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:

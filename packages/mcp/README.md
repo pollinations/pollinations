@@ -36,11 +36,9 @@ async () => {
 To generate an image, call `pollinations.generateImage({ model, prompt, seed })` and read
 `data[0].url`. Keep the model, prompt, seed and options identical when retrying to rejoin
 a generation or fetch its cached image. Completed generations are billed even if the script fails.
-The [staging replay](../../apps/mcp/code-mode/staging-replay.js) checks three images and their wallet charges.
 
-Each run allows four tool attempts, 100 ms of sandbox CPU and three minutes elapsed, with no direct
-network access. Each account gets ten runs per minute at each Cloudflare location.
-Pollinations covers sandbox execution.
+Each run allows four tool calls, 100 ms of sandbox CPU, three minutes and a 32 KB JSON result,
+with no direct network access. Each account gets about ten runs per minute.
 
 For all Pollinations-hosted MCP servers, see the
 [MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).

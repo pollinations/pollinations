@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "game_icon_generator",
+    "url": null,
+    "description": "Agent skill that draws a consistent set of cartoon game icons with the Pollinations image API and cuts out the background",
+    "language": "en",
+    "category": "games",
+    "platform": "cli",
+    "githubUsername": "PsionicSnowdream",
+    "githubUserId": "36727218",
+    "repositoryUrl": "https://github.com/PsionicSnowdream/game_icon_generator",
+    "repositoryStars": null,
+    "discordUsername": "themaxskill",
+    "other": null,
+    "submittedDate": "2026-11-23",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20501",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9d905172-c4f6-4cab-9513-1625beebbbd1"
+  },
+  {
     "emoji": "🎬",
     "name": "Repo anthem",
     "url": null,

@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Minefield Sprint](https://measurerain-hash.github.io/minefield-sprint) | Language models pilot bots across a grid of walls and mines to the flag. Each of the four pilots uses a different free model and a different strategy; the engine decides every rule. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [💼 Skyhive](https://danieljbinns.github.io/skyhive) | A 3D tower of AI-run companies: ride up, step into offices where Pollinations agents research, pitch, build and report for the owner to decide. Lease a floor; you pay from your own balance. | [@danieljbinns](https://github.com/danieljbinns) |
 | [✍️ Branching Zine](https://github.com/knu-acc3/pollinations-branching-zine) | An agent skill creates branching interactive fiction using Pollinations and the reader's authorized balance. | [@knu-acc3](https://github.com/knu-acc3) |
 | [🖼️ Pocket Field Guide](https://danieljbinns.github.io/pocket-field-guide) | An agent skill that writes a pocket field guide: scientific plates, field notes and a spoken tour, packed as an offline HTML booklet. Read a live sample with no sign-in. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [🎮 Gamesmith](https://danieljbinns.github.io/gamesmith) | Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [📚 Tough Room](https://tough-room.jm716111.chatgpt.site) | Rehearse an interview, pitch, or oral exam. An AI interviewer asks a hard question aloud, listens to your answer, and scores clarity, evidence, structure, and delivery. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎬 Echo Coach](https://rekty.github.io/echo-coach) | Record a line or a five-note melody: it transcribes your speech, measures your pitch in cents, and answers with three coaching tips read aloud, all from Pollinations models. | [@rekty](https://github.com/rekty) |
-| [📚 Voice Gym](https://danieljbinns.github.io/voice-gym) | Speak or sing and see every word you missed and every note off-key, or talk with a live voice agent. Try a sample take with no sign-in. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

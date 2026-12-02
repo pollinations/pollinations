@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Warmup",
+    "url": "https://1750030692.github.io/warmup",
+    "description": "Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "1750030692",
+    "githubUserId": "42135131",
+    "repositoryUrl": "https://github.com/1750030692/warmup",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-24",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20551",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3e198849-98e2-4f6d-b3c1-2033be8ab560"
+  },
+  {
     "emoji": "🖼️",
     "name": "Made to Measure",
     "url": null,

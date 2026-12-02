@@ -4,6 +4,7 @@ import { earthquakeTools } from "./tools/earthquakes.js";
 import { feeds } from "./tools/feeds.js";
 import { hackernews } from "./tools/hackernews.js";
 import { lobstersTools } from "./tools/lobsters.js";
+import { mostReadTools } from "./tools/most-read.js";
 import { onThisDayTools } from "./tools/onthisday.js";
 import { wayback } from "./tools/wayback.js";
 import { weatherTools } from "./tools/weather.js";
@@ -23,6 +24,7 @@ const handler = createMcpHandler(
             ...onThisDayTools,
             ...weatherTools,
             ...lobstersTools,
+            ...mostReadTools,
         ]) {
             server.registerTool(
                 name,

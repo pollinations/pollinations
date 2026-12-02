@@ -78,6 +78,12 @@ for (const modern of [false, true])
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
+                "summarize_numbers",
+                "convert_units",
+                "evaluate_expression",
+                "factor_integer",
+                "modular_power",
+                "combinatorics",
                 "date_weekday",
                 "add_business_days",
                 "distance_between",
@@ -86,12 +92,6 @@ for (const modern of [false, true])
                 "next_rrule_runs",
                 "geohash_encode",
                 "geohash_decode",
-                "summarize_numbers",
-                "convert_units",
-                "evaluate_expression",
-                "factor_integer",
-                "modular_power",
-                "combinatorics",
                 "time_math",
             ].sort(),
         );
@@ -1101,716 +1101,6 @@ test("integer_math rejects what is not integer arithmetic", async (t) => {
     }
 });
 
-test("weekdays and business days come from the calendar, not the clock", async (t) => {
-    const client = await clientFor(t);
-    for (const [date, weekday, dayOfWeek] of [
-        ["2026-09-19", "Saturday", 6],
-        ["2026-09-17", "Thursday", 4],
-        ["1900-01-01", "Monday", 1],
-        ["2000-01-01", "Saturday", 6],
-        ["2024-02-29", "Thursday", 4],
-        ["2026-12-25", "Friday", 5],
-    ])
-        assert.deepEqual(
-            await call(client, "date_weekday", { date }),
-            { weekday, iso: date, dayOfWeek },
-            date,
-        );
-    assert.deepEqual(
-        (
-            await call(client, "add_business_days", {
-                from: "2026-09-17",
-                days: 5,
-            })
-        ).dates,
-        ["2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24"],
-    );
-    assert.deepEqual(
-        (
-            await call(client, "add_business_days", {
-                from: "2026-09-18",
-                days: 2,
-            })
-        ).dates,
-        ["2026-09-21", "2026-09-22"],
-    );
-    assert.deepEqual(
-        (
-            await call(client, "add_business_days", {
-                from: "2026-12-31",
-                days: 1,
-            })
-        ).dates,
-        ["2027-01-01"],
-    );
-    for (const date of ["2026-02-29", "2026-13-01", "2026-04-31"])
-        assert.equal(
-            (
-                await client.callTool({
-                    name: "date_weekday",
-                    arguments: { date },
-                })
-            ).isError,
-            true,
-            date,
-        );
-    for (const args of [
-        { from: "2026-02-29", days: 1 },
-        { from: "2026-9-17", days: 1 },
-        { from: "2026-09-17", days: 0 },
-        { from: "9999-12-31", days: 1 },
-    ])
-        assert.equal(
-            (
-                await client.callTool({
-                    name: "add_business_days",
-                    arguments: args,
-                })
-            ).isError,
-            true,
-            JSON.stringify(args),
-        );
-});
-
-test("add_business_days takes custom weekends, holidays and a count-until mode", async (t) => {
-    const client = await clientFor(t);
-    // 2026-01-01 is a Thursday. The holiday on Friday 2 January is skipped.
-    assert.deepEqual(
-        (
-            await call(client, "add_business_days", {
-                from: "2026-01-01",
-                days: 2,
-                holidays: ["2026-01-02"],
-            })
-        ).dates,
-        ["2026-01-05", "2026-01-06"],
-    );
-    // A Friday-Saturday weekend makes Sunday a working day.
-    assert.deepEqual(
-        (
-            await call(client, "add_business_days", {
-                from: "2026-01-01",
-                days: 2,
-                weekend: ["fri", "sat"],
-            })
-        ).dates,
-        ["2026-01-04", "2026-01-05"],
-    );
-    // (Thu 1 Jan, Fri 9 Jan]: six weekdays, minus the Tuesday holiday. The
-    // Saturday holiday is a weekend day already, and a repeat counts once.
-    assert.deepEqual(
-        await call(client, "add_business_days", {
-            from: "2026-01-01",
-            until: "2026-01-09",
-            holidays: ["2026-01-06", "2026-01-06", "2026-01-03", "2026-01-01"],
-        }),
-        { business_days: 5 },
-    );
-    assert.deepEqual(
-        await call(client, "add_business_days", {
-            from: "2026-01-05",
-            until: "2026-01-05",
-        }),
-        { business_days: 0 },
-    );
-    // 2024 has 262 weekdays; Monday 1 January itself is excluded.
-    assert.deepEqual(
-        await call(client, "add_business_days", {
-            from: "2024-01-01",
-            until: "2024-12-31",
-        }),
-        { business_days: 261 },
-    );
-    for (const args of [
-        { from: "2026-01-01" },
-        { from: "2026-01-01", days: 1, until: "2026-01-09" },
-        { from: "2026-01-09", until: "2026-01-01" },
-        {
-            from: "2026-01-01",
-            days: 1,
-            weekend: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-        },
-        { from: "2026-01-01", days: 1, holidays: ["2026-02-30"] },
-    ])
-        assert.equal(
-            (
-                await client.callTool({
-                    name: "add_business_days",
-                    arguments: args,
-                })
-            ).isError,
-            true,
-            JSON.stringify(args),
-        );
-});
-
-test("distance_between returns kilometres, bearing and the midpoint", async (t) => {
-    const c = await clientFor(t);
-    const data = await call(c, "distance_between", {
-        from_latitude: 55.7558,
-        from_longitude: 37.6173,
-        to_latitude: 59.9343,
-        to_longitude: 30.3351,
-    });
-    assert.equal(data.kilometers, 633.021);
-    assert.equal(data.miles, 393.341);
-    assert.equal(data.nautical_miles, 341.804);
-    assert.equal(data.initial_bearing_degrees, 320.2);
-    assert.equal(data.compass, "NW");
-    assert.ok(
-        data.midpoint.latitude > 57 && data.midpoint.latitude < 59,
-        JSON.stringify(data.midpoint),
-    );
-    assert.ok(
-        data.midpoint.longitude > 33 && data.midpoint.longitude < 35,
-        JSON.stringify(data.midpoint),
-    );
-});
-
-test("distance_between follows the shortest path across the antimeridian", async (t) => {
-    const c = await clientFor(t);
-    const data = await call(c, "distance_between", {
-        from_latitude: 0,
-        from_longitude: 170,
-        to_latitude: 0,
-        to_longitude: -170,
-    });
-    assert.equal(data.kilometers, 2223.902);
-    assert.equal(data.initial_bearing_degrees, 90);
-    assert.equal(data.compass, "E");
-    assert.equal(data.midpoint.latitude, 0);
-    assert.equal(Math.abs(data.midpoint.longitude), 180);
-});
-
-test("distance_between leaves out the direction for antipodal points", async (t) => {
-    const c = await clientFor(t);
-    const data = await call(c, "distance_between", {
-        from_latitude: 0,
-        from_longitude: 0,
-        to_latitude: 0,
-        to_longitude: 180,
-    });
-    assert.equal(data.kilometers, 20015.114);
-    assert.equal(data.initial_bearing_degrees, null);
-    assert.equal(data.compass, null);
-    assert.equal(data.midpoint, null);
-
-    const tilted = await call(c, "distance_between", {
-        from_latitude: 10,
-        from_longitude: 20,
-        to_latitude: -10,
-        to_longitude: -160,
-    });
-    assert.equal(tilted.initial_bearing_degrees, null);
-    assert.equal(tilted.compass, null);
-    assert.equal(tilted.midpoint, null);
-});
-
-test("distance_between returns zero for the same point and rejects bad latitudes", async (t) => {
-    const c = await clientFor(t);
-    const data = await call(c, "distance_between", {
-        from_latitude: 10,
-        from_longitude: 20,
-        to_latitude: 10,
-        to_longitude: 20,
-    });
-    assert.equal(data.kilometers, 0);
-    assert.equal(data.initial_bearing_degrees, 0);
-    assert.equal(data.compass, "N");
-
-    const invalid = await c.callTool({
-        name: "distance_between",
-        arguments: {
-            from_latitude: 95,
-            from_longitude: 20,
-            to_latitude: 10,
-            to_longitude: 20,
-        },
-    });
-    assert.equal(invalid.isError, true);
-    assert.match(invalid.content[0].text, /latitude|90/i);
-});
-
-test("color conversion round-trips hex, RGB and HSL", async (t) => {
-    const client = await clientFor(t);
-    const red = await call(client, "convert_color", { color: "#f00" });
-    assert.equal(red.hex, "#ff0000");
-    assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
-    assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
-
-    const green = await call(client, "convert_color", { color: "#00ff00" });
-    assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
-
-    const blue = await call(client, "convert_color", {
-        color: "rgb(0, 128, 255)",
-    });
-    assert.equal(blue.hex, "#0080ff");
-    assert.deepEqual(blue.hsl, { h: 210, s: 100, l: 50 });
-
-    const darkGreen = await call(client, "convert_color", {
-        color: "hsl(120, 100%, 25%)",
-    });
-    assert.equal(darkGreen.hex, "#008000");
-    assert.deepEqual(darkGreen.rgb, { r: 0, g: 128, b: 0 });
-    assert.deepEqual(darkGreen.hsl, { h: 120, s: 100, l: 25 });
-
-    assert.equal(
-        (await call(client, "convert_color", { color: "hsl(360, 100%, 50%)" }))
-            .hex,
-        "#ff0000",
-    );
-    assert.equal(
-        (await call(client, "convert_color", { color: "  #AbCdEf " })).hex,
-        "#abcdef",
-    );
-    assert.equal(
-        (await call(client, "convert_color", { color: "hsl(-120, 100%, 50%)" }))
-            .hex,
-        "#0000ff",
-    );
-
-    for (const color of [
-        "#12",
-        "#fffff",
-        "rgb(256, 0, 0)",
-        "rgb(0, 0)",
-        "hsl(0, 101%, 50%)",
-        "hsl(0, 50%, 101%)",
-        "blue",
-    ]) {
-        assert.equal(
-            (
-                await client.callTool({
-                    name: "convert_color",
-                    arguments: { color },
-                })
-            ).isError,
-            true,
-            color,
-        );
-    }
-});
-
-test("inverse_planar_arm returns both reachable configurations and reports unreachable targets", async (t) => {
-    const client = await clientFor(t);
-    const result = await call(client, "inverse_planar_arm", {
-        x: 1,
-        y: 1,
-        link1: 1,
-        link2: 1,
-    });
-    assert.equal(result.solutions.length, 2);
-    for (const { joint1_radians: a, joint2_radians: b } of result.solutions) {
-        assert.ok(Math.abs(Math.cos(a) + Math.cos(a + b) - 1) < 1e-10);
-        assert.ok(Math.abs(Math.sin(a) + Math.sin(a + b) - 1) < 1e-10);
-    }
-    assert.equal(
-        (
-            await call(client, "inverse_planar_arm", {
-                x: 3,
-                y: 0,
-                link1: 1,
-                link2: 1,
-            })
-        ).reachable,
-        false,
-    );
-    assert.equal(
-        (
-            await call(client, "inverse_planar_arm", {
-                x: 0,
-                y: 0,
-                link1: 1,
-                link2: 1,
-            })
-        ).singular,
-        true,
-    );
-    const nearFold = await call(client, "inverse_planar_arm", {
-        x: 1e-8,
-        y: 0,
-        link1: 1,
-        link2: 1,
-    });
-    assert.equal(nearFold.solutions.length, 2);
-    for (const { joint1_radians: a, joint2_radians: b } of nearFold.solutions) {
-        assert.ok(Math.abs(Math.cos(a) + Math.cos(a + b) - 1e-8) < 1e-14);
-        assert.ok(Math.abs(Math.sin(a) + Math.sin(a + b)) < 1e-14);
-    }
-});
-
-test("next_rrule_runs evaluates DAILY, WEEKLY (with WKST), MONTHLY and YEARLY rules", async (t) => {
-    const client = await clientFor(t);
-
-    const daily = await call(client, "next_rrule_runs", {
-        rrule: "RRULE:FREQ=DAILY;INTERVAL=3",
-        dtstart: "2026-01-01T09:00:00",
-        count: 4,
-    });
-    assert.deepEqual(
-        daily.runs.map((r) => r.utc),
-        [
-            "2026-01-01T09:00:00Z",
-            "2026-01-04T09:00:00Z",
-            "2026-01-07T09:00:00Z",
-            "2026-01-10T09:00:00Z",
-        ],
-    );
-    assert.equal(daily.truncated, false);
-    assert.equal(typeof daily.runs[0].unixMillis, "number");
-
-    // WKST changes which days fall in the same bi-weekly bucket.
-    const wkstMo = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=MO",
-        dtstart: "2026-01-03T10:00:00",
-        count: 4,
-    });
-    assert.deepEqual(
-        wkstMo.runs.map((r) => r.utc),
-        [
-            "2026-01-03T10:00:00Z",
-            "2026-01-04T10:00:00Z",
-            "2026-01-17T10:00:00Z",
-            "2026-01-18T10:00:00Z",
-        ],
-    );
-    const wkstSu = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=SU",
-        dtstart: "2026-01-03T10:00:00",
-        count: 4,
-    });
-    assert.deepEqual(
-        wkstSu.runs.map((r) => r.utc),
-        [
-            "2026-01-03T10:00:00Z",
-            "2026-01-11T10:00:00Z",
-            "2026-01-17T10:00:00Z",
-            "2026-01-25T10:00:00Z",
-        ],
-    );
-
-    // MONTHLY with positive and negative BYDAY ordinals.
-    const secondMon = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=MONTHLY;BYDAY=2MO",
-        dtstart: "2026-01-01T08:30:00",
-        count: 3,
-    });
-    assert.deepEqual(
-        secondMon.runs.map((r) => r.utc),
-        [
-            "2026-01-12T08:30:00Z",
-            "2026-02-09T08:30:00Z",
-            "2026-03-09T08:30:00Z",
-        ],
-    );
-    const lastFri = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=MONTHLY;BYDAY=-1FR",
-        dtstart: "2026-01-01T17:00:00",
-        count: 3,
-    });
-    assert.deepEqual(
-        lastFri.runs.map((r) => r.utc),
-        [
-            "2026-01-30T17:00:00Z",
-            "2026-02-27T17:00:00Z",
-            "2026-03-27T17:00:00Z",
-        ],
-    );
-
-    // MONTHLY with BYMONTHDAY=31 skips Feb and Apr; BYMONTHDAY=-1 hits month end.
-    const day31 = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=MONTHLY;BYMONTHDAY=31",
-        dtstart: "2026-01-01T00:00:00",
-        count: 4,
-    });
-    assert.deepEqual(
-        day31.runs.map((r) => r.utc),
-        [
-            "2026-01-31T00:00:00Z",
-            "2026-03-31T00:00:00Z",
-            "2026-05-31T00:00:00Z",
-            "2026-07-31T00:00:00Z",
-        ],
-    );
-    const lastDay = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=MONTHLY;BYMONTHDAY=-1",
-        dtstart: "2024-01-01T00:00:00",
-        count: 4,
-    });
-    assert.deepEqual(
-        lastDay.runs.map((r) => r.utc),
-        [
-            "2024-01-31T00:00:00Z",
-            "2024-02-29T00:00:00Z",
-            "2024-03-31T00:00:00Z",
-            "2024-04-30T00:00:00Z",
-        ],
-    );
-
-    // YEARLY with BYMONTH + BYDAY (4th Thursday of November).
-    const thanksgiving = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH",
-        dtstart: "2026-01-01T12:00:00",
-        count: 3,
-    });
-    assert.deepEqual(
-        thanksgiving.runs.map((r) => r.utc),
-        [
-            "2026-11-26T12:00:00Z",
-            "2027-11-25T12:00:00Z",
-            "2028-11-23T12:00:00Z",
-        ],
-    );
-});
-
-test("next_rrule_runs handles COUNT, UNTIL, after, exdates, DST and bounded impossible rules", {
-    timeout: 10000,
-}, async (t) => {
-    const client = await clientFor(t);
-
-    // COUNT caps occurrences; EXDATE removes from the COUNT set without extending it.
-    const withCountAndExdate = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY;COUNT=4",
-        dtstart: "2026-05-01T09:00:00",
-        exdates: ["2026-05-02", "2026-05-04T09:00:00Z"],
-        count: 10,
-    });
-    assert.deepEqual(
-        withCountAndExdate.runs.map((r) => r.utc),
-        ["2026-05-01T09:00:00Z", "2026-05-03T09:00:00Z"],
-    );
-    assert.equal(withCountAndExdate.truncated, false);
-
-    // UNTIL in compact UTC and exclusive after bound.
-    const withUntilAndAfter = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY;UNTIL=20260505T090000Z",
-        dtstart: "2026-05-01T09:00:00Z",
-        after: "2026-05-02T09:00:00Z",
-        count: 10,
-    });
-    assert.deepEqual(
-        withUntilAndAfter.runs.map((r) => r.utc),
-        [
-            "2026-05-03T09:00:00Z",
-            "2026-05-04T09:00:00Z",
-            "2026-05-05T09:00:00Z",
-        ],
-    );
-    assert.equal(withUntilAndAfter.truncated, false);
-
-    // DST spring-forward in Europe/Berlin (2026-03-29): local wall-clock stays 09:00, UTC shifts +01:00 -> +02:00.
-    const dst = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY",
-        dtstart: "2026-03-28T09:00:00",
-        timezone: "Europe/Berlin",
-        count: 3,
-    });
-    assert.deepEqual(
-        dst.runs.map((r) => r.local),
-        [
-            "2026-03-28T09:00:00+01:00[Europe/Berlin]",
-            "2026-03-29T09:00:00+02:00[Europe/Berlin]",
-            "2026-03-30T09:00:00+02:00[Europe/Berlin]",
-        ],
-    );
-    assert.deepEqual(
-        dst.runs.map((r) => r.utc),
-        [
-            "2026-03-28T08:00:00Z",
-            "2026-03-29T07:00:00Z",
-            "2026-03-30T07:00:00Z",
-        ],
-    );
-
-    // DST gap time (02:30 on 2026-03-29 in Europe/Berlin) resolves via compatible disambiguation.
-    const dstGap = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY",
-        dtstart: "2026-03-28T02:30:00",
-        timezone: "Europe/Berlin",
-        count: 2,
-    });
-    assert.equal(
-        dstGap.runs[1].local,
-        "2026-03-29T03:30:00+02:00[Europe/Berlin]",
-    );
-
-    // Impossible calendar recurrence terminates within the bounded horizon.
-    const feb30 = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
-        dtstart: "2026-01-01T00:00:00",
-        count: 5,
-    });
-    assert.deepEqual(feb30.runs, []);
-    assert.equal(feb30.truncated, true);
-});
-
-test("next_rrule_runs rejects invalid rules, zones and impossible dates", async (t) => {
-    const client = await clientFor(t);
-    for (const args of [
-        {
-            rrule: "FREQ=DAILY;COUNT=5;UNTIL=20261231T000000Z",
-            dtstart: "2026-01-01",
-        },
-        { rrule: "FREQ=DAILY;BYSETPOS=1", dtstart: "2026-01-01" },
-        { rrule: "FREQ=DAILY;UNKNOWN=1", dtstart: "2026-01-01" },
-        { rrule: "FREQ=HOURLY", dtstart: "2026-01-01" },
-        { rrule: "INTERVAL=2", dtstart: "2026-01-01" },
-        { rrule: "FREQ=WEEKLY;BYDAY=2MO", dtstart: "2026-01-01" },
-        { rrule: "FREQ=MONTHLY;BYMONTHDAY=0", dtstart: "2026-01-01" },
-        { rrule: "FREQ=DAILY", dtstart: "2026-01-01", timezone: "Not/AZone" },
-        { rrule: "FREQ=DAILY", dtstart: "2026-02-30T09:00:00" },
-        { rrule: "FREQ=DAILY;UNTIL=20260230", dtstart: "2026-01-01" },
-    ]) {
-        assert.equal(
-            (
-                await client.callTool({
-                    name: "next_rrule_runs",
-                    arguments: args,
-                })
-            ).isError,
-            true,
-            JSON.stringify(args),
-        );
-    }
-});
-
-test("next_rrule_runs expands YEARLY BYMONTHDAY across months and skips ahead to a far after", {
-    timeout: 10000,
-}, async (t) => {
-    const client = await clientFor(t);
-    // Without BYMONTH, a yearly BYMONTHDAY applies to every month (RFC 5545).
-    const monthly15th = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=YEARLY;BYMONTHDAY=15",
-        dtstart: "2026-01-01T00:00:00Z",
-        count: 3,
-    });
-    assert.deepEqual(
-        monthly15th.runs.map((r) => r.utc),
-        [
-            "2026-01-15T00:00:00Z",
-            "2026-02-15T00:00:00Z",
-            "2026-03-15T00:00:00Z",
-        ],
-    );
-    // A far-future after on a daily rule stays cheap.
-    const far = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY",
-        dtstart: "2026-01-01T09:00:00Z",
-        after: "2200-01-01T00:00:00Z",
-        count: 2,
-    });
-    assert.deepEqual(
-        far.runs.map((r) => r.utc),
-        ["2200-01-01T09:00:00Z", "2200-01-02T09:00:00Z"],
-    );
-    // Skipped occurrences before after still count toward COUNT.
-    const counted = await call(client, "next_rrule_runs", {
-        rrule: "FREQ=DAILY;COUNT=10",
-        dtstart: "2026-01-01T09:00:00Z",
-        after: "2026-01-05T09:00:00Z",
-    });
-    assert.deepEqual(
-        counted.runs.map((r) => r.utc),
-        [
-            "2026-01-06T09:00:00Z",
-            "2026-01-07T09:00:00Z",
-            "2026-01-08T09:00:00Z",
-            "2026-01-09T09:00:00Z",
-            "2026-01-10T09:00:00Z",
-        ],
-    );
-});
-
-test("geohash_encode matches the reference vector and sizes cells", async (t) => {
-    const client = await clientFor(t);
-    // Cell edges belong to the upper cell: (0,0) encodes as s0000000, not 7zzzzzz.
-    assert.deepEqual(
-        await call(client, "geohash_encode", {
-            latitude: 0,
-            longitude: 0,
-            precision: 7,
-        }),
-        { geohash: "s000000", precision: 7 },
-    );
-    // Wikipedia's example point (Denmark) at precision 11.
-    assert.deepEqual(
-        await call(client, "geohash_encode", {
-            latitude: 57.64911,
-            longitude: 10.40744,
-            precision: 11,
-        }),
-        { geohash: "u4pruydqqvj", precision: 11 },
-    );
-    assert.deepEqual(
-        await call(client, "geohash_encode", {
-            latitude: 57.64911,
-            longitude: 10.40744,
-            precision: 1,
-        }),
-        { geohash: "u", precision: 1 },
-    );
-});
-
-test("geohash_decode returns center and bounds, and round-trips", async (t) => {
-    const client = await clientFor(t);
-    const decoded = await call(client, "geohash_decode", {
-        geohash: "U4PRUYDQQVJ",
-    });
-    assert.equal(decoded.geohash, "u4pruydqqvj");
-    assert.equal(decoded.precision, 11);
-    assert.ok(
-        Math.abs(decoded.latitude_center - 57.64911) < 0.00001,
-        decoded.latitude_center,
-    );
-    assert.ok(
-        Math.abs(decoded.longitude_center - 10.40744) < 0.00001,
-        decoded.longitude_center,
-    );
-    assert.ok(decoded.bounds.south < decoded.latitude_center);
-    assert.ok(decoded.latitude_center < decoded.bounds.north);
-    assert.ok(decoded.bounds.west < decoded.longitude_center);
-    assert.ok(decoded.longitude_center < decoded.bounds.east);
-    const reencoded = await call(client, "geohash_encode", {
-        latitude: decoded.latitude_center,
-        longitude: decoded.longitude_center,
-        precision: 11,
-    });
-    assert.equal(reencoded.geohash, "u4pruydqqvj");
-});
-
-test("geohash tools reject out-of-range and malformed input", async (t) => {
-    const client = await clientFor(t);
-    for (const args of [
-        {
-            name: "geohash_encode",
-            arguments: { latitude: 90.5, longitude: 0, precision: 7 },
-        },
-        {
-            name: "geohash_encode",
-            arguments: { latitude: 0, longitude: -180.5, precision: 7 },
-        },
-        {
-            name: "geohash_encode",
-            arguments: { latitude: 0, longitude: 0, precision: 0 },
-        },
-        {
-            name: "geohash_encode",
-            arguments: { latitude: 0, longitude: 0, precision: 13 },
-        },
-        {
-            name: "geohash_encode",
-            arguments: { latitude: 0, longitude: 0, precision: 2.5 },
-        },
-        { name: "geohash_decode", arguments: { geohash: "uai" } },
-        { name: "geohash_decode", arguments: { geohash: "u4pruydqqvja" } },
-        { name: "geohash_decode", arguments: { geohash: "u4pr ydqqvj" } },
-    ]) {
-        assert.equal(
-            (await client.callTool(args)).isError,
-            true,
-            JSON.stringify(args),
-        );
-    }
 test("summarize_numbers reports quartiles, Tukey outliers and the interpolated median", async (t) => {
     const client = await clientFor(t);
     const result = await call(client, "summarize_numbers", {
@@ -2505,4 +1795,769 @@ test("integer_math bitwise operators are exact past the width of a machine word"
             true,
             JSON.stringify(args),
         );
+});
+
+test("weekdays and business days come from the calendar, not the clock", async (t) => {
+    const client = await clientFor(t);
+    for (const [date, weekday, dayOfWeek] of [
+        ["2026-09-19", "Saturday", 6],
+        ["2026-09-17", "Thursday", 4],
+        ["1900-01-01", "Monday", 1],
+        ["2000-01-01", "Saturday", 6],
+        ["2024-02-29", "Thursday", 4],
+        ["2026-12-25", "Friday", 5],
+    ])
+        assert.deepEqual(
+            await call(client, "date_weekday", { date }),
+            { weekday, iso: date, dayOfWeek },
+            date,
+        );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-09-17",
+                days: 5,
+            })
+        ).dates,
+        ["2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-09-18",
+                days: 2,
+            })
+        ).dates,
+        ["2026-09-21", "2026-09-22"],
+    );
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-12-31",
+                days: 1,
+            })
+        ).dates,
+        ["2027-01-01"],
+    );
+    for (const date of ["2026-02-29", "2026-13-01", "2026-04-31"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "date_weekday",
+                    arguments: { date },
+                })
+            ).isError,
+            true,
+            date,
+        );
+    for (const args of [
+        { from: "2026-02-29", days: 1 },
+        { from: "2026-9-17", days: 1 },
+        { from: "2026-09-17", days: 0 },
+        { from: "9999-12-31", days: 1 },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "add_business_days",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("add_business_days takes custom weekends, holidays and a count-until mode", async (t) => {
+    const client = await clientFor(t);
+    // 2026-01-01 is a Thursday. The holiday on Friday 2 January is skipped.
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-01-01",
+                days: 2,
+                holidays: ["2026-01-02"],
+            })
+        ).dates,
+        ["2026-01-05", "2026-01-06"],
+    );
+    // A Friday-Saturday weekend makes Sunday a working day.
+    assert.deepEqual(
+        (
+            await call(client, "add_business_days", {
+                from: "2026-01-01",
+                days: 2,
+                weekend: ["fri", "sat"],
+            })
+        ).dates,
+        ["2026-01-04", "2026-01-05"],
+    );
+    // (Thu 1 Jan, Fri 9 Jan]: six weekdays, minus the Tuesday holiday. The
+    // Saturday holiday is a weekend day already, and a repeat counts once.
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2026-01-01",
+            until: "2026-01-09",
+            holidays: ["2026-01-06", "2026-01-06", "2026-01-03", "2026-01-01"],
+        }),
+        { business_days: 5 },
+    );
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2026-01-05",
+            until: "2026-01-05",
+        }),
+        { business_days: 0 },
+    );
+    // 2024 has 262 weekdays; Monday 1 January itself is excluded.
+    assert.deepEqual(
+        await call(client, "add_business_days", {
+            from: "2024-01-01",
+            until: "2024-12-31",
+        }),
+        { business_days: 261 },
+    );
+    for (const args of [
+        { from: "2026-01-01" },
+        { from: "2026-01-01", days: 1, until: "2026-01-09" },
+        { from: "2026-01-09", until: "2026-01-01" },
+        {
+            from: "2026-01-01",
+            days: 1,
+            weekend: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        },
+        { from: "2026-01-01", days: 1, holidays: ["2026-02-30"] },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "add_business_days",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+});
+
+test("distance_between returns kilometres, bearing and the midpoint", async (t) => {
+    const c = await clientFor(t);
+    const data = await call(c, "distance_between", {
+        from_latitude: 55.7558,
+        from_longitude: 37.6173,
+        to_latitude: 59.9343,
+        to_longitude: 30.3351,
+    });
+    assert.equal(data.kilometers, 633.021);
+    assert.equal(data.miles, 393.341);
+    assert.equal(data.nautical_miles, 341.804);
+    assert.equal(data.initial_bearing_degrees, 320.2);
+    assert.equal(data.compass, "NW");
+    assert.ok(
+        data.midpoint.latitude > 57 && data.midpoint.latitude < 59,
+        JSON.stringify(data.midpoint),
+    );
+    assert.ok(
+        data.midpoint.longitude > 33 && data.midpoint.longitude < 35,
+        JSON.stringify(data.midpoint),
+    );
+});
+
+test("distance_between follows the shortest path across the antimeridian", async (t) => {
+    const c = await clientFor(t);
+    const data = await call(c, "distance_between", {
+        from_latitude: 0,
+        from_longitude: 170,
+        to_latitude: 0,
+        to_longitude: -170,
+    });
+    assert.equal(data.kilometers, 2223.902);
+    assert.equal(data.initial_bearing_degrees, 90);
+    assert.equal(data.compass, "E");
+    assert.equal(data.midpoint.latitude, 0);
+    assert.equal(Math.abs(data.midpoint.longitude), 180);
+});
+
+test("distance_between leaves out the direction for antipodal points", async (t) => {
+    const c = await clientFor(t);
+    const data = await call(c, "distance_between", {
+        from_latitude: 0,
+        from_longitude: 0,
+        to_latitude: 0,
+        to_longitude: 180,
+    });
+    assert.equal(data.kilometers, 20015.114);
+    assert.equal(data.initial_bearing_degrees, null);
+    assert.equal(data.compass, null);
+    assert.equal(data.midpoint, null);
+
+    const tilted = await call(c, "distance_between", {
+        from_latitude: 10,
+        from_longitude: 20,
+        to_latitude: -10,
+        to_longitude: -160,
+    });
+    assert.equal(tilted.initial_bearing_degrees, null);
+    assert.equal(tilted.compass, null);
+    assert.equal(tilted.midpoint, null);
+});
+
+test("distance_between returns zero for the same point and rejects bad latitudes", async (t) => {
+    const c = await clientFor(t);
+    const data = await call(c, "distance_between", {
+        from_latitude: 10,
+        from_longitude: 20,
+        to_latitude: 10,
+        to_longitude: 20,
+    });
+    assert.equal(data.kilometers, 0);
+    assert.equal(data.initial_bearing_degrees, 0);
+    assert.equal(data.compass, "N");
+
+    const invalid = await c.callTool({
+        name: "distance_between",
+        arguments: {
+            from_latitude: 95,
+            from_longitude: 20,
+            to_latitude: 10,
+            to_longitude: 20,
+        },
+    });
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0].text, /latitude|90/i);
+});
+
+test("color conversion round-trips hex, RGB and HSL", async (t) => {
+    const client = await clientFor(t);
+    const red = await call(client, "convert_color", { color: "#f00" });
+    assert.equal(red.hex, "#ff0000");
+    assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
+    assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
+
+    const green = await call(client, "convert_color", { color: "#00ff00" });
+    assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
+
+    const blue = await call(client, "convert_color", {
+        color: "rgb(0, 128, 255)",
+    });
+    assert.equal(blue.hex, "#0080ff");
+    assert.deepEqual(blue.hsl, { h: 210, s: 100, l: 50 });
+
+    const darkGreen = await call(client, "convert_color", {
+        color: "hsl(120, 100%, 25%)",
+    });
+    assert.equal(darkGreen.hex, "#008000");
+    assert.deepEqual(darkGreen.rgb, { r: 0, g: 128, b: 0 });
+    assert.deepEqual(darkGreen.hsl, { h: 120, s: 100, l: 25 });
+
+    assert.equal(
+        (await call(client, "convert_color", { color: "hsl(360, 100%, 50%)" }))
+            .hex,
+        "#ff0000",
+    );
+    assert.equal(
+        (await call(client, "convert_color", { color: "  #AbCdEf " })).hex,
+        "#abcdef",
+    );
+    assert.equal(
+        (await call(client, "convert_color", { color: "hsl(-120, 100%, 50%)" }))
+            .hex,
+        "#0000ff",
+    );
+
+    for (const color of [
+        "#12",
+        "#fffff",
+        "rgb(256, 0, 0)",
+        "rgb(0, 0)",
+        "hsl(0, 101%, 50%)",
+        "hsl(0, 50%, 101%)",
+        "blue",
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "convert_color",
+                    arguments: { color },
+                })
+            ).isError,
+            true,
+            color,
+        );
+    }
+});
+
+test("inverse_planar_arm returns both reachable configurations and reports unreachable targets", async (t) => {
+    const client = await clientFor(t);
+    const result = await call(client, "inverse_planar_arm", {
+        x: 1,
+        y: 1,
+        link1: 1,
+        link2: 1,
+    });
+    assert.equal(result.solutions.length, 2);
+    for (const { joint1_radians: a, joint2_radians: b } of result.solutions) {
+        assert.ok(Math.abs(Math.cos(a) + Math.cos(a + b) - 1) < 1e-10);
+        assert.ok(Math.abs(Math.sin(a) + Math.sin(a + b) - 1) < 1e-10);
+    }
+    assert.equal(
+        (
+            await call(client, "inverse_planar_arm", {
+                x: 3,
+                y: 0,
+                link1: 1,
+                link2: 1,
+            })
+        ).reachable,
+        false,
+    );
+    assert.equal(
+        (
+            await call(client, "inverse_planar_arm", {
+                x: 0,
+                y: 0,
+                link1: 1,
+                link2: 1,
+            })
+        ).singular,
+        true,
+    );
+    const nearFold = await call(client, "inverse_planar_arm", {
+        x: 1e-8,
+        y: 0,
+        link1: 1,
+        link2: 1,
+    });
+    assert.equal(nearFold.solutions.length, 2);
+    for (const { joint1_radians: a, joint2_radians: b } of nearFold.solutions) {
+        assert.ok(Math.abs(Math.cos(a) + Math.cos(a + b) - 1e-8) < 1e-14);
+        assert.ok(Math.abs(Math.sin(a) + Math.sin(a + b)) < 1e-14);
+    }
+});
+
+test("next_rrule_runs evaluates DAILY, WEEKLY (with WKST), MONTHLY and YEARLY rules", async (t) => {
+    const client = await clientFor(t);
+
+    const daily = await call(client, "next_rrule_runs", {
+        rrule: "RRULE:FREQ=DAILY;INTERVAL=3",
+        dtstart: "2026-01-01T09:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        daily.runs.map((r) => r.utc),
+        [
+            "2026-01-01T09:00:00Z",
+            "2026-01-04T09:00:00Z",
+            "2026-01-07T09:00:00Z",
+            "2026-01-10T09:00:00Z",
+        ],
+    );
+    assert.equal(daily.truncated, false);
+    assert.equal(typeof daily.runs[0].unixMillis, "number");
+
+    // WKST changes which days fall in the same bi-weekly bucket.
+    const wkstMo = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=MO",
+        dtstart: "2026-01-03T10:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        wkstMo.runs.map((r) => r.utc),
+        [
+            "2026-01-03T10:00:00Z",
+            "2026-01-04T10:00:00Z",
+            "2026-01-17T10:00:00Z",
+            "2026-01-18T10:00:00Z",
+        ],
+    );
+    const wkstSu = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,SA;WKST=SU",
+        dtstart: "2026-01-03T10:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        wkstSu.runs.map((r) => r.utc),
+        [
+            "2026-01-03T10:00:00Z",
+            "2026-01-11T10:00:00Z",
+            "2026-01-17T10:00:00Z",
+            "2026-01-25T10:00:00Z",
+        ],
+    );
+
+    // MONTHLY with positive and negative BYDAY ordinals.
+    const secondMon = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYDAY=2MO",
+        dtstart: "2026-01-01T08:30:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        secondMon.runs.map((r) => r.utc),
+        [
+            "2026-01-12T08:30:00Z",
+            "2026-02-09T08:30:00Z",
+            "2026-03-09T08:30:00Z",
+        ],
+    );
+    const lastFri = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYDAY=-1FR",
+        dtstart: "2026-01-01T17:00:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        lastFri.runs.map((r) => r.utc),
+        [
+            "2026-01-30T17:00:00Z",
+            "2026-02-27T17:00:00Z",
+            "2026-03-27T17:00:00Z",
+        ],
+    );
+
+    // MONTHLY with BYMONTHDAY=31 skips Feb and Apr; BYMONTHDAY=-1 hits month end.
+    const day31 = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=31",
+        dtstart: "2026-01-01T00:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        day31.runs.map((r) => r.utc),
+        [
+            "2026-01-31T00:00:00Z",
+            "2026-03-31T00:00:00Z",
+            "2026-05-31T00:00:00Z",
+            "2026-07-31T00:00:00Z",
+        ],
+    );
+    const lastDay = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=MONTHLY;BYMONTHDAY=-1",
+        dtstart: "2024-01-01T00:00:00",
+        count: 4,
+    });
+    assert.deepEqual(
+        lastDay.runs.map((r) => r.utc),
+        [
+            "2024-01-31T00:00:00Z",
+            "2024-02-29T00:00:00Z",
+            "2024-03-31T00:00:00Z",
+            "2024-04-30T00:00:00Z",
+        ],
+    );
+
+    // YEARLY with BYMONTH + BYDAY (4th Thursday of November).
+    const thanksgiving = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH",
+        dtstart: "2026-01-01T12:00:00",
+        count: 3,
+    });
+    assert.deepEqual(
+        thanksgiving.runs.map((r) => r.utc),
+        [
+            "2026-11-26T12:00:00Z",
+            "2027-11-25T12:00:00Z",
+            "2028-11-23T12:00:00Z",
+        ],
+    );
+});
+
+test("next_rrule_runs handles COUNT, UNTIL, after, exdates, DST and bounded impossible rules", {
+    timeout: 10000,
+}, async (t) => {
+    const client = await clientFor(t);
+
+    // COUNT caps occurrences; EXDATE removes from the COUNT set without extending it.
+    const withCountAndExdate = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=4",
+        dtstart: "2026-05-01T09:00:00",
+        exdates: ["2026-05-02", "2026-05-04T09:00:00Z"],
+        count: 10,
+    });
+    assert.deepEqual(
+        withCountAndExdate.runs.map((r) => r.utc),
+        ["2026-05-01T09:00:00Z", "2026-05-03T09:00:00Z"],
+    );
+    assert.equal(withCountAndExdate.truncated, false);
+
+    // UNTIL in compact UTC and exclusive after bound.
+    const withUntilAndAfter = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;UNTIL=20260505T090000Z",
+        dtstart: "2026-05-01T09:00:00Z",
+        after: "2026-05-02T09:00:00Z",
+        count: 10,
+    });
+    assert.deepEqual(
+        withUntilAndAfter.runs.map((r) => r.utc),
+        [
+            "2026-05-03T09:00:00Z",
+            "2026-05-04T09:00:00Z",
+            "2026-05-05T09:00:00Z",
+        ],
+    );
+    assert.equal(withUntilAndAfter.truncated, false);
+
+    // DST spring-forward in Europe/Berlin (2026-03-29): local wall-clock stays 09:00, UTC shifts +01:00 -> +02:00.
+    const dst = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-03-28T09:00:00",
+        timezone: "Europe/Berlin",
+        count: 3,
+    });
+    assert.deepEqual(
+        dst.runs.map((r) => r.local),
+        [
+            "2026-03-28T09:00:00+01:00[Europe/Berlin]",
+            "2026-03-29T09:00:00+02:00[Europe/Berlin]",
+            "2026-03-30T09:00:00+02:00[Europe/Berlin]",
+        ],
+    );
+    assert.deepEqual(
+        dst.runs.map((r) => r.utc),
+        [
+            "2026-03-28T08:00:00Z",
+            "2026-03-29T07:00:00Z",
+            "2026-03-30T07:00:00Z",
+        ],
+    );
+
+    // DST gap time (02:30 on 2026-03-29 in Europe/Berlin) resolves via compatible disambiguation.
+    const dstGap = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-03-28T02:30:00",
+        timezone: "Europe/Berlin",
+        count: 2,
+    });
+    assert.equal(
+        dstGap.runs[1].local,
+        "2026-03-29T03:30:00+02:00[Europe/Berlin]",
+    );
+
+    // Impossible calendar recurrence terminates within the bounded horizon.
+    const feb30 = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
+        dtstart: "2026-01-01T00:00:00",
+        count: 5,
+    });
+    assert.deepEqual(feb30.runs, []);
+    assert.equal(feb30.truncated, true);
+});
+
+test("next_rrule_runs rejects invalid rules, zones and impossible dates", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        {
+            rrule: "FREQ=DAILY;COUNT=5;UNTIL=20261231T000000Z",
+            dtstart: "2026-01-01",
+        },
+        { rrule: "FREQ=DAILY;BYSETPOS=1", dtstart: "2026-01-01" },
+        { rrule: "FREQ=DAILY;UNKNOWN=1", dtstart: "2026-01-01" },
+        { rrule: "FREQ=HOURLY", dtstart: "2026-01-01" },
+        { rrule: "INTERVAL=2", dtstart: "2026-01-01" },
+        { rrule: "FREQ=WEEKLY;BYDAY=2MO", dtstart: "2026-01-01" },
+        { rrule: "FREQ=MONTHLY;BYMONTHDAY=0", dtstart: "2026-01-01" },
+        { rrule: "FREQ=DAILY", dtstart: "2026-01-01", timezone: "Not/AZone" },
+        { rrule: "FREQ=DAILY", dtstart: "2026-02-30T09:00:00" },
+        { rrule: "FREQ=DAILY;UNTIL=20260230", dtstart: "2026-01-01" },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "next_rrule_runs",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
+test("next_rrule_runs expands YEARLY BYMONTHDAY across months and skips ahead to a far after", {
+    timeout: 10000,
+}, async (t) => {
+    const client = await clientFor(t);
+    // Without BYMONTH, a yearly BYMONTHDAY applies to every month (RFC 5545).
+    const monthly15th = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=YEARLY;BYMONTHDAY=15",
+        dtstart: "2026-01-01T00:00:00Z",
+        count: 3,
+    });
+    assert.deepEqual(
+        monthly15th.runs.map((r) => r.utc),
+        [
+            "2026-01-15T00:00:00Z",
+            "2026-02-15T00:00:00Z",
+            "2026-03-15T00:00:00Z",
+        ],
+    );
+    // A far-future after on a daily rule stays cheap.
+    const far = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY",
+        dtstart: "2026-01-01T09:00:00Z",
+        after: "2200-01-01T00:00:00Z",
+        count: 2,
+    });
+    assert.deepEqual(
+        far.runs.map((r) => r.utc),
+        ["2200-01-01T09:00:00Z", "2200-01-02T09:00:00Z"],
+    );
+    // Skipped occurrences before after still count toward COUNT.
+    const counted = await call(client, "next_rrule_runs", {
+        rrule: "FREQ=DAILY;COUNT=10",
+        dtstart: "2026-01-01T09:00:00Z",
+        after: "2026-01-05T09:00:00Z",
+    });
+    assert.deepEqual(
+        counted.runs.map((r) => r.utc),
+        [
+            "2026-01-06T09:00:00Z",
+            "2026-01-07T09:00:00Z",
+            "2026-01-08T09:00:00Z",
+            "2026-01-09T09:00:00Z",
+            "2026-01-10T09:00:00Z",
+        ],
+    );
+});
+
+test("next_rrule_runs keeps yearly ordinals, DST folds and gaps, and skipped days straight", async (t) => {
+    const client = await clientFor(t);
+    const utc = async (args) =>
+        (await call(client, "next_rrule_runs", args)).runs.map((r) => r.utc);
+    // Without BYMONTH, 1MO is the year's first Monday and BYMONTHDAY only filters it.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=YEARLY;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=1MO",
+            dtstart: "2026-01-05T09:00:00Z",
+            count: 3,
+        }),
+        [
+            "2026-01-05T09:00:00Z",
+            "2027-01-04T09:00:00Z",
+            "2028-01-03T09:00:00Z",
+        ],
+    );
+    // A dtstart in the second 01:30 of a DST fold is itself the first run.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY;COUNT=2",
+            dtstart: "2026-11-01T01:30:00-05:00",
+            timezone: "America/New_York",
+            count: 2,
+        }),
+        ["2026-11-01T06:30:00Z", "2026-11-02T06:30:00Z"],
+    );
+    // A dtstart in a DST gap moves forward once; the next day is back at 02:30.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY",
+            dtstart: "2026-03-29T02:30:00",
+            timezone: "Europe/Berlin",
+            count: 2,
+        }),
+        ["2026-03-29T01:30:00Z", "2026-03-30T00:30:00Z"],
+    );
+    // Samoa skipped 2011-12-30: that day resolves to the 31st, which runs once.
+    assert.deepEqual(
+        await utc({
+            rrule: "FREQ=DAILY",
+            dtstart: "2011-12-29T09:00:00",
+            timezone: "Pacific/Apia",
+            count: 3,
+        }),
+        [
+            "2011-12-29T19:00:00Z",
+            "2011-12-30T19:00:00Z",
+            "2011-12-31T19:00:00Z",
+        ],
+    );
+});
+
+test("geohash_encode matches the reference vector and sizes cells", async (t) => {
+    const client = await clientFor(t);
+    // Cell edges belong to the upper cell: (0,0) encodes as s0000000, not 7zzzzzz.
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 0,
+            longitude: 0,
+            precision: 7,
+        }),
+        { geohash: "s000000", precision: 7 },
+    );
+    // Wikipedia's example point (Denmark) at precision 11.
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 57.64911,
+            longitude: 10.40744,
+            precision: 11,
+        }),
+        { geohash: "u4pruydqqvj", precision: 11 },
+    );
+    assert.deepEqual(
+        await call(client, "geohash_encode", {
+            latitude: 57.64911,
+            longitude: 10.40744,
+            precision: 1,
+        }),
+        { geohash: "u", precision: 1 },
+    );
+});
+
+test("geohash_decode returns center and bounds, and round-trips", async (t) => {
+    const client = await clientFor(t);
+    const decoded = await call(client, "geohash_decode", {
+        geohash: "U4PRUYDQQVJ",
+    });
+    assert.equal(decoded.geohash, "u4pruydqqvj");
+    assert.equal(decoded.precision, 11);
+    assert.ok(
+        Math.abs(decoded.latitude_center - 57.64911) < 0.00001,
+        decoded.latitude_center,
+    );
+    assert.ok(
+        Math.abs(decoded.longitude_center - 10.40744) < 0.00001,
+        decoded.longitude_center,
+    );
+    assert.ok(decoded.bounds.south < decoded.latitude_center);
+    assert.ok(decoded.latitude_center < decoded.bounds.north);
+    assert.ok(decoded.bounds.west < decoded.longitude_center);
+    assert.ok(decoded.longitude_center < decoded.bounds.east);
+    const reencoded = await call(client, "geohash_encode", {
+        latitude: decoded.latitude_center,
+        longitude: decoded.longitude_center,
+        precision: 11,
+    });
+    assert.equal(reencoded.geohash, "u4pruydqqvj");
+});
+
+test("geohash tools reject out-of-range and malformed input", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 90.5, longitude: 0, precision: 7 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: -180.5, precision: 7 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 0 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 13 },
+        },
+        {
+            name: "geohash_encode",
+            arguments: { latitude: 0, longitude: 0, precision: 2.5 },
+        },
+        { name: "geohash_decode", arguments: { geohash: "uai" } },
+        { name: "geohash_decode", arguments: { geohash: "u4pruydqqvja" } },
+        { name: "geohash_decode", arguments: { geohash: "u4pr ydqqvj" } },
+    ]) {
+        assert.equal(
+            (await client.callTool(args)).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
 });

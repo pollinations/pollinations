@@ -382,7 +382,17 @@ function periodCandidates(rule, startDate, periodIndex, week0Start, startYm) {
     // YEARLY
     const year = startDate.year + periodIndex * interval;
     const anchor = Temporal.PlainDate.from({ year, month: 1, day: 1 });
-    // RFC 5545: in a YEARLY rule BYMONTHDAY without BYMONTH expands across every month.
+    // RFC 5545: without BYMONTH an ordinal BYDAY counts within the year (1MO is the year's
+    // first Monday), so BYMONTHDAY only filters those days.
+    if (!byMonth && byMonthDay && byDay) {
+        return {
+            date: anchor,
+            list: resolveByDayInYear(year, byDay).filter((date) =>
+                matchesMonthDay(date, byMonthDay),
+            ),
+        };
+    }
+    // In a YEARLY rule BYMONTHDAY without BYMONTH expands across every month.
     if (byMonth || byMonthDay) {
         const list = [];
         for (const month of byMonth ?? [
@@ -425,7 +435,11 @@ function periodCandidates(rule, startDate, periodIndex, week0Start, startYm) {
 function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
     const startZdt = parseZonedStart(dtstart, timezone);
     const startDate = startZdt.toPlainDate();
-    const startTime = startZdt.toPlainTime();
+    // The wall-clock time the schedule repeats at. A local dtstart inside a DST gap is moved
+    // forward for its own instant, but later days keep the time as written.
+    const startTime = OFFSET_RE.test(dtstart)
+        ? startZdt.toPlainTime()
+        : Temporal.PlainDateTime.from(dtstart).toPlainTime();
     const startInstant = startZdt.toInstant();
 
     const rule = parseRRule(rrule, timezone);
@@ -480,6 +494,7 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
 
     const runs = [];
     let emittedByRule = 0;
+    let lastInstant = null;
     let truncated = false;
 
     for (let period = 0; ; period++) {
@@ -525,12 +540,22 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                     continue;
                 }
             }
-            const zdt = candidateDate
-                .toPlainDateTime(startTime)
-                .toZonedDateTime(timezone, { disambiguation: "compatible" });
+            // dtstart itself keeps its exact instant, which in a DST fold may be the later
+            // of two equal wall-clock times.
+            const zdt = candidateDate.equals(startDate)
+                ? startZdt
+                : candidateDate
+                      .toPlainDateTime(startTime)
+                      .toZonedDateTime(timezone, {
+                          disambiguation: "compatible",
+                      });
             const inst = zdt.toInstant();
 
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;
+            // A skipped local day (Samoa dropped 2011-12-30) resolves to the next day's
+            // instant; one instant is one occurrence.
+            if (inst.epochNanoseconds === lastInstant) continue;
+            lastInstant = inst.epochNanoseconds;
             if (
                 rule.until &&
                 inst.epochNanoseconds > rule.until.epochNanoseconds

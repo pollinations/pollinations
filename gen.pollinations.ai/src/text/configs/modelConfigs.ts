@@ -651,9 +651,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "minimax/minimax-m2.7": createPinnedOpenRouterConfig(
         "minimax/minimax-m2.7",
-        "novita/fp8",
+        "groq",
     ),
-    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "novita"),
+    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "tencent/fp8"),
     "xiaomi/mimo-v2.6-flash": () =>
         createNovitaModelConfig({ model: "xiaomimimo/mimo-v2.6-flash" }),
     "xiaomi/mimo-v2.6-pro": () =>
@@ -690,21 +690,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint: "https://api.mistral.ai/v1/chat/completions",
             useMistralChatFormat: true,
         }),
-    // Nex returns a generic server error when it cannot fetch an image URL.
-    "nex-agi/nex-n2.5-mini": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-mini",
-            "nex-agi/bf16",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
-    "nex-agi/nex-n2.5-pro": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-pro",
-            "nex-agi/fp8",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
     "inclusionai/ling-3.0-flash-vl": createPinnedOpenRouterConfig(
         "inclusionai/ling-3.0-flash-vl",
         "deepinfra/fp16",

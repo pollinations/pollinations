@@ -4,14 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
-const TARGETS = new Set(["pages", "worker", "script", "vps"]);
-const CREDENTIALS = new Set([
-    "apps",
-    "myceli",
-    "observability",
-    "polli",
-    "none",
-]);
+const TARGETS = new Set(["pages", "worker", "script"]);
+const CREDENTIALS = new Set(["apps", "myceli", "observability", "none"]);
 
 function readManifest(appPath, repoRoot = REPO_ROOT) {
     const filePath = path.join(repoRoot, appPath, "deploy.json");

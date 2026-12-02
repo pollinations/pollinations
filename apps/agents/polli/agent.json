@@ -1,8 +1,8 @@
 {
-  "name": "polli-beta",
-  "title": "Polli Beta",
+  "name": "polli",
+  "title": "Polli",
   "description": "Answers Pollinations questions on Discord with code search over our repository and web search.",
-  "visibility": "private",
+  "visibility": "public",
   "baseModel": "openai/gpt-6.2-sol",
   "mcpServers": [
     "repo",

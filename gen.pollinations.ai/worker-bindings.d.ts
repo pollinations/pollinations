@@ -44,6 +44,7 @@ interface CloudflareBindings {
     KV: KVNamespace;
     MEDIA: Service<import("../media.pollinations.ai/src/media-upload.ts").MediaUpload>;
     TEXT_BUCKET: R2Bucket;
+    SANDBOX_CAPACITY: DurableObjectNamespace<import("./src/durable-objects/SandboxCapacity.ts").SandboxCapacity>;
     AZURE_PORT_WAKE: DurableObjectNamespace<
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
@@ -116,6 +117,7 @@ interface CloudflareBindings {
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
+    ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;

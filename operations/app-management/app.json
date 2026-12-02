@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Point & Ask",
+    "url": "https://danieljbinns.github.io/point-and-ask",
+    "description": "Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/point-and-ask",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20949",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/b86ab1d6-8ce9-4b66-89e1-e126b1c89b43"
+  },
+  {
     "emoji": "🎬",
     "name": "AudioArc",
     "url": "https://audioarc.pollinations.app",

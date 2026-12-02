@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "pollinations-comic",
+    "url": null,
+    "description": "An agent skill that turns one premise into a lettered comic page: a text model writes the script, image models draw the panels from a locked style bible, and the words are set in HTML.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "ammarelshaf3y",
+    "githubUserId": "49810508",
+    "repositoryUrl": "https://github.com/ammarelshaf3y/pollinations-comic",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-27",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20674",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/65978be1-d5ac-4eb1-abf5-cc51e53d4a11"
+  },
+  {
     "emoji": "🎬",
     "name": "Motion Manga",
     "url": null,

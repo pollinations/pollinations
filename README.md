@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ pollinations-comic](https://github.com/ammarelshaf3y/pollinations-comic) | An agent skill that turns one premise into a lettered comic page: a text model writes the script, image models draw the panels from a locked style bible, and the words are set in HTML. | [@ammarelshaf3y](https://github.com/ammarelshaf3y) |
 | [🎬 Motion Manga](https://github.com/Ansatt/motion-manga) | An Agent Skill that turns a Pollinations anime keyframe into a restrained, shareable motion comic with camera movement, atmosphere, title treatment and optional dialogue. | [@Ansatt](https://github.com/Ansatt) |
 | [🎮 Polli Game Forge](https://oberoiraz-svg.github.io/polli-game-forge) | Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, powered by Pollinations with Bring Your Own Pollen. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
 | [🎮 Gamesmith](https://danieljbinns.github.io/gamesmith) | Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [📚 Mechanism Lens](https://knu-acc3.github.io/mechanism-lens) | Explore everyday mechanisms through a photo, with Pollinations vision and evidence separated from possible explanations. | [@knu-acc3](https://github.com/knu-acc3) |
 | [💬 LensLearn](https://ericbatistasilva.github.io/lenslearn-camera) | Point your phone or laptop camera at plants, rocks, landmarks, gadgets, or text to learn what you see with Pollinations vision AI, 5 learning lenses, voice readout, and a local journal. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
 | [📚 Point & Ask](https://danieljbinns.github.io/point-and-ask) | Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
-| [🎬 AudioArc](https://audioarc.pollinations.app) | Pre-production & animatic studio for music videos and films: audio beat analysis, multi-track animatic timeline, Master Production Bible PDFs, and AI storyboards powered by Pollinations. | [@lordgriefo](https://github.com/lordgriefo) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

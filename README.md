@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 | [📚 Look & Say](https://tomdacatto.github.io/pollinations-look-and-say) | Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays. | [@tomdacatto](https://github.com/tomdacatto) |
 | [📚 Warmup](https://1750030692.github.io/warmup) | Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance. | [@1750030692](https://github.com/1750030692) |
 | [🖼️ Made to Measure](https://github.com/patbing/made-to-measure) | An agent skill: your coding agent finds a project's empty image slots, Pollinations models draw them, and code measures size, weight, text contrast and subject before anything is wired in. | [@patbing](https://github.com/patbing) |
@@ -30,7 +31,6 @@
 | [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [📚 Aloud](https://patbing.github.io/aloud) | Read a sentence aloud. A transcriber writes what it heard, code scores it word by word, and a clean synthetic reading shows which misses were the transcriber's, not yours. BYOP. | [@patbing](https://github.com/patbing) |
 | [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
-| [✍️ Make It Worse](https://make-it-worse.pollinations.app) | Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share. | [@danieljbinns](https://github.com/danieljbinns) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

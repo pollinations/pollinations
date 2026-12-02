@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Reelwright",
+    "url": null,
+    "description": "An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "SvirepyiBambr",
+    "githubUserId": "326900716",
+    "repositoryUrl": "https://github.com/SvirepyiBambr/pollinations-reelwright",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20304",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/623c1a85-40c5-41fb-8bf2-8e2e7eaa3140"
+  },
+  {
     "emoji": "📚",
     "name": "Look & Say",
     "url": "https://tomdacatto.github.io/pollinations-look-and-say",

@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Warmup](https://1750030692.github.io/warmup) | Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance. | [@1750030692](https://github.com/1750030692) |
 | [🖼️ Made to Measure](https://github.com/patbing/made-to-measure) | An agent skill: your coding agent finds a project's empty image slots, Pollinations models draw them, and code measures size, weight, text contrast and subject before anything is wired in. | [@patbing](https://github.com/patbing) |
 | [📚 Second Look](https://patbing.github.io/second-look) | Point your camera. One model explains what is in the photo and pins each claim to a spot; a second model, shown only that spot, says if it is really there. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎬 Shiver Reels](https://tojievfk.github.io/shiver-reels) | Type a spooky idea, get a 30-second vertical story reel. Pollinations writes the script, paints each scene and narrates it, using your own balance (a few cents a reel). | [@tojievfk](https://github.com/tojievfk) |
@@ -30,7 +31,6 @@
 | [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
 | [✍️ Make It Worse](https://make-it-worse.pollinations.app) | Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share. | [@danieljbinns](https://github.com/danieljbinns) |
 | [💬 Drunk Grok vs Toxic Ex](https://grok-personas.pollinations.app) | Ask one question. Drunk Grok rambles, Toxic Ex guilt-trips: two locked Grok personas side by side, with a chainable Make it worse button. | [@danieljbinns](https://github.com/danieljbinns) |
-| [💬 Consensus Forge](https://consensus-forge.pollinations.app) | Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score. | [@danieljbinns](https://github.com/danieljbinns) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

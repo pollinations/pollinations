@@ -77,7 +77,7 @@ describe("Liquid d1.3 Ultra decision routes", () => {
             quotedBy: model,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00004431, 12);
-        expect(billed.price.totalPrice).toBeCloseTo(0.00004, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.000042, 12);
     });
 });
 

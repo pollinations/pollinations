@@ -1360,3 +1360,135 @@ test("CRAN rejects invalid package names without upstream calls", async (t) => {
         assert.equal(result.isError, true);
     }
 });
+
+test("Hex.pm latest, pinned version, retired release metadata, and invalid names", async (t) => {
+    const latestPayload = {
+        name: "phoenix",
+        latest_stable_version: "1.7.14",
+        latest_version: "1.8.0-rc.0",
+        meta: {
+            description: "Productive. Reliable. Fast.",
+            licenses: ["MIT"],
+            links: {
+                GitHub: "https://github.com/phoenixframework/phoenix",
+                Website: "https://www.phoenixframework.org",
+            },
+        },
+        downloads: { all: 34567890, recent: 123456, week: 30000, day: 5000 },
+        updated_at: "2026-10-01T12:00:00Z",
+        html_url: "https://hex.pm/packages/phoenix",
+        releases: [{ version: "1.8.0-rc.0" }, { version: "1.7.14" }],
+    };
+    const pinnedPayload = {
+        version: "1.7.14",
+        has_docs: true,
+        retirement: null,
+        requirements: {
+            plug: { app: "plug", optional: false, requirement: "~> 1.14" },
+            telemetry: {
+                app: "telemetry",
+                optional: false,
+                requirement: "~> 0.4 or ~> 1.0",
+            },
+        },
+        inserted_at: "2024-06-19T14:22:10Z",
+        html_url: "https://hex.pm/packages/phoenix/1.7.14",
+    };
+    const retiredPayload = {
+        version: "1.6.0",
+        has_docs: false,
+        retirement: {
+            reason: "security",
+            message: "Upgrade to 1.7.14",
+        },
+        requirements: {},
+        inserted_at: "2021-09-24T10:00:00Z",
+    };
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        if (url === "https://hex.pm/api/packages/phoenix")
+            return Response.json(latestPayload);
+        if (url === "https://hex.pm/api/packages/phoenix/releases/1.7.14")
+            return Response.json(pinnedPayload);
+        if (url === "https://hex.pm/api/packages/phoenix/releases/1.6.0")
+            return Response.json(retiredPayload);
+        assert.fail(`Unexpected URL: ${url}`);
+    });
+    const client = await clientFor(t);
+
+    const latest = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+    });
+    assert.deepEqual(latest, {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.7.14",
+        latestVersion: "1.8.0-rc.0",
+        description: "Productive. Reliable. Fast.",
+        licenses: ["MIT"],
+        links: latestPayload.meta.links,
+        downloads: latestPayload.downloads,
+        updatedAt: "2026-10-01T12:00:00Z",
+        registryUrl: "https://hex.pm/packages/phoenix",
+    });
+
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.7.14",
+    });
+    assert.equal(pinned.ecosystem, "hex");
+    assert.equal(pinned.name, "phoenix");
+    assert.equal(pinned.version, "1.7.14");
+    assert.equal(pinned.hasDocs, true);
+    assert.equal(pinned.retirement, undefined);
+    assert.deepEqual(pinned.requirements, pinnedPayload.requirements);
+    assert.equal(pinned.insertedAt, "2024-06-19T14:22:10Z");
+    assert.equal(pinned.registryUrl, "https://hex.pm/packages/phoenix/1.7.14");
+
+    const retired = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.6.0",
+    });
+    assert.equal(retired.version, "1.6.0");
+    assert.equal(retired.hasDocs, false);
+    assert.deepEqual(retired.retirement, {
+        reason: "security",
+        message: "Upgrade to 1.7.14",
+    });
+    assert.equal(retired.registryUrl, "https://hex.pm/packages/phoenix/1.6.0");
+
+    assert.deepEqual(urls, [
+        "https://hex.pm/api/packages/phoenix",
+        "https://hex.pm/api/packages/phoenix/releases/1.7.14",
+        "https://hex.pm/api/packages/phoenix/releases/1.6.0",
+    ]);
+});
+
+test("Hex.pm invalid package names fail with zero upstream calls", async (t) => {
+    t.mock.method(globalThis, "fetch", () => {
+        assert.fail("Unexpected upstream call");
+    });
+    const client = await clientFor(t);
+    for (const name of [
+        "Phoenix",
+        "1phoenix",
+        "_phoenix",
+        "my-pkg",
+        "../phoenix",
+        "a".repeat(65),
+    ]) {
+        const result = await client.callTool({
+            name: "package_lookup",
+            arguments: { ecosystem: "hex", name },
+        });
+        assert.equal(result.isError, true);
+        await assert.rejects(
+            lookup({ ecosystem: "hex", name }),
+            /Invalid hex package name/,
+        );
+    }
+});

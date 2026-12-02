@@ -13,6 +13,7 @@ import { hashTools } from "./tools/hash.js";
 import { integerTools } from "./tools/integer.js";
 import { loanTools } from "./tools/loan.js";
 import { qrTools } from "./tools/qr.js";
+import { roboticsTools } from "./tools/robotics.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
 import { versionTools } from "./tools/versions.js";
@@ -40,6 +41,7 @@ const handler = createMcpHandler(
             ...calendarTools,
             ...geoTools,
             ...colorTools,
+            ...roboticsTools,
         ]) {
             server.registerTool(
                 name,

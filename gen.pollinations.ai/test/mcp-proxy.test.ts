@@ -575,7 +575,15 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
+test.for([
+    "ask-jev",
+    "composio",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+    "visuals",
+])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();
@@ -1020,3 +1028,48 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
         packBalance: 0.75,
     });
 });
+
+test.each([
+    { count: 3, balance: 0.0006, status: 200 },
+    { count: 3, balance: 0.00059999, status: 402 },
+    { count: 20, balance: 0.004, status: 200 },
+    { count: 21, balance: 0, status: 400 },
+    { count: 21, balance: 1, status: 400 },
+])(
+    "Composio multi-execute with $count tools and $balance Pollen returns $status",
+    async ({ count, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const tools = Array.from({ length: count }, (_, i) => ({
+            tool_slug: `ACTION_${i}`,
+        }));
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                        name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                        arguments: { tools },
+                    },
+                }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 20 tools");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);

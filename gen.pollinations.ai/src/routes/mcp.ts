@@ -1,6 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { sendToTinybird } from "@shared/events.ts";
@@ -12,6 +13,8 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    COMPOSIO_MAX_MULTI_EXECUTE_TOOLS,
+    COMPOSIO_TOOL_CALL_COST,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -201,8 +204,43 @@ async function settleUsage(
     );
 }
 
+function mcpToolCallHoldPrice(
+    server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
+    params: { name?: unknown; arguments?: unknown } | undefined,
+): number | undefined {
+    const multiplier = server.priceMultiplier;
+    if (multiplier === 0) return 0;
+    const tool = params?.name;
+    if (typeof tool !== "string") return undefined;
+    const costs = server.toolCallCosts ?? {};
+    if (Object.hasOwn(costs, tool)) {
+        return roundPollenLedgerAmount(costs[tool] * multiplier);
+    }
+    if (server.id === "composio" && tool === "COMPOSIO_MULTI_EXECUTE_TOOL") {
+        const args = params?.arguments;
+        const tools =
+            args && typeof args === "object" && "tools" in args
+                ? args.tools
+                : undefined;
+        if (
+            Array.isArray(tools) &&
+            tools.length > COMPOSIO_MAX_MULTI_EXECUTE_TOOLS
+        ) {
+            throw new HTTPException(400, {
+                message: `COMPOSIO_MULTI_EXECUTE_TOOL accepts at most ${COMPOSIO_MAX_MULTI_EXECUTE_TOOLS} tools.`,
+            });
+        }
+        const units = Array.isArray(tools) ? Math.max(1, tools.length) : 1;
+        return roundPollenLedgerAmount(
+            units * COMPOSIO_TOOL_CALL_COST * multiplier,
+        );
+    }
+    return undefined;
+}
+
 const bodyLimitedMcpServers = new Set([
     "ask-jev",
+    "composio",
     "computer",
     "exa",
     "ffmpeg",
@@ -240,7 +278,7 @@ export const mcpRoutes = new Hono<Env>()
                       .clone()
                       .json<{
                           method?: unknown;
-                          params?: { name?: unknown };
+                          params?: { name?: unknown; arguments?: unknown };
                       } | null>()
                       .catch(() => null)
                 : null;
@@ -268,18 +306,7 @@ export const mcpRoutes = new Hono<Env>()
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const multiplier = server.priceMultiplier;
-            const costs = server.toolCallCosts ?? {};
-            const cost =
-                typeof tool === "string" && Object.hasOwn(costs, tool)
-                    ? costs[tool]
-                    : undefined;
-            const price =
-                multiplier === 0
-                    ? 0
-                    : cost === undefined
-                      ? undefined
-                      : cost * multiplier;
+            const price = mcpToolCallHoldPrice(server, message.params);
             // Repo searches are free; this caps what one account can cost us.
             if (server.id === "repo" && tool === "search_code") {
                 await limit(

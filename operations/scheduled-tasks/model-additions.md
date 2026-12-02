@@ -32,35 +32,28 @@ on one PR does not stop work on the rest of the queue.
    superseded additions, and keep with the concrete fix or verification needed
    when a viable addition is blocked.
 
-Send one final report in the scheduled chat after testing. Use bullets
-throughout. Omit progress messages, preliminary queue summaries and approval
-questions. Start with a recap bullet covering the number of PRs and models
-tested, local pass/fail results, and overall merge readiness.
+Send one final report in the scheduled chat. Use bullets throughout, with one
+opening bullet for test totals and overall merge readiness. Give every model
+in a reviewed open PR its own compact entry, including bundled and blocked
+models. Use one short line per sub-bullet:
 
-Give every model in a reviewed open PR its own bullet, including when a PR
-adds several models or a model's tests are blocked. Link the PR and any
-related issue in the model's entry. Use these sub-bullets for each model:
-
-- **Model name** — proposed public display name.
-- **Model ID** — canonical public ID and any aliases.
+- **Model** — display name, canonical ID, aliases if any, PR and linked issue.
 - **Description** — proposed public catalog copy.
-- **Primary provider** — provider, exact route and upstream model ID.
-- **Secondary provider** — best verified alternative and its exact route, or
-  `none found`.
-- **Fallback** — configured or proposed fallback, including why it is used or
-  declined and any capability or provider overlap.
-- **Pricing** — provider cost for the primary and secondary routes, including
-  fees and units, plus the user price, multiplier and any promo cutoff. State
-  the user price on fallback and flag when the fallback costs more.
+- **Routes** — primary and best secondary provider with exact route and
+  upstream ID. State which fallback is configured or proposed, or why none.
+- **Pricing** — primary and secondary provider cost including fees, user
+  price on each serving route, and the exact registry `priceMultiplier`
+  for each configured route. Show the signed difference (user price minus
+  fallback cost) per billable unit. Include any promo cutoff.
 - **Access** — Paid Pollen only or accepts Quest Pollen.
-- **Verification** — local and live results, declared capabilities tested,
-  and any concrete blocker. Distinguish provider probes, local replay, wallet
-  debit and analytics settlement.
-- **Recap** — a brief written assessment and the recommended disposition:
-  merge, close, or keep with the specific fix or verification needed.
+- **Verification** — local and live pass/fail, material billing evidence and
+  any blocker. Distinguish provider probes, local replay and settlement.
+- **Recap** — one sentence recommending merge, close, or keep with the
+  specific fix needed.
 
-Use `unverified` for claims the evidence cannot establish. Follow the
+Use `unverified` for missing evidence and `none` for absent routes. Follow the
 [scheduled review scope](README.md#scheduled-review-scope) for dated holds.
+Omit progress messages, preliminary summaries and approval questions.
 
 The run may execute isolated tests and provider probes. Leave tracked files,
 GitHub issues and PRs, deployments, credentials and production configuration

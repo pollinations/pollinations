@@ -4925,6 +4925,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000025,
     },
   },
+  "perplexity/sonar:openrouter:perplexity": {
+    "cost": {
+      "completionTextTokens": 0.000001055,
+      "promptTextTokens": 0.000001055,
+    },
+    "price": {
+      "completionTextTokens": 0.000001055,
+      "promptTextTokens": 0.000001055,
+    },
+  },
+  "perplexity/sonar:vercel": {
+    "cost": {
+      "completionTextTokens": 0.0000025,
+      "promptCacheWriteTokens": 0.00000025,
+      "promptCachedTokens": 0.0000000625,
+      "promptTextTokens": 0.00000025,
+    },
+    "price": {
+      "completionTextTokens": 0.0000025,
+      "promptCacheWriteTokens": 0.00000025,
+      "promptCachedTokens": 0.0000000625,
+      "promptTextTokens": 0.00000025,
+    },
+  },
   "pollinations/midijourney": {
     "cost": {
       "completionTextTokens": 0.0000045,

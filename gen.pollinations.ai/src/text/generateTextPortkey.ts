@@ -7,6 +7,7 @@ import {
     genericOpenAIClient,
     withMistralThinking,
 } from "./genericOpenAIClient.js";
+import { openRouterSonarSources } from "./openRouterSonar.js";
 import { callChatViaResponses } from "./responses/chatClient.js";
 import { callSystemOne } from "./systemOneClient.js";
 import { normalizeOptions } from "./textGenerationUtils.js";
@@ -178,6 +179,8 @@ export async function generateTextPortkey(
         state.options,
         requestConfig,
     );
+    if (modelDef?.name === "perplexity/sonar:openrouter:perplexity")
+        return openRouterSonarSources(completion);
     return modelDef?.name === "cohere/command-a-plus"
         ? sanitizeCohereResponse(completion)
         : completion;

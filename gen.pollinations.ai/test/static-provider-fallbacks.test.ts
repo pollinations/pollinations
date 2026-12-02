@@ -2774,3 +2774,26 @@ it.each([272000, 272001])(
         }
     },
 );
+
+it("charges Sonar's public search price when OpenRouter serves a throttled request", () => {
+    const model = "perplexity/sonar";
+    const route = "perplexity/sonar:openrouter:perplexity";
+    expect(TEXT_SERVICES[model].fallbacks).toEqual([
+        "perplexity/sonar:vercel",
+        route,
+    ]);
+    const bill = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 20, completionTextTokens: 10 },
+        servedBy: TEXT_SERVICES[route],
+        quotedBy: TEXT_SERVICES[model],
+        output: {
+            usage: {
+                cost: 0.00503,
+                server_tool_use_details: { web_search_requests: 1 },
+            },
+        },
+    });
+    expect(bill.cost.totalCost).toBeCloseTo(0.00503 * 1.055, 10);
+    expect(bill.price.totalPrice).toBeCloseTo(0.00253, 10);
+});

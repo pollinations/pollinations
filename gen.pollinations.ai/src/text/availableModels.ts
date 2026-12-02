@@ -1392,6 +1392,16 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToXhighAndMinimalToLow,
     },
     {
+        name: "perplexity/sonar:vercel",
+        config: portkeyConfig["perplexity/sonar:vercel"],
+        transform: perplexityWebSearch,
+        useResponsesApi: true,
+    },
+    {
+        name: "perplexity/sonar:openrouter:perplexity",
+        config: portkeyConfig["perplexity/sonar:openrouter:perplexity"],
+    },
+    {
         name: "perplexity/sonar",
         config: portkeyConfig["perplexity/sonar"],
         transform: perplexityWebSearch,

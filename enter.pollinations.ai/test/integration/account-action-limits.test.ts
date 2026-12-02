@@ -11,6 +11,9 @@ test("account mutations and the public sync webhook reject bursts before D1", as
     for (const [method, path, headers] of [
         ["PATCH", "/keys/example"],
         ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
+        ["DELETE", "/keys/example"],
+        ["PATCH", "/agents/example"],
+        ["POST", "/my-models/example/update"],
         ["POST", "/quests/check"],
         ["POST", "/my-models/models"],
         ["POST", "/my-models/test"],

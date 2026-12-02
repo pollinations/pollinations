@@ -65,7 +65,10 @@ export interface ApiKeyAuthBindings {
 }
 
 export class BannedAccountError extends Error {
-    constructor(message = "Account banned") {
+    constructor(
+        message = "Account banned",
+        readonly banExpires?: Date | string | null,
+    ) {
         super(message);
         this.name = "BannedAccountError";
     }
@@ -216,12 +219,15 @@ export function assertNotBanned(user: {
     if (!isUserBanned(user)) return;
     throw new BannedAccountError(
         user.banReason ? `Account banned: ${user.banReason}` : "Account banned",
+        user.banExpires,
     );
 }
 
 // A key that is unknown, disabled or expired stays rejected from the cache for
 // this long, so a flood repeating bad keys stops reaching D1.
 const INVALID_KEY_CACHE_SECONDS = 300;
+// Let manual unbans take effect quickly, and never cache past a temporary ban.
+const BANNED_KEY_CACHE_SECONDS = 30;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
@@ -254,10 +260,44 @@ export async function authenticateApiKeyRequest(opts: {
         new URL(`/__invalid-api-key/${keyHash}`, opts.request.url),
     );
     const invalidKeys = await caches.open("invalid-api-keys");
-    if (await invalidKeys.match(invalidKeyCacheKey)) return null;
+    const cached = await invalidKeys.match(invalidKeyCacheKey);
+    if (cached) {
+        // Invalid keys have an empty entry; banned keys preserve the refusal.
+        const message = await cached.text();
+        if (message) throw new BannedAccountError(message);
+        return null;
+    }
 
     const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
-    const result = toActiveAuthResult(row, rawApiKey, opts.env);
+    let result: ReturnType<typeof toActiveAuthResult>;
+    try {
+        result = toActiveAuthResult(row, rawApiKey, opts.env);
+    } catch (error) {
+        if (error instanceof BannedAccountError) {
+            const remainingSeconds = error.banExpires
+                ? Math.floor(
+                      (new Date(error.banExpires).getTime() - Date.now()) /
+                          1000,
+                  )
+                : BANNED_KEY_CACHE_SECONDS;
+            const seconds = Math.min(
+                BANNED_KEY_CACHE_SECONDS,
+                remainingSeconds,
+            );
+            if (seconds > 0) {
+                runInBackground(
+                    invalidKeys.put(
+                        invalidKeyCacheKey,
+                        new Response(error.message, {
+                            headers: { "Cache-Control": `max-age=${seconds}` },
+                        }),
+                    ),
+                    opts.ctx,
+                );
+            }
+        }
+        throw error;
+    }
     if (!result || !row) {
         const remember = invalidKeys.put(
             invalidKeyCacheKey,

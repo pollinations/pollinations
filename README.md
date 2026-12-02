@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Polli Game Forge](https://oberoiraz-svg.github.io/polli-game-forge) | Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, powered by Pollinations with Bring Your Own Pollen. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
 | [🎮 Gamesmith](https://danieljbinns.github.io/gamesmith) | Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [📚 Tough Room](https://tough-room.jm716111.chatgpt.site) | Rehearse an interview, pitch, or oral exam. An AI interviewer asks a hard question aloud, listens to your answer, and scores clarity, evidence, structure, and delivery. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎬 Echo Coach](https://rekty.github.io/echo-coach) | Record a line or a five-note melody: it transcribes your speech, measures your pitch in cents, and answers with three coaching tips read aloud, all from Pollinations models. | [@rekty](https://github.com/rekty) |
@@ -30,7 +31,6 @@
 | [📚 Point & Ask](https://danieljbinns.github.io/point-and-ask) | Point your camera at anything and hear what it is. Try a sample photo with no account. 8 lenses, voice follow-ups and hands-free guide mode. Your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🎬 AudioArc](https://audioarc.pollinations.app) | Pre-production & animatic studio for music videos and films: audio beat analysis, multi-track animatic timeline, Master Production Bible PDFs, and AI storyboards powered by Pollinations. | [@lordgriefo](https://github.com/lordgriefo) |
 | [🎮 DiLab Game Forge](https://creategames027.github.io/dilab-game-forge) | Create playable games and FLUX textures with Pollinations Pay. Generate retro music and sound effects locally in your browser, then revise, repair and share games. | [@creategames027](https://github.com/creategames027) |
-| [🖼️ Paper Cinema](https://github.com/degradatione-cloud/paper-cinema) | Agent Skill that turns one idea into a four-panel comic: Pollinations writes the screenplay and paints four frames, then Python packages an offline SVG and HTML. | [@degradatione-cloud](https://github.com/degradatione-cloud) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

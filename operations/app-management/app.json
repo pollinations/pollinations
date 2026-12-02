@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "AI Code Zero: Think, Build & Publish in Minutes.",
+    "url": "https://aicodezero.com",
+    "description": "Describe what you want in plain English and watch it build in seconds. Create interactive apps like tools, dashboards and games, or full websites like landing pages and portfolios.",
+    "language": "en",
+    "category": "build",
+    "platform": "desktop",
+    "githubUsername": "techmitten",
+    "githubUserId": "108380065",
+    "repositoryUrl": "https://github.com/techmitten/aicodezero",
+    "repositoryStars": null,
+    "discordUsername": "techmitten",
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20890",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/995d2c37-f486-4d6f-9a3b-b58e434173a6"
+  },
+  {
     "emoji": "✍️",
     "name": "Branching Zine",
     "url": null,

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Sprite Arcade",
+    "url": "https://tomdacatto.github.io/pollinations-sprite-arcade",
+    "description": "Describe a game: a model writes it and plans its sprites, a free image model draws them, code cuts them out, and it runs in a sandboxed frame. Change it, download it, or share a link. Pay with Pollen.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-sprite-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20259",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f544133a-1367-4f88-ab5b-6ef8c5a2e290"
+  },
+  {
     "emoji": "✍️",
     "name": "Stretchtext Anywhere",
     "url": "https://scalyxapp-jpg.github.io/stretchtext-anywhere",

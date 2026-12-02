@@ -13,6 +13,7 @@ export async function lookup({ ecosystem, name, version }) {
         golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+        pubdev: /^[a-z][a-z0-9_]{0,63}$/,
     };
     if (!patterns[ecosystem].test(name))
         throw new Error(`Invalid ${ecosystem} package name`);
@@ -166,6 +167,26 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://pkg.go.dev/${name}@${encodeURIComponent(info.Version)}`,
         };
     }
+    if (ecosystem === "pubdev") {
+        const data = await fetchJson(`https://pub.dev/api/packages/${encoded}`);
+        const target = version
+            ? data.versions?.find((v) => v.version === version)
+            : data.latest;
+        if (!target) throw new Error("pub.dev package version not found");
+        const pubspec = target.pubspec ?? {};
+        return {
+            ecosystem,
+            name: data.name,
+            version: target.version,
+            description: pubspec.description ?? null,
+            homepage: pubspec.homepage ?? null,
+            repository: pubspec.repository ?? null,
+            environment: pubspec.environment ?? null,
+            dependencies: pubspec.dependencies ?? {},
+            isDiscontinued: Boolean(data.isDiscontinued),
+            registryUrl: `https://pub.dev/packages/${encoded}/versions/${encodeURIComponent(target.version)}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
     const path =
@@ -203,7 +224,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -213,6 +234,7 @@ export const packageTools = [
                     "rubygems",
                     "golang",
                     "packagist",
+                    "pubdev",
                 ])
                 .default("npm"),
             name: z.string().trim().min(1).max(214),

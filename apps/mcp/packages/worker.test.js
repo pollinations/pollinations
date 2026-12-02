@@ -1037,3 +1037,36 @@ test("spdx_license parses expressions, normalizes case, lists exceptions and unk
     await call(client, "spdx_license", { expression: "MIT" });
     assert.deepEqual(urls, ["https://spdx.org/licenses/licenses.json"]);
 });
+test("pubdev lookup returns normalized metadata and validates names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        return Response.json({
+            name: "http",
+            isDiscontinued: false,
+            latest: {
+                version: "1.2.2",
+                pubspec: {
+                    description: "A composable HTTP client",
+                    homepage: "https://dart.dev",
+                    environment: { sdk: "^3.3.0" },
+                    dependencies: { async: "^2.11.0" },
+                },
+            },
+            versions: [{ version: "1.2.2", pubspec: {} }],
+        });
+    });
+    const client = await clientFor(t);
+    const pub = await call(client, "package_lookup", {
+        ecosystem: "pubdev",
+        name: "http",
+    });
+    assert.equal(pub.version, "1.2.2");
+    assert.deepEqual(pub.dependencies, { async: "^2.11.0" });
+    assert.deepEqual(urls, ["https://pub.dev/api/packages/http"]);
+
+    await assert.rejects(
+        lookup({ ecosystem: "pubdev", name: "Bad-Name" }),
+        /Invalid pubdev/,
+    );
+});

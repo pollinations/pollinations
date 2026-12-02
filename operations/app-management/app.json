@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Pocket Field Guide",
+    "url": "https://danieljbinns.github.io/pocket-field-guide",
+    "description": "An agent skill that writes a pocket field guide: scientific plates, field notes and a spoken tour, packed as an offline HTML booklet. Read a live sample with no sign-in.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": "https://github.com/danieljbinns/pocket-field-guide",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20936",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/ac497713-4655-45c9-a92a-753eb0574415"
+  },
+  {
+    "emoji": "🖼️",
     "name": "pollinations-comic",
     "url": null,
     "description": "An agent skill that turns one premise into a lettered comic page: a text model writes the script, image models draw the panels from a locked style bible, and the words are set in HTML.",

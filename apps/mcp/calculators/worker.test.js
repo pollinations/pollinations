@@ -1742,3 +1742,37 @@ test("combinatorics is exact past the range of a double", async (t) => {
             JSON.stringify(args),
         );
 });
+
+test("integer_math bitwise operators are exact past the width of a machine word", async (t) => {
+    const client = await clientFor(t);
+    const math = async (a, operator, b) =>
+        (await call(client, "integer_math", { a, operator, b })).result;
+    // 2**128 - 1 AND its low byte.
+    assert.equal(
+        await math("340282366920938463463374607431768211455", "and", "255"),
+        "255",
+    );
+    assert.equal(await math("240", "or", "15"), "255");
+    assert.equal(await math("255", "xor", "15"), "240");
+    // Infinite two's complement: -1 has every bit set.
+    assert.equal(await math("-1", "and", "1234"), "1234");
+    assert.equal(
+        await math("1", "shift_left", "128"),
+        "340282366920938463463374607431768211456",
+    );
+    // An arithmetic right shift rounds toward negative infinity, like BigInt.
+    assert.equal(await math("-7", "shift_right", "1"), "-4");
+    for (const args of [
+        { a: "5", operator: "shift_left", b: "-1" },
+        { a: "5", operator: "shift_left", b: "100001" },
+        { a: "5", operator: "shift_right", b: "100001" },
+        { a: "7.5", operator: "or", b: "1" },
+        { a: "1", operator: "not", b: "1" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "integer_math", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+});

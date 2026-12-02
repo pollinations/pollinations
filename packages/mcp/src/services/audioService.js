@@ -114,9 +114,6 @@ export async function transcribeAudio(params, context) {
     if (params.response_format) {
         form.append("response_format", params.response_format);
     }
-    if (params.temperature !== undefined) {
-        form.append("temperature", String(params.temperature));
-    }
     if (params.speakers_expected !== undefined) {
         form.append("speakers_expected", String(params.speakers_expected));
     }
@@ -287,12 +284,6 @@ export const audioTools = [
                 .describe(
                     "Transcript format (default: json). srt, vtt and text return plain text; diarized_json needs a diarization-capable model",
                 ),
-            temperature: z
-                .number()
-                .min(0)
-                .max(1)
-                .optional()
-                .describe("Sampling temperature, 0 to 1"),
             speakers_expected: z
                 .number()
                 .int()

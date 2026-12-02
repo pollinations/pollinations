@@ -275,12 +275,11 @@ test("transcribeAudio forwards response_format and returns srt as plain text", a
     };
 
     const result = await transcribeAudio(
-        { source: SOURCE, response_format: "srt", temperature: 0.2 },
+        { source: SOURCE, response_format: "srt" },
         CONTEXT,
     );
 
     assert.equal(calls[1].init.body.get("response_format"), "srt");
-    assert.equal(calls[1].init.body.get("temperature"), "0.2");
     assert.match(result.content[0].text, /Hello/);
 });
 

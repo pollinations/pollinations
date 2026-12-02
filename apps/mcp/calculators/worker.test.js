@@ -82,6 +82,7 @@ for (const modern of [false, true])
                 "convert_units",
                 "evaluate_expression",
                 "factor_integer",
+                "modular_power",
                 "time_math",
             ].sort(),
         );
@@ -1569,5 +1570,77 @@ test("factor_integer factors exactly and rejects non-integers", async (t) => {
             ).isError,
             true,
             `${value} should be rejected`,
+        );
+});
+
+test("modular_power keeps huge exponents exact and rejects bad moduli", async (t) => {
+    const client = await clientFor(t);
+    // The classical worked example: 4 ** 13 is 67108864, which is 445 modulo 497.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "4",
+            exponent: "13",
+            modulus: "497",
+        }),
+        { result: "445" },
+    );
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "2",
+            exponent: "10",
+            modulus: "1000",
+        }),
+        { result: "24" },
+    );
+    // Computing the power first would need a billion digits, so this pins the
+    // square-and-multiply path rather than plain exponentiation.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "123456789",
+            exponent: "987654321",
+            modulus: "1000000007",
+        }),
+        { result: "652541198" },
+    );
+    // Anything modulo 1 is 0, including the empty product of exponent 0.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "5",
+            exponent: "0",
+            modulus: "1",
+        }),
+        { result: "0" },
+    );
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "5",
+            exponent: "0",
+            modulus: "7",
+        }),
+        { result: "1" },
+    );
+    // A negative base is reduced into 0..modulus-1, so -8 modulo 5 is 2, not -3.
+    assert.deepEqual(
+        await call(client, "modular_power", {
+            base: "-2",
+            exponent: "3",
+            modulus: "5",
+        }),
+        { result: "2" },
+    );
+    for (const args of [
+        { base: "2", exponent: "3", modulus: "0" },
+        { base: "2", exponent: "-1", modulus: "5" },
+        { base: "2.5", exponent: "3", modulus: "5" },
+        { base: "2", exponent: "3", modulus: "abc" },
+        // Over the 1000-digit cap that keeps one call inside the CPU budget.
+        { base: "2", exponent: "9".repeat(1001), modulus: "7" },
+        { base: "2", exponent: "3", modulus: "9".repeat(1001) },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "modular_power", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
         );
 });

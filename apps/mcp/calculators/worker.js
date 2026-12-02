@@ -11,6 +11,7 @@ import { fractionTools } from "./tools/fraction.js";
 import { hashTools } from "./tools/hash.js";
 import { integerTools } from "./tools/integer.js";
 import { loanTools } from "./tools/loan.js";
+import { modularTools } from "./tools/modular.js";
 import { qrTools } from "./tools/qr.js";
 import { statsTools } from "./tools/stats.js";
 import { timeTools } from "./tools/time.js";
@@ -42,6 +43,7 @@ const handler = createMcpHandler(
             ...unitTools,
             ...expressionTools,
             ...factorTools,
+            ...modularTools,
         ]) {
             server.registerTool(
                 name,

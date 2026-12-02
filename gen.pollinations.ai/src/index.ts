@@ -148,6 +148,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Start here
 
+- [Agent Onboarding](${origin}/docs/llm.txt?section=agent-onboarding): First-time agents: discover the API, get a key, check your budget, and verify your first call.
 - [Full docs in one file](${origin}/llms-full.txt): The API guide, CLI skill, and task recipes in a single request.
 - [Polli CLI task recipes](${origin}/docs/polli-tasks.md): Connect OpenCode or generate an image, with a check for the first result.
 - [Polli CLI agent skill](${origin}/docs/polli-skill.md): Commands, authentication, structured output, and common tasks.
@@ -167,7 +168,6 @@ function llmsTxt(c: Context<Env>): Response {
 ## Guides
 
 - [Pollinations Pay](${origin}/docs/llm.txt?section=pollinations-pay): Let users pay from their own balance.
-- [Agent Onboarding](${origin}/docs/llm.txt?section=agent-onboarding): Guided journey for new agents.
 - [Publish an Agent](${origin}/docs/llm.txt?section=publish-an-agent): Publish a hosted agent.
 - [Publish a Model](${origin}/docs/llm.txt?section=publish-a-model): Connect your model endpoint.
 - [Sandboxes](${origin}/docs/llm.txt?section=sandboxes): Run code in a virtual machine.

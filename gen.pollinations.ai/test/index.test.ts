@@ -451,7 +451,8 @@ describe("gen worker routing", () => {
 
     it("links agent onboarding from llms.txt", async () => {
         const llms = await (await fetchWorker("/llms.txt")).text();
-        expect(llms).toContain("agent-onboarding");
+        const firstLink = llms.split("## Start here\n\n")[1]?.split("\n")[0];
+        expect(firstLink).toContain("/docs/llm.txt?section=agent-onboarding");
     });
 
     it("publishes agent skills through Agent Skills well-known discovery", async () => {

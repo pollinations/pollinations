@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Look & Say",
+    "url": "https://tomdacatto.github.io/pollinations-look-and-say",
+    "description": "Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-look-and-say",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20252",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/d36eba4a-dd31-4c95-adda-a2054f3d4f81"
+  },
+  {
+    "emoji": "📚",
     "name": "Warmup",
     "url": "https://1750030692.github.io/warmup",
     "description": "Practise speaking or singing. Whisper marks each word you said, gpt-audio-mini coaches pronunciation, and in-browser pitch tracking scores every sung note. Uses your own Pollen balance.",

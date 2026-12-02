@@ -70,6 +70,7 @@ for (const modern of [false, true])
                 "convert_number_base",
                 "check_digit",
                 "integer_math",
+                "loan_payment",
                 "diff_text",
                 "create_qr",
                 "hash_text",
@@ -263,6 +264,74 @@ test("cron uses exclusive starts, OR semantics, DST and bounded impossible sched
             JSON.stringify(args),
         );
 });
+test("loan payment amortizes at fixed rates and rejects partial periods", async (t) => {
+    const client = await clientFor(t);
+    const mortgage = await call(client, "loan_payment", {
+        principal: 100000,
+        annual_rate_percent: 6,
+        years: 30,
+        payments_per_year: 12,
+    });
+    assert.equal(mortgage.payment, 599.55);
+    assert.equal(mortgage.total_paid, 215838.19);
+    assert.equal(mortgage.total_interest, 115838.19);
+    assert.equal(mortgage.periods, 360);
+
+    const zero = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 0,
+        years: 1,
+    });
+    assert.equal(zero.payment, 83.33);
+    assert.equal(zero.total_paid, 1000);
+    assert.equal(zero.total_interest, 0);
+
+    // Tiny rates must stay finite and close to principal/periods; cancellation
+    // in 1 - exp(-x) used to return Infinity here.
+    for (const annual_rate_percent of [1e-12, 1e-15]) {
+        const tiny = await call(client, "loan_payment", {
+            principal: 1000,
+            annual_rate_percent,
+            years: 1,
+        });
+        assert.equal(tiny.payment, 83.33);
+        assert.equal(tiny.total_paid, 1000);
+        assert.equal(tiny.total_interest, 0);
+    }
+
+    const high = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 12,
+        years: 1,
+    });
+    assert.equal(high.payment, 88.85);
+    assert.equal(high.total_paid, 1066.19);
+    assert.equal(high.total_interest, 66.19);
+
+    for (const args of [
+        { principal: 0, annual_rate_percent: 6, years: 30 },
+        { principal: 1000, annual_rate_percent: -1, years: 1 },
+        { principal: 1000, annual_rate_percent: 6, years: 0 },
+        {
+            principal: 1000,
+            annual_rate_percent: 6,
+            years: 2.5,
+            payments_per_year: 1,
+        },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "loan_payment",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
 test("contrast uses real ratios, with shorthand and sorted palette", async (t) => {
     const client = await clientFor(t);
     assert.equal(

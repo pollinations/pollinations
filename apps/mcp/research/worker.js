@@ -8,6 +8,7 @@ import { gbifTools } from "./tools/gbif.js";
 import { openLibraryTools } from "./tools/openlibrary.js";
 import { pubChemTools } from "./tools/pubchem.js";
 import { rfcTools } from "./tools/rfc.js";
+import { uniProtTools } from "./tools/uniprot.js";
 import { wikidataTools } from "./tools/wikidata.js";
 import { wikipediaTools } from "./tools/wikipedia.js";
 import { wiktionaryTools } from "./tools/wiktionary.js";
@@ -32,6 +33,7 @@ const handler = () =>
                 ...crossRefTools,
                 ...pubChemTools,
                 ...gbifTools,
+                ...uniProtTools,
             ]) {
                 server.registerTool(
                     name,

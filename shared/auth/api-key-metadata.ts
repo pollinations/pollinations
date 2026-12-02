@@ -1,3 +1,11 @@
+// x402 issuance sets this protected metadata on the parent key. Delegated
+// agent credentials resolve to that same key, including its creation source.
+export function isPooledPrepaidKey(
+    apiKey: { metadata?: Record<string, unknown> } | undefined,
+): boolean {
+    return apiKey?.metadata?.createdVia === "x402";
+}
+
 export function parseMetadata(
     raw: string | null | undefined,
 ): Record<string, unknown> {

@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import type { UserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
@@ -15,6 +16,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
@@ -275,11 +277,27 @@ export async function reserveAttemptFunds(
 ): Promise<void> {
     if (!c.var.auth?.user?.id) return;
     await releaseRequestHold(c);
-    if (quote.definition && isFreeModel(quote.definition)) return;
+    const prepaid = isPooledPrepaidKey(c.var.auth.apiKey);
+    if (!prepaid && quote.definition && isFreeModel(quote.definition)) return;
+    const cost = c.var.attemptCost?.(quote);
+    if (
+        prepaid &&
+        // A receipt adjustment or an output-dependent rate can change even
+        // a single image's final price after dispatch.
+        (quote.definition?.billing ||
+            quote.definition?.selectCostVariant ||
+            typeof cost !== "number" ||
+            !Number.isFinite(cost) ||
+            cost <= 0)
+    ) {
+        throw new HTTPException(403, {
+            message: "This request has no fixed prepaid price.",
+        });
+    }
     const hold = await reserveFunds(
         c,
-        Boolean(quote.definition?.paidOnly),
-        c.var.attemptCost?.(quote),
+        prepaid || Boolean(quote.definition?.paidOnly),
+        cost,
     );
     if (hold) c.set("walletHold", hold);
 }

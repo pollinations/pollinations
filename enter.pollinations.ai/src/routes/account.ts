@@ -7,6 +7,7 @@ import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
 import {
     type AuthenticatedApiKey,
     extractApiKey,
+    isPooledPrepaidKey,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -55,6 +56,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { baseRoutePath, routePath } from "hono/route";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
@@ -1202,6 +1204,10 @@ const usageResponseSchema = z.object({
     count: z.number().describe("Number of records returned"),
 });
 
+// Other account routes act on the shared funding account, including routes
+// such as /profile which ordinary keys can read without a permission grant.
+const prepaidAccountReads = new Set(["/balance", "/key", "/key/usage"]);
+
 /**
  * Account routes - profile, balance and usage endpoints, served publicly as
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
@@ -1259,6 +1265,21 @@ export const accountRoutes = new Hono<Env>()
         await next();
         c.header("Cache-Control", "private, no-store, max-age=0");
         c.header("Pragma", "no-cache");
+    })
+    .use("*", async (c, next) => {
+        if (isPooledPrepaidKey(c.var.auth.apiKey)) {
+            const base = baseRoutePath(c).replace(/\/$/, "");
+            const path = routePath(c, -1).slice(base.length);
+            if (
+                (c.req.method !== "GET" && c.req.method !== "HEAD") ||
+                !prepaidAccountReads.has(path)
+            ) {
+                throw new HTTPException(403, {
+                    message: "This operation requires an individual account.",
+                });
+            }
+        }
+        await next();
     })
     .route("/agents", agentsRoutes)
     .route("/sites", sitesRoutes)
@@ -2585,7 +2606,13 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "Stable id of the user that owns this key — server-attested.",
+                                            "Server-attested account owner. Null for a prepaid key with no individual account.",
+                                        ),
+                                    pooledPrepaid: z
+                                        .literal(true)
+                                        .optional()
+                                        .describe(
+                                            "Present for prepaid keys whose funding account is shared.",
                                         ),
                                     byopApp: z
                                         .object({
@@ -2664,6 +2691,7 @@ export const accountRoutes = new Hono<Env>()
                   }
                 : null;
 
+            const pooledPrepaid = isPooledPrepaidKey(apiKey);
             return c.json({
                 id: apiKey.id,
                 valid: true, // If we got here, the key is valid
@@ -2677,7 +2705,8 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                userId: c.var.auth.user?.id ?? null,
+                userId: pooledPrepaid ? null : (c.var.auth.user?.id ?? null),
+                ...(pooledPrepaid && { pooledPrepaid }),
                 byopApp,
             });
         },

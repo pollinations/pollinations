@@ -1,3 +1,4 @@
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { createBalanceCheckResult } from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
@@ -64,7 +65,7 @@ export async function checkBalance(
     if (!auth.user?.id) return;
 
     const isPaidOnly = requiresPaidBalance(
-        model.definition.paidOnly,
+        model.definition.paidOnly || isPooledPrepaidKey(auth.apiKey),
         reservesAttempts,
     );
     // A route that sets each attempt's cost aside checks the same estimate

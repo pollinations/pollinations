@@ -1,3 +1,4 @@
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { errorResponseDescriptions } from "@shared/utils/api-docs.ts";
@@ -44,13 +45,17 @@ function jobBody(c: Context<Env>, id: string, record: AsyncJobRecord) {
 
 async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
     const userId = c.var.auth.requireUser().id;
-    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(userId);
+    const apiKey = c.var.auth.apiKey;
+    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(
+        userId,
+        isPooledPrepaidKey(apiKey) ? apiKey?.id : undefined,
+    );
     if (!job) throw new HTTPException(404, { message: "Job not found" });
     return job;
 }
 
 const description =
-    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
+    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts or prepaid keys that submitted the job can read it. The job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
 
 export const jobRoutes = new Hono<Env>()
     .use("/v1/jobs/*", edgeRateLimit)

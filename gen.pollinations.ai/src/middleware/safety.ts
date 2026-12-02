@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { UpstreamError } from "@shared/error.ts";
 import type {
     CreateChatCompletionRequest,
@@ -82,6 +83,12 @@ async function checkSafetyTexts(
     const requiredFeatures = getRequiredSafetyFeatures(c.var.model);
     const features = new Set([...requestedFeatures, ...requiredFeatures]);
     if (features.size === 0) return texts;
+    if (isPooledPrepaidKey(c.var.auth?.apiKey)) {
+        throw new HTTPException(403, {
+            message:
+                "Additional safety processing is unavailable with a prepaid key.",
+        });
+    }
 
     const guardrailInputs = selectGuardrailInputs(texts);
     if (guardrailInputs.length === 0) return texts;

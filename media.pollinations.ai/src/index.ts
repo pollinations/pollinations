@@ -94,6 +94,7 @@ interface KeyVerifyResponse {
     type: string;
     name: string | null;
     userId: string | null;
+    pooledPrepaid?: true;
     byopApp: { clientKeyId: string } | null;
 }
 
@@ -102,6 +103,7 @@ interface AuthResult {
     name: string | null;
     keyId: string | null;
     userId: string | null;
+    pooledPrepaid: boolean;
     byopClientKeyId: string | null;
 }
 
@@ -135,7 +137,8 @@ async function verifyApiKey(
         type: data.type,
         name: data.name ?? null,
         keyId: data.id ?? null,
-        userId: data.userId ?? null,
+        userId: data.pooledPrepaid ? null : (data.userId ?? null),
+        pooledPrepaid: data.pooledPrepaid === true,
         byopClientKeyId: data.byopApp?.clientKeyId ?? null,
     };
 }
@@ -480,7 +483,9 @@ api.post(
         await limit(
             c,
             c.env.UPLOAD_RATE_LIMITER,
-            authResult.userId ?? authResult.keyId ?? "unattributed",
+            authResult.pooledPrepaid
+                ? "x402:pooled"
+                : (authResult.userId ?? authResult.keyId ?? "unattributed"),
             60,
         );
         // Stored on the file and logged, so finding who uploaded it needs

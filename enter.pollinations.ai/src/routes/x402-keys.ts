@@ -1,6 +1,7 @@
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
+import { PREPAID_IMAGE_MODELS } from "@shared/registry/prepaid-models.ts";
 import { weftPaymentMiddlewareHono } from "@weftlabs/sdk/facilitator/middleware";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { eq } from "drizzle-orm";
@@ -37,6 +38,7 @@ export const x402KeysRoutes = new Hono<Env>()
         (c) => {
             c.header("Cache-Control", "public, max-age=300");
             return c.json({
+                models: PREPAID_IMAGE_MODELS,
                 packs: POLLEN_PACKS.map((pack) => ({
                     packKey: pack.packKey,
                     priceUsd: pack.amountUsd,
@@ -129,7 +131,7 @@ export const x402KeysRoutes = new Hono<Env>()
                         price: `$${amountUsd}`,
                     },
                 ],
-                description: `Pollinations API key with $${amountUsd} prepaid`,
+                description: `Pollinations prepaid image key ($${amountUsd}). Supported models: ${PREPAID_IMAGE_MODELS.join(", ")}.`,
             };
             const payment = (
                 weftPaymentMiddlewareHono as unknown as (

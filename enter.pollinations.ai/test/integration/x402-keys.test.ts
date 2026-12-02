@@ -1,4 +1,5 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import {
     decodePaymentRequiredHeader,
     encodePaymentSignatureHeader,
@@ -218,11 +219,61 @@ describe("x402 prepaid API keys", () => {
             .first<{ pack_balance: number }>();
         expect(account?.pack_balance).toBe((owner.pack_balance ?? 0) + 0.5);
 
+        const delegated = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: issued.id,
+            parentRequestId: crypto.randomUUID(),
+        });
+        for (const key of [issued.key, delegated]) {
+            const headers = { Authorization: `Bearer ${key}` };
+            const status = await SELF.fetch(
+                "http://localhost:3000/api/account/key",
+                { headers },
+            );
+            expect(status.status).toBe(200);
+            expect(await status.json()).toMatchObject({
+                id: issued.id,
+                userId: null,
+                pooledPrepaid: true,
+                pollenBudget: 0.5,
+            });
+            for (const path of [
+                "account/profile",
+                "account/apps",
+                "account/usage",
+                "account/integrations",
+                "oauth/userinfo",
+                "device/userinfo",
+            ]) {
+                const response = await SELF.fetch(
+                    `http://localhost:3000/api/${path}`,
+                    { headers },
+                );
+                expect(response.status, path).toBe(403);
+            }
+        }
+
         const listKeys = await SELF.fetch(
             "http://localhost:3000/api/account/keys",
             { headers: { Authorization: `Bearer ${issued.key}` } },
         );
         expect(listKeys.status).toBe(403);
+        const createChild = await SELF.fetch(
+            "http://localhost:3000/api/account/keys",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${issued.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    name: "child",
+                    type: "secret",
+                    pollenBudget: 0.1,
+                }),
+            },
+        );
+        expect(createChild.status).toBe(403);
         expect((await getPurchase(env.DB, id))?.credited_at).not.toBeNull();
     });
 

@@ -863,15 +863,15 @@ describe("withModelFallback", () => {
         );
 
     it.each([429, 503])(
-        "routes Glyph to Kilo only for an upstream 429 (got %s)",
+        "routes Sound Effects v2 to fal only for an upstream 429 (got %s)",
         async (status) => {
-            const id = "stealth/glyph-cluster";
+            const id = "elevenlabs/eleven-text-to-sound-v2";
             const primary = await resolveModelDefinition(
                 id,
-                "generate.text",
+                "generate.audio",
                 env,
             );
-            expect(primary.definition.provider).toBe("vercel");
+            expect(primary.definition.provider).toBe("elevenlabs");
             const candidates = fallbackCandidates(primary);
             const error = Object.assign(
                 new Error("upstream rejected request"),
@@ -892,10 +892,10 @@ describe("withModelFallback", () => {
 
             if (status === 429) {
                 await expect(result).resolves.toMatchObject({
-                    result: "kilo",
+                    result: "fal",
                     index: 1,
                 });
-                expect(seen(attempts)).toEqual([id, `${id}:kilo`]);
+                expect(seen(attempts)).toEqual([id, `${id}:fal`]);
             } else {
                 await expect(result).rejects.toBe(error);
                 expect(seen(attempts)).toEqual([`${id}!`]);

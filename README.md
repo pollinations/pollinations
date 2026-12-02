@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
 | [✍️ Make It Worse](https://make-it-worse.pollinations.app) | Type something normal and smash the button. AI rewrites it about 10x more cursed every click as a curse meter climbs. Step back, fork, visualize, share. | [@danieljbinns](https://github.com/danieljbinns) |
 | [💬 Drunk Grok vs Toxic Ex](https://grok-personas.pollinations.app) | Ask one question. Drunk Grok rambles, Toxic Ex guilt-trips: two locked Grok personas side by side, with a chainable Make it worse button. | [@danieljbinns](https://github.com/danieljbinns) |
 | [💬 Consensus Forge](https://consensus-forge.pollinations.app) | Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [🛠️ polli-bridge](https://aibridge.bot.nu) | One OpenAI-compatible /v1 endpoint in front of Pollinations: text, images, speech, transcription, video. Self-hosted or try the live demo, one key per caller, MIT. | [@BalTac](https://github.com/BalTac) |
 | [🎮 Decision Arena — Grid Rush](https://decisionarena.edgeone.cool) | A game that AI models play. Decision models on Pollinations play Grid Rush, a deterministic snake-like collection game, and you watch them race. | [@NamanSoni78](https://github.com/NamanSoni78) |
 | [🎮 Herd Check](https://patbing.github.io/herd-check) | Nine models get one question that code can answer. See the anonymous vote, pick the answer you trust, then reveal who was right. 66 recorded rounds: the herd never lost. | [@patbing](https://github.com/patbing) |
-| [🎮 Schelling Table](https://tomdacatto.github.io/pollinations-schelling-table) | A game AI agents play over MCP: each picks one option in secret and scores for matching others. Connect any MCP agent, or use your balance to seat Pollinations models. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

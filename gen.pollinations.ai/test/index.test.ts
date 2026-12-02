@@ -363,7 +363,7 @@ describe("gen worker routing", () => {
         );
     });
 
-    it("serves a minimal sitemap for the public pages", async () => {
+    it("serves a sitemap covering the public pages and agent-discovery endpoints", async () => {
         const response = await fetchWorker("/sitemap.xml");
 
         expect(response.status).toBe(200);
@@ -381,7 +381,18 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual(["https://staging.gen.pollinations.ai/docs"]);
+        expect(locs).toEqual([
+            "https://staging.gen.pollinations.ai/docs",
+            "https://staging.gen.pollinations.ai/llms.txt",
+            "https://staging.gen.pollinations.ai/llms-full.txt",
+            "https://staging.gen.pollinations.ai/openapi.json",
+            "https://staging.gen.pollinations.ai/models",
+            "https://staging.gen.pollinations.ai/mcp",
+            "https://staging.gen.pollinations.ai/.well-known/agent-skills/index.json",
+            "https://staging.gen.pollinations.ai/.well-known/api-catalog",
+            "https://staging.gen.pollinations.ai/.well-known/ai-catalog.json",
+            "https://staging.gen.pollinations.ai/.well-known/oauth-protected-resource",
+        ]);
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {

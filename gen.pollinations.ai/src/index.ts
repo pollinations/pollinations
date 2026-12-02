@@ -117,16 +117,36 @@ function robotsTxt(c: Context<Env>): Response {
     );
 }
 
-/** Serve a minimal XML sitemap for the public HTML pages (crawler discovery). */
+// Agent-discovery entry points served by gen. robots.txt advertises this
+// sitemap, so agents that follow the standard channel (robots.txt ->
+// sitemap.xml) reach the machine endpoints the Disallow rules cover without
+// already knowing their paths. Sitemap protocol: sitemaps.org/protocol.html.
+const SITEMAP_PATHS = [
+    "/docs",
+    "/llms.txt",
+    "/llms-full.txt",
+    "/openapi.json",
+    "/models",
+    "/mcp",
+    "/.well-known/agent-skills/index.json",
+    "/.well-known/api-catalog",
+    "/.well-known/ai-catalog.json",
+    "/.well-known/oauth-protected-resource",
+];
+
+/** Serve the sitemap for gen's public pages and agent-discovery endpoints. */
 function sitemapXml(c: Context<Env>): Response {
     const origin = getPublicOrigin(c);
+    const urls = SITEMAP_PATHS.map((path) => [
+        "  <url>",
+        `    <loc>${origin}${path}</loc>`,
+        "  </url>",
+    ]);
     return new Response(
         [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-            "  <url>",
-            `    <loc>${origin}/docs</loc>`,
-            "  </url>",
+            ...urls.flat(),
             "</urlset>",
         ].join("\n"),
         {

@@ -10,6 +10,7 @@ import { lookup, readText } from "./tools/dns.js";
 import { inspectEmailDomain } from "./tools/email.js";
 import { probe, publicUrl } from "./tools/http.js";
 import { reverseName } from "./tools/reverse-dns.js";
+import { subnetOps } from "./tools/subnet.js";
 import worker from "./worker.js";
 
 async function clientFor(t, modern = false) {
@@ -67,6 +68,7 @@ for (const modern of [false, true])
             "inspect_mac",
             "ip_whois",
             "reverse_dns",
+            "subnet_ops",
         ]);
         // Only the network tools reach the open world; the inspectors are local.
         assert.deepEqual(
@@ -692,4 +694,331 @@ test("email domain check counts the SPF record's own lookup terms", async (t) =>
         },
     ]);
     assert.equal(result.spf.top_level_dns_lookups, 3);
+});
+
+test("subnet_ops contains and overlaps work for IPv4 and IPv6 and reject mixed families", () => {
+    assert.deepEqual(
+        subnetOps({
+            operation: "contains",
+            cidr: "10.0.0.5/8",
+            target: "10.1.2.3",
+        }),
+        {
+            operation: "contains",
+            cidr: "10.0.0.0/8",
+            target: "10.1.2.3",
+            contained: true,
+        },
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "10.0.0.0/16",
+            target: "10.0.1.0/24",
+        }).contained,
+        true,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "10.0.1.0/24",
+            target: "10.0.0.0/16",
+        }).contained,
+        false,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "2001:db8::/32",
+            target: "2001:db8:abcd::1",
+        }).contained,
+        true,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "2001:db8::/32",
+            target: "2001:db8:1::/48",
+        }).contained,
+        true,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "2001:db8:1::/48",
+            target: "2001:db8:2::/48",
+        }).contained,
+        false,
+    );
+
+    assert.deepEqual(
+        subnetOps({
+            operation: "overlaps",
+            cidr: "192.168.0.0/23",
+            target: "192.168.1.128/25",
+        }),
+        {
+            operation: "overlaps",
+            cidr: "192.168.0.0/23",
+            target: "192.168.1.128/25",
+            overlaps: true,
+        },
+    );
+    assert.equal(
+        subnetOps({
+            operation: "overlaps",
+            cidr: "192.168.0.0/24",
+            target: "192.168.1.0/24",
+        }).overlaps,
+        false,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "overlaps",
+            cidr: "2001:db8::/32",
+            target: "2001:db8:ffff::/48",
+        }).overlaps,
+        true,
+    );
+    assert.equal(
+        subnetOps({
+            operation: "overlaps",
+            cidr: "2001:db8::/33",
+            target: "2001:db8:8000::/33",
+        }).overlaps,
+        false,
+    );
+
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "contains",
+                cidr: "10.0.0.0/8",
+                target: "2001:db8::1",
+            }),
+        /Mixed IPv4 and IPv6/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "overlaps",
+                cidr: "2001:db8::/32",
+                target: "10.0.0.0/8",
+            }),
+        /Mixed IPv4 and IPv6/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "overlaps",
+                cidr: "10.0.0.0/8",
+                target: "10.0.0.1",
+            }),
+        /Invalid CIDR/,
+    );
+});
+
+test("subnet_ops split handles IPv4/IPv6 and enforces the 256-subnet cap", () => {
+    assert.deepEqual(
+        subnetOps({
+            operation: "split",
+            cidr: "192.168.0.5/24",
+            new_prefix: 26,
+        }),
+        {
+            operation: "split",
+            cidr: "192.168.0.0/24",
+            newPrefix: 26,
+            count: 4,
+            subnets: [
+                "192.168.0.0/26",
+                "192.168.0.64/26",
+                "192.168.0.128/26",
+                "192.168.0.192/26",
+            ],
+        },
+    );
+    assert.deepEqual(
+        subnetOps({
+            operation: "split",
+            cidr: "2001:db8::/32",
+            new_prefix: 34,
+        }),
+        {
+            operation: "split",
+            cidr: "2001:db8::/32",
+            newPrefix: 34,
+            count: 4,
+            subnets: [
+                "2001:db8::/34",
+                "2001:db8:4000::/34",
+                "2001:db8:8000::/34",
+                "2001:db8:c000::/34",
+            ],
+        },
+    );
+    const maxSplit = subnetOps({
+        operation: "split",
+        cidr: "10.0.0.0/24",
+        new_prefix: 32,
+    });
+    assert.equal(maxSplit.count, 256);
+    assert.equal(maxSplit.subnets[0], "10.0.0.0/32");
+    assert.equal(maxSplit.subnets[255], "10.0.0.255/32");
+
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "split",
+                cidr: "10.0.0.0/23",
+                new_prefix: 32,
+            }),
+        /256/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "split",
+                cidr: "2001:db8::/32",
+                new_prefix: 41,
+            }),
+        /256/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "split",
+                cidr: "10.0.0.0/24",
+                new_prefix: 23,
+            }),
+        /Invalid new_prefix/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "split",
+                cidr: "10.0.0.0/24",
+                new_prefix: 33,
+            }),
+        /Invalid new_prefix/,
+    );
+});
+
+test("subnet_ops summarize coalesces siblings, merges overlaps, and rejects mixed/invalid inputs", () => {
+    assert.deepEqual(
+        subnetOps({
+            operation: "summarize",
+            cidrs: [
+                "192.168.1.0/24",
+                "192.168.0.128/25",
+                "192.168.0.0/26",
+                "192.168.0.64/26",
+                "192.168.0.10/32",
+                "10.0.0.128/25",
+                "10.0.1.0/25",
+            ],
+        }),
+        {
+            operation: "summarize",
+            family: "ipv4",
+            inputCount: 7,
+            outputCount: 3,
+            cidrs: ["10.0.0.128/25", "10.0.1.0/25", "192.168.0.0/23"],
+        },
+    );
+    assert.deepEqual(
+        subnetOps({
+            operation: "summarize",
+            cidrs: ["2001:db8:1::/48", "2001:db8:0::/48", "2001:db8:2::/47"],
+        }),
+        {
+            operation: "summarize",
+            family: "ipv6",
+            inputCount: 3,
+            outputCount: 1,
+            cidrs: ["2001:db8::/46"],
+        },
+    );
+    assert.deepEqual(
+        subnetOps({
+            operation: "summarize",
+            cidrs: ["8000::/1", "::/1"],
+        }),
+        {
+            operation: "summarize",
+            family: "ipv6",
+            inputCount: 2,
+            outputCount: 1,
+            cidrs: ["::/0"],
+        },
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "summarize",
+                cidrs: ["10.0.0.0/8", "2001:db8::/32"],
+            }),
+        /Mixed IPv4 and IPv6/,
+    );
+    assert.throws(
+        () => subnetOps({ operation: "summarize", cidrs: [] }),
+        /required/,
+    );
+    assert.throws(
+        () =>
+            subnetOps({
+                operation: "summarize",
+                cidrs: Array(101).fill("10.0.0.0/24"),
+            }),
+        /100/,
+    );
+});
+
+test("subnet_ops summarize never returns more CIDRs than it was given", () => {
+    // Inputs are aligned blocks, so the minimal cover needs at most one CIDR
+    // per input. A staircase (::1/128, ::2/127, ::4/126, ...) is the most
+    // fragmented union 100 inputs can make, and it stays at 100.
+    const cidrs = Array.from({ length: 100 }, (_, k) => {
+        const hex = (1n << BigInt(k)).toString(16).padStart(32, "0");
+        return `${hex.match(/.{4}/g).join(":")}/${128 - k}`;
+    });
+    const result = subnetOps({ operation: "summarize", cidrs });
+    assert.equal(result.outputCount, 100);
+    assert.equal(result.cidrs[0], "::1/128");
+    assert.equal(result.cidrs[99], "0:8::/29");
+});
+
+test("subnet_ops works over MCP and rejects invalid/missing parameters cleanly", async (t) => {
+    const client = await clientFor(t);
+    const res = await client.callTool({
+        name: "subnet_ops",
+        arguments: {
+            operation: "summarize",
+            cidrs: ["10.0.0.0/25", "10.0.0.128/25"],
+        },
+    });
+    assert.notEqual(res.isError, true);
+    assert.deepEqual(JSON.parse(res.content[0].text), {
+        operation: "summarize",
+        family: "ipv4",
+        inputCount: 2,
+        outputCount: 1,
+        cidrs: ["10.0.0.0/24"],
+    });
+
+    for (const args of [
+        { operation: "contains", cidr: "10.0.0.0/8" },
+        { operation: "overlaps", target: "10.0.0.0/8" },
+        { operation: "split", cidr: "10.0.0.0/24" },
+        { operation: "summarize" },
+        { operation: "contains", cidr: "010.0.0.0/8", target: "10.0.0.1" },
+        { operation: "contains", cidr: "fe80::1%eth0/64", target: "fe80::1" },
+        { operation: "split", cidr: "10.0.0.0/16", new_prefix: 25 },
+    ]) {
+        const err = await client.callTool({
+            name: "subnet_ops",
+            arguments: args,
+        });
+        assert.equal(err.isError, true, JSON.stringify(args));
+    }
 });

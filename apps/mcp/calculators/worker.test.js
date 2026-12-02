@@ -81,6 +81,7 @@ for (const modern of [false, true])
                 "date_weekday",
                 "add_business_days",
                 "distance_between",
+                "convert_color",
                 "time_math",
             ].sort(),
         );
@@ -1318,4 +1319,64 @@ test("distance_between returns zero for the same point and rejects bad latitudes
     });
     assert.equal(invalid.isError, true);
     assert.match(invalid.content[0].text, /latitude|90/i);
+});
+
+test("color conversion round-trips hex, RGB and HSL", async (t) => {
+    const client = await clientFor(t);
+    const red = await call(client, "convert_color", { color: "#f00" });
+    assert.equal(red.hex, "#ff0000");
+    assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
+    assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
+
+    const green = await call(client, "convert_color", { color: "#00ff00" });
+    assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
+
+    const blue = await call(client, "convert_color", {
+        color: "rgb(0, 128, 255)",
+    });
+    assert.equal(blue.hex, "#0080ff");
+    assert.deepEqual(blue.hsl, { h: 210, s: 100, l: 50 });
+
+    const darkGreen = await call(client, "convert_color", {
+        color: "hsl(120, 100%, 25%)",
+    });
+    assert.equal(darkGreen.hex, "#008000");
+    assert.deepEqual(darkGreen.rgb, { r: 0, g: 128, b: 0 });
+    assert.deepEqual(darkGreen.hsl, { h: 120, s: 100, l: 25 });
+
+    assert.equal(
+        (await call(client, "convert_color", { color: "hsl(360, 100%, 50%)" }))
+            .hex,
+        "#ff0000",
+    );
+    assert.equal(
+        (await call(client, "convert_color", { color: "  #AbCdEf " })).hex,
+        "#abcdef",
+    );
+    assert.equal(
+        (await call(client, "convert_color", { color: "hsl(-120, 100%, 50%)" }))
+            .hex,
+        "#0000ff",
+    );
+
+    for (const color of [
+        "#12",
+        "#fffff",
+        "rgb(256, 0, 0)",
+        "rgb(0, 0)",
+        "hsl(0, 101%, 50%)",
+        "hsl(0, 50%, 101%)",
+        "blue",
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "convert_color",
+                    arguments: { color },
+                })
+            ).isError,
+            true,
+            color,
+        );
+    }
 });

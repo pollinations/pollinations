@@ -3,6 +3,7 @@ import { z } from "zod";
 import { baseTools } from "./tools/bases.js";
 import { calendarTools } from "./tools/calendar.js";
 import { checkDigitTools } from "./tools/checkdigit.js";
+import { colorTools } from "./tools/color.js";
 import { contrastTools } from "./tools/contrast.js";
 import { currencyTools } from "./tools/currency.js";
 import { diffTools } from "./tools/diff.js";
@@ -38,6 +39,7 @@ const handler = createMcpHandler(
             ...versionTools,
             ...calendarTools,
             ...geoTools,
+            ...colorTools,
         ]) {
             server.registerTool(
                 name,

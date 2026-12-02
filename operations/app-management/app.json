@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "Veto Chain",
+    "url": "https://veto-chain.pollinations.app",
+    "description": "Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse.",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "danieljbinns",
+    "githubUserId": "215083414",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-28",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20714",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/a8b2ae6b-3d97-4d09-b73d-4ccb1c320c46"
+  },
+  {
     "emoji": "✍️",
     "name": "Make It Worse",
     "url": "https://make-it-worse.pollinations.app",

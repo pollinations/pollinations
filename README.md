@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Second Look](https://patbing.github.io/second-look) | Point your camera. One model explains what is in the photo and pins each claim to a spot; a second model, shown only that spot, says if it is really there. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎬 Shiver Reels](https://tojievfk.github.io/shiver-reels) | Type a spooky idea, get a 30-second vertical story reel. Pollinations writes the script, paints each scene and narrates it, using your own balance (a few cents a reel). | [@tojievfk](https://github.com/tojievfk) |
 | [🖼️ Veil](https://kreggscode.github.io/veil-stego) | Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen. | [@kreggscode](https://github.com/kreggscode) |
 | [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
@@ -30,7 +31,6 @@
 | [💬 Drunk Grok vs Toxic Ex](https://grok-personas.pollinations.app) | Ask one question. Drunk Grok rambles, Toxic Ex guilt-trips: two locked Grok personas side by side, with a chainable Make it worse button. | [@danieljbinns](https://github.com/danieljbinns) |
 | [💬 Consensus Forge](https://consensus-forge.pollinations.app) | Paste a claim and five AI models vote Agree, Disagree or Neutral, drop their sharpest counter, and forge a consensus score. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🎮 Caption Trap](https://caption-trap.pollinations.app) | An AI looks at a picture and makes 4-6 claims about it. One is a planted lie. Spot it to build a streak before you lose three lives. | [@danieljbinns](https://github.com/danieljbinns) |
-| [🎬 Creator Studio for TikTok](https://www.mrpaloma.com/en/creator-studio-tiktok) | Edit subtitles and export videos for TikTok in your browser. Sign in with Pollinations to generate vertical covers, titles, and descriptions using your own balance. | [@rapidbuildlabai](https://github.com/rapidbuildlabai) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

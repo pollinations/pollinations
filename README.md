@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Dream Arcade](https://patbing.github.io/dream-arcade) | Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP. | [@patbing](https://github.com/patbing) |
 | [🎮 Gamewright](https://marcus-mok-gh.github.io/gamewright) | Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🎬 Reelwright](https://github.com/SvirepyiBambr/pollinations-reelwright) | An agent skill that turns a brief into a narrated mini-documentary with Pollinations text, image and speech models, assembled by ffmpeg with captions and verified end to end. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
 | [📚 Look & Say](https://tomdacatto.github.io/pollinations-look-and-say) | Point your camera at a room: a vision model names the objects in the language you are learning, with boxes, readings and sentences; a speech model says them; then a tap quiz. Your own Pollen pays. | [@tomdacatto](https://github.com/tomdacatto) |
@@ -30,7 +31,6 @@
 | [🎬 Shiver Reels](https://tojievfk.github.io/shiver-reels) | Type a spooky idea, get a 30-second vertical story reel. Pollinations writes the script, paints each scene and narrates it, using your own balance (a few cents a reel). | [@tojievfk](https://github.com/tojievfk) |
 | [🖼️ Veil](https://kreggscode.github.io/veil-stego) | Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen. | [@kreggscode](https://github.com/kreggscode) |
 | [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
-| [📚 Aloud](https://patbing.github.io/aloud) | Read a sentence aloud. A transcriber writes what it heard, code scores it word by word, and a clean synthetic reading shows which misses were the transcriber's, not yours. BYOP. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

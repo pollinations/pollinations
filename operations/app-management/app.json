@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Dream Arcade",
+    "url": "https://patbing.github.io/dream-arcade",
+    "description": "Describe the game you dream of. A model writes it, a bot plays it in your browser and flags dead keys and crashes, then you play it, change it and share it. BYOP.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/dream-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20049",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/43dafdc0-5fc4-475c-9799-545436340893"
+  },
+  {
+    "emoji": "🎮",
     "name": "Gamewright",
     "url": "https://marcus-mok-gh.github.io/gamewright",
     "description": "Describe a game in a sentence and a Pollinations model writes it whole — code, cover art and sound — then plays it here.",

@@ -10,6 +10,7 @@ import { fractionTools } from "./tools/fraction.js";
 import { hashTools } from "./tools/hash.js";
 import { identityTools } from "./tools/identity.js";
 import { integerTools } from "./tools/integer.js";
+import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { qrTools } from "./tools/qr.js";
 import { timeTools } from "./tools/time.js";
@@ -40,6 +41,7 @@ const handler = createMcpHandler(
             ...checksumTools,
             ...identityTools,
             ...urlTools,
+            ...levenshteinTools,
         ]) {
             server.registerTool(
                 name,

@@ -113,7 +113,7 @@ test("reverse DNS builds correct IPv4 and IPv6 PTR names", () => {
         "4.3.2.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa",
     );
     for (const ip of ["010.0.0.1", "fe80::1%eth0", "not-an-ip"])
-        assert.throws(() => reverseName(ip), /IPv4 or IPv6/);
+        assert.throws(() => reverseName(ip), /IPv4 or zone-free IPv6/);
 });
 
 test("CIDR preserves IPv6 precision and prefix extremes", () => {

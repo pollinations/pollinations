@@ -6,6 +6,7 @@ import { checksumTools } from "./tools/checksum.js";
 import { contrastTools } from "./tools/contrast.js";
 import { currencyTools } from "./tools/currency.js";
 import { diffTools } from "./tools/diff.js";
+import { encodingTools } from "./tools/encoding.js";
 import { fractionTools } from "./tools/fraction.js";
 import { hashTools } from "./tools/hash.js";
 import { identityTools } from "./tools/identity.js";
@@ -42,6 +43,7 @@ const handler = createMcpHandler(
             ...identityTools,
             ...urlTools,
             ...levenshteinTools,
+            ...encodingTools,
         ]) {
             server.registerTool(
                 name,

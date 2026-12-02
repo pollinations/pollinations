@@ -83,6 +83,7 @@ for (const modern of [false, true])
                 "id_inspect",
                 "url_parse",
                 "levenshtein",
+                "transform_encoding",
                 "time_math",
             ].sort(),
         );
@@ -1447,4 +1448,86 @@ test("levenshtein counts code points, not UTF-16 units", async (t) => {
         (await call(client, "levenshtein", { a: "😀", b: "" })).distance,
         1,
     );
+});
+
+test("transform_encoding round-trips base64, base64url, url, and html", async (t) => {
+    const client = await clientFor(t);
+    for (const [format, sample, encoded] of [
+        ["base64", "Hello, دنیا!", "SGVsbG8sINiv2YbbjNinIQ=="],
+        ["base64url", "a+b/c=?", "YStiL2M9Pw"],
+        ["url", "a b&c=1", "a%20b%26c%3D1"],
+        [
+            "html",
+            "<tag attr=\"1\">&'2'",
+            "&lt;tag attr=&quot;1&quot;&gt;&amp;&#39;2&#39;",
+        ],
+    ]) {
+        const enc = await call(client, "transform_encoding", {
+            text: sample,
+            format,
+            direction: "encode",
+        });
+        assert.equal(enc.output, encoded);
+        const dec = await call(client, "transform_encoding", {
+            text: encoded,
+            format,
+            direction: "decode",
+        });
+        assert.equal(dec.output, sample);
+    }
+
+    assert.equal(
+        (
+            await client.callTool({
+                name: "transform_encoding",
+                arguments: {
+                    text: "not!valid!b64",
+                    format: "base64",
+                    direction: "decode",
+                },
+            })
+        ).isError,
+        true,
+    );
+});
+
+test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and decodes HTML entities", async (t) => {
+    const client = await clientFor(t);
+    const decode = (text, format) =>
+        call(client, "transform_encoding", {
+            text,
+            format,
+            direction: "decode",
+        });
+    // MIME and PEM wrap base64 across lines.
+    assert.equal(
+        (await decode("SGVs\nbG8s\r\n IQ==", "base64")).output,
+        "Hello,!",
+    );
+    // 0xff 0xfe is not UTF-8: the bytes come back as hex, with a note.
+    const binary = await decode("//4=", "base64");
+    assert.equal(binary.output, "fffe");
+    assert.match(binary.note, /not UTF-8/);
+    assert.deepEqual(
+        await decode(
+            "Tom &amp; Jerry &#8212; caf&#xe9; &copy; 3&lt;5 &nbsp;",
+            "html",
+        ),
+        {
+            format: "html",
+            direction: "decode",
+            output: "Tom & Jerry — café © 3<5  ",
+            length: 26,
+        },
+    );
+    // Unknown, malformed and out-of-range references stay as written.
+    for (const text of [
+        "&bogus;",
+        "&#1a;",
+        "&#x110000;",
+        "&#xD800;",
+        "&amp",
+        "&constructor;",
+    ])
+        assert.equal((await decode(text, "html")).output, text, text);
 });

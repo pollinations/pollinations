@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Premortem Ledger",
+    "url": "https://premortem-ledger.pollinations.app",
+    "description": "Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen.",
+    "language": "en",
+    "category": "build",
+    "platform": "web",
+    "githubUsername": "measurerain-hash",
+    "githubUserId": "356748801",
+    "repositoryUrl": "https://github.com/measurerain-hash/premortem-ledger",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-16",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19881",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3089d87c-9211-49dc-b801-18d963b4712a"
+  },
+  {
     "emoji": "📚",
     "name": "Aloud",
     "url": "https://patbing.github.io/aloud",

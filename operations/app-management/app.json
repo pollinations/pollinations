@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Second Look",
+    "url": "https://patbing.github.io/second-look",
+    "description": "Point your camera. One model explains what is in the photo and pins each claim to a spot; a second model, shown only that spot, says if it is really there. BYOP.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/second-look",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20045",
+    "approvedDate": "2026-12-02",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/a1e99b04-256a-4d1f-b3d5-0740cea6dce8"
+  },
+  {
     "emoji": "🎬",
     "name": "Shiver Reels",
     "url": "https://tojievfk.github.io/shiver-reels",

@@ -855,7 +855,7 @@ export const OpenAIModelSchema = z
         ),
         flat_rate: ModelInfoSchema.shape.flat_rate.describe(
             "True when the price is a flat rate per image rather than per unit. Omitted when the model is not flat-rate.",
-          ),
+        ),
         is_specialized: ModelInfoSchema.shape.is_specialized.describe(
             "True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized.",
         ),

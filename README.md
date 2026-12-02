@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Veil](https://kreggscode.github.io/veil-stego) | Hide an encrypted message in any image, generate a cover with Pollinations, and watch two models play hide-and-seek with an SVG secret. Local LSB + AES-GCM; users pay with their own Pollen. | [@kreggscode](https://github.com/kreggscode) |
 | [🛠️ Premortem Ledger](https://premortem-ledger.pollinations.app) | Paste a plan and a Pollinations model writes how it failed, then extracts the assumptions that killed it. Each gets an early signal and a cheap test. BYOP, you pay your own Pollen. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [📚 Aloud](https://patbing.github.io/aloud) | Read a sentence aloud. A transcriber writes what it heard, code scores it word by word, and a clean synthetic reading shows which misses were the transcriber's, not yours. BYOP. | [@patbing](https://github.com/patbing) |
 | [💬 Veto Chain](https://veto-chain.pollinations.app) | Model A proposes, Model B vetoes with a reason and a new rule, Model C rewrites under every veto, round after round until collapse. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -30,7 +31,6 @@
 | [🎮 Caption Trap](https://caption-trap.pollinations.app) | An AI looks at a picture and makes 4-6 claims about it. One is a planted lie. Spot it to build a streak before you lose three lives. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🎬 Creator Studio for TikTok](https://www.mrpaloma.com/en/creator-studio-tiktok) | Edit subtitles and export videos for TikTok in your browser. Sign in with Pollinations to generate vertical covers, titles, and descriptions using your own balance. | [@rapidbuildlabai](https://github.com/rapidbuildlabai) |
 | [🖼️ Pollinations Image Studio](https://palmunix.github.io/pollinations-image-studio) | Gere imagens com IA direto no navegador usando o seu próprio saldo Pollinations. Escolha modelo e proporção, conecte sua conta e crie imagens sem precisar colar chaves. | [@palmunix](https://github.com/palmunix) |
-| [🛠️ polli-bridge](https://aibridge.bot.nu) | One OpenAI-compatible /v1 endpoint in front of Pollinations: text, images, speech, transcription, video. Self-hosted or try the live demo, one key per caller, MIT. | [@BalTac](https://github.com/BalTac) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -291,6 +291,17 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "baseten/groundhog-1": {
+        // Both gateways use Baseten. This covers gateway failures.
+        "baseten/groundhog-1:openrouter:baseten": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.035) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
     "typesafe/jev-1.14": {
         // Same TypeSafe backend; covers gateway failures, not TypeSafe outages.
         "typesafe/jev-1.14:openrouter:typesafe": {
@@ -683,6 +694,19 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.15),
                 promptImageTokens: perMillion(0.75),
                 completionTextTokens: perMillion(3.5),
+            },
+        },
+    },
+    "amazon/ergo-1.0": {
+        // Vercel routes to Bedrock at the same global rates.
+        "amazon/ergo-1.0:vercel": {
+            provider: "vercel",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.03),
+                promptCacheWriteTokens: perMillion(1.25),
+                completionTextTokens: perMillion(3),
             },
         },
     },

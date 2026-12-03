@@ -55,6 +55,8 @@ Primary: `https://gen.pollinations.ai` → routes to `enter.pollinations.ai` for
 
 ### Local Development
 
+For a signed-in dashboard preview, run `npm run dev:dashboard` from the repo root. It starts Enter and Gen with local D1 and uses the staging Composio worker for Connected apps (requires Cloudflare access). Check signed-in profile, balance, keys, integrations and toolkit responses before handing over a preview.
+
 Run `npm run dev` per service: enter on `3000` (API at `/api/*`), gen on `8788` (including image API tests).
 
 Staging databases are disposable. Migrate, clear, or recreate staging data as needed for the task without repeated confirmation; verify the target is staging first. Production data and secret changes retain their separate approval rules.

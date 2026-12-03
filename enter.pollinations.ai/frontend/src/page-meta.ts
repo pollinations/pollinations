@@ -16,6 +16,7 @@ export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/pollen": "Credits",
     "/sandboxes": "Sandboxes",
     "/sign-in": "Sign in",
+    "/two-factor": "Verify your sign-in",
     "/app/sign-in": "Sign in",
     "/authorize": "Allow this app",
     "/device": "Allow your device",

@@ -73,6 +73,7 @@
         "tailwindcss": "^4.1.12",
         "tldts": "^7.4.19",
         "unique-names-generator": "^4.7.1",
+        "uqr": "0.1.3",
         "zod": "4.6.7"
     },
     "devDependencies": {

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-11-28**
+**Last updated: 2026-12-03**
 
 ## 1) Scope & Roles
 
@@ -10,7 +10,7 @@ This policy covers (a) the paid dashboard/API, (b) the pollinations.ai community
 
 ## 2) Data We Process
 
-* **Accounts & auth (commercial):** email, name/handle, org, password hash or SSO IDs (the GitHub or Google account you sign in with).
+* **Accounts & auth (commercial):** email, name/handle, org, password hash or SSO IDs (the GitHub or Google account you sign in with). If you set up two-factor authentication, we store your encrypted authenticator secret and encrypted recovery codes, and track failed verification attempts and temporary lockouts.
 * **API keys & app authorization:** key type, key ID, scopes, model restrictions, expiry, budget/cap, app name, redirect URI, GitHub identity shown on consent screens, connected-app records, revocations, and developer-earnings settings.
 * **Billing & balances (commercial):** plan, invoices, payment status, VAT ID, company details, top-ups, Quest balance, paid balance, grants, rewards, developer earnings, refunds, chargebacks, and balance adjustments. Card data is handled by our payment provider; we do not store full card numbers.
 * **Service usage & API metadata (commercial):** timestamps, endpoints/models, token/credit usage, balance bucket used, baseline model cost, app markup/developer credit where applicable, rate-limit events, IP, user-agent, and error logs.

@@ -477,6 +477,13 @@
       "when": 1795965597023,
       "tag": "0088_better_auth_1_7",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796301024128,
+      "tag": "0089_optional_account_2fa",
+      "breakpoints": true
     }
   ]
 }

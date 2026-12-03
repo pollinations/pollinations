@@ -80,10 +80,24 @@ export default defineConfig(({ command, mode }) => ({
             // fallback.
             config:
                 command === "serve"
-                    ? {
-                          assets: {
-                              not_found_handling: "single-page-application",
-                          },
+                    ? (config) => {
+                          const connector = config.services?.find(
+                              (service) => service.binding === "COMPOSIO_MCP",
+                          );
+                          if (
+                              connector &&
+                              process.env.CLOUDFLARE_ENV === "local" &&
+                              process.env.LOCAL_STAGING_COMPOSIO === "1"
+                          ) {
+                              connector.service =
+                                  "pollinations-composio-mcp-staging";
+                              connector.remote = true;
+                          }
+                          return {
+                              assets: {
+                                  not_found_handling: "single-page-application",
+                              },
+                          };
                       }
                     : undefined,
             persistState: {

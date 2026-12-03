@@ -7,6 +7,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { inspect } from "./tools/cidr.js";
 import { lookup, readText } from "./tools/dns.js";
+import { dnssecValidate } from "./tools/dnssec.js";
 import { probe, publicUrl } from "./tools/http.js";
 import worker from "./worker.js";
 
@@ -58,6 +59,7 @@ for (const modern of [false, true])
         assert.deepEqual(tools.map((x) => x.name).sort(), [
             "asn_whois",
             "dns_lookup",
+            "dnssec_validate",
             "domain_whois",
             "http_probe",
             "inspect_cidr",
@@ -73,6 +75,7 @@ for (const modern of [false, true])
             [
                 "asn_whois",
                 "dns_lookup",
+                "dnssec_validate",
                 "domain_whois",
                 "http_probe",
                 "ip_whois",
@@ -401,6 +404,7 @@ test("tool schemas reject oversized inputs before I/O", async (t) => {
     for (const [name, args] of [
         ["dns_lookup", { name: "a".repeat(255) }],
         ["dns_lookup", { name: "example.com", type: "65536" }],
+        ["dnssec_validate", { domain: "a".repeat(255) }],
         ["http_probe", { url: "https://example.com", method: "POST" }],
         ["inspect_cidr", { cidr: "::/0", addresses: Array(21).fill("::1") }],
     ]) {
@@ -439,4 +443,272 @@ test("inspect_mac parses and normalizes MAC addresses across formats", async (t)
     });
     const bResult = JSON.parse(broadcast.content[0].text);
     assert.equal(bResult.properties.is_broadcast, true);
+});
+
+// Real DoH (do=1) responses captured on 2026-12-03 from
+// cloudflare-dns.com/dns-query: cloudflare.com is signed (ECDSA-P256, key tag
+// 2371), com is its signed parent, io is the signed parent of unsigned
+// ipinfo.io. Hardcoded so tests stay deterministic and offline.
+const DNSSEC_FIXTURES = {
+    "cloudflare.com/DNSKEY": {
+        Status: 0,
+        Answer: [
+            {
+                name: "cloudflare.com",
+                type: 48,
+                TTL: 3251,
+                data: "256 3 13 oJMRESz5E4gYzS/q6XDrvU1qMPYIjCWzJaOau8XNEZeqCYKD5ar0IRd8KqXXFJkqmVfRvMGPmM1x8fGAa2XhSA==",
+            },
+            {
+                name: "cloudflare.com",
+                type: 48,
+                TTL: 3251,
+                data: "257 3 13 mdsswUyr3DPW132mOi8V9xESWE8jTo0dxCjjnopKl+GqJxpVXckHAeF+KkxLbxILfDLUT0rAK9iUzy1L53eKGQ==",
+            },
+            {
+                name: "cloudflare.com",
+                type: 46,
+                TTL: 3251,
+                data: "DNSKEY 13 2 3600 1801284941 1796014541 2371 cloudflare.com. v0sXcpVRdwnpzCusR1eT5ZM9QQhPvEWB+JgsOwgtMqYEGAsUagZ36Ryl+PTjbEcHXkZurPmm4GlOq24gQAErFA==",
+            },
+        ],
+    },
+    "cloudflare.com/DS": {
+        Status: 0,
+        Answer: [
+            {
+                name: "cloudflare.com",
+                type: 43,
+                TTL: 86400,
+                data: "2371 13 2 32996839a6d808afe3eb4a795a0e6a7a39a76fc52ff228b22b76f6d63826f2b9",
+            },
+            {
+                name: "cloudflare.com",
+                type: 46,
+                TTL: 86400,
+                data: "DS 13 2 86400 1796605325 1795996325 65344 com. 5IhRJQehelBbpFpeiG1ZLzxg+CBHIhQHOSkML9gENhZ0Is5Zt+1aRd1jejqpMV3UsrkOqZN3whIpb7QeoWALoA==",
+            },
+        ],
+    },
+    "com/DNSKEY": {
+        Status: 0,
+        Answer: [
+            {
+                name: "com",
+                type: 48,
+                TTL: 9879,
+                data: "256 3 13 vBLLq7dP9BoGpst/jDPHSoy1MHEYoXggjw+7v2yjzLWZg6CadVc4aIUSF2VO2o0Gm0eAIAgOt8seZnzFOEDBcQ==",
+            },
+            {
+                name: "com",
+                type: 48,
+                TTL: 9879,
+                data: "257 3 13 tx8EZRAd2+K/DJRV0S+hbBzaRPS/G6JVNBitHzqpsGlz8huE61Ms9ANe6NSDLKJtiTBqfTJWDAywEp1FCsEINQ==",
+            },
+            {
+                name: "com",
+                type: 46,
+                TTL: 9879,
+                data: "DNSKEY 13 1 86400 1796742155 1795445855 19718 com. rvuaXM7Xseq35IpJq6Pgtz/4jFI1AdopO2yDH/OpFwVKEqwhGaxInGx+58xeSo8FjvW5oE6AKY0mtBNXj0ilDQ==",
+            },
+        ],
+    },
+    "com/DS": { Status: 0 },
+    "ipinfo.io/DNSKEY": { Status: 0 },
+    "ipinfo.io/DS": { Status: 0 },
+    "io/DNSKEY": {
+        Status: 0,
+        Answer: [
+            {
+                name: "io",
+                type: 48,
+                TTL: 276,
+                data: "256 3 8 AwEAAaLKt9MqfC7gbAsdF1Ic7cjOsHoKw13bAgW/YyFP2I7MEBJwdlIJ5qnChMgmzoF9hYNNPsGTH4vzP57n1IsfakPUsC5SXpjXxfWb5FVkmlDecj1KDNiB3S67pGYDRl3DKOAsbNkOI+ESXsJG6dGgnxVdY5cESKNY2kz2SHA2v045",
+            },
+            {
+                name: "io",
+                type: 48,
+                TTL: 276,
+                data: "256 3 8 AwEAAbVN4merOsI+7SogMySBo5hFYd7scbXjPADbHfNXggfe9rB+PbYTkY7coO4MY/Uq7sC5CMfrStpdi3bvhNtUAvIDrPMiYL+PQk3qMLSeptJT+JDmf2ZN4qKzv5Mxh/QOdfdYLVG4vAtMYsGkH1Yo7hJ237dWcWdbRdTx7cwPLly5",
+            },
+            {
+                name: "io",
+                type: 48,
+                TTL: 276,
+                data: "257 3 8 AwEAAdgV7ipvizPjJNDZ1O5Ea7hmp+qelixmzCqWbwPH00VOKvlEcWfM/PKGLt+Phj9jVJqDytWIm7Ff7+fUaRMPzMuUW2Z7ViLitxH4iNtKtwU+DMzdGpzRMXFAF1WdbxCF5lWoK0MHsIR5oD9VkwopkttyGnKjYhTDNObYHg8Mi5E9j0FjU4OEpKw6NbZduVKp2pRBBejm/8WKq0O1PukchMa6TQIJlYNsJZNzD1QLcKZWEup+fTvqzAWiK2Su6rlDC7rgwe6OjhrT2ejqlORp3h5S4WJGi3haUczvA/O5GYjhGmXxp5CJ01RJSYG0BsbY1tpEX+9Y4+GhS/nf8Qo0iDc=",
+            },
+            {
+                name: "io",
+                type: 48,
+                TTL: 276,
+                data: "257 3 8 AwEAAeEq7xf1mGKTMMZat1vKp9JM2b86r0WkXJJHokIWULsqpIk881lS8H+KpvkYaWGJ9UGeoBai9Q+rvjR12YDZoVO8V3qoNJVFTzTOpe6AA9A6XgedL1mOl7zswAnVU7gUhsYLzMUfK2yruVs/AIgzyfPw1eLG990HvsFfk/IYWfS7a9euPkPNgRtor7YqKc7Kl40eSF4xWEm/tGBrbnkplEQhKh0ugw2XrjsfwitHtvI3QQwNGCz2yvsyve0jYJOXvf+JOZOpJTyqm0kby/Yxnr9KzzEfAyuObGwHrSOZf6eE8KjY1gdr9D4xYMWLqx/1j201mNgRLIVnQkSqIUOkxRk=",
+            },
+            {
+                name: "io",
+                type: 46,
+                TTL: 276,
+                data: "DNSKEY 8 1 3600 1797612502 1795792702 38690 io. USnKq50qqJIYrIOA94R1pyEqkx93XeYsEyVlK2U6in8RzDtHdz38eezPK3rvVaFzjst+f2R5Ujmjvr9DjVQEUTzP1OnxDYaHYc2fyOHJ3xjztFey7BExFDLxj2Q7BfU/LUJM5ys92a31chGbdMlGrdKnBBkVWhE7qLB/xV4UxyUXrusnXDZWxYTLgQ2uwtk3Vk7G7xlH7dt26LWmZFa1e3hVo+yhehtZ7BV0fLHz2kDEqqO1/yxDLxrcDmb7pF2O7On5iOAHBdU9x5jFhHA2VrsIF7lYMklG55jlMbUMUIlLBKFBvpcZ+hK7+uQUYSGxPjiy6zh3MZvBlrTe0yCl0g==",
+            },
+        ],
+    },
+};
+
+// Sits inside every fixture RRSIG validity window (2026-11-29 to 2027-01-30),
+// so time does not make the fixture tests flaky.
+const DNSSEC_NOW = () => 1796500000;
+
+function fixtureQuery(overrides = {}) {
+    return async (name, type) => {
+        const key = `${name}/${type}`;
+        const fixture = overrides[key] ?? DNSSEC_FIXTURES[key];
+        if (!fixture) throw new Error(`unexpected dnssec fixture query ${key}`);
+        return structuredClone(fixture);
+    };
+}
+
+// Tamper with answer records: flip one byte of the trailing base64 (RRSIG
+// signature / DNSKEY key material) or the first digest nibble (DS).
+function tampered(fixtureKey, type, mode) {
+    const response = structuredClone(DNSSEC_FIXTURES[fixtureKey]);
+    for (const record of response.Answer ?? []) {
+        if (record.type !== type) continue;
+        const parts = record.data.trim().split(/\s+/);
+        if (mode === "flip64") {
+            const bytes = Uint8Array.from(atob(parts.at(-1)), (c) =>
+                c.charCodeAt(0),
+            );
+            bytes[bytes.length - 1] ^= 0xff;
+            parts[parts.length - 1] = btoa(String.fromCharCode(...bytes));
+        } else if (mode === "flipHex") {
+            parts[3] =
+                (parseInt(parts[3].slice(0, 2), 16) ^ 0xff)
+                    .toString(16)
+                    .padStart(2, "0") + parts[3].slice(2);
+        } else if (mode === "alg7") {
+            parts[1] = "7"; // RSASHA1-NSEC3-SHA1: real but not verifiable here
+        }
+        record.data = parts.join(" ");
+    }
+    return response;
+}
+
+test("dnssec_validate proves the secure chain for a signed zone", async () => {
+    const verdict = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery(),
+        now: DNSSEC_NOW,
+    });
+    assert.deepEqual(verdict, {
+        domain: "cloudflare.com",
+        status: "secure",
+        algorithm: 13,
+        key_tag: 2371,
+        ds_match: true,
+        reasons: [
+            "DNSKEY RRset signature verified with algorithm ECDSA-P256-SHA256 (key tag 2371)",
+            "DS record matches DNSKEY at parent zone com",
+            "parent zone com DNSKEY RRset self-signature verified",
+        ],
+    });
+});
+
+test("dnssec_validate reports bogus when a signature byte is tampered", async () => {
+    const verdict = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery({
+            "cloudflare.com/DNSKEY": tampered(
+                "cloudflare.com/DNSKEY",
+                46,
+                "flip64",
+            ),
+        }),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(verdict.status, "bogus");
+    assert.equal(verdict.ds_match, null);
+    assert.match(verdict.reasons[0], /signature verification failed/);
+});
+
+test("dnssec_validate reports bogus when the parent DS digest does not match", async () => {
+    const verdict = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery({
+            "cloudflare.com/DS": tampered("cloudflare.com/DS", 43, "flipHex"),
+        }),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(verdict.status, "bogus");
+    assert.equal(verdict.ds_match, false);
+    assert.match(verdict.reasons.at(-1), /no DS record matches any DNSKEY/);
+});
+
+test("dnssec_validate reports unsigned zones as insecure without guessing", async () => {
+    const verdict = await dnssecValidate("ipinfo.io", {
+        query: fixtureQuery(),
+        now: DNSSEC_NOW,
+    });
+    assert.deepEqual(verdict, {
+        domain: "ipinfo.io",
+        status: "insecure",
+        algorithm: null,
+        key_tag: null,
+        ds_match: null,
+        reasons: ["zone ipinfo.io has no DNSKEY RRset"],
+    });
+});
+
+test("dnssec_validate reports expired signatures as bogus and unsupported algorithms as unverified", async () => {
+    const expired = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery(),
+        now: () => 1996500000, // long after every fixture signature expires
+    });
+    assert.equal(expired.status, "bogus");
+    assert.match(expired.reasons[0], /RRSIG validity window/);
+
+    const unsupported = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery({
+            "cloudflare.com/DNSKEY": tampered(
+                "cloudflare.com/DNSKEY",
+                46,
+                "alg7",
+            ),
+        }),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(unsupported.status, "insecure");
+    assert.equal(unsupported.algorithm, 7);
+    assert.deepEqual(unsupported.reasons, ["algorithm not verified: 7"]);
+});
+
+test("dnssec_validate demotes to insecure when the parent chain breaks", async () => {
+    const unsignedParent = await dnssecValidate("cloudflare.com", {
+        query: fixtureQuery({ "com/DNSKEY": { Status: 0 } }),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(unsignedParent.status, "insecure");
+    assert.equal(unsignedParent.ds_match, true);
+    assert.match(unsignedParent.reasons.at(-1), /zone com has no DNSKEY RRset/);
+
+    const apex = await dnssecValidate("com", {
+        query: fixtureQuery(),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(apex.status, "insecure");
+    assert.match(apex.reasons.at(-1), /no parent zone to anchor trust/);
+});
+
+test("dnssec_validate survives NXDOMAIN and resolver failures as structured errors", async () => {
+    const nxdomain = await dnssecValidate("missing.example", {
+        query: async () => ({ Status: 3 }),
+        now: DNSSEC_NOW,
+    });
+    assert.equal(nxdomain.status, "insecure");
+    assert.deepEqual(nxdomain.reasons, ["domain does not exist (NXDOMAIN)"]);
+
+    await assert.rejects(
+        dnssecValidate("cloudflare.com", {
+            query: async () => {
+                throw new Error("connection reset");
+            },
+            now: DNSSEC_NOW,
+        }),
+        /dnssec query for cloudflare.com\/DNSKEY failed: connection reset/,
+    );
 });

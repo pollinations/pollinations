@@ -47,6 +47,14 @@ describe("agent discovery Link headers", () => {
         }
     });
 
+    it("advertises the Agent Skills discovery index alongside the catalogs", async () => {
+        const response = await fetchWorker("/");
+        expect(response.headers.get("Link")).toContain(
+            '</.well-known/agent-skills/index.json>; rel="describedby"',
+        );
+        await response.body?.cancel();
+    });
+
     it("appends to an existing Link header instead of replacing it", async () => {
         const app = new Hono<Env>();
         app.use("*", agentDiscoveryLinks());

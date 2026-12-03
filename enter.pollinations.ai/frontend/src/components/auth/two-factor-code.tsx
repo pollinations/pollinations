@@ -1,13 +1,5 @@
-import {
-    Alert,
-    Button,
-    DialogBody,
-    FieldStack,
-    InlineLink,
-    Input,
-    Text,
-} from "@pollinations/ui";
-import { useId, useRef, useState } from "react";
+import { Alert, Button, FieldStack, InlineLink, Input } from "@pollinations/ui";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 type AuthError = { code?: string; message?: string; status?: number };
 
@@ -34,7 +26,8 @@ export function factorError(error: AuthError) {
 
 export function TwoFactorCode({
     action,
-    dialogStep,
+    children,
+    submitIcon,
     submitIntent,
     onSubmit,
     allowRecovery = false,
@@ -42,7 +35,8 @@ export function TwoFactorCode({
     cancelLabel = "Cancel",
 }: {
     action: string;
-    dialogStep?: string;
+    children?: (form: ReactNode, actions: ReactNode) => ReactNode;
+    submitIcon?: ReactNode;
     submitIntent?: "commit" | "danger";
     onSubmit: (code: string, recovery: boolean) => Promise<void>;
     allowRecovery?: boolean;
@@ -59,6 +53,7 @@ export function TwoFactorCode({
         <Button
             type="submit"
             form={formId}
+            icon={submitIcon}
             intent={submitIntent}
             disabled={
                 pending || (recovery ? !code.trim() : !/^\d{6}$/.test(code))
@@ -78,23 +73,12 @@ export function TwoFactorCode({
             {cancelLabel}
         </Button>
     );
-    const switchMethod = allowRecovery && (
-        <InlineLink
-            as="button"
-            type="button"
-            size="sm"
-            tone="quiet"
-            disabled={pending}
-            onClick={() => {
-                setRecovery(!recovery);
-                setCode("");
-                setError("");
-                inputRef.current?.focus();
-            }}
-        >
-            {recovery ? "Use an authenticator code" : "Use a recovery code"}
-        </InlineLink>
-    );
+    function switchMethod() {
+        setRecovery(!recovery);
+        setCode("");
+        setError("");
+        inputRef.current?.focus();
+    }
     const form = (
         <form
             id={formId}
@@ -139,11 +123,22 @@ export function TwoFactorCode({
                 />
             </FieldStack>
             {error && <Alert intent="danger">{error}</Alert>}
-            {dialogStep ? (
-                switchMethod
-            ) : (
+            {!children && (
                 <div className="flex flex-wrap items-center gap-3">
-                    {switchMethod}
+                    {allowRecovery && (
+                        <InlineLink
+                            as="button"
+                            type="button"
+                            size="sm"
+                            tone="quiet"
+                            disabled={pending}
+                            onClick={switchMethod}
+                        >
+                            {recovery
+                                ? "Use an authenticator code"
+                                : "Use a recovery code"}
+                        </InlineLink>
+                    )}
                     <div className="ml-auto flex flex-wrap justify-end gap-2">
                         {cancel}
                         {submit}
@@ -152,20 +147,22 @@ export function TwoFactorCode({
             )}
         </form>
     );
-    if (!dialogStep) return form;
-    return (
-        <DialogBody
-            actions={
-                <>
-                    {cancel}
-                    {submit}
-                </>
-            }
-        >
-            <Text size="sm" tone="muted">
-                {dialogStep}
-            </Text>
-            {form}
-        </DialogBody>
+    if (!children) return form;
+    return children(
+        form,
+        <>
+            {allowRecovery && (
+                <Button
+                    type="button"
+                    intent="neutral"
+                    disabled={pending}
+                    onClick={switchMethod}
+                >
+                    {recovery ? "Use app code" : "Use recovery code"}
+                </Button>
+            )}
+            {cancel}
+            {submit}
+        </>,
     );
 }

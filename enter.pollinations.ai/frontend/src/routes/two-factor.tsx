@@ -1,4 +1,4 @@
-import { Button } from "@pollinations/ui";
+import { Button, KeyIcon } from "@pollinations/ui";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { authClient } from "../auth.ts";
@@ -47,24 +47,32 @@ function TwoFactorPage() {
         );
 
     return (
-        <AuthFlowScreen title="Verify your sign-in">
-            <TwoFactorCode
-                action="Verify and continue"
-                submitIntent="commit"
-                allowRecovery
-                onSubmit={async (code, recovery) => {
-                    const result = recovery
-                        ? await authClient.twoFactor.verifyBackupCode({ code })
-                        : await authClient.twoFactor.verifyTotp({ code });
-                    if (result.error?.code === "INVALID_TWO_FACTOR_COOKIE") {
-                        setExpired(true);
-                        return;
-                    }
-                    if (result.error)
-                        throw new Error(factorError(result.error));
-                    window.location.replace(returnTo);
-                }}
-            />
-        </AuthFlowScreen>
+        <TwoFactorCode
+            action="Verify"
+            submitIcon={<KeyIcon />}
+            submitIntent="commit"
+            allowRecovery
+            onSubmit={async (code, recovery) => {
+                const result = recovery
+                    ? await authClient.twoFactor.verifyBackupCode({ code })
+                    : await authClient.twoFactor.verifyTotp({ code });
+                if (result.error?.code === "INVALID_TWO_FACTOR_COOKIE") {
+                    setExpired(true);
+                    return;
+                }
+                if (result.error) throw new Error(factorError(result.error));
+                window.location.replace(returnTo);
+            }}
+        >
+            {(form, actions) => (
+                <AuthFlowScreen
+                    title="Verify your sign-in"
+                    size="md"
+                    actions={actions}
+                >
+                    {form}
+                </AuthFlowScreen>
+            )}
+        </TwoFactorCode>
     );
 }

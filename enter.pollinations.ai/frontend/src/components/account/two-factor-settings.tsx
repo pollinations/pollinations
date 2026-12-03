@@ -373,7 +373,6 @@ function SetupStep({
     return (
         <TwoFactorCode
             action="Turn on 2FA"
-            dialogStep={STEPS.verify.label}
             submitIntent="commit"
             cancelLabel="Back"
             onCancel={() => onStep("codes")}
@@ -384,6 +383,15 @@ function SetupStep({
                 if (result.error) throw new Error(factorError(result.error));
                 window.location.reload();
             }}
-        />
+        >
+            {(form, actions) => (
+                <DialogBody actions={actions}>
+                    <Text size="sm" tone="muted">
+                        {STEPS.verify.label}
+                    </Text>
+                    {form}
+                </DialogBody>
+            )}
+        </TwoFactorCode>
     );
 }

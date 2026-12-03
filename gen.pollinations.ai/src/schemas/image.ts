@@ -21,7 +21,7 @@ const modelSchema = (defaultModel: string) =>
         )
         .meta({
             description:
-                "Model to use. See /image/models for the current canonical IDs and aliases.",
+                "Model to use. See /image/models for the current canonical IDs and aliases. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged.",
         });
 
 export const GenerateImageRequestQueryParamsSchema = z.object({

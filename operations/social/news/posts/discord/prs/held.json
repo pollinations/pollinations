@@ -175,8 +175,22 @@
       "merge_sha": "99bb912431589d9c0c0577f20a387f724bb8b2ce",
       "merged_at": "2026-12-03T12:43:24Z",
       "required": []
+    },
+    "21185": {
+      "merge_sha": "20e3886f4109bd0ae8cb1d97ff8a3874bf4198d3",
+      "merged_at": "2026-12-03T14:09:17Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "21188": {
+      "merge_sha": "0fab79c0fd38ac9a5c41185db7e55449106f1484",
+      "merged_at": "2026-12-03T13:48:38Z",
+      "required": []
     }
   },
-  "production": "3731daa6c626d9258aafb3593965d7eba19fe97c",
+  "production": "c340bd5c5b1d6c335207e46d874fc633a318d55c",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

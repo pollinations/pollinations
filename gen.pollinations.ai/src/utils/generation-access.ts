@@ -183,7 +183,7 @@ export async function requireModelAttemptAccess(
         );
         await reserveApiKeyBudget(c.var, c.env);
     }
-    await enforceModelRateLimit(c, candidate);
+    await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;

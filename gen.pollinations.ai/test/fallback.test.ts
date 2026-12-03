@@ -21,6 +21,7 @@ import {
     isNetworkFailure,
     isRetryableFallbackError,
     linkFallbackEntries,
+    skipsModel,
     withModelFallback,
     withModelFallbackResponse,
 } from "../src/fallback.ts";
@@ -1088,6 +1089,44 @@ describe("withModelFallback", () => {
         ).rejects.toThrow("second costs too much");
         expect(attempt).toHaveBeenCalledTimes(1);
     });
+
+    it("skips a model whose own limit refused it and answers with that refusal when none ran", async () => {
+        const answered = vi.fn();
+        const limited = () =>
+            skipsModel(
+                new UpstreamError(429, {
+                    message: "Per-user limit exceeded",
+                    errorCode: "community_model_rate_limit",
+                }),
+                answered,
+            );
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id !== "third") throw limited();
+        });
+        const attempt = vi.fn(async (current: FallbackCandidate) => current.id);
+
+        await expect(
+            withModelFallback(
+                [candidate("primary"), candidate("second"), candidate("third")],
+                attempt,
+                [],
+                beforeAttempt,
+            ),
+        ).resolves.toMatchObject({ result: "third", index: 2 });
+        expect(attempt).toHaveBeenCalledTimes(1);
+        expect(answered).not.toHaveBeenCalled();
+
+        await expect(
+            withModelFallback(
+                [candidate("primary"), candidate("second")],
+                attempt,
+                [],
+                beforeAttempt,
+            ),
+        ).rejects.toThrow("Per-user limit exceeded");
+        expect(attempt).toHaveBeenCalledTimes(1);
+        expect(answered).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe("withModelFallbackResponse", () => {
@@ -1227,6 +1266,56 @@ describe("caller-listed model chains", () => {
             "openai/gpt-5-nano",
         ]);
         expect(index).toBe(2);
+    });
+
+    it("treats a trailing comma as one model with its configured fallbacks", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const entry = registry
+            .visibleEntries()
+            .find(
+                (entry) =>
+                    entry.eventType === "generate.text" &&
+                    !entry.definition.supportedEndpoints &&
+                    entry.fallbackEntries?.length,
+            );
+        if (!entry) throw new Error("Missing model with configured fallbacks");
+
+        const model = await resolveModelDefinition(
+            `${entry.id},`,
+            "generate.text",
+            env,
+        );
+        expect(model.requested).toBe(entry.id);
+        expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
+    });
+
+    it("skips listed models the key may not use, the first one too", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast,openai",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => entry.id !== "perplexity/sonar",
+        );
+        expect(model.requested).toBe("perplexity/sonar,openai-fast,openai");
+        expect(fallbackCandidates(model).map(({ id }) => id)).toEqual([
+            "openai/gpt-5-nano",
+            "openai/gpt-5.4-nano",
+        ]);
+
+        // With no model allowed, the first stays to answer with the 403.
+        const refused = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            () => false,
+        );
+        expect(fallbackCandidates(refused).map(({ id }) => id)).toEqual([
+            "perplexity/sonar",
+        ]);
     });
 
     it("keeps the string the caller sent so a chain gets its own cache key", async () => {

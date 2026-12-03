@@ -1443,6 +1443,7 @@ describe("applySafetyToInput", { timeout: 30000 }, () => {
             },
             {
                 ...configuredEnv,
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 BETTER_AUTH_SECRET: secret,
             } as unknown as CloudflareBindings,
         );

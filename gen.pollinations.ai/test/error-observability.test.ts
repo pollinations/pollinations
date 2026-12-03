@@ -979,6 +979,7 @@ describe("error observability", () => {
                 ENVIRONMENT: "test",
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 TINYBIRD_INGEST_URL:
                     "https://tinybird.test/v0/events?name=generation_event_v2",
@@ -1058,6 +1059,7 @@ describe("error observability", () => {
                 ENVIRONMENT: "test",
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 TINYBIRD_INGEST_URL:
                     "https://tinybird.test/v0/events?name=generation_event_v2",
@@ -1128,6 +1130,7 @@ describe("error observability", () => {
                 ENVIRONMENT: "test",
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 TINYBIRD_INGEST_URL:
                     "https://tinybird.test/v0/events?name=generation_event_v2",
@@ -1216,6 +1219,7 @@ describe("error observability", () => {
                 ENVIRONMENT: "test",
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
             } as CloudflareBindings,
             ctx,
@@ -1281,6 +1285,7 @@ describe("error observability", () => {
                 ENVIRONMENT: "test",
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 TINYBIRD_INGEST_URL:
                     "https://tinybird.test/v0/events?name=generation_event_v2",
@@ -1348,6 +1353,7 @@ describe("error observability", () => {
                 LOG_LEVEL: "debug",
                 LOG_FORMAT: "text",
                 OPENROUTER_API_KEY: "test_openrouter_key",
+                GENERATION_CONTROL: env.GENERATION_CONTROL,
                 PORTKEY_GATEWAY_URL: "https://portkey.test",
                 TINYBIRD_INGEST_URL:
                     "https://tinybird.test/v0/events?name=generation_event_v2",

@@ -32,6 +32,7 @@ function envWithEnter(
             fetch: async () => new Response("Not Found", { status: 404 }),
         } as unknown as Fetcher,
         ENTER: { fetch } as unknown as Fetcher,
+        GENERATION_CONTROL: env.GENERATION_CONTROL,
         ENVIRONMENT: "test",
         LOG_LEVEL: "debug",
         LOG_FORMAT: "text",

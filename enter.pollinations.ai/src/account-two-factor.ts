@@ -12,7 +12,7 @@ const LOCK_MS = 15 * 60 * 1000;
 
 export function accountTwoFactor(baseURL: string) {
     const plugin = twoFactor({
-        issuer: "Pollinations.ai",
+        issuer: "Pollinations",
         allowPasswordless: true,
     });
     const signIn = plugin.hooks.after[0];

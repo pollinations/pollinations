@@ -5,7 +5,3 @@
 -- only the user's last hour.
 DROP INDEX wallet_hold_user;
 CREATE INDEX wallet_hold_user_created ON wallet_hold(user_id, created_at);
-
--- Remove leftovers once. A day is far past any running request, whose hold
--- must still exist to be charged.
-DELETE FROM wallet_hold WHERE created_at < unixepoch() - 86400;

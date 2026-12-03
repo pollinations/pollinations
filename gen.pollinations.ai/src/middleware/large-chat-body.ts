@@ -165,7 +165,7 @@ export async function readLargeChatBody(
                 }
                 if (parsedBytes - offloadedBytes > MAX_UNOFFLOADED_BYTES) {
                     throw new HTTPException(413, {
-                        message: "Request body exceeds the 32 MiB limit",
+                        message: `Request body exceeds the ${MAX_UNOFFLOADED_BYTES / (1024 * 1024)} MiB unoffloaded limit`,
                     });
                 }
             }
@@ -211,7 +211,7 @@ export async function readLargeChatBody(
             message:
                 offloadedBytes > 0
                     ? "Chat content exceeds the 16 MiB limit after media offload"
-                    : "Request body exceeds the 32 MiB limit",
+                    : `Request body exceeds the ${MAX_REWRITTEN_BODY / (1024 * 1024)} MiB limit`,
         });
     }
     return body;

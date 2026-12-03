@@ -49,6 +49,32 @@ describe("large chat bodies", () => {
         expect(parts.slice(3)).toEqual(input.messages[0].content.slice(3));
     });
 
+    it("names the 36 MiB unoffloaded limit", async () => {
+        const text = "x".repeat(37 * 1024 * 1024);
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: [{ type: "text", text }] }],
+        });
+        await expect(
+            readLargeChatBody(
+                new Blob([body]).stream(),
+                async () => "https://media.pollinations.ai/test",
+            ),
+        ).rejects.toThrow("36 MiB unoffloaded limit");
+    });
+
+    it("names the 16 MiB limit for a compact body", async () => {
+        const text = "x".repeat(17 * 1024 * 1024);
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: [{ type: "text", text }] }],
+        });
+        await expect(
+            readLargeChatBody(
+                new Blob([body]).stream(),
+                async () => "https://media.pollinations.ai/test",
+            ),
+        ).rejects.toThrow("16 MiB limit");
+    });
+
     it("offloads images from a 96 MiB JSON stream without changing messages", async () => {
         let index = 0;
         const stream = new ReadableStream<Uint8Array>({

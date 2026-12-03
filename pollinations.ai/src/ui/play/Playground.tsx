@@ -989,12 +989,14 @@ function ModelPicker({
 }
 
 function RunStatBadge({
+    agentName,
     cost,
     time,
     walletKind,
     costDetail,
     pricingHref,
 }: {
+    agentName?: string;
     cost?: string;
     time?: string;
     walletKind: WalletKindIconProps["kind"];
@@ -1027,9 +1029,14 @@ function RunStatBadge({
                 popoverTarget={id}
                 popoverTargetAction="show"
                 style={{ anchorName: anchor }}
-                aria-label={`Average cost ${cost ?? "unavailable"}, average time ${time ?? "unavailable"}`}
+                aria-label={`${agentName ? `Typical ${agentName} run, ` : ""}Median cost ${cost ?? "unavailable"}, average time ${time ?? "unavailable"}`}
                 className="inline-flex cursor-help items-baseline gap-1 rounded-sm tabular-nums"
             >
+                {agentName && (
+                    <span className="text-theme-text-muted">
+                        Typical {agentName} run ·
+                    </span>
+                )}
                 {cost || time ? (
                     <>
                         <span
@@ -1052,9 +1059,11 @@ function RunStatBadge({
                             ·
                         </span>
                         {time ?? "—"}
-                        <span className="text-theme-text-muted">
-                            on average
-                        </span>
+                        {!agentName && (
+                            <span className="text-theme-text-muted">
+                                on average
+                            </span>
+                        )}
                     </>
                 ) : (
                     <>
@@ -1077,7 +1086,9 @@ function RunStatBadge({
             >
                 <p>
                     <strong>Cost.</strong>{" "}
-                    {cost ? costDetail : "No estimate available yet."}{" "}
+                    {cost || agentName
+                        ? costDetail
+                        : "No estimate available yet."}{" "}
                     <InlineLink
                         href={pricingHref}
                         tone="quiet"
@@ -3421,10 +3432,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         >
                             {blockedReason !== clipError && blockedReason}
                         </Text>
-                        {/* What pressing it costs, once nothing is in the way. */}
+                        {/* Historical run statistics for the selected model. */}
                         {currentModel && !blockedReason && (
                             <Text as="div" size="sm" data-theme="neutral">
                                 <RunStatBadge
+                                    agentName={
+                                        isAgent ? currentModel.title : undefined
+                                    }
                                     cost={cost}
                                     time={time}
                                     walletKind={
@@ -3433,7 +3447,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                     costDetail={
                                         cost === "Free"
                                             ? "This model is free to use."
-                                            : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
+                                            : isAgent
+                                              ? "Median cost of successful paid runs over the last 7 days. The price depends on which models and tools the agent uses and how many times it calls them."
+                                              : "Median cost of a successful paid request over the last 7 days. Your settings can change the price."
                                     }
                                     pricingHref={`${ENTER_URL}/models?${new URLSearchParams({ category: currentModel.category, q: currentModel.id })}`}
                                 />

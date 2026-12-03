@@ -47,6 +47,23 @@ describe("processParameters", () => {
         }
     });
 
+    it.each([
+        "qwen/qwen3.7-flash",
+        "qwen/qwen3.8-flash",
+        "qwen/qwen3.8-max",
+        "qwen/qwen4-max",
+    ])("caps reasoning and answer together on Alibaba for %s", (model) => {
+        // Alibaba's max_tokens leaves reasoning unbounded on most Qwen models.
+        const resolved = resolveModelConfig(messages, {
+            model,
+            max_tokens: 20,
+        });
+        const { options } = processParameters(messages, resolved.options);
+
+        expect(options.max_tokens).toBeUndefined();
+        expect(options.max_completion_tokens).toBe(20);
+    });
+
     it("converts max_tokens to max_completion_tokens for Azure OpenAI models", () => {
         const result = processParameters(messages, {
             model: "gpt-5-nano",

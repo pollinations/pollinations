@@ -75,6 +75,19 @@ describe("large chat bodies", () => {
         ).rejects.toThrow("16 MiB limit");
     });
 
+    it("counts UTF-8 bytes for the 16 MiB limit", async () => {
+        const text = "😀".repeat(5_000_000);
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: [{ type: "text", text }] }],
+        });
+        await expect(
+            readLargeChatBody(
+                new Blob([body]).stream(),
+                async () => "https://media.pollinations.ai/test",
+            ),
+        ).rejects.toThrow("16 MiB limit");
+    });
+
     it("offloads images from a 96 MiB JSON stream without changing messages", async () => {
         let index = 0;
         const stream = new ReadableStream<Uint8Array>({

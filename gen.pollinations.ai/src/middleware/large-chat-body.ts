@@ -206,7 +206,10 @@ export async function readLargeChatBody(
         }
     }
     const body = JSON.stringify(parsed);
-    if (body.length > MAX_REWRITTEN_BODY) {
+    // The limit is bytes, not UTF-16 code units: emoji and non-Latin text
+    // take more space on the wire than `body.length` reports.
+    const bodyBytes = new TextEncoder().encode(body).byteLength;
+    if (bodyBytes > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
             message:
                 offloadedBytes > 0

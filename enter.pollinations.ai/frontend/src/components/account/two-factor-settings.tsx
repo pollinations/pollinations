@@ -1,7 +1,6 @@
 import {
     Alert,
     Button,
-    Chip,
     CopyButton,
     CopyField,
     Dialog,
@@ -70,14 +69,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
     }
 
     return (
-        <Section
-            title="Two-factor authentication (2FA)"
-            action={
-                <Chip intent={enabled ? "success" : "neutral"}>
-                    {enabled ? "On" : "Off"}
-                </Chip>
-            }
-        >
+        <Section title="Two-factor authentication (2FA)">
             <Surface className="grid justify-items-start gap-4">
                 {disabling ? (
                     <>
@@ -87,6 +79,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
                         </Text>
                         <TwoFactorCode
                             action="Turn off 2FA"
+                            submitIntent="danger"
                             allowRecovery
                             onCancel={() => setDisabling(false)}
                             onSubmit={async (code, recovery) => {
@@ -113,11 +106,11 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
                 ) : enabled ? (
                     <>
                         <Text>
-                            We’ll ask for a code from your authenticator app
-                            each time you sign in.
+                            2FA is on. You’ll enter a code from your
+                            authenticator app each time you sign in.
                         </Text>
                         <Button
-                            intent="neutral"
+                            intent="danger"
                             onClick={() => setDisabling(true)}
                         >
                             Turn off 2FA
@@ -126,10 +119,13 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
                 ) : (
                     <>
                         <Text>
-                            Use a six-digit code from your authenticator app
-                            when you sign in.
+                            2FA is off. Set it up to protect your sign-in with
+                            an authenticator code.
                         </Text>
-                        <Button onClick={() => setStep("intro")}>
+                        <Button
+                            className="bg-intent-success-bg-bright/15 text-intent-success-text hover:bg-intent-success-bg-bright/25"
+                            onClick={() => setStep("intro")}
+                        >
                             Set up 2FA
                         </Button>
                     </>
@@ -354,6 +350,7 @@ function SetupStep({
         <TwoFactorCode
             action="Turn on 2FA"
             dialogStep={STEPS.verify.label}
+            submitIntent="commit"
             cancelLabel="Back"
             onCancel={() => onStep("codes")}
             onSubmit={async (code) => {

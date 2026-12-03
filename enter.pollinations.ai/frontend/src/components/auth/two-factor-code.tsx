@@ -34,6 +34,7 @@ export function factorError(error: AuthError) {
 export function TwoFactorCode({
     action,
     dialogStep,
+    submitIntent,
     onSubmit,
     allowRecovery = false,
     onCancel,
@@ -41,6 +42,7 @@ export function TwoFactorCode({
 }: {
     action: string;
     dialogStep?: string;
+    submitIntent?: "commit" | "danger";
     onSubmit: (code: string, recovery: boolean) => Promise<void>;
     allowRecovery?: boolean;
     onCancel?: () => void;
@@ -55,7 +57,7 @@ export function TwoFactorCode({
         <Button
             type="submit"
             form={formId}
-            intent={dialogStep ? "commit" : undefined}
+            intent={submitIntent}
             disabled={
                 pending || (recovery ? !code.trim() : !/^\d{6}$/.test(code))
             }

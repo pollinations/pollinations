@@ -1588,17 +1588,20 @@ export const accountRoutes = new Hono<Env>()
                 | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // Bearer auth read these buckets in this request. Only the internal
-                // automation account needs the funding helper's refill transaction.
+                // A missing projection needs a fresh read. SQL NULL is a loaded, empty bucket.
                 const db = drizzle(c.env.DB);
-                const balances = isInternalAutomationAccount(user.id)
-                    ? await getFundedUserBalance(db, c.env.DB, user.id)
-                    : {
-                          tierBalance: user.tierBalance ?? 0,
-                          packBalance: user.packBalance ?? 0,
-                          questPollenRestricted:
-                              user.questPollenRestricted === true,
-                      };
+                const balances =
+                    isInternalAutomationAccount(user.id) ||
+                    user.tierBalance === undefined ||
+                    user.packBalance === undefined ||
+                    user.questPollenRestricted === undefined
+                        ? await getFundedUserBalance(db, c.env.DB, user.id)
+                        : {
+                              tierBalance: user.tierBalance ?? 0,
+                              packBalance: user.packBalance ?? 0,
+                              questPollenRestricted:
+                                  user.questPollenRestricted === true,
+                          };
                 const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),

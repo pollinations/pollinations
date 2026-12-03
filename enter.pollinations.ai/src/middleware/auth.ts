@@ -164,12 +164,16 @@ export const accountRateLimit = createMiddleware<Env & AuthEnv>(
                     path: routePath(c, -1),
                     status: 429,
                     accountRateLimited: true,
+                    sampleRate: 1,
                 });
             }
             throw error;
         }
         await next();
+        const sampleRate = c.res.status === 429 ? 1 : 0.01;
+        if (sampleRate < 1 && Math.random() >= sampleRate) return;
         c.var.log.info("Account request", {
+            sampleRate,
             userId: user.id,
             path: routePath(c, -1),
             status: c.res.status,

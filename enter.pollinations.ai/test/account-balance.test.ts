@@ -53,7 +53,7 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
-    test("repeat paid balance reads only query D1 for authentication", async ({
+    test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
         accountToken,
         sessionToken,
     }) => {
@@ -78,12 +78,17 @@ describe("GET /api/account/balance", () => {
                 .filter((sql) => /^select/i.test(sql));
         };
         try {
-            expect(await read()).toHaveLength(2);
+            const unpaid = await read();
+            expect(unpaid.join("\n")).toContain("stripe_checkout_credits");
+            expect(unpaid.join("\n")).not.toContain('from "user"');
             await buyPack(id, 2);
-            expect(await read()).toHaveLength(2);
-            const warm = await read();
-            expect(warm).toHaveLength(1);
-            expect(warm[0]).toContain('from "apikey"');
+            expect((await read()).join("\n")).toContain(
+                "stripe_checkout_credits",
+            );
+            const warm = (await read()).join("\n");
+            expect(warm).toContain('from "apikey"');
+            expect(warm).not.toContain('from "user"');
+            expect(warm).not.toContain("stripe_checkout_credits");
         } finally {
             prepare.mockRestore();
         }

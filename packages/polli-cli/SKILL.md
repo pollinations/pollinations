@@ -91,6 +91,8 @@ polli gen text "summarize the three laws of robotics"
 ```
 Save to file: `--output summary.txt`. Use `--system "<msg>"` to set system prompt. For reasoning models, pass `--reasoning low|medium|high` to control reasoning effort. **Only send `--reasoning` to models where `reasoning: true`** in `polli models --type text --json` — the flag is not validated client-side, and non-reasoning models may silently accept it (openai), ignore it, or return a 400 (mistral).
 
+`--model` also takes a comma-separated list of up to four models of the same category, tried in order on retryable upstream failures (`--model openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash`); each is charged at its own price, and only the model that answers is charged.
+
 ### Describe an image with a vision model
 ```bash
 URL=$(polli upload selfie.jpg)

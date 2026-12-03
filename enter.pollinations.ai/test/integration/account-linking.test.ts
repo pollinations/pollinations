@@ -726,6 +726,30 @@ test("an enrolled account must complete a second factor after either social logi
     expect(completedSignIns() - before).toBe(3);
 });
 
+test("2FA setup requires a fresh session before issuing the authenticator secret", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await env.DB.prepare(
+        "UPDATE session SET created_at = unixepoch() - 172800",
+    ).run();
+    const stale = await postWithSession(
+        `better-auth.session_token=${sessionToken}`,
+        "/two-factor/enable",
+        {},
+    );
+    expect(stale.status).toBe(403);
+    expect(await stale.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+    expect(
+        await env.DB.prepare("SELECT id FROM two_factor LIMIT 1").first(),
+    ).toBeNull();
+
+    await mocks.enable("github", "tinybird");
+    const freshCookie = sessionCookieFrom(await signIn("github"));
+    const setup = await postWithSession(freshCookie, "/two-factor/enable", {});
+    expect(setup.status).toBe(200);
+});
+
 test("turning off 2FA locks after repeated wrong codes", async ({
     sessionToken,
 }) => {
@@ -745,4 +769,9 @@ test("turning off 2FA locks after repeated wrong codes", async ({
         expect((await disable("invalid")).status).toBe(401);
     // The right code no longer helps once the limit is reached.
     expect((await disable(await otp.totp())).status).toBe(429);
+    await env.DB.prepare(
+        "UPDATE two_factor SET locked_until = unixepoch() - 1",
+    ).run();
+    expect((await disable("invalid")).status).toBe(401);
+    expect((await disable(await otp.totp())).status).toBe(200);
 });

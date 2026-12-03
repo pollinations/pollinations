@@ -31,7 +31,7 @@ export const user = sqliteTable("user", {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
   twoFactorEnabled: integer("two_factor_enabled", { mode: "boolean" })
-    .default(false)
+    .default(sql`0`)
     .notNull(),
   role: text("role"),
   banned: integer("banned", { mode: "boolean" }).default(false),

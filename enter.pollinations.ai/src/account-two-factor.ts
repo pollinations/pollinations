@@ -1,6 +1,7 @@
 import {
     APIError,
     createAuthMiddleware,
+    freshSessionMiddleware,
     getAuthoritativeSessionFromCtx,
 } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
@@ -28,6 +29,10 @@ export function accountTwoFactor(baseURL: string) {
                             throw new APIError("BAD_REQUEST", {
                                 message: "Verify your code at each sign-in.",
                             });
+                        }
+                        if (ctx.path === "/two-factor/enable") {
+                            await freshSessionMiddleware(ctx);
+                            return;
                         }
                         if (ctx.path !== "/two-factor/disable") return;
                         // Social accounts have no Pollinations password. Verify the current
@@ -57,15 +62,31 @@ export function accountTwoFactor(baseURL: string) {
                         const factor = await ctx.context.adapter.findOne<{
                             lockedUntil?: Date | null;
                         }>({ model: "twoFactor", where });
-                        if (
-                            factor?.lockedUntil &&
-                            new Date(factor.lockedUntil) > new Date()
-                        )
-                            throw new APIError("TOO_MANY_REQUESTS", {
-                                code: "ACCOUNT_TEMPORARILY_LOCKED",
-                                message:
-                                    "Too many attempts. Wait a few minutes before trying again.",
+                        if (factor?.lockedUntil) {
+                            const now = new Date();
+                            if (new Date(factor.lockedUntil) > now)
+                                throw new APIError("TOO_MANY_REQUESTS", {
+                                    code: "ACCOUNT_TEMPORARILY_LOCKED",
+                                    message:
+                                        "Too many attempts. Wait a few minutes before trying again.",
+                                });
+                            // Only the first request after expiry resets the counter.
+                            await ctx.context.adapter.updateMany({
+                                model: "twoFactor",
+                                where: [
+                                    ...where,
+                                    {
+                                        field: "lockedUntil",
+                                        operator: "lte",
+                                        value: now,
+                                    },
+                                ],
+                                update: {
+                                    lockedUntil: null,
+                                    failedVerificationCount: 0,
+                                },
                             });
+                        }
                         try {
                             await verify({
                                 context: ctx.context,

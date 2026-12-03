@@ -2653,7 +2653,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": false
+          "default": "0"
         }
       },
       "indexes": {

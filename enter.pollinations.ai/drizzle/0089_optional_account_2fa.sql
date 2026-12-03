@@ -10,4 +10,4 @@ CREATE TABLE `two_factor` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `two_factor_user_id_unique` ON `two_factor` (`user_id`);--> statement-breakpoint
-ALTER TABLE `user` ADD `two_factor_enabled` integer DEFAULT false NOT NULL;
+ALTER TABLE `user` ADD `two_factor_enabled` integer DEFAULT 0 NOT NULL;

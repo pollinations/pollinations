@@ -8,13 +8,15 @@ const DISCOVERY_PATHS = new Set(["/", "/docs"]);
 
 // RFC 8288 Web Linking, with relations from the IANA registry (RFC 8288
 // §2.1.2) plus RFC 8631 (service-desc, service-doc) and RFC 9727
-// (api-catalog). SEP-2127 discovery stays catalog-first; the describedby link
-// only points agents at the AI catalog for agents that never fetch it.
+// (api-catalog). SEP-2127 discovery stays catalog-first; the describedby
+// links point agents that never fetch the catalogs at the AI catalog and at
+// the Agent Skills discovery index.
 export const AGENT_DISCOVERY_LINKS = [
     '</openapi.json>; rel="service-desc"',
     '</docs/llm.txt>; rel="service-doc"',
     '</.well-known/api-catalog>; rel="api-catalog"',
     '</.well-known/ai-catalog.json>; rel="describedby"',
+    '</.well-known/agent-skills/index.json>; rel="describedby"',
 ].join(", ");
 
 export function acceptsMarkdown(accept: string): boolean {

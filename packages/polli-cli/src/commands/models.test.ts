@@ -82,3 +82,22 @@ it("filters stats by the searchable catalog and model category", async () => {
         ),
     );
 });
+
+it("excludes paid_only models when --quest is passed", async () => {
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+            Response.json([
+                { name: "free-model", category: "text", paid_only: false },
+                { name: "paid-model", category: "video", paid_only: true },
+            ]),
+        ),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+    await modelsCommand.parseAsync(["--quest"], { from: "user" });
+    const out = JSON.parse(String(write.mock.calls[0][0]));
+    expect(out.map((m: { name: string }) => m.name)).toEqual(["free-model"]);
+});

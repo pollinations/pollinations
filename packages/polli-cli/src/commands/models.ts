@@ -99,6 +99,10 @@ export const modelsCommand = new Command("models")
     )
     .option("--voices", "List each model's voices")
     .option(
+        "--quest",
+        "Only show models usable with Quest balance (exclude paid-only)",
+    )
+    .option(
         "--verbose",
         "Show additional details (publisher, context length, pricing)",
     )
@@ -119,7 +123,8 @@ export const modelsCommand = new Command("models")
             (await gen<ModelEntry[]>(`/models?${params}`)).filter(
                 (m) =>
                     (opts.type === "all" || m.category === opts.type) &&
-                    (!opts.voices || m.voices?.length),
+                    (!opts.voices || m.voices?.length) &&
+                    (!opts.quest || !m.paid_only),
             );
 
         if (opts.stats) {
@@ -139,7 +144,10 @@ export const modelsCommand = new Command("models")
                 // Video and 3D share image events; category and search belong
                 // to the catalog rather than the billing event type.
                 const filtered =
-                    opts.type !== "all" || params.size || opts.voices;
+                    opts.type !== "all" ||
+                    params.size ||
+                    opts.voices ||
+                    opts.quest;
                 // /models leaves out community models that fail health
                 // checks, and those are the ones stats are for.
                 if (!opts.reliability) params.set("reliability", "all");

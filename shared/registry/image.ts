@@ -1,9 +1,21 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
-import { flux31FastCost } from "./flux31-pricing";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
+
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
@@ -359,17 +371,17 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "bfl",
+        provider: "openrouter",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31FastCost(0.015),
+        cost: flux31OpenRouterCost(0.015),
         ...defineCostVariants(
             {
-                "2k": flux31FastCost(0.04),
-                "4k": flux31FastCost(0.11),
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
             },
             matchResolution("2k", "4k"),
             {

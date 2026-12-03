@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Scale Lab](https://scale-lab.jm716111.chatgpt.site) | Compare edges in a photo using a reference of known length. Pollinations vision suggests what to measure and explains how the camera angle can affect the result. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎮 Recess](https://notsointresting.github.io/recess) | Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own Pollen. | [@notsointresting](https://github.com/notsointresting) |
 | [🎮 Machine Room](https://machine-room.pollinations.app) | ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own Pollen. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [🛠️ AI Code Zero: Think, Build & Publish in Minutes.](https://aicodezero.com) | Describe what you want in plain English and watch it build in seconds. Create interactive apps like tools, dashboards and games, or full websites like landing pages and portfolios. | [@techmitten](https://github.com/techmitten) |
@@ -30,7 +31,6 @@
 | [✍️ Branching Zine](https://github.com/knu-acc3/pollinations-branching-zine) | An agent skill creates branching interactive fiction using Pollinations and the reader's authorized balance. | [@knu-acc3](https://github.com/knu-acc3) |
 | [🖼️ Pocket Field Guide](https://danieljbinns.github.io/pocket-field-guide) | An agent skill that writes a pocket field guide: scientific plates, field notes and a spoken tour, packed as an offline HTML booklet. Read a live sample with no sign-in. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🖼️ pollinations-comic](https://github.com/ammarelshaf3y/pollinations-comic) | An agent skill that turns one premise into a lettered comic page: a text model writes the script, image models draw the panels from a locked style bible, and the words are set in HTML. | [@ammarelshaf3y](https://github.com/ammarelshaf3y) |
-| [🎬 Motion Manga](https://github.com/Ansatt/motion-manga) | An Agent Skill that turns a Pollinations anime keyframe into a restrained, shareable motion comic with camera movement, atmosphere, title treatment and optional dialogue. | [@Ansatt](https://github.com/Ansatt) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

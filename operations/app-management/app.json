@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Scale Lab",
+    "url": "https://scale-lab.jm716111.chatgpt.site",
+    "description": "Compare edges in a photo using a reference of known length. Pollinations vision suggests what to measure and explains how the camera angle can affect the result.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/scale-lab",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21154",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9a6d4ed7-f77f-4305-8117-34849c10a0d2"
+  },
+  {
     "emoji": "🎮",
     "name": "Recess",
     "url": "https://notsointresting.github.io/recess",

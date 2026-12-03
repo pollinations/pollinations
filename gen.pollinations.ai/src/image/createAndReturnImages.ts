@@ -32,6 +32,7 @@ import { callKreaImageAPI } from "./models/kreaModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
+    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -1085,6 +1086,9 @@ const generateImage = async (
 
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image":
+            return await callOpenRouterFlux31API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image-klein":
             return await callFalQwenImageAPI(

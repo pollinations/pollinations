@@ -11,6 +11,8 @@ import {
     Surface,
     Text,
 } from "@pollinations/ui";
+import googleAuthenticator from "@pollinations/ui/brand/organizations/google-authenticator.svg";
+import protonAuthenticator from "@pollinations/ui/brand/organizations/proton-authenticator.svg";
 import { useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { authClient } from "../../auth.ts";
@@ -214,13 +216,35 @@ function SetupStep({
                 }
             >
                 <Text>
-                    Open your authenticator app, or{" "}
-                    <InlineLink href="https://proton.me/authenticator">
-                        get Proton Authenticator
-                    </InlineLink>
-                    . You’ll use it to scan a QR code and generate your sign-in
-                    codes.
+                    Open your authenticator app to scan the QR code. If you need
+                    an app, choose one below.
                 </Text>
+                <div className="flex flex-wrap gap-3">
+                    <InlineLink
+                        className="inline-flex items-center gap-2"
+                        href="https://proton.me/authenticator/download"
+                    >
+                        <img
+                            src={protonAuthenticator}
+                            alt=""
+                            width="20"
+                            height="20"
+                        />
+                        Proton Authenticator
+                    </InlineLink>
+                    <InlineLink
+                        className="inline-flex items-center gap-2"
+                        href="https://support.google.com/accounts/answer/1066447"
+                    >
+                        <img
+                            src={googleAuthenticator}
+                            alt=""
+                            width="20"
+                            height="20"
+                        />
+                        Google Authenticator
+                    </InlineLink>
+                </div>
                 {alert}
             </DialogBody>
         );

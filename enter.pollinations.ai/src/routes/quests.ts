@@ -16,8 +16,8 @@ import {
     questStandingsResponseSchema,
 } from "./quest-leaderboard.ts";
 
-// Bumped to v32: quest bounties come from reward-N labels.
-const CACHE_KEY = "quests:catalog:v32";
+// Bumped to v33: the Discord boost quest has ended.
+const CACHE_KEY = "quests:catalog:v33";
 const CACHE_TTL = 60;
 
 export type QuestCatalogResponse = {

@@ -608,6 +608,26 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001055,
     },
   },
+  "baseten/groundhog-1": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000035,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000035,
+    },
+  },
+  "baseten/groundhog-1:openrouter:baseten": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000036925,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000036925,
+    },
+  },
   "black-forest-labs/flux-3-image": {
     "cost": {
       "completionImageTokens": 0.02532,

@@ -81,23 +81,26 @@ describe("Liquid d1.3 Ultra decision routes", () => {
     });
 });
 
-describe("Baseten Bison 1 decision routes", () => {
+describe.each([
+    { id: "baseten/bison-1", contextLength: 32768 },
+    { id: "baseten/groundhog-1", contextLength: 16384 },
+] as const)("$id decision routes", ({ id, contextLength }) => {
     it("registers a paid-only canonical model and an OpenRouter fallback", () => {
-        const model = TEXT_SERVICES["baseten/bison-1"];
+        const model = TEXT_SERVICES[id];
         expect(model).toMatchObject({
             provider: "vercel",
             category: "decision",
             paidOnly: true,
             aliases: [],
             inputModalities: ["text", "image"],
-            contextLength: 32768,
-            fallbacks: ["baseten/bison-1:openrouter:baseten"],
+            contextLength,
+            fallbacks: [`${id}:openrouter:baseten`],
         });
         expect(model.supportedEndpoints).toContain("/alpha/decisions");
-        const primary = findModelByName("baseten/bison-1");
+        const primary = findModelByName(id);
         expect(primary?.useSystemOneApi).toBe(true);
         expect(primary?.config()).toMatchObject({
-            model: "baseten/bison-1",
+            model: id,
             directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
             decisionsProtocol: "openai",
             requiresBase64ImageUrls: true,
@@ -105,10 +108,10 @@ describe("Baseten Bison 1 decision routes", () => {
                 providerOptions: { gateway: { only: ["baseten"] } },
             },
         });
-        const fallback = findModelByName("baseten/bison-1:openrouter:baseten");
+        const fallback = findModelByName(`${id}:openrouter:baseten`);
         expect(fallback?.useSystemOneApi).toBe(true);
         expect(fallback?.config()).toMatchObject({
-            model: "baseten/bison-1",
+            model: id,
             directEndpoint: "https://openrouter.ai/api/alpha/decisions",
             defaultOptions: {
                 provider: { only: ["baseten"], allow_fallbacks: false },

@@ -159,7 +159,15 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "stop",
     ],
-    azureOpenModels: [...CHAT, ...SAMPLING, ...PENALTIES, "seed", "stop"],
+    // Azure Llama and Mistral Large 3 answer tools and tool_choice: required.
+    azureOpenModels: [
+        ...CHAT,
+        ...TOOLS,
+        ...SAMPLING,
+        ...PENALTIES,
+        "seed",
+        "stop",
+    ],
     openRouterCohere: [
         ...SAMPLED_CHAT,
         ...PENALTIES,

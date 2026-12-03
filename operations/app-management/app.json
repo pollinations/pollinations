@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Machine Room",
+    "url": "https://machine-room.pollinations.app",
+    "description": "ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own Pollen.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "baimoyan2005",
+    "githubUserId": "286565108",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-15",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19810",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/77b6e004-88d4-4ec7-a732-3e5aa0db03e0"
+  },
+  {
     "emoji": "🛠️",
     "name": "AI Code Zero: Think, Build & Publish in Minutes.",
     "url": "https://aicodezero.com",

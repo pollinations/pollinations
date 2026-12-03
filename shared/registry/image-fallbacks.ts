@@ -1,7 +1,19 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
-import { flux31FastCost } from "./flux31-pricing";
 import type { FallbackMap } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
+
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
 
 /**
  * Fallback routes for the image catalog, keyed by the model they serve and
@@ -182,11 +194,11 @@ export const IMAGE_FALLBACKS = {
     "black-forest-labs/flux-3-1-image": {
         "black-forest-labs/flux-3-1-image:openrouter": {
             provider: "openrouter",
-            // Keep the requested BFL price; the receipt supplies the actual OpenRouter cost.
-            cost: flux31FastCost(0.015, "openrouter"),
+            // Keep the requested fal price; the receipt supplies the actual OpenRouter cost.
+            cost: flux31OpenRouterCost(0.015),
             costVariants: {
-                "2k": flux31FastCost(0.04, "openrouter"),
-                "4k": flux31FastCost(0.11, "openrouter"),
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
             },
         },
     },

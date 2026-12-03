@@ -1,5 +1,4 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
-import { flux31FastCost } from "./flux31-pricing";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
@@ -359,17 +358,17 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "bfl",
+        provider: "fal",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31FastCost(0.015),
+        cost: { completionImageTokens: 0.015 },
         ...defineCostVariants(
             {
-                "2k": flux31FastCost(0.04),
-                "4k": flux31FastCost(0.11),
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
             },
             matchResolution("2k", "4k"),
             {

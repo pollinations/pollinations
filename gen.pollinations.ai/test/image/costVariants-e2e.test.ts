@@ -33,60 +33,48 @@ function createBillingVariantMocks() {
     const replicateState: { calls: ReplicateCall[] } = { calls: [] };
     const openRouterState: { calls: Record<string, unknown>[] } = { calls: [] };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
-    const bflState = { fail: false, submissions: 0 };
-    const falState = { submissions: 0 };
+    const falState = { submissions: 0, failFlux31: false };
     return createFetchMock({
-        bfl: {
-            state: bflState,
-            handlerMap: {
-                "api.bfl.ai": async (request: Request) => {
-                    bflState.submissions++;
-                    if (bflState.fail) {
-                        return Response.json(
-                            { detail: "Unavailable" },
-                            { status: 503 },
-                        );
-                    }
-                    expect(await request.json()).toMatchObject({
-                        mode: "fast",
-                        resolution: "1k",
-                    });
-                    return Response.json({
-                        cost: 0.75,
-                        polling_url:
-                            "https://api.us10.bfl.ai/v1/get_result?id=bfl-test",
-                    });
-                },
-                "api.us10.bfl.ai": async () =>
-                    Response.json({
-                        status: "Ready",
-                        result: { sample: OUTPUT_IMAGE_URL },
-                    }),
-            },
-            reset: () => {
-                bflState.fail = false;
-                bflState.submissions = 0;
-            },
-        },
         fal: {
             state: falState,
             handlerMap: {
-                "api.fal.ai": async (request: Request) =>
-                    Response.json({
+                "api.fal.ai": async (request: Request) => {
+                    const endpoint = new URL(request.url).searchParams.get(
+                        "endpoint_id",
+                    );
+                    return Response.json({
                         prices: [
                             {
-                                endpoint_id: new URL(
-                                    request.url,
-                                ).searchParams.get("endpoint_id"),
+                                endpoint_id: endpoint,
                                 unit: "seconds",
                                 currency: "USD",
-                                unit_price: 0.05,
+                                unit_price: endpoint?.includes("flux-3.1/fast/")
+                                    ? 0.015
+                                    : 0.05,
                             },
                         ],
-                    }),
+                    });
+                },
                 "queue.fal.run": async (request: Request) => {
                     if (request.method === "POST") {
                         falState.submissions++;
+                        if (request.url.includes("flux-3.1/fast/")) {
+                            if (falState.failFlux31) {
+                                return Response.json(
+                                    { detail: "Unavailable" },
+                                    { status: 503 },
+                                );
+                            }
+                            expect(await request.json()).toMatchObject({
+                                resolution: "1k",
+                            });
+                            return Response.json({
+                                status_url:
+                                    "https://queue.fal.run/flux-test/status",
+                                response_url:
+                                    "https://queue.fal.run/flux-test/result",
+                            });
+                        }
                         return Response.json({
                             status_url: "https://queue.fal.run/test/status",
                             response_url: "https://queue.fal.run/test/result",
@@ -94,6 +82,12 @@ function createBillingVariantMocks() {
                     }
                     if (request.url.endsWith("/status"))
                         return Response.json({ status: "COMPLETED" });
+                    if (request.url.endsWith("/flux-test/result")) {
+                        return Response.json(
+                            { images: [{ url: OUTPUT_IMAGE_URL }] },
+                            { headers: { "x-fal-billable-units": "1" } },
+                        );
+                    }
                     return Response.json(
                         { video: { url: OUTPUT_VIDEO_URL } },
                         { headers: { "x-fal-billable-units": "21.28" } },
@@ -102,6 +96,7 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 falState.submissions = 0;
+                falState.failFlux31 = false;
             },
         },
         tinybird: createMockTinybird(),
@@ -242,7 +237,7 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
         }),
         withInlineGenerationCoordinator({
             ...env,
-            BFL_API_KEY: "bfl-test-key",
+            FAL_KEY: "fal-test-key",
             OPENROUTER_API_KEY: "openrouter-test-key",
         }),
         ctx,
@@ -450,14 +445,14 @@ test.for([false, true])(
             .spyOn(Date, "now")
             .mockReturnValue(Date.parse("2026-12-03T20:00:00Z"));
         try {
-            await mocks.enable("bfl", "openrouter", "tinybird", "media");
-            mocks.bfl.state.fail = fallback;
+            await mocks.enable("fal", "openrouter", "tinybird", "media");
+            mocks.fal.state.failFlux31 = fallback;
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             const model = "black-forest-labs/flux-3-1-image";
             const response = await generate(
-                `/image/bfl-billing-${fallback}?model=${model}&seed=616`,
+                `/image/fal-flux-billing-${fallback}?model=${model}&seed=616`,
                 key,
             );
             expect(
@@ -470,8 +465,8 @@ test.for([false, true])(
                         }),
                     ),
                 ),
-            ).toBe(fallback ? "0.0075" : "0.75");
-            expect(mocks.bfl.state.submissions).toBe(1);
+            ).toBe(fallback ? "0.0075" : "1");
+            expect(mocks.fal.state.submissions).toBe(1);
             expect(mocks.openrouter.state.calls).toHaveLength(fallback ? 1 : 0);
             const billed = mocks.tinybird.state.events.filter(
                 (event) => event.isBilledUsage,
@@ -480,14 +475,14 @@ test.for([false, true])(
             expect(billed[0]).toMatchObject({
                 modelRequested: model,
                 modelUsed: fallback ? `${model}:openrouter` : model,
-                totalPrice: 0.0075,
+                totalPrice: 0.015,
             });
             expect(billed[0].totalCost).toBeCloseTo(
-                fallback ? 0.0079125 : 0.0075,
+                fallback ? 0.0079125 : 0.015,
                 9,
             );
             const balance = await getUserBalance(drizzle(env.DB), userId);
-            expect(balance.packBalance).toBeCloseTo(100 - 0.0075, 9);
+            expect(balance.packBalance).toBeCloseTo(100 - 0.015, 9);
         } finally {
             clock.mockRestore();
         }

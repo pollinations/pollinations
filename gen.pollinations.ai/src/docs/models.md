@@ -110,41 +110,6 @@ Newer Claude and Gemini models may omit sampling controls entirely. On
 Sonnet 4.6, `response_format` supports `json_schema`, not `json_object`.
 Reasoning effort levels and forced-tool restrictions remain model-specific.
 
-### Model lists
-
-Set `model` to a comma-separated list of up to four model IDs or aliases to try
-them in order within one request. More than four, an unknown model, mixed
-categories, or a model that does not support the endpoint returns
-**400 Bad Request**. Repeat an ID (`a,a`) to try it again. Realtime
-connections use only the first model.
-
-| Case | Behavior |
-|---|---|
-| **Price** | Each model has its own price and paid-balance rule. Only the model that answers is charged; failed attempts are not. |
-| **Next model** | The provider returns 5xx, 401, 402, 403, 404, 408 or 429, or the request fails with a network error or timeout. A model your balance, key budget or account concurrency limit does not allow is skipped, and so is a later model your key may not use. |
-| **Stops** | A model answers, its output has started streaming, the provider returns any other 4xx or a content-policy rejection, the request's settings are invalid for that model (for example image size or voice), or a model's Pollinations rate limit returns 429. |
-| **Errors** | When the last model that ran fails, its error is returned. **402** when no listed model that can serve the request is affordable. **403** when your key may not use the first model. |
-
-The list replaces each model's own fallback routes, so `a,a` retries `a`
-without its backup providers. The `x-model-used` response header names the
-model that answered. List responses are reused only for the same API key or
-signed-in user and are sent with `Cache-Control: private, no-store`.
-
-```bash
-curl 'https://gen.pollinations.ai/image/a%20red%20fox?model=black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo' \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o fox.jpg
-```
-
-```bash
-curl https://gen.pollinations.ai/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
-  -d '{
-    "model": "openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash",
-    "messages": [{"role": "user", "content": "Say hello."}]
-  }'
-```
-
 ## Community model discovery
 
 Community models and agents use a canonical `community/owner/model` id and appear in the same discovery responses as Pollinations-operated models. Use `community=true` to return only community models or `community=false` to exclude them.

@@ -1437,6 +1437,11 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "subquadratic/subq-snap-1.2",
+        config: portkeyConfig["subquadratic/subq-snap-1.2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "amazon/ergo-1.0",
         config: portkeyConfig["ergo-1.0-bedrock"],
         transform: mandatoryReasoning,
@@ -1444,6 +1449,16 @@ const models: ModelDefinition[] = [
     {
         name: "amazon/ergo-1.0:vercel",
         config: portkeyConfig["amazon/ergo-1.0:vercel"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "minimax/minimax-m4",
+        config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "minimax/minimax-m4:openrouter",
+        config: portkeyConfig["minimax/minimax-m4:openrouter"],
         transform: mandatoryReasoning,
     },
     {

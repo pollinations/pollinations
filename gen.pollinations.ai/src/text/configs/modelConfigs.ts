@@ -1262,6 +1262,24 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "accounts/fireworks/models/kimi-k3",
             serviceTier: "default",
         }),
+    "minimax/minimax-m4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "minimax/minimax-m4",
+        }),
+    "minimax/minimax-m4:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "minimax/minimax-m4",
+        }),
+    "subquadratic/subq-snap-1.2": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            decisionsProtocol: "openai",
+            requiresBase64ImageUrls: true,
+            model: "subquadratic/subq-snap-1.2",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["subquadratic"] } },
+            },
+        }),
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",

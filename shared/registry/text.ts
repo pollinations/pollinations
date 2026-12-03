@@ -3586,6 +3586,31 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "subquadratic/subq-snap-1.2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Subquadratic",
+        category: "decision",
+        addedDate: new Date("2026-12-02").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            // Vercel AI Gateway list rate (2026-12-02). Decisions generate no output tokens.
+            promptTextTokens: perMillion(0.04),
+            completionTextTokens: perMillion(0),
+        },
+        title: "SubQ Snap 1.2",
+        description:
+            "Classify, route, or score text and images with calibrated yes/no, choice, and scale answers.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 393216,
+        isSpecialized: true,
+    },
     "amazon/ergo-1.0": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: [],
@@ -3888,6 +3913,31 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 196608,
+        isSpecialized: false,
+    },
+    "minimax/minimax-m4": {
+        supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
+        aliases: ["minimax-m4"],
+        provider: "vercel",
+        publisher: "MiniMax",
+        category: "text",
+        addedDate: new Date("2026-12-03").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Vercel AI Gateway list rates (2026-12-03), with no added fee.
+            promptTextTokens: perMillion(0.8),
+            promptCachedTokens: perMillion(0.05),
+            completionTextTokens: perMillion(3.1),
+        },
+        title: "MiniMax M4",
+        description:
+            "Long-horizon coding across large codebases, with adjustable reasoning and image input.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "minimax/minimax-m3": {

@@ -628,6 +628,38 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000000036925,
     },
   },
+  "black-forest-labs/flux-3-1-image": {
+    "cost": {
+      "completionImageTokens": 0.0075,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.02,
+      },
+      "4k": {
+        "completionImageTokens": 0.055,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.0075,
+    },
+  },
+  "black-forest-labs/flux-3-1-image:openrouter": {
+    "cost": {
+      "completionImageTokens": 0.0079125,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.0211,
+      },
+      "4k": {
+        "completionImageTokens": 0.058025,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.0079125,
+    },
+  },
   "black-forest-labs/flux-3-image": {
     "cost": {
       "completionImageTokens": 0.02532,
@@ -3260,6 +3292,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000028,
     },
   },
+  "minimax/minimax-m4": {
+    "cost": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+    "price": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+  },
+  "minimax/minimax-m4:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+    "price": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+  },
   "mirelo/sfx-2.0": {
     "cost": {
       "completionVideoSeconds": 0.01,
@@ -5846,6 +5902,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000028485,
       "promptCachedTokens": 0.0000001055,
       "promptTextTokens": 0.000001055,
+    },
+  },
+  "subquadratic/subq-snap-1.2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
     },
   },
   "tencent/hy3": {

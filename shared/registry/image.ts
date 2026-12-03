@@ -1,4 +1,5 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import { flux31FastCost } from "./flux31-pricing";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
@@ -352,6 +353,54 @@ const IMAGE_BASE_SERVICES = {
         title: "FLUX.3 Image",
         description:
             "Create or edit a 1K or 2K image using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
+    "black-forest-labs/flux-3-1-image": {
+        aliases: [],
+        provider: "bfl",
+        publisher: "Black Forest Labs",
+        category: "image",
+        addedDate: new Date("2026-12-03").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: flux31FastCost(0.015),
+        ...defineCostVariants(
+            {
+                "2k": flux31FastCost(0.04),
+                "4k": flux31FastCost(0.11),
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "1K",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        title: "FLUX.3.1 Image",
+        description:
+            "Create or edit a 1K, 2K, or 4K image using up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,

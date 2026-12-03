@@ -711,6 +711,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-snap-1.2",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            model: "subquadratic/subq-snap-1.2",
+        });
+    });
+
     it("routes Ergo directly to Bedrock global cross-region inference", () => {
         const result = resolveModelConfig(messages, {
             model: "amazon/ergo-1.0",
@@ -743,6 +754,17 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig).toMatchObject({
             provider: "openrouter",
             model: "inclusionai/ling-3.2-air",
+        });
+    });
+
+    it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "minimax/minimax-m4",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "minimax/minimax-m4",
         });
     });
 

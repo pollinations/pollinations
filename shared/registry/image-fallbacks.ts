@@ -1,4 +1,5 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import { flux31FastCost } from "./flux31-pricing";
 import type { FallbackMap } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 
@@ -177,6 +178,17 @@ export const IMAGE_FALLBACKS = {
     },
     "openai/gpt-image-2.6-sunburst": {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
+    },
+    "black-forest-labs/flux-3-1-image": {
+        "black-forest-labs/flux-3-1-image:openrouter": {
+            provider: "openrouter",
+            // Keep the requested BFL price; the receipt supplies the actual OpenRouter cost.
+            cost: flux31FastCost(0.015, "openrouter"),
+            costVariants: {
+                "2k": flux31FastCost(0.04, "openrouter"),
+                "4k": flux31FastCost(0.11, "openrouter"),
+            },
+        },
     },
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {

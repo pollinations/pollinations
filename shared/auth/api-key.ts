@@ -229,6 +229,11 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 
 export async function authenticateApiKeyRequest(opts: {
+    /** Gen may group database reads for simultaneous retries of a Quest refusal. */
+    readKeyRow?: (
+        hash: string,
+        read: () => Promise<ApiKeyRow>,
+    ) => Promise<ApiKeyRow>;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -264,7 +269,11 @@ export async function authenticateApiKeyRequest(opts: {
         return null;
     }
 
-    const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    const read = () =>
+        selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    const row = await (opts.readKeyRow
+        ? opts.readKeyRow(keyHash, read)
+        : read());
     let result: ReturnType<typeof toActiveAuthResult>;
     try {
         result = toActiveAuthResult(row, rawApiKey, opts.env);
@@ -439,7 +448,7 @@ export async function loadActiveApiKeyAuthResult(opts: {
     return toActiveAuthResult(row, opts.rawApiKey, opts.env);
 }
 
-type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
+export type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });

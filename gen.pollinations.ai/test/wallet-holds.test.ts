@@ -486,6 +486,168 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
+    const questRequest = () =>
+        request({ response_format: { type: "json_object" } });
+    const authReads = (sql: string) =>
+        sql.includes('from "apikey" inner join "user"');
+
+    it("groups concurrent Quest refusals and sees the first purchase on the next chat", async () => {
+        const { key, userId } = await account({ tier: 1 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const dispatched = mockProvider(async () => completion(1));
+        const first = await chat(key, questRequest());
+        expect(JSON.parse(first.text).error.code).toBe(
+            "QUEST_POLLEN_RESTRICTED",
+        );
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const retries = await Promise.all(
+            Array.from({ length: 4 }, () => chat(key, questRequest())),
+        );
+        expect(retries.map((r) => JSON.parse(r.text).error.code)).toEqual(
+            Array(4).fill("QUEST_POLLEN_RESTRICTED"),
+        );
+        expect(
+            prepare.mock.calls.filter(([sql]) => authReads(sql)),
+        ).toHaveLength(1);
+        expect(dispatched).toHaveLength(0);
+
+        await buyPack(userId, 2);
+        await db
+            .update(userTable)
+            .set({
+                packBalance: 2,
+                lastPackPollen: 2,
+                questPollenRestricted: false,
+            })
+            .where(eq(userTable.id, userId));
+        const paid = await chat(key, request());
+        expect(JSON.parse(paid.text).choices[0].message.content).toBe("ok");
+        expect(dispatched).toHaveLength(1);
+    });
+
+    it.each([
+        "pack buyer",
+        "auto top-up",
+        "past auto top-up",
+        "pending checkout",
+        "historical Polar buyer",
+        "ordinary empty wallet",
+    ])(
+        "keeps independent authentication for a %s after a refusal",
+        async (kind) => {
+            const { key, userId } = await account({});
+            await db
+                .update(userTable)
+                .set({
+                    questPollenRestricted: kind !== "ordinary empty wallet",
+                    autoTopUpEnabled: kind === "auto top-up",
+                    stripeCustomerId:
+                        kind === "pending checkout"
+                            ? crypto.randomUUID()
+                            : null,
+                })
+                .where(eq(userTable.id, userId));
+            if (kind === "pack buyer") await buyPack(userId, 1);
+            if (kind === "past auto top-up")
+                await db.run(sql`
+                    INSERT INTO stripe_auto_top_up_attempt
+                        (id, user_id, amount_usd, pollen_grant, status)
+                    VALUES (${crypto.randomUUID()}, ${userId}, 2, 2, 'paid')`);
+            if (kind === "historical Polar buyer")
+                await db.run(sql`
+                INSERT INTO polar_checkout_credits
+                    (order_id, event_id, event_type, user_id, pollen_credited, polar_created_at)
+                VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()}, 'order.paid', ${userId}, 1, 1)`);
+            const first = await chat(key, questRequest());
+            expect(JSON.parse(first.text).error.code).toBe(
+                kind === "ordinary empty wallet"
+                    ? "INSUFFICIENT_BALANCE"
+                    : "QUEST_POLLEN_RESTRICTED",
+            );
+            const prepare = vi.spyOn(env.DB, "prepare");
+            const responses = await Promise.all([
+                chat(key, questRequest()),
+                chat(key, questRequest()),
+            ]);
+            expect(responses.map((r) => r.status)).toEqual([402, 402]);
+            expect(
+                prepare.mock.calls.filter(([sql]) => authReads(sql)),
+            ).toHaveLength(2);
+        },
+    );
+
+    it("rechecks a revoked key and independently serves a funded caller during the refusal window", async () => {
+        const refused = await account({ tier: 1 });
+        const funded = await account({ pack: 1 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, refused.userId));
+        const dispatched = mockProvider(async () => completion(1));
+        expect((await chat(refused.key, questRequest())).status).toBe(402);
+        await db.run(
+            sql`UPDATE apikey SET enabled = 0 WHERE id = ${refused.id}`,
+        );
+        const [revoked, accepted] = await Promise.all([
+            chat(refused.key, questRequest()),
+            chat(funded.key, request()),
+        ]);
+        expect(revoked.status).toBe(401);
+        expect(JSON.parse(accepted.text).choices[0].message.content).toBe("ok");
+        expect(dispatched).toHaveLength(1);
+    });
+
+    it("expires the refusal window even when the key keeps retrying", async () => {
+        const { key, userId } = await account({});
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const start = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+        expect((await chat(key, questRequest())).status).toBe(402);
+        clock.mockReturnValue(start + 4500);
+        expect((await chat(key, questRequest())).status).toBe(402);
+        clock.mockReturnValue(start + 5001);
+        const prepare = vi.spyOn(env.DB, "prepare");
+        await Promise.all([
+            chat(key, questRequest()),
+            chat(key, questRequest()),
+        ]);
+        expect(
+            prepare.mock.calls.filter(([sql]) => authReads(sql)),
+        ).toHaveLength(2);
+    });
+
+    it("serves a cheaper chat on the same restricted key when earned paid balance covers it", async () => {
+        const { key, userId } = await account({ tier: 1 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const dispatched = mockProvider(async () => completion(1));
+        expect((await chat(key, questRequest())).status).toBe(402);
+        const cheap = request({ max_tokens: 10 });
+        await db
+            .update(userTable)
+            .set({ packBalance: holdFor(cheap) * 2 })
+            .where(eq(userTable.id, userId));
+        const [expensive, affordable] = await Promise.all([
+            chat(key, questRequest()),
+            chat(key, cheap),
+        ]);
+        expect(JSON.parse(expensive.text).error.code).toBe(
+            "QUEST_POLLEN_RESTRICTED",
+        );
+        expect(JSON.parse(affordable.text).choices[0].message.content).toBe(
+            "ok",
+        );
+        expect(dispatched).toHaveLength(1);
+    });
+
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>
             request({

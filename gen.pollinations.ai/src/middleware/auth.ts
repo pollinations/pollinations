@@ -7,6 +7,7 @@ import {
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
+import type { ErrorVariables } from "@shared/error.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
 import {
@@ -19,6 +20,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { appOrigin } from "../utils/refusals.ts";
 import type { LoggerVariables } from "./logger.ts";
+import { readQuestRetry, rememberQuestRefusal } from "./quest-refusals.ts";
 
 type ModelVariables = {
     model: {
@@ -50,7 +52,10 @@ export type GenerationAuthSnapshot = {
 
 export type AuthEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & AuthVariables & Partial<ModelVariables>;
+    Variables: LoggerVariables &
+        AuthVariables &
+        Partial<ModelVariables> &
+        ErrorVariables;
 };
 
 function installAuth(
@@ -116,11 +121,20 @@ function installAuth(
 export const auth = () =>
     createMiddleware<AuthEnv>(async (c, next) => {
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
+        let chatKey: string | undefined;
         try {
             authResult = await authenticateApiKeyRequest({
                 request: c.req.raw,
                 env: c.env,
                 ctx: c.executionCtx,
+                readKeyRow:
+                    c.req.method === "POST" &&
+                    c.req.path === "/v1/chat/completions"
+                        ? (hash, read) => {
+                              chatKey = hash;
+                              return readQuestRetry(c, hash, read);
+                          }
+                        : undefined,
             });
         } catch (error) {
             if (
@@ -135,6 +149,7 @@ export const auth = () =>
         }
         installAuth(c, authResult || {});
         await next();
+        if (chatKey) rememberQuestRefusal(chatKey, authResult, c);
     });
 
 export const authFromSnapshot = (snapshot: GenerationAuthSnapshot) =>

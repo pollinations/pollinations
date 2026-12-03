@@ -9,7 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
 export const MAX_LARGE_CHAT_BODY = 100 * 1024 * 1024;
-const EXISTING_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
+export const SMALL_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
 // Validation and caching each copy the compact body.
 const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
@@ -222,7 +222,7 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const contentLength = Number(c.req.header("content-length"));
     if (
         !Number.isFinite(contentLength) ||
-        contentLength <= EXISTING_CHAT_BODY_LIMIT
+        contentLength <= SMALL_CHAT_BODY_LIMIT
     ) {
         return next();
     }

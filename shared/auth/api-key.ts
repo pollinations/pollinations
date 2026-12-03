@@ -228,12 +228,24 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 
+function questRefusalKey(url: string, hash: string): Request {
+    return new Request(new URL(`/__chat-quest-refusal/${hash}`, url));
+}
+
+export async function storeQuestRefusal(
+    url: string,
+    rawKey: string,
+    response: Response,
+): Promise<void> {
+    const cache = await caches.open("invalid-api-keys");
+    await cache.put(
+        questRefusalKey(url, await defaultKeyHasher(rawKey)),
+        response,
+    );
+}
+
 export async function authenticateApiKeyRequest(opts: {
-    /** Gen may group database reads for simultaneous retries of a Quest refusal. */
-    readKeyRow?: (
-        hash: string,
-        read: () => Promise<ApiKeyRow>,
-    ) => Promise<ApiKeyRow>;
+    deferQuestRetry?: (entry: Response) => Promise<boolean>;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -261,7 +273,13 @@ export async function authenticateApiKeyRequest(opts: {
         new URL(`/__invalid-api-key/${keyHash}`, opts.request.url),
     );
     const invalidKeys = await caches.open("invalid-api-keys");
-    const cached = await invalidKeys.match(invalidKeyCacheKey);
+    const [cached, quest] = await Promise.all([
+        invalidKeys.match(invalidKeyCacheKey),
+        opts.deferQuestRetry &&
+            invalidKeys
+                .match(questRefusalKey(opts.request.url, keyHash))
+                .catch(() => undefined),
+    ]);
     if (cached) {
         // Invalid keys have an empty entry; banned keys preserve the refusal.
         const message = await cached.text();
@@ -269,11 +287,8 @@ export async function authenticateApiKeyRequest(opts: {
         return null;
     }
 
-    const read = () =>
-        selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
-    const row = await (opts.readKeyRow
-        ? opts.readKeyRow(keyHash, read)
-        : read());
+    if (quest && (await opts.deferQuestRetry?.(quest))) return null;
+    const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
     let result: ReturnType<typeof toActiveAuthResult>;
     try {
         result = toActiveAuthResult(row, rawApiKey, opts.env);
@@ -448,7 +463,7 @@ export async function loadActiveApiKeyAuthResult(opts: {
     return toActiveAuthResult(row, opts.rawApiKey, opts.env);
 }
 
-export type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
+type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });

@@ -19,6 +19,21 @@ import {
 } from "./generation-cache.ts";
 import { getRequiredSafetyFeatures, type ModelVariables } from "./model.ts";
 
+export function versionedTextPartition(
+    model?: ModelVariables["model"],
+    partition?: string,
+) {
+    const versions = [
+        model?.definition.cacheVersion,
+        ...(model?.fallbackEntries?.map(
+            ({ definition }) => definition.cacheVersion,
+        ) ?? []),
+    ].filter((version): version is string => version !== undefined);
+    return versions.length
+        ? JSON.stringify([partition, ...new Set(versions)])
+        : partition;
+}
+
 /**
  * Text cache middleware
  * - Checks cache before auth/balance checks so cache hits can remain public
@@ -64,18 +79,10 @@ const textCacheAdapter: GenerationCacheAdapter = {
               : variables.model?.requested?.includes(",")
                 ? `caller-list:${callerCacheScope(variables.auth)}`
                 : undefined;
-        const cacheVersions = [
-            variables.model?.definition.cacheVersion,
-            ...(variables.model?.fallbackEntries?.map(
-                ({ definition }) => definition.cacheVersion,
-            ) ?? []),
-        ].filter((version): version is string => version !== undefined);
         return generateCacheKey(
             c.req.raw,
             bodyText,
-            cacheVersions.length
-                ? JSON.stringify([partition, ...new Set(cacheVersions)])
-                : partition,
+            versionedTextPartition(variables.model, partition),
             getRequiredSafetyFeatures(variables.model),
         );
     },

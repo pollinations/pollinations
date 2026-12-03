@@ -19,6 +19,7 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
+import { questChatRetries } from "../middleware/quest-refusals.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
 import {
     formatOpenAIImageResponse,
@@ -250,7 +251,7 @@ const model3dHandlers = factory.createHandlers(
 const chatCompletionHandlers = factory.createHandlers(
     every(largeChatBody, textBodyLimit),
     validator("json", CreateChatCompletionRequestSchema),
-    mediaResponses("chat/completions"),
+    every(questChatRetries, mediaResponses("chat/completions")),
     resolveModel("generate.text", {
         supportedEndpoint: "/v1/chat/completions",
     }),

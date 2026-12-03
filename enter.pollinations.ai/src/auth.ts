@@ -559,9 +559,7 @@ function githubProfileSyncPlugin(
         hooks: {
             after: [
                 {
-                    matcher: (ctx) =>
-                        SIGN_IN_PATHS.has(ctx.path ?? "") &&
-                        Boolean(ctx.context.newSession),
+                    matcher: (ctx) => SIGN_IN_PATHS.has(ctx.path ?? ""),
                     handler: createAuthMiddleware(async (ctx) => {
                         const session = ctx.context.newSession;
                         if (!session) return;

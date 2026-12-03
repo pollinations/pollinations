@@ -202,15 +202,8 @@ export async function resolveModelDefinition(
     }
     // A caller's list skips the models their key may not use. When it may
     // use none, the first model stays to answer with the permission error.
-    // Realtime serves only the first model, so it keeps that model.
     const callerList = ids.length > 1;
-    const realtime = eventType === "generate.realtime";
-    const permitted = callerList
-        ? entries.filter(
-              (candidate, index) =>
-                  (realtime && index === 0) || keyAllows(candidate),
-          )
-        : entries;
+    const permitted = callerList ? entries.filter(keyAllows) : entries;
     const [entry, ...alternates] =
         permitted.length > 0 ? permitted : entries.slice(0, 1);
     // Explicit lists replace configured fallbacks, preserving order and repeats.

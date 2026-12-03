@@ -3,13 +3,18 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { test as baseTest } from "@shared/test/fixtures/index.ts";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    test as baseTest,
+    createTestApiKey,
+} from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { afterEach, expect } from "vitest";
+import { drizzle } from "drizzle-orm/d1";
+import { afterEach, expect, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -28,8 +33,41 @@ function createBillingVariantMocks() {
     const replicateState: { calls: ReplicateCall[] } = { calls: [] };
     const openRouterState: { calls: Record<string, unknown>[] } = { calls: [] };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
+    const bflState = { fail: false, submissions: 0 };
     const falState = { submissions: 0 };
     return createFetchMock({
+        bfl: {
+            state: bflState,
+            handlerMap: {
+                "api.bfl.ai": async (request: Request) => {
+                    bflState.submissions++;
+                    if (bflState.fail) {
+                        return Response.json(
+                            { detail: "Unavailable" },
+                            { status: 503 },
+                        );
+                    }
+                    expect(await request.json()).toMatchObject({
+                        mode: "fast",
+                        resolution: "1k",
+                    });
+                    return Response.json({
+                        cost: 0.75,
+                        polling_url:
+                            "https://api.us10.bfl.ai/v1/get_result?id=bfl-test",
+                    });
+                },
+                "api.us10.bfl.ai": async () =>
+                    Response.json({
+                        status: "Ready",
+                        result: { sample: OUTPUT_IMAGE_URL },
+                    }),
+            },
+            reset: () => {
+                bflState.fail = false;
+                bflState.submissions = 0;
+            },
+        },
         fal: {
             state: falState,
             handlerMap: {
@@ -82,7 +120,13 @@ function createBillingVariantMocks() {
                                 media_type: "image/png",
                             },
                         ],
-                        usage: { cost: 0.06 },
+                        usage: {
+                            cost:
+                                openRouterState.calls.at(-1)?.model ===
+                                "black-forest-labs/flux-3-1-image"
+                                    ? 0.0075
+                                    : 0.06,
+                        },
                     });
                 },
             },
@@ -196,7 +240,11 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
                 authorization: `Bearer ${apiKey}`,
             },
         }),
-        withInlineGenerationCoordinator(env),
+        withInlineGenerationCoordinator({
+            ...env,
+            BFL_API_KEY: "bfl-test-key",
+            OPENROUTER_API_KEY: "openrouter-test-key",
+        }),
         ctx,
     );
     const failureBody =
@@ -394,3 +442,54 @@ test("FLUX 3 Max bills fal's units at the default resolution", async ({
         isBilledUsage: true,
     });
 });
+
+test.for([false, true])(
+    "FLUX 3.1 bills the primary quote and serving receipt (fallback: %s)",
+    async (fallback, { mocks }) => {
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.parse("2026-12-03T20:00:00Z"));
+        try {
+            await mocks.enable("bfl", "openrouter", "tinybird", "media");
+            mocks.bfl.state.fail = fallback;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const model = "black-forest-labs/flux-3-1-image";
+            const response = await generate(
+                `/image/bfl-billing-${fallback}?model=${model}&seed=616`,
+                key,
+            );
+            expect(
+                response.headers.get("x-usage-provider-billable-units"),
+                JSON.stringify(
+                    mocks.tinybird.state.events.map(
+                        ({ modelProviderUsed, errorMessage }) => ({
+                            modelProviderUsed,
+                            errorMessage,
+                        }),
+                    ),
+                ),
+            ).toBe(fallback ? "0.0075" : "0.75");
+            expect(mocks.bfl.state.submissions).toBe(1);
+            expect(mocks.openrouter.state.calls).toHaveLength(fallback ? 1 : 0);
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0]).toMatchObject({
+                modelRequested: model,
+                modelUsed: fallback ? `${model}:openrouter` : model,
+                totalPrice: 0.0075,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(
+                fallback ? 0.0079125 : 0.0075,
+                9,
+            );
+            const balance = await getUserBalance(drizzle(env.DB), userId);
+            expect(balance.packBalance).toBeCloseTo(100 - 0.0075, 9);
+        } finally {
+            clock.mockRestore();
+        }
+    },
+);

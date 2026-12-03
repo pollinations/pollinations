@@ -40,7 +40,7 @@ const RECRAFT_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 const FLUX2_MAX_MODEL = "black-forest-labs/flux.2-max";
 const FLUX3_MODEL = "black-forest-labs/flux-3-image";
 const FLUX31_MODEL = "black-forest-labs/flux-3-1-image";
-const FLUX3_ASPECT_RATIOS = [
+export const FLUX3_ASPECT_RATIOS = [
     "21:9",
     "2:1",
     "16:9",

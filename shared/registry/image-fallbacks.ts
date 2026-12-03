@@ -178,6 +178,14 @@ export const IMAGE_FALLBACKS = {
     "openai/gpt-image-2.6-sunburst": {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
     },
+    "black-forest-labs/flux-3-1-image": {
+        "black-forest-labs/flux-3-1-image:openrouter": {
+            provider: "openrouter",
+            // Keep the requested BFL price; OpenRouter receipts add its 5.5% fee.
+            cost: {},
+            costVariants: undefined,
+        },
+    },
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {
             provider: "replicate",

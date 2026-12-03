@@ -12,6 +12,7 @@ const PROVIDER_NAMES: Record<string, string> = {
     assemblyai: "AssemblyAI",
     aws: "Amazon Bedrock",
     azure: "Microsoft Azure",
+    bfl: "Black Forest Labs",
     deepinfra: "DeepInfra",
     elevenlabs: "ElevenLabs",
     fal: "fal.ai",

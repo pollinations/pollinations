@@ -16,6 +16,7 @@ import {
     callAzureFluxKontext,
 } from "./models/azureFluxKontextModel.js";
 import { callAzureMaiImage } from "./models/azureMaiImageModel.ts";
+import { callBflFlux31 } from "./models/bflFlux31Model.ts";
 import { callFalFallbackImage } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
@@ -1088,6 +1089,9 @@ const generateImage = async (
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
+            return await callBflFlux31(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image:openrouter":
             return await callOpenRouterFlux31API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image-klein":

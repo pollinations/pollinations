@@ -29,16 +29,19 @@ describe("inclusionai/ling-3.0-flash-vl video input", () => {
         expect(content.map((part) => part.type)).toEqual(["text", "video_url"]);
     });
 
-    it("registers the model with text, image and video input and no fallback", () => {
+    it("keeps video input and pins the OpenRouter fallback", () => {
         const definition = getRegistryModelDefinition(
             "inclusionai/ling-3.0-flash-vl",
         );
         expect(definition.inputModalities).toEqual(["text", "image", "video"]);
         expect(definition.cost.promptVideoTokens).toBeGreaterThan(0);
-        // The pinned route must not silently fall back to another provider.
+        expect(definition.provider).toBe("deepinfra");
+        const fallback =
+            "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4";
+        expect(definition.fallbacks).toEqual([fallback]);
         expect(
-            findModelByName("inclusionai/ling-3.0-flash-vl")?.config({
-                model: "inclusionai/ling-3.0-flash-vl",
+            findModelByName(fallback)?.config({
+                model: fallback,
             }).defaultOptions,
         ).toMatchObject({
             provider: { only: ["deepinfra/fp4"], allow_fallbacks: false },

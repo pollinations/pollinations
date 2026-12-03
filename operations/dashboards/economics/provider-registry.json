@@ -3093,6 +3093,7 @@
       "id": "deepinfra",
       "aliases": [],
       "modelLabels": {
+        "inclusionAI/Ling-3.0-flash-VL": "inclusionai/ling-3.0-flash-vl",
         "ByteDance/Seedance-2.0": null,
         "deepseek-ai/DeepSeek-V4-Flash": "deepseek",
         "deepseek-ai/DeepSeek-V4-Pro": "deepseek-pro",

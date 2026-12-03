@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Towers — AI-Run Companies",
+    "url": "https://mhmdrizki803-boop.github.io/towers",
+    "description": "A 3D tower where every floor is an AI company. Step into a floor, run its daily shift, and the app books the numbers; then take the result back to the owner for a reinvest / raise / hire decision.",
+    "language": "en",
+    "category": "build",
+    "platform": "web",
+    "githubUsername": "mhmdrizki803-boop",
+    "githubUserId": "311199657",
+    "repositoryUrl": "https://github.com/mhmdrizki803-boop/towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-02",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21117",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c5a52337-632b-4037-a341-bbebd2975714"
+  },
+  {
     "emoji": "🎮",
     "name": "Minefield Sprint",
     "url": "https://measurerain-hash.github.io/minefield-sprint",

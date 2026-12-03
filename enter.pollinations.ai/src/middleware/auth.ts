@@ -8,10 +8,12 @@ import {
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
+import { limit } from "@shared/rate-limit.ts";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Session, User } from "../auth.ts";
 import { createAuth } from "../auth.ts";
+import type { Env } from "../env.ts";
 import type { LoggerVariables } from "./logger.ts";
 
 export type AuthVariables = {
@@ -141,3 +143,12 @@ export const auth = (options: AuthOptions) =>
 
         await next();
     });
+
+/** All credentials of an authenticated account share its route allowance. */
+export const accountRateLimit = createMiddleware<Env & AuthEnv>(
+    async (c, next) => {
+        const user = c.var.auth.user;
+        if (user) await limit(c, c.env.ACCOUNT_RATE_LIMITER, user.id, 60);
+        await next();
+    },
+);

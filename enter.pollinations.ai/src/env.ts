@@ -4,6 +4,7 @@ import type { LoggerVariables } from "./middleware/logger.ts";
 
 export type Env = {
     Bindings: CloudflareBindings & {
+        ACCOUNT_RATE_LIMITER?: RateLimit;
         ACTION_RATE_LIMITER?: RateLimit;
         DEVICE_POLL_RATE_LIMITER?: RateLimit;
         DEVICE_POLL_IP_RATE_LIMITER?: RateLimit;

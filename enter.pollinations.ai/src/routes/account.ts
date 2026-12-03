@@ -58,7 +58,7 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import { accountRateLimit, auth } from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -1252,6 +1252,7 @@ export const accountRoutes = new Hono<Env>()
         actionRateLimit("deployment-delete"),
     )
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(accountRateLimit)
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
     // my-models, keys, ...) inherit it without repeating it per handler.

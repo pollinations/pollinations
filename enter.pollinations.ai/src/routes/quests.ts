@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import { accountRateLimit, auth } from "../middleware/auth.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
 import { listQuestCards } from "../services/quests/index.ts";
 import type {
@@ -96,6 +96,7 @@ export const questsRoutes = new Hono<Env>()
             },
         }),
         auth({ allowApiKey: false, allowSessionCookie: true }),
+        accountRateLimit,
         async (c) => {
             const githubLogin = c.var.auth.user?.githubUsername ?? null;
             return c.json(await getQuestStandings(c.env, githubLogin));

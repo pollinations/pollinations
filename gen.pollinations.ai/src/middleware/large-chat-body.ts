@@ -165,7 +165,7 @@ export async function readLargeChatBody(
                 }
                 if (parsedBytes - offloadedBytes > MAX_UNOFFLOADED_BYTES) {
                     throw new HTTPException(413, {
-                        message: "Request body exceeds the 32 MiB limit",
+                        message: `Request body exceeds the ${MAX_UNOFFLOADED_BYTES / 2 ** 20} MiB limit, excluding offloaded media`,
                     });
                 }
             }
@@ -206,12 +206,10 @@ export async function readLargeChatBody(
         }
     }
     const body = JSON.stringify(parsed);
-    if (body.length > MAX_REWRITTEN_BODY) {
+    // UTF-8 bytes, not string length: non-Latin text is larger on the wire.
+    if (Buffer.byteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
-            message:
-                offloadedBytes > 0
-                    ? "Chat content exceeds the 16 MiB limit after media offload"
-                    : "Request body exceeds the 32 MiB limit",
+            message: `Requests over ${EXISTING_CHAT_BODY_LIMIT / 2 ** 20} MiB must shrink to ${MAX_REWRITTEN_BODY / 2 ** 20} MiB after media offload`,
         });
     }
     return body;

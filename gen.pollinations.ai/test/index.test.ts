@@ -177,7 +177,7 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(401);
     });
 
-    it("reports the 32 MiB limit for oversized chat bodies", async () => {
+    it("reports the compact-body limit for oversized chat bodies", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
             messages: [{ role: "user", content: "A".repeat(33 * 1024 * 1024) }],
@@ -193,7 +193,10 @@ describe("gen worker routing", () => {
 
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
-            error: { message: "Request body exceeds the 32 MiB limit" },
+            error: {
+                message:
+                    "Requests over 32 MiB must shrink to 16 MiB after media offload",
+            },
         });
     });
 

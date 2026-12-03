@@ -1618,7 +1618,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Crusoe BF16; cached input uses the full input rate (2026-10-24).
+            // OpenRouter Crusoe; cached input uses the full input rate (2026-12-03).
             promptTextTokens: perMillion(0.14) * 1.055,
             promptCachedTokens: perMillion(0.14) * 1.055,
             promptImageTokens: perMillion(0.14) * 1.055,

@@ -1514,7 +1514,7 @@ describe("resolveModelConfig", () => {
             "deepinfra/fp8",
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
-        ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe/bf16"],
+        ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(

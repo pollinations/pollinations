@@ -673,6 +673,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
         }),
+    "inclusionai/ling-3.2-air": () =>
+        createOpenRouterModelConfig({
+            model: "inclusionai/ling-3.2-air",
+        }),
     "inclusionai/ling-3.1-flash": () =>
         createNovitaModelConfig({ model: "inclusionai/ling-3.1-flash" }),
     "inclusionai/ling-3.1-flash:vercel:novita": () =>

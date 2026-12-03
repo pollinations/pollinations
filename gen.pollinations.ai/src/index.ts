@@ -21,6 +21,7 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { getMcpServerDefinition } from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -230,9 +231,16 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
             c.header("X-Robots-Tag", "noindex, nofollow");
         }
         if (c.res.status === 401) {
+            const mcpMatch = c.req.path.match(/^\/mcp\/([^/]+)$/);
+            const mcpServer = mcpMatch
+                ? getMcpServerDefinition(mcpMatch[1])
+                : undefined;
+            const metadataPath = mcpServer
+                ? `/.well-known/oauth-protected-resource/mcp/${mcpServer.id}`
+                : "/.well-known/oauth-protected-resource";
             c.header(
                 "WWW-Authenticate",
-                `Bearer resource_metadata="${getPublicOrigin(c)}/.well-known/oauth-protected-resource"`,
+                `Bearer resource_metadata="${getPublicOrigin(c)}${metadataPath}"`,
             );
         }
     })

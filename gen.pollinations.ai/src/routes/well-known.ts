@@ -1,8 +1,9 @@
 import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { MCP_SERVERS } from "@shared/registry/mcp.ts";
+import { getMcpServerDefinition, MCP_SERVERS } from "@shared/registry/mcp.ts";
 import { Hono } from "hono";
 import { etag } from "hono/etag";
+import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import BYOP_SKILL from "../../../.claude/skills/bring-your-own-pollen/SKILL.md?raw";
 import API_SKILL from "../../../.claude/skills/pollinations-api/SKILL.md?raw";
@@ -61,6 +62,23 @@ function buildCatalogEntries(origin: string) {
         type: SERVER_CARD_MEDIA_TYPE,
         url: `${origin}/mcp/${server.id}/server-card`,
     }));
+}
+
+function protectedResourceMetadata(
+    origin: string,
+    resource: string,
+    resourceName: string,
+) {
+    return {
+        resource,
+        authorization_servers: [
+            origin.replace("gen.pollinations.ai", "enter.pollinations.ai"),
+        ],
+        scopes_supported: [...OAUTH_SCOPES],
+        bearer_methods_supported: ["header"],
+        resource_name: resourceName,
+        resource_documentation: `${origin}/docs/llm.txt`,
+    };
 }
 
 export const wellKnownRoutes = new Hono<Env>()
@@ -156,14 +174,25 @@ export const wellKnownRoutes = new Hono<Env>()
         // server issues keys. enter hosts the RFC 8414 metadata.
         const origin = getPublicOrigin(c);
         c.header("Cache-Control", "public, max-age=3600");
-        return c.json({
-            resource: origin,
-            authorization_servers: [
-                origin.replace("gen.pollinations.ai", "enter.pollinations.ai"),
-            ],
-            scopes_supported: [...OAUTH_SCOPES],
-            bearer_methods_supported: ["header"],
-            resource_name: "Pollinations API",
-            resource_documentation: `${origin}/docs/llm.txt`,
-        });
+        return c.json(
+            protectedResourceMetadata(origin, origin, "Pollinations API"),
+        );
+    })
+    .get("/oauth-protected-resource/mcp/:serverId", (c) => {
+        // RFC 9728 §3.1: MCP clients connecting to /mcp/<id> insert
+        // /.well-known/oauth-protected-resource before the resource path and
+        // check that `resource` matches the server URL (§3.3).
+        const server = getMcpServerDefinition(c.req.param("serverId"));
+        if (!server) {
+            throw new HTTPException(404, { message: "MCP server not found" });
+        }
+        const origin = getPublicOrigin(c);
+        c.header("Cache-Control", "public, max-age=3600");
+        return c.json(
+            protectedResourceMetadata(
+                origin,
+                `${origin}/mcp/${server.id}`,
+                server.name,
+            ),
+        );
     });

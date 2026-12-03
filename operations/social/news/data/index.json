@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T06:10:29.465998+00:00",
+  "generated_at": "2026-12-03T06:17:17.073113+00:00",
   "models": [
     {
       "id": "2026-11-04:typesafe/jev-1.14",
@@ -3797,6 +3797,137 @@
   ],
   "daily": [
     {
+      "date": "2026-12-02",
+      "emoji": "🤖",
+      "title": "StepFun Step 5",
+      "text": "Use `stepfun/step-5` with text, images, and tools. It has a 1M-token context window and mandatory reasoning, with effort from low to max. The model is for paid users. [Browse the model](https://enter.pollinations.ai/models?q=stepfun/step-5).",
+      "prs": [
+        20920
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🎯",
+      "title": "Liquid for structured decisions",
+      "text": "Use paid-only `liquid/d1.3-ultra` to score yes/no, multiple-choice, or scale questions against text or image context. It returns probabilities through `/alpha/decisions` or the existing chat adapter; it is not a prose or tool-use model. [Browse the model](https://enter.pollinations.ai/models?q=liquid/d1.3-ultra).",
+      "prs": [
+        21036
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🔗",
+      "title": "More useful model listings",
+      "text": "The `/v1/models` list and single-model responses now show pricing variant fields when present. Specialist models also return `is_specialized: true`, so clients can distinguish narrow-purpose models from general-purpose ones. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        19699,
+        19748
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "💡",
+      "title": "Loan payments for agents",
+      "text": "The Calculators MCP app now has `loan_payment`. Give it a principal, annual rate, term, and payment frequency to get the fixed payment, total paid, and total interest for an amortized loan. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        20911
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "📰",
+      "title": "News tools branch out",
+      "text": "The News MCP server can discover RSS and Atom feeds, check US and adjacent marine weather alerts, read Lobsters stories, and find Wikipedia's most-read articles for a date and language. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21094
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🎨",
+      "title": "Media jobs for MCP",
+      "text": "Set `async=true` on MCP image, video, audio, or 3D generation to get a job ID instead of holding the connection open. Use `getGenerationJob` to check progress and get the media link when it succeeds; cached results come back in the first response. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21095
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🎵",
+      "title": "Split audio into stems",
+      "text": "The new MCP `separateStems` tool returns vocal and instrumental stems as a ZIP of MP3 files. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21095
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🎵",
+      "title": "More transcription formats",
+      "text": "MCP `transcribeAudio` now passes through `response_format` and `speakers_expected`. Request text, SRT, VTT, `verbose_json`, or `diarized_json` responses. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21095
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🤖",
+      "title": "Profile lookup for agents",
+      "text": "The new MCP `getProfile` tool returns the linked GitHub username, profile image, and community model access. Reading name and email requires `account:profile` permission. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21095
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "💡",
+      "title": "Exact math for agents",
+      "text": "Calculators MCP added number summaries, unit conversion, expression evaluation, integer factoring, modular powers, and combinatorics. Expressions use exact rational arithmetic, and combinatorics returns exact counts as decimal strings. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21096
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "🔗",
+      "title": "Broader package lookups",
+      "text": "Packages MCP can now check NuGet and look up packages on pub.dev, Homebrew, Clojars, CRAN, and Hex. New tools also read product lifecycle data from endoflife.date and check license IDs against the SPDX License List. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21097
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "💡",
+      "title": "Dates, maps, and color",
+      "text": "Calculators MCP added business-day calculations, recurrence rules, great-circle distances, geohashes, color conversion, weekday lookup, and two-link planar arm solutions. Business-day calculations accept custom weekends and listed holidays; public holidays are not built in. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21100
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-02",
+      "emoji": "💡",
+      "title": "Text utilities for agents",
+      "text": "Calculators MCP now offers CRC checksums, UUID and ULID inspection, URL parsing, edit distance, encoding transforms, and text statistics. CRC checksums detect accidental corruption, not authenticity. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21101
+      ],
+      "kind": "product"
+    },
+    {
       "date": "2026-11-30",
       "emoji": "🤖",
       "title": "Mention Polli in Discord",
@@ -5019,27 +5150,6 @@
       "text": "Use `polli harness vibe on|status|off` to set up Pollinations models in Mistral Vibe. It selects `openai/gpt-6-sol` by default, and `--model` lets you choose another tool-calling model. [Get the CLI](https://www.npmjs.com/package/@pollinations/cli).",
       "prs": [
         18975
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-02",
-      "emoji": "🎯",
-      "title": "Clearer community model results",
-      "text": "The Trust tab labels community models that error on more than half their eval questions as \"endpoint errors\" instead of showing a score gap. Score comparisons use answered questions as well as published scores.",
-      "prs": [
-        18985
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-02",
-      "emoji": "🔗",
-      "title": "Model alerts reach their publishers",
-      "text": "Community Watch sends a separate Discord message for each model incident and pings the publisher's linked Discord account when available. Each message points to the model it concerns.",
-      "prs": [
-        19007,
-        19012
       ],
       "kind": "product"
     }

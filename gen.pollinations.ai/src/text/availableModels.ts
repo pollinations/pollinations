@@ -1452,6 +1452,16 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
+        name: "minimax/minimax-m4",
+        config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "minimax/minimax-m4:openrouter",
+        config: portkeyConfig["minimax/minimax-m4:openrouter"],
+        transform: mandatoryReasoning,
+    },
+    {
         name: "poolside/laguna-s-2.1",
         config: portkeyConfig["poolside/laguna-s-2.1"],
         transform: createReasoningEffortTransform("toggle"),

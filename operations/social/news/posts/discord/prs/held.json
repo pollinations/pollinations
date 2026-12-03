@@ -123,85 +123,57 @@
       "merge_sha": "04b11c7872354759d564f2eedb56196817288ddb",
       "merged_at": "2026-12-03T01:32:52Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "20920": {
       "merge_sha": "831a88c43086c5a2bf1f298f372cbe70455c890c",
       "merged_at": "2026-12-02T15:34:51Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "20930": {
       "merge_sha": "8571261340bb248a15d2c49064bbb3b88501f89f",
       "merged_at": "2026-12-03T01:03:06Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "21032": {
       "merge_sha": "7b931d71a2752c3bfc11c576a3ba783ec03ec951",
       "merged_at": "2026-12-03T00:19:40Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "21036": {
       "merge_sha": "6528e14f8e93afd34f84b6eb78b7c81f5ba8523e",
       "merged_at": "2026-12-02T15:11:15Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "21091": {
       "merge_sha": "7728f641d8740f68b611932d031354d2817783cc",
       "merged_at": "2026-12-03T10:25:30Z",
-      "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/research-mcp",
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     },
     "21093": {
       "merge_sha": "9325f3b09702863c8c768352d6830950fd8c8e89",
       "merged_at": "2026-12-03T10:26:15Z",
-      "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/network-mcp",
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     },
     "21104": {
       "merge_sha": "cf4f004edd815de071d47073486c8b34ce0b7605",
       "merged_at": "2026-12-03T10:38:31Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "21126": {
       "merge_sha": "db6d4bf4c35ef5fbfb9cdeb2b9b2c70afdc0c0fb",
       "merged_at": "2026-12-02T15:15:02Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "21144": {
@@ -217,10 +189,7 @@
     "21162": {
       "merge_sha": "bc62de377e23c279780f8a8386cd6adb85b6715a",
       "merged_at": "2026-12-03T11:28:14Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "2508e4e046d307de89b05ae8fba89b74af9464a4",

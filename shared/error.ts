@@ -10,6 +10,7 @@ import {
     sendErrorEventToTinybird,
     type TinybirdErrorEvent,
 } from "./events.ts";
+import { GenerationPausedError } from "./generation-pause.ts";
 import { PaymentRequiredError } from "./http/payment-required-error.ts";
 import { PermissionRequiredError } from "./http/permission-required-error.ts";
 import { ValidationError } from "./http/validation-error.ts";
@@ -319,6 +320,16 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
 
     // Set the error on the context for it to be tracked
     c.set("error", err);
+
+    if (err instanceof GenerationPausedError && !err.cause) {
+        // A deliberate outage should not produce an incident event per request.
+        c.header("Cache-Control", "no-store");
+        c.header("Retry-After", "30");
+        return c.json(
+            createErrorResponse(err, 503, timestamp, { message: err.message }),
+            503,
+        );
+    }
 
     if (err instanceof UpstreamError) {
         const status = err.status;

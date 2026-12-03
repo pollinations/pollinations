@@ -18,6 +18,7 @@ import {
     UNPAID_REQUESTS_AT_ONCE,
 } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import {
     getRegistryModelDefinition,
     type ModelDefinition,
@@ -764,6 +765,40 @@ describe("text requests through the gateway", () => {
         expect(budget?.remaining).toBeCloseTo(funds - price, 8);
         expect(await heldTotal(userId)).toBe(0);
     });
+
+    it.each(["tier", "pack"] as const)(
+        "stops a fallback after the primary sees an emergency pause and releases the %s wallet",
+        async (bucket) => {
+            const { key, userId, id } = await createTestApiKey({
+                user: { [`${bucket}Balance`]: 2 },
+                pollenBudget: 1,
+            });
+            const dispatched = mockProvider(async () => {
+                await env.GENERATION_CONTROL.put("generation-paused", "");
+                throw new TypeError("fetch failed");
+            });
+            try {
+                const result = await chat(
+                    key,
+                    request({ model: `${TEXT_MODEL},${TEXT_MODEL}` }),
+                );
+                expect(result.status, result.text).toBe(503);
+                expect(dispatched).toHaveLength(1);
+                expect(await heldTotal(userId)).toBe(0);
+                expect(await getUserBalance(db, userId)).toMatchObject({
+                    [`${bucket}Balance`]: 2,
+                });
+                expect(
+                    await db.get(
+                        sql`SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`,
+                    ),
+                ).toEqual({ remaining: 1 });
+            } finally {
+                await env.GENERATION_CONTROL.delete("generation-paused");
+                await assertGenerationRunning(env, true);
+            }
+        },
+    );
 
     it("gives a failed attempt's money back in time for the fallback", async () => {
         const body = request({ model: `${TEXT_MODEL},${TEXT_MODEL}` });

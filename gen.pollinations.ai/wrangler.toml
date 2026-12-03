@@ -36,6 +36,10 @@ services = [
 [images]
 binding = "IMAGES"
 
+[[r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-local"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "development-pollinations-enter-db"
@@ -206,6 +210,10 @@ remote = true
 binding = "ZONOS3_VPC"
 tunnel_id = "0eb4c30b-3f12-453f-ad43-f0c6e810ee72"
 remote = true
+
+[[env.production.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-production"
 
 [[env.production.d1_databases]]
 remote = true
@@ -395,6 +403,10 @@ parameters = ["CODE_AGENT_CONTEXT"]
 binding = "SITES"
 namespace = "pollinations-hosting-staging"
 
+[[env.staging.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-staging"
+
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "staging-pollinations-enter-db"
@@ -542,6 +554,10 @@ service = "pollinations-machines-mcp"
 [[env.test.services]]
 binding = "CALCULATORS_MCP"
 service = "pollinations-calculators-mcp"
+
+[[env.test.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-test"
 
 [[env.test.d1_databases]]
 binding = "DB"

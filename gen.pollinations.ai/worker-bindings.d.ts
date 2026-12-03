@@ -51,6 +51,7 @@ interface CloudflareBindings {
     GENERATION_COORDINATOR: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;
+    GENERATION_CONTROL: R2Bucket;
     DB: D1Database;
     ENVIRONMENT:
         | "local"

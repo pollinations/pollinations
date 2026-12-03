@@ -1,5 +1,7 @@
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { type Context, Hono } from "hono";
 import { every } from "hono/combine";
+import { matchedRoutes } from "hono/route";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
@@ -751,7 +753,13 @@ export const proxyRoutes = new Hono<Env>()
     )
     .post("/register", handleRegisterServer)
     .get("/register", handleRegisterServer)
-    // Auth required for all endpoints below (API key only - no session cookies)
+    // The remaining handlers start generations. Unmatched URLs still reach
+    // the gateway's static assets and ordinary 404/405 responses.
+    .use(async (c, next) => {
+        if (matchedRoutes(c).some(({ method }) => method !== "ALL"))
+            await assertGenerationRunning(c.env);
+        await next();
+    })
     .use(auth())
     .use(balance)
     .get(

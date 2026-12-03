@@ -7,6 +7,7 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -1121,6 +1122,60 @@ describe("GenerationCoordinator", () => {
         expect(results.every((result) => result.status === "failed")).toBe(
             true,
         );
+    });
+
+    it("rejects a job admitted before the emergency pause when its alarm runs", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const key = `pause-${crypto.randomUUID()}`;
+        const owner = await createTestApiKey({ user: { packBalance: 2 } });
+        const stub = env.GENERATION_COORDINATOR.getByName(key);
+        const job = testJob(key);
+        job.auth.user.id = owner.userId;
+        job.auth.apiKey = { id: owner.id };
+        job.request.url = `https://gen.pollinations.ai/text/${key}?model=openai/gpt-4o-mini`;
+
+        const providerCalls = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input) => {
+                const url = new URL(
+                    input instanceof Request ? input.url : String(input),
+                );
+                if (url.pathname.endsWith("/chat/completions"))
+                    throw new Error("Paused job dispatched to a provider");
+                return Response.json({ data: [] });
+            });
+        try {
+            const result = await runInDurableObject(
+                stub,
+                async (coordinator, state) => {
+                    const pending = coordinator.startAndWait(job);
+                    await waitForAlarm(state);
+                    await env.GENERATION_CONTROL.put("generation-paused", "");
+                    await coordinator.alarm();
+                    await state.storage.deleteAlarm();
+                    return pending;
+                },
+            );
+            expect(result).toMatchObject({
+                status: "failed",
+                error: { httpStatus: 503 },
+            });
+            expect(
+                providerCalls.mock.calls.some(([input]) =>
+                    String(
+                        input instanceof Request ? input.url : input,
+                    ).includes("/chat/completions"),
+                ),
+            ).toBe(false);
+            expect(
+                (await getUserBalance(drizzle(env.DB), owner.userId))
+                    .packBalance,
+            ).toBe(2);
+            expect(await env.TEXT_BUCKET.head(key)).toBeNull();
+        } finally {
+            await env.GENERATION_CONTROL.delete("generation-paused");
+            await assertGenerationRunning(env, true);
+        }
     });
 
     it("does not execute a generation again after an alarm interruption", async () => {

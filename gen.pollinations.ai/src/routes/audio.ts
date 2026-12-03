@@ -4,6 +4,7 @@ import {
     ensureUpstreamOk,
     UpstreamError,
 } from "@shared/error.ts";
+import { generationRunning } from "@shared/middleware/generation-running.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
     AUDIO_SERVICES,
@@ -4555,7 +4556,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
-    .use("*", auth(), balance)
+    .use("*", generationRunning, auth(), balance)
     .post(
         "/voice-changer",
         describeRoute({

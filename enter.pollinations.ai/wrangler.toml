@@ -24,6 +24,10 @@ directory = "dist/client"
 not_found_handling = "404-page"
 run_worker_first = [ "/api/*", "/.well-known/*" ]
 
+[[r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-local"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "development-pollinations-enter-db"
@@ -74,6 +78,10 @@ service = "pollinations-composio-mcp"
 # To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
+
+[[env.local.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-local"
 
 [[env.local.d1_databases]]
 binding = "DB"
@@ -136,6 +144,10 @@ custom_domain = true
 pattern = "enter.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
+
+[[env.production.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-production"
 
 [[env.production.d1_databases]]
 remote = true
@@ -230,6 +242,10 @@ pattern = "staging.enter.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
 
+[[env.staging.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-staging"
+
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "staging-pollinations-enter-db"
@@ -317,6 +333,10 @@ pattern = "dev.enter.myceli.ai"
 zone_name = "myceli.ai"
 custom_domain = true
 
+[[env.dev.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-dev"
+
 [[env.dev.d1_databases]]
 binding = "DB"
 database_name = "development-pollinations-enter-db"
@@ -362,6 +382,10 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 [[env.test.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
+
+[[env.test.r2_buckets]]
+binding = "GENERATION_CONTROL"
+bucket_name = "pollinations-generation-control-test"
 
 [[env.test.d1_databases]]
 binding = "DB"

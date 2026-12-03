@@ -9,6 +9,7 @@ import {
     apikey as apiKeyTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -426,6 +427,27 @@ async function expectClientEventRejected(
     expect(upstreamReceived).toBe(false);
     await waitOnExecutionContext(ctx);
 }
+
+test("closes both ends of an open realtime session on emergency pause and returns the unused key budget", async () => {
+    const session = await openPaidRealtimeSession({
+        name: "emergency-pause",
+        estimatedCost: 0.1,
+    });
+    try {
+        const closed = Promise.all([
+            nextClose(session.client),
+            nextClose(session.upstream.server),
+        ]);
+        await env.GENERATION_CONTROL.put("generation-paused", "");
+        expect((await closed).map((event) => event.code)).toEqual([1013, 1013]);
+        await waitOnExecutionContext(session.ctx);
+        expect(await getApiKeyBalance(session.apiKeyId)).toBe(1);
+        expect((await getUserBalances(session.userId)).packBalance).toBe(1);
+    } finally {
+        await env.GENERATION_CONTROL.delete("generation-paused");
+        await assertGenerationRunning(env, true);
+    }
+});
 
 test("proxies OpenAI-compatible realtime WebSockets on both public routes", async ({
     paidApiKey,

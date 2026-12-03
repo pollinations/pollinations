@@ -1,4 +1,7 @@
+import { handleError } from "@shared/error.ts";
+import { GenerationPausedError } from "@shared/generation-pause.ts";
 import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
+import { generationRunning } from "@shared/middleware/generation-running.ts";
 import { CreateChatCompletionResponseSchema } from "@shared/schemas/openai.ts";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -83,12 +86,15 @@ async function upstreamErrorMessage(response: Response): Promise<string> {
  * deduplication, tracking and billing are exactly those of chat.
  */
 export function createMessagesRoutes(dispatch: Dispatch) {
-    const app = new Hono<Env>().onError((error) =>
+    const app = new Hono<Env>().onError(async (error, c) =>
         errorResponse(
             error instanceof HTTPException ? error.status : 500,
             error instanceof HTTPException
                 ? error.message || "Request failed"
                 : "Internal server error",
+            error instanceof GenerationPausedError
+                ? (await handleError(error, c)).headers
+                : undefined,
         ),
     );
     return app.post(
@@ -131,6 +137,7 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 },
             },
         }),
+        generationRunning,
         textBodyLimit,
         validator("json", CreateMessageRequestSchema, (result) => {
             if (!result.success) {

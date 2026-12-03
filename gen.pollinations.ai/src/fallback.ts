@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { GenerationPausedError } from "@shared/generation-pause.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -199,6 +200,7 @@ function upstreamFailureText(failure: UpstreamFailure): (string | undefined)[] {
  * Error and are rethrown untouched.
  */
 export function isRetryableFallbackError(error: unknown): boolean {
+    if (error instanceof GenerationPausedError) return false;
     if (isNetworkFailure(error)) return true;
     if (!(error instanceof Error)) return false;
     const failure = error as UpstreamFailure;

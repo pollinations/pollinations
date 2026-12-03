@@ -1,4 +1,6 @@
+import { env } from "cloudflare:workers";
 import { UpstreamError } from "@shared/error.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import {
     gpuLatencyKey,
     gpuServerPrefix,
@@ -204,6 +206,7 @@ export const fetchFromWeightedServer = async (
                     cause: error,
                 });
             }
+            await assertGenerationRunning(env, true);
             console.warn(
                 `[${type}] Network failure from ${serverUrl}; retrying another pool worker`,
             );
@@ -248,6 +251,7 @@ export const fetchFromWeightedServer = async (
             throw error;
         }
 
+        await assertGenerationRunning(env, true);
         console.warn(
             `[${type}] Server ${serverUrl} returned ${response.status}; retrying another pool worker`,
             { body: errorBody },

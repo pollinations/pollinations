@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { generationRunning } from "@shared/middleware/generation-running.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { rateLimit } from "@shared/rate-limit.ts";
@@ -56,6 +57,8 @@ const app = new Hono<Env>()
         }
     })
     .use("/api/*", rateLimit({ byIp: false }))
+    .use("/api/account/*", generationRunning)
+    .use("/api/session-token", generationRunning)
     .route("/api/docs", createDocsRoutes(api))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)

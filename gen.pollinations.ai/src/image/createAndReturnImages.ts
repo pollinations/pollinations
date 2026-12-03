@@ -1,4 +1,6 @@
+import { env } from "cloudflare:workers";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
 import debug from "debug";
@@ -900,6 +902,7 @@ export const callGPTImage = async (
     // already have been billed, which is accepted to keep the request alive.
     const configs = gptImageConfigsInTurn(model);
     for (const [index, config] of configs.entries()) {
+        if (index > 0) await assertGenerationRunning(env, true);
         try {
             return await callGPTImageWithEndpoint(
                 prompt,

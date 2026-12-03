@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
@@ -60,6 +61,8 @@ function generationExecutor(
         .use("*", async (c, next) => {
             c.set("requestId", job.requestId);
             c.header("X-Request-Id", job.requestId);
+            // A coordinator alarm may start after the public request was admitted.
+            await assertGenerationRunning(c.env);
             await next();
         })
         .use("*", nameD1Caller)

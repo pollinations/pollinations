@@ -53,6 +53,43 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
+    test("a paused dashboard returns 503 before reading the wallet and resumes with the same balance", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const id = await sessionUserId(sessionToken);
+        await setAccountBalances(id);
+        const send = (path: string, method = "GET") =>
+            worker.fetch(
+                new Request(`http://localhost:3000${path}`, {
+                    method,
+                    headers: { Authorization: `Bearer ${accountToken}` },
+                }),
+                env,
+                createExecutionContext(),
+            );
+        await env.GENERATION_CONTROL.put("generation-paused", "");
+        const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            expect((await send("/api/account/balance")).status).toBe(503);
+            expect((await send("/api/account/keys")).status).toBe(503);
+            expect((await send("/api/session-token", "POST")).status).toBe(503);
+            expect(prepare).not.toHaveBeenCalled();
+            await env.GENERATION_CONTROL.delete("generation-paused");
+            now.mockReturnValue(Date.now() + 2_000);
+            const balance = await send("/api/account/balance");
+            expect(balance.status).toBe(200);
+            expect(await balance.json()).toMatchObject({
+                accountBalance: { tier: TIER, paid: PAID },
+            });
+        } finally {
+            prepare.mockRestore();
+            now.mockRestore();
+            await env.GENERATION_CONTROL.delete("generation-paused");
+        }
+    });
+
     test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
         accountToken,
         sessionToken,

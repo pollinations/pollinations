@@ -1,3 +1,4 @@
+import { generationRunning } from "@shared/middleware/generation-running.ts";
 import {
     errorResponseDescriptions,
     mediaResponseHeaders,
@@ -24,7 +25,7 @@ import {
 
 export const stemSeparationRoutes = new Hono<Env>()
     .use("/alpha/audio/stem-separation", edgeRateLimit)
-    .use("/alpha/audio/stem-separation", auth(), balance)
+    .use("/alpha/audio/stem-separation", generationRunning, auth(), balance)
     .post(
         "/alpha/audio/stem-separation",
         describeRoute({

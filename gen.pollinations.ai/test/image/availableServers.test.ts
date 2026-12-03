@@ -1,3 +1,5 @@
+import { env } from "cloudflare:workers";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     __resetLatencyStateForTests,
@@ -124,6 +126,29 @@ describe("fetchFromWeightedServer", () => {
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).not.toHaveBeenCalled();
         expect(warnLog).toHaveBeenCalledOnce();
+    });
+
+    it("stops a GPU pool retry when the first server refuses during an emergency pause", async () => {
+        await registerServer("https://w1", "flux");
+        await registerServer("https://w2", "flux");
+        const dispatch = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => {
+                await env.GENERATION_CONTROL.put("generation-paused", "");
+                return new Response("queue full", { status: 503 });
+            });
+        try {
+            await expect(
+                fetchFromWeightedServer("flux", { method: "POST" }),
+            ).rejects.toMatchObject({
+                status: 503,
+                message: "Pollinations is temporarily unavailable.",
+            });
+            expect(dispatch).toHaveBeenCalledOnce();
+        } finally {
+            await env.GENERATION_CONTROL.delete("generation-paused");
+            await assertGenerationRunning(env, true);
+        }
     });
 
     it.each([

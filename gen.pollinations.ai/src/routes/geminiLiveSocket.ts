@@ -1,3 +1,4 @@
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
@@ -10,6 +11,7 @@ import {
 } from "../fallback.ts";
 import { createGeminiLiveEvents } from "./geminiLiveEvents.ts";
 import { createGeminiTranscribeEvents } from "./geminiTranscribeEvents.ts";
+import { watchRealtimePause } from "./realtime-pause.ts";
 
 export const GEMINI_LIVE = "google/gemini-3.8-live";
 export const GEMINI_TRANSCRIBE = "google/gemini-3.5-transcribe-live";
@@ -141,7 +143,7 @@ export function proxyGeminiLive(
                     candidates,
                     connect,
                     undefined,
-                    undefined,
+                    () => assertGenerationRunning(c.env, true),
                     () => !selected && !lifetime.signal.aborted,
                 ).catch(() =>
                     finish("Unable to establish a Gemini Live session"),
@@ -283,6 +285,9 @@ export function proxyGeminiLive(
         }
     });
     downstream.accept({ allowHalfOpen: true });
+    watchRealtimePause(c.env, downstream, () =>
+        finish("Pollinations is temporarily unavailable."),
+    );
     events.start();
     return new Response(null, { status: 101, webSocket: client });
 }

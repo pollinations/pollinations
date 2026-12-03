@@ -10,6 +10,7 @@ import {
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -133,6 +134,7 @@ export async function requireAccountFunds(
     price: number | undefined,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth.requireUser().id;
+    await assertGenerationRunning(c.env, true);
     const balances = await requireFunds(
         c,
         withByopMarkup(
@@ -192,10 +194,13 @@ export async function requireModelAttemptAccess(
     await enforceModelRateLimit(c, candidate);
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
-    if (!callerList && c.var.walletHold) return;
-    const quote = callerList ? candidate : fallbackCandidates(model)[0];
-    await reserveAttemptFunds(c, quote);
-    await reserveKeyBudgetForHold(c, quote);
+    if (callerList || !c.var.walletHold) {
+        const quote = callerList ? candidate : fallbackCandidates(model)[0];
+        await reserveAttemptFunds(c, quote);
+        await reserveKeyBudgetForHold(c, quote);
+    }
+    // A queued job or fallback can outlive the admission that allowed it.
+    await assertGenerationRunning(c.env, true);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 } from "@shared/client-ip.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { assertGenerationRunning } from "@shared/generation-pause.ts";
 import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
 import {
     type BillingAdjustment,
@@ -55,6 +56,7 @@ import {
     GEMINI_TRANSCRIBE,
     proxyGeminiLive,
 } from "./geminiLiveSocket.ts";
+import { watchRealtimePause } from "./realtime-pause.ts";
 
 type AzureRealtimeApiKey =
     | "AZURE_MYCELI_PROD_EASTUS2_API_KEY"
@@ -266,6 +268,7 @@ async function connectScribeRealtime(
         });
     }
 
+    await assertGenerationRunning(c.env, true);
     const response = (await fetch(
         buildScribeRealtimeUrl(config, c.var.model.resolved),
         {
@@ -1173,6 +1176,15 @@ function proxyRealtimeWebSockets(
     wireClose(c, upstream, downstream, tracking);
     downstream.accept({ allowHalfOpen: true });
     upstream.accept({ allowHalfOpen: true });
+    watchRealtimePause(c.env, downstream, () => {
+        closeSocket(
+            downstream,
+            1013,
+            "Pollinations is temporarily unavailable.",
+        );
+        closeSocket(upstream, 1013, "Pollinations is temporarily unavailable.");
+        scheduleRealtimeSettlement(c, tracking);
+    });
     if (allowTranscription && !mai) {
         // The transcription deployment ships with transcription disabled by
         // default (session.created reports audio.input.transcription: null),
@@ -1439,6 +1451,21 @@ function proxyScribeOpenAIRealtime(
 
     downstream.binaryType = "arraybuffer";
     downstream.accept({ allowHalfOpen: true });
+    watchRealtimePause(c.env, downstream, () => {
+        closed = true;
+        closeSocket(
+            downstream,
+            1013,
+            "Pollinations is temporarily unavailable.",
+        );
+        if (upstream)
+            closeSocket(
+                upstream,
+                1013,
+                "Pollinations is temporarily unavailable.",
+            );
+        scheduleRealtimeSettlement(c, tracking);
+    });
     sendRealtimeEvent(downstream, {
         event_id: `event_${generateRandomId()}`,
         type: "session.created",
@@ -1645,6 +1672,8 @@ export async function handleRealtimeWebSocket(
             candidates,
             ({ id }) =>
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
+            undefined,
+            () => assertGenerationRunning(c.env, true),
         );
         ({ socket: upstream, deployment } = result);
         if (candidate.id === directRoute && candidate.definition) {

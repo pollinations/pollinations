@@ -41,6 +41,60 @@ function send(
 }
 
 describe("edge rate limit", () => {
+    it("pauses generation and account ingress before D1 while serving CORS and public pages", async () => {
+        await env.GENERATION_CONTROL.put("generation-paused", "");
+        const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const send = async (path: string, method: string) => {
+            const ctx = createExecutionContext();
+            const res = await worker.fetch(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method,
+                    headers: {
+                        Origin: "https://enter.pollinations.ai",
+                        "Content-Type": "application/json",
+                    },
+                    ...(method === "POST" && { body: "{}" }),
+                }),
+                env,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return res;
+        };
+        try {
+            for (const [path, method] of [
+                ["/v1/chat/completions", "POST"],
+                ["/v1/messages", "POST"],
+                ["/image/a-flower", "GET"],
+                ["/v1/audio/speech", "POST"],
+                ["/alpha/audio/stem-separation", "POST"],
+                ["/realtime", "GET"],
+                ["/account/balance", "GET"],
+            ]) {
+                const res = await send(path, method);
+                expect(res.status, path).toBe(503);
+                expect(res.headers.get("access-control-allow-origin")).toBe(
+                    "*",
+                );
+                expect(res.headers.get("cache-control")).toContain("no-store");
+                if (path === "/v1/messages")
+                    expect((await res.json<{ type: string }>()).type).toBe(
+                        "error",
+                    );
+            }
+            expect((await send("/v1/chat/completions", "OPTIONS")).status).toBe(
+                204,
+            );
+            expect((await send("/robots.txt", "GET")).status).toBe(200);
+            expect(prepare).not.toHaveBeenCalled();
+        } finally {
+            prepare.mockRestore();
+            now.mockRestore();
+            await env.GENERATION_CONTROL.delete("generation-paused");
+        }
+    });
+
     it("limits sandbox port hosts before any D1 or provider lookup", async () => {
         const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
             throw new Error("Sandbox lookup ran before the edge limit");

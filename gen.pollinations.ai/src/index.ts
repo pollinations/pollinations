@@ -19,6 +19,7 @@
 
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { generationRunning } from "@shared/middleware/generation-running.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { type Context, Hono } from "hono";
@@ -269,7 +270,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     // Account calls reach Enter's D1, so they share gen's edge limit: one IP
     // rotating made-up keys cannot turn into one D1 lookup per request.
     // Hono's "/account/*" also matches "/account".
-    .use("/account/*", edgeRateLimit)
+    .use("/account/*", edgeRateLimit, generationRunning)
     .all("/account", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/*", (c) => {

@@ -3,10 +3,11 @@ import {
     Button,
     DialogBody,
     FieldStack,
+    InlineLink,
     Input,
     Text,
 } from "@pollinations/ui";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 type AuthError = { code?: string; message?: string; status?: number };
 
@@ -53,6 +54,7 @@ export function TwoFactorCode({
     const [error, setError] = useState("");
     const [pending, setPending] = useState(false);
     const formId = useId();
+    const inputRef = useRef<HTMLInputElement>(null);
     const submit = (
         <Button
             type="submit"
@@ -75,6 +77,23 @@ export function TwoFactorCode({
         >
             {cancelLabel}
         </Button>
+    );
+    const switchMethod = allowRecovery && (
+        <InlineLink
+            as="button"
+            type="button"
+            size="sm"
+            tone="quiet"
+            disabled={pending}
+            onClick={() => {
+                setRecovery(!recovery);
+                setCode("");
+                setError("");
+                inputRef.current?.focus();
+            }}
+        >
+            {recovery ? "Use an authenticator code" : "Use a recovery code"}
+        </InlineLink>
     );
     const form = (
         <form
@@ -106,6 +125,7 @@ export function TwoFactorCode({
                 }
             >
                 <Input
+                    ref={inputRef}
                     required
                     autoComplete="one-time-code"
                     autoCapitalize="none"
@@ -119,27 +139,16 @@ export function TwoFactorCode({
                 />
             </FieldStack>
             {error && <Alert intent="danger">{error}</Alert>}
-            {!dialogStep && (
-                <div className="flex flex-wrap gap-2">
-                    {submit}
-                    {cancel}
+            {dialogStep ? (
+                switchMethod
+            ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                    {switchMethod}
+                    <div className="ml-auto flex flex-wrap justify-end gap-2">
+                        {cancel}
+                        {submit}
+                    </div>
                 </div>
-            )}
-            {allowRecovery && (
-                <button
-                    className="justify-self-start text-sm underline"
-                    disabled={pending}
-                    type="button"
-                    onClick={() => {
-                        setRecovery(!recovery);
-                        setCode("");
-                        setError("");
-                    }}
-                >
-                    {recovery
-                        ? "Use an authenticator code"
-                        : "Use a recovery code"}
-                </button>
             )}
         </form>
     );

@@ -3614,6 +3614,8 @@
             "model": "black-forest-labs/flux-3-image-klein"
           }
         ],
+        "blackforestlabs/flux-3.1/fast/edit-image": "black-forest-labs/flux-3-1-image",
+        "blackforestlabs/flux-3.1/fast/text-to-image": "black-forest-labs/flux-3-1-image",
         "blackforestlabs/flux-3/klein/edit-image": [
           {
             "from": "2026-10",

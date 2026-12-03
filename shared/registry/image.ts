@@ -1,23 +1,9 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import { flux31FastCost } from "./flux31-pricing";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
-
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-const FLUX31_QUARTER_OFF_END = Date.parse("2027-01-01T00:00:00Z");
-
-function flux31FastCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            const now = Date.now();
-            // The provider publishes dates. The receipt controls settlement.
-            if (now < FLUX31_HALF_PRICE_END) return listPrice * 0.5;
-            if (now < FLUX31_QUARTER_OFF_END) return listPrice * 0.75;
-            return listPrice;
-        },
-    };
-}
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;

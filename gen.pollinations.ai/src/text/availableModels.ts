@@ -130,26 +130,6 @@ const omitOpenAISampling = omitParameters(
 );
 const omitClaudeSampling = omitParameters("temperature", "top_p", "top_k");
 
-const glyphReasoning: TransformFn = (messages, options) => {
-    const { reasoning_effort, ...rest } = options;
-    return {
-        messages,
-        options: {
-            ...rest,
-            ...(reasoning_effort === undefined
-                ? {}
-                : {
-                      reasoning: {
-                          ...(rest.reasoning as
-                              | Record<string, unknown>
-                              | undefined),
-                          effort: reasoning_effort,
-                      },
-                  }),
-        },
-    };
-};
-
 interface ModelDefinition {
     name: string;
     config: (options?: TransformOptions) => Record<string, unknown>;
@@ -745,6 +725,16 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
+        name: "stepfun/step-5",
+        config: portkeyConfig["stepfun/step-5"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "stepfun/step-5:openrouter",
+        config: portkeyConfig["stepfun/step-5:openrouter"],
+        transform: mandatoryReasoning,
+    },
+    {
         name: "stepfun/step-5-preview",
         config: portkeyConfig["stepfun/step-5-preview"],
         transform: mandatoryReasoning,
@@ -1271,6 +1261,16 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "baseten/groundhog-1",
+        config: portkeyConfig["baseten/groundhog-1"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "baseten/groundhog-1:openrouter:baseten",
+        config: portkeyConfig["baseten/groundhog-1:openrouter:baseten"],
+        useSystemOneApi: true,
+    },
+    {
         name: "jaredpalmer/kev-4b",
         config: portkeyConfig["kev-4b"],
         useSystemOneApi: true,
@@ -1286,18 +1286,18 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
-        name: "stealth/glyph-cluster",
-        config: portkeyConfig["stealth/glyph-cluster"],
-        transform: glyphReasoning,
-    },
-    {
-        name: "stealth/glyph-cluster:kilo",
-        config: portkeyConfig["stealth/glyph-cluster:kilo"],
-        transform: glyphReasoning,
-    },
-    {
         name: "liquid/d1",
         config: portkeyConfig["liquid-d1"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "liquid/d1.3-ultra",
+        config: portkeyConfig["liquid/d1.3-ultra"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "liquid/d1.3-ultra:openrouter",
+        config: portkeyConfig["liquid/d1.3-ultra:openrouter"],
         useSystemOneApi: true,
     },
     {
@@ -1435,6 +1435,16 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro-highspeed",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
+    },
+    {
+        name: "amazon/ergo-1.0",
+        config: portkeyConfig["ergo-1.0-bedrock"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "amazon/ergo-1.0:vercel",
+        config: portkeyConfig["amazon/ergo-1.0:vercel"],
+        transform: mandatoryReasoning,
     },
     {
         name: "poolside/laguna-s-2.1",
@@ -1616,6 +1626,10 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-flash",
         config: portkeyConfig["inclusionai/ling-3.2-flash"],
+    },
+    {
+        name: "inclusionai/ling-3.2-air",
+        config: portkeyConfig["inclusionai/ling-3.2-air"],
     },
     {
         name: "inclusionai/ling-3.1-flash",

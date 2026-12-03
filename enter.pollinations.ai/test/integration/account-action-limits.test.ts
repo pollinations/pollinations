@@ -1,14 +1,91 @@
 import { createExecutionContext, env } from "cloudflare:test";
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { expect, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { test } from "../fixtures.ts";
+
+test("200 accounts can each read from one app IP while one account's keys share its allowance", async ({
+    apiKey,
+    restrictedApiKey,
+    accountToken,
+    sessionToken,
+}) => {
+    const owner = await env.DB.prepare("SELECT id FROM user").first<string>(
+        "id",
+    );
+    const limit = vi.fn(async ({ key }: { key: string }) => ({
+        success: key !== owner,
+    }));
+    const bindings = { ...env, ACCOUNT_RATE_LIMITER: { limit } };
+    const read = (token: string, path = "account/profile") =>
+        worker.fetch(
+            new Request(`http://localhost:3000/api/${path}`, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "CF-Connecting-IP": "192.0.2.1",
+                },
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+    for (const [token, path] of [
+        [apiKey, "account/balance"],
+        [restrictedApiKey, "account/integrations"],
+        [accountToken, "account/quests"],
+    ]) {
+        const response = await read(token, path);
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+    }
+    for (const [method, path] of [
+        ["POST", "session-token"],
+        ["GET", "quests/standings"],
+    ]) {
+        const response = await worker.fetch(
+            new Request(`http://localhost:3000/api/${path}`, {
+                method,
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(429);
+    }
+    expect(limit.mock.calls).toEqual(Array(5).fill([{ key: owner }]));
+    limit.mockClear();
+
+    const accounts = Array.from({ length: 200 }, (_, i) => `reader-${i}`);
+    const rows = await Promise.all(
+        accounts.map(async (id) => [
+            env.DB.prepare(
+                "INSERT INTO user (id, name, email) VALUES (?, ?, ?)",
+            ).bind(id, id, `${id}@example.test`),
+            env.DB.prepare(
+                "INSERT INTO apikey (id, key, user_id, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())",
+            ).bind(id, await defaultKeyHasher(`sk_${id}`), id),
+        ]),
+    );
+    await env.DB.batch(rows.flat());
+    const responses = await Promise.all(accounts.map((id) => read(`sk_${id}`)));
+    expect(responses.map((r) => r.status)).toEqual(Array(200).fill(200));
+    expect(limit.mock.calls.map(([{ key }]) => key).sort()).toEqual(
+        accounts.sort(),
+    );
+});
 
 test("account mutations and the public sync webhook reject bursts before D1", async () => {
     const prepare = vi.fn(() => {
         throw new Error("Rejected requests must not reach D1");
     });
     const limit = vi.fn(async () => ({ success: false }));
-    for (const [method, path] of [
+    for (const [method, path, headers] of [
+        ["PATCH", "/keys/example"],
+        ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
+        ["DELETE", "/keys/example"],
+        ["PATCH", "/agents/example"],
+        ["POST", "/my-models/example/update"],
         ["POST", "/quests/check"],
         ["POST", "/my-models/models"],
         ["POST", "/my-models/test"],
@@ -22,11 +99,11 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         ["DELETE", "/sites/example"],
         ["DELETE", "/agents/example"],
         ["DELETE", "/my-models/example"],
-    ]) {
+    ] as const) {
         const response = await worker.fetch(
             new Request(`http://localhost:3000/api/account${path}`, {
                 method,
-                headers: { "CF-Connecting-IP": "192.0.2.1" },
+                headers: headers ?? { "CF-Connecting-IP": "192.0.2.1" },
             }),
             {
                 ...env,

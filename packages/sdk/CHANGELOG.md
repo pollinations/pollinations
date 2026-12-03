@@ -2,12 +2,18 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.42] - 2026-12-02
+## [5.1.0-alpha.43] - 2026-12-03
 
 ### Changed
 
 - The Responses chat transport reports every server-run tool call, not only `mcp__` ones, and emits `tool-input-start` as soon as a call begins. Calls to the caller's own `tools` are still ignored.
 - The Responses chat transport sends `file` parts with an image media type as `input_image` links, and other `file` parts as `input_file` links, or as `input_file` data when the part holds a `data:` URL.
+
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
 
 ## [5.1.0-alpha.41] - 2026-11-29
 

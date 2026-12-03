@@ -42,6 +42,122 @@ async function call(client, name, args) {
     assert.notEqual(result.isError, true, JSON.stringify(result));
     return JSON.parse(result.content[0].text);
 }
+test("nuget_package reports both the newest and the newest stable version", async (t) => {
+    const versions = [
+        ...Array.from({ length: 24 }, (_, i) => ({
+            version: `1.0.${i}`,
+            downloads: 100 - i,
+        })),
+        { version: "2.0.0-beta.1", downloads: 7 },
+    ];
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        assert.equal(url.hostname, "azuresearch-usnc.nuget.org");
+        // The id is sent as the caller wrote it; NuGet search folds case.
+        assert.equal(url.searchParams.get("q"), "packageid:example.package");
+        // Pre-releases only appear when they are asked for, and SemVer 2.0.0 versions
+        // are hidden without semVerLevel.
+        assert.equal(url.searchParams.get("prerelease"), "true");
+        assert.equal(url.searchParams.get("semVerLevel"), "2.0.0");
+        return Response.json({
+            totalHits: 1,
+            data: [
+                {
+                    id: "Example.Package",
+                    version: "2.0.0-beta.1",
+                    description: "An example",
+                    authors: ["A. Author"],
+                    projectUrl: "https://example.test",
+                    licenseUrl: "https://example.test/license",
+                    tags: ["example"],
+                    verified: true,
+                    totalDownloads: 1234,
+                    versions,
+                    vulnerabilities: [],
+                },
+            ],
+        });
+    });
+    const data = await call(await clientFor(t), "nuget_package", {
+        id: "example.package",
+    });
+    assert.equal(data.id, "Example.Package");
+    assert.equal(data.latestVersion, "2.0.0-beta.1");
+    assert.equal(data.isPrerelease, true);
+    assert.equal(data.latestStableVersion, "1.0.23");
+    assert.equal(data.versionCount, 25);
+    assert.equal(data.recentVersions.length, 20);
+    assert.equal(data.recentVersions[0].version, "2.0.0-beta.1");
+    assert.equal(data.recentVersions[1].version, "1.0.23");
+    assert.equal(data.requestedVersion, null);
+    assert.equal(urls.length, 1);
+});
+
+test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
+    const versions = [
+        { version: "1.0.0" },
+        { version: "1.1.0-preview" },
+        { version: "2.0.0", downloads: 42 },
+    ];
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example", version: "2.0.0", versions }],
+        }),
+    );
+    const c = await clientFor(t);
+    const found = await call(c, "nuget_package", {
+        id: "Example",
+        version: "2.0.0",
+    });
+    assert.deepEqual(found.requestedVersion, {
+        version: "2.0.0",
+        downloads: 42,
+        isPrerelease: false,
+    });
+    // Pre-release suffixes count as part of the version, not as noise.
+    const preview = await call(c, "nuget_package", {
+        id: "Example",
+        version: "1.1.0-PREVIEW",
+    });
+    assert.equal(preview.requestedVersion.isPrerelease, true);
+
+    const missing = await c.callTool({
+        name: "nuget_package",
+        arguments: { id: "Example", version: "9.9.9" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /lists 3 versions/);
+});
+
+test("nuget_package reports an unknown package and rejects an impossible id without asking", async (t) => {
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({ totalHits: 0, data: [] });
+    });
+    const c = await clientFor(t);
+    assert.equal(
+        (
+            await c.callTool({
+                name: "nuget_package",
+                arguments: { id: "No.Such.Package" },
+            })
+        ).isError,
+        true,
+    );
+    assert.equal(requests, 1);
+    // A separator cannot start an id, so the request is never made.
+    assert.equal(
+        (await c.callTool({ name: "nuget_package", arguments: { id: "-bad" } }))
+            .isError,
+        true,
+    );
+    assert.equal(requests, 1);
+});
+
 test("private Worker in both environments", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
@@ -85,10 +201,13 @@ for (const modern of [false, true])
                 "hf_model_info",
                 "hf_search_models",
                 "hf_space_info",
+                "nuget_package",
                 "osv_query",
                 "osv_vulnerability",
                 "package_downloads",
                 "package_lookup",
+                "product_lifecycle",
+                "spdx_license",
             ],
         );
         const data = await call(client, "package_lookup", {
@@ -421,6 +540,7 @@ test("invalid input cannot escape provider paths and makes no upstream request",
     for (const [name, args] of [
         ["package_lookup", { name: "../../bad" }],
         ["package_lookup", { name: "zod", version: "../latest" }],
+        ["package_lookup", { ecosystem: "homebrew", name: "foo..bar" }],
         ["hf_model_info", { id: "org/../bad" }],
         ["hf_space_info", { id: "../bad" }],
         ["hf_search_models", { query: "bert", limit: 26 }],
@@ -658,6 +778,125 @@ test("Go lookup uses @latest without a version and escapes capitals in path and 
     ]);
 });
 
+test("Homebrew formula lookup returns metadata, handles deprecated formulas, and rejects version or invalid names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        if (url === "https://formulae.brew.sh/api/formula/jq.json")
+            return Response.json({
+                name: "jq",
+                full_name: "jq",
+                tap: "homebrew/core",
+                desc: "Lightweight and flexible command-line JSON processor",
+                license: "MIT",
+                homepage: "https://jqlang.org/",
+                versions: { stable: "1.7.1", head: "HEAD", bottle: true },
+                revision: 1,
+                dependencies: ["oniguruma"],
+                build_dependencies: ["autoconf", "automake"],
+                deprecated: false,
+                deprecation_reason: null,
+                disabled: false,
+            });
+        if (url === "https://formulae.brew.sh/api/formula/openssl%401.1.json")
+            return Response.json({
+                name: "openssl@1.1",
+                full_name: "openssl@1.1",
+                tap: "homebrew/core",
+                desc: "Cryptography and SSL/TLS Toolkit",
+                license: "OpenSSL",
+                homepage: "https://openssl.org/",
+                versions: { stable: "1.1.1w" },
+                revision: 0,
+                deprecated: true,
+                deprecation_reason: "unsupported",
+                disabled: true,
+            });
+        assert.fail(`Unexpected URL: ${url}`);
+    });
+
+    const client = await clientFor(t);
+    const jq = await call(client, "package_lookup", {
+        ecosystem: "homebrew",
+        name: "jq",
+    });
+    assert.deepEqual(jq, {
+        ecosystem: "homebrew",
+        name: "jq",
+        fullName: "jq",
+        version: "1.7.1",
+        revision: 1,
+        description: "Lightweight and flexible command-line JSON processor",
+        license: "MIT",
+        homepage: "https://jqlang.org/",
+        tap: "homebrew/core",
+        dependencies: ["oniguruma"],
+        buildDependencies: ["autoconf", "automake"],
+        deprecated: false,
+        disabled: false,
+        registryUrl: "https://formulae.brew.sh/formula/jq",
+    });
+
+    const openssl = await call(client, "package_lookup", {
+        ecosystem: "homebrew",
+        name: "openssl@1.1",
+    });
+    assert.deepEqual(openssl, {
+        ecosystem: "homebrew",
+        name: "openssl@1.1",
+        fullName: "openssl@1.1",
+        version: "1.1.1w",
+        revision: 0,
+        description: "Cryptography and SSL/TLS Toolkit",
+        license: "OpenSSL",
+        homepage: "https://openssl.org/",
+        tap: "homebrew/core",
+        dependencies: [],
+        buildDependencies: [],
+        deprecated: true,
+        deprecationReason: "unsupported",
+        disabled: true,
+        registryUrl: "https://formulae.brew.sh/formula/openssl%401.1",
+    });
+
+    const withVersion = await client.callTool({
+        name: "package_lookup",
+        arguments: {
+            ecosystem: "homebrew",
+            name: "jq",
+            version: "1.7.1",
+        },
+    });
+    assert.equal(withVersion.isError, true);
+    assert.match(
+        withVersion.content[0].text,
+        /Homebrew formula lookup only returns the current formula version; omit version/,
+    );
+    await assert.rejects(
+        lookup({ ecosystem: "homebrew", name: "jq", version: "1.7.1" }),
+        /Homebrew formula lookup only returns the current formula version; omit version/,
+    );
+
+    for (const badName of [
+        "JQ",
+        "foo..bar",
+        "../jq",
+        "homebrew/core/jq",
+        "-jq",
+        "not a formula",
+        "a".repeat(129),
+    ])
+        await assert.rejects(
+            lookup({ ecosystem: "homebrew", name: badName }),
+            /Invalid homebrew package name/,
+        );
+
+    assert.deepEqual(urls, [
+        "https://formulae.brew.sh/api/formula/jq.json",
+        "https://formulae.brew.sh/api/formula/openssl%401.1.json",
+    ]);
+});
+
 test("package_downloads passes through daily counts and validates names", async (t) => {
     const expected = {
         package: "@scope/pkg",
@@ -770,4 +1009,486 @@ test("Docker Hub exact tag and rejected repository names", async (t) => {
     assert.deepEqual(one.tags[0].platforms, ["linux/amd64"]);
     for (const image of ["node:22-alpine", "node@sha256:abc", "Node", "a/b/c"])
         await assert.rejects(imageTags({ image }), /tag|repository/i);
+});
+
+test("product_lifecycle returns releases newest first, one release, or a clear miss", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.equal(init.headers.Authorization, undefined);
+        return Response.json({
+            schema_version: "1.2.1",
+            result: {
+                name: "nodejs",
+                label: "Node.js",
+                category: "framework",
+                links: {
+                    html: "https://endoflife.date/nodejs",
+                    releasePolicy:
+                        "https://nodejs.org/en/about/previous-releases",
+                },
+                releases: [
+                    {
+                        name: "26",
+                        isLts: true,
+                        isEol: false,
+                        eolFrom: "2029-04-30",
+                        isMaintained: true,
+                        latest: { name: "26.13.1", date: "2026-11-11" },
+                        custom: null,
+                    },
+                    {
+                        name: "20",
+                        isLts: true,
+                        isEol: true,
+                        eolFrom: "2026-04-30",
+                        isMaintained: true,
+                        latest: { name: "20.20.2", date: "2026-03-24" },
+                        custom: null,
+                    },
+                ],
+            },
+        });
+    });
+    const client = await clientFor(t);
+    const all = await call(client, "product_lifecycle", { product: "NodeJS" });
+    assert.equal(all.label, "Node.js");
+    assert.equal(all.link, "https://endoflife.date/nodejs");
+    assert.deepEqual(
+        all.releases.map((x) => x.name),
+        ["26", "20"],
+    );
+    assert.equal("custom" in all.releases[0], false);
+    const one = await call(client, "product_lifecycle", {
+        product: "nodejs",
+        release: "20",
+    });
+    assert.deepEqual(one.releases, [
+        {
+            name: "20",
+            isLts: true,
+            isEol: true,
+            eolFrom: "2026-04-30",
+            isMaintained: true,
+            latest: { name: "20.20.2", date: "2026-03-24" },
+        },
+    ]);
+    const miss = await client.callTool({
+        name: "product_lifecycle",
+        arguments: { product: "nodejs", release: "99" },
+    });
+    assert.equal(miss.isError, true);
+    assert.match(miss.content[0].text, /No nodejs release named 99.*26, 20/);
+    assert.deepEqual(urls, [
+        "https://endoflife.date/api/v1/products/nodejs",
+        "https://endoflife.date/api/v1/products/nodejs",
+        "https://endoflife.date/api/v1/products/nodejs",
+    ]);
+    for (const args of [
+        { product: "../full" },
+        { product: "nodejs", release: "../x" },
+    ])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "product_lifecycle",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+        );
+    assert.equal(urls.length, 3);
+});
+
+test("spdx_license parses expressions, normalizes case, lists exceptions and unknown IDs from one cached list", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.equal(init.headers.Authorization, undefined);
+        return Response.json({
+            licenseListVersion: "3.29.0",
+            licenses: [
+                {
+                    licenseId: "MIT",
+                    name: "MIT License",
+                    isOsiApproved: true,
+                    isFsfLibre: true,
+                    isDeprecatedLicenseId: false,
+                    reference: "https://spdx.org/licenses/MIT.html",
+                    seeAlso: ["https://opensource.org/license/MIT"],
+                },
+                {
+                    licenseId: "GPL-2.0-or-later",
+                    name: "GNU General Public License v2.0 or later",
+                    isOsiApproved: true,
+                    isFsfLibre: true,
+                    isDeprecatedLicenseId: false,
+                    reference:
+                        "https://spdx.org/licenses/GPL-2.0-or-later.html",
+                    seeAlso: [],
+                },
+                {
+                    licenseId: "BUSL-1.1",
+                    name: "Business Source License 1.1",
+                    isOsiApproved: false,
+                    isDeprecatedLicenseId: false,
+                    reference: "https://spdx.org/licenses/BUSL-1.1.html",
+                    seeAlso: [],
+                },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "spdx_license", {
+        expression:
+            "(mit OR GPL-2.0-or-later WITH Classpath-exception-2.0) AND BUSL-1.1 AND Made-Up-1.0 AND MIT",
+    });
+    assert.equal(data.licenseListVersion, "3.29.0");
+    assert.deepEqual(
+        data.licenses.map((l) => [l.id, l.osiApproved, l.fsfLibre]),
+        [
+            ["MIT", true, true],
+            ["GPL-2.0-or-later", true, true],
+            ["BUSL-1.1", false, false],
+        ],
+    );
+    assert.deepEqual(data.exceptions, ["Classpath-exception-2.0"]);
+    assert.deepEqual(data.unknown, ["Made-Up-1.0"]);
+    await call(client, "spdx_license", { expression: "MIT" });
+    assert.deepEqual(urls, ["https://spdx.org/licenses/licenses.json"]);
+});
+test("pubdev lookup returns normalized metadata and validates names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        return Response.json({
+            name: "http",
+            isDiscontinued: false,
+            latest: {
+                version: "1.2.2",
+                pubspec: {
+                    description: "A composable HTTP client",
+                    homepage: "https://dart.dev",
+                    environment: { sdk: "^3.3.0" },
+                    dependencies: { async: "^2.11.0" },
+                },
+            },
+            versions: [{ version: "1.2.2", pubspec: {} }],
+        });
+    });
+    const client = await clientFor(t);
+    const pub = await call(client, "package_lookup", {
+        ecosystem: "pubdev",
+        name: "http",
+    });
+    assert.equal(pub.version, "1.2.2");
+    assert.deepEqual(pub.dependencies, { async: "^2.11.0" });
+    assert.deepEqual(urls, ["https://pub.dev/api/packages/http"]);
+
+    await assert.rejects(
+        lookup({ ecosystem: "pubdev", name: "Bad-Name" }),
+        /Invalid pubdev/,
+    );
+});
+
+test("Clojars supports group/artifact and single-segment names, caps recent versions and rejects version or invalid names", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.match(init.headers["User-Agent"], /hello@pollinations\.ai/);
+        assert.equal(init.headers.Authorization, undefined);
+        if (url.endsWith("/ring/ring-core"))
+            return Response.json({
+                group_name: "ring",
+                jar_name: "ring-core",
+                latest_release: "1.12.2",
+                latest_version: "1.13.0-RC1",
+                description: "Ring core libraries.",
+                homepage: "https://github.com/ring-clojure/ring",
+                downloads: 9876543,
+                recent_versions: Array.from({ length: 12 }, (_, i) => ({
+                    version: `1.12.${12 - i}`,
+                    downloads: 100 + i,
+                })),
+            });
+        return Response.json({
+            group_name: "hiccup",
+            jar_name: "hiccup",
+            latest_release: null,
+            latest_version: "2.0.0-RC3",
+            description: "Fast library for rendering HTML in Clojure",
+            homepage: "https://github.com/weavejester/hiccup",
+            downloads: 1234567,
+            recent_versions: [{ version: "2.0.0-RC3" }, { version: "1.0.5" }],
+        });
+    });
+
+    const client = await clientFor(t);
+    const ring = await call(client, "package_lookup", {
+        ecosystem: "clojars",
+        name: "ring/ring-core",
+    });
+    assert.deepEqual(ring, {
+        ecosystem: "clojars",
+        name: "ring/ring-core",
+        group: "ring",
+        artifact: "ring-core",
+        version: "1.12.2",
+        description: "Ring core libraries.",
+        homepage: "https://github.com/ring-clojure/ring",
+        downloads: 9876543,
+        recentVersions: [
+            "1.12.12",
+            "1.12.11",
+            "1.12.10",
+            "1.12.9",
+            "1.12.8",
+            "1.12.7",
+            "1.12.6",
+            "1.12.5",
+            "1.12.4",
+            "1.12.3",
+        ],
+        registryUrl: "https://clojars.org/ring/ring-core",
+    });
+
+    const hiccup = await call(client, "package_lookup", {
+        ecosystem: "clojars",
+        name: "hiccup",
+    });
+    assert.equal(hiccup.name, "hiccup/hiccup");
+    assert.equal(hiccup.group, "hiccup");
+    assert.equal(hiccup.artifact, "hiccup");
+    assert.equal(hiccup.version, "2.0.0-RC3");
+    assert.deepEqual(hiccup.recentVersions, ["2.0.0-RC3", "1.0.5"]);
+    assert.equal(hiccup.registryUrl, "https://clojars.org/hiccup/hiccup");
+
+    const withVersion = await client.callTool({
+        name: "package_lookup",
+        arguments: {
+            ecosystem: "clojars",
+            name: "ring/ring-core",
+            version: "1.12.2",
+        },
+    });
+    assert.equal(withVersion.isError, true);
+    assert.match(withVersion.content[0].text, /omit version/i);
+
+    for (const bad of ["../bad", "a/b/c", ".bad", "bad.", "a..b", "a/.bad"])
+        await assert.rejects(
+            lookup({ ecosystem: "clojars", name: bad }),
+            /Invalid clojars package name/,
+        );
+
+    assert.deepEqual(urls, [
+        "https://clojars.org/api/artifacts/ring/ring-core",
+        "https://clojars.org/api/artifacts/hiccup/hiccup",
+    ]);
+});
+test("CRAN latest and pinned versions return package metadata", async (t) => {
+    const latest = {
+        Package: "ggplot2",
+        Version: "3.5.2",
+        Title: "Create Elegant Data Visualisations Using the Grammar of Graphics",
+        Description: "A system for declaratively creating graphics.",
+        License: "MIT + file LICENSE",
+        Maintainer: "Thomas Lin Pedersen <thomas.pedersen@posit.co>",
+        URL: "https://ggplot2.tidyverse.org, https://github.com/tidyverse/ggplot2",
+        Depends: { R: ">= 3.5" },
+        Imports: { cli: "*", glue: "*", rlang: ">= 1.1.0" },
+        "Date/Publication": "2025-04-09 16:00:02 UTC",
+    };
+    const pinned = {
+        ...latest,
+        Version: "3.5.1",
+        "Date/Publication": "2024-04-23 09:00:03 UTC",
+    };
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        return Response.json(url.endsWith("/3.5.1") ? pinned : latest);
+    });
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "cran",
+        name: "ggplot2",
+    });
+    assert.deepEqual(data, {
+        ecosystem: "cran",
+        name: "ggplot2",
+        version: "3.5.2",
+        title: latest.Title,
+        description: latest.Description,
+        license: latest.License,
+        maintainer: latest.Maintainer,
+        url: latest.URL,
+        depends: latest.Depends,
+        imports: latest.Imports,
+        publishedAt: latest["Date/Publication"],
+        registryUrl: "https://cran.r-project.org/package=ggplot2",
+    });
+    const exact = await call(client, "package_lookup", {
+        ecosystem: "cran",
+        name: "ggplot2",
+        version: "3.5.1",
+    });
+    assert.equal(exact.version, "3.5.1");
+    assert.equal(exact.publishedAt, "2024-04-23 09:00:03 UTC");
+    assert.equal(
+        exact.registryUrl,
+        "https://cran.r-project.org/package=ggplot2",
+    );
+    assert.deepEqual(urls, [
+        "https://crandb.r-pkg.org/ggplot2",
+        "https://crandb.r-pkg.org/ggplot2/3.5.1",
+    ]);
+});
+test("CRAN rejects invalid package names without upstream calls", async (t) => {
+    t.mock.method(globalThis, "fetch", () => {
+        assert.fail("Unexpected upstream call");
+    });
+    const client = await clientFor(t);
+    for (const name of ["a", "1pkg", "pkg.", "foo..bar"]) {
+        await assert.rejects(
+            lookup({ ecosystem: "cran", name }),
+            /Invalid cran package name/,
+        );
+        const result = await client.callTool({
+            name: "package_lookup",
+            arguments: { ecosystem: "cran", name },
+        });
+        assert.equal(result.isError, true);
+    }
+});
+
+test("Hex.pm latest, pinned version, retired release metadata, and invalid names", async (t) => {
+    const latestPayload = {
+        name: "phoenix",
+        latest_stable_version: "1.7.14",
+        latest_version: "1.8.0-rc.0",
+        meta: {
+            description: "Productive. Reliable. Fast.",
+            licenses: ["MIT"],
+            links: {
+                GitHub: "https://github.com/phoenixframework/phoenix",
+                Website: "https://www.phoenixframework.org",
+            },
+        },
+        downloads: { all: 34567890, recent: 123456, week: 30000, day: 5000 },
+        updated_at: "2026-10-01T12:00:00Z",
+        html_url: "https://hex.pm/packages/phoenix",
+        releases: [{ version: "1.8.0-rc.0" }, { version: "1.7.14" }],
+    };
+    const pinnedPayload = {
+        version: "1.7.14",
+        has_docs: true,
+        retirement: null,
+        requirements: {
+            plug: { app: "plug", optional: false, requirement: "~> 1.14" },
+            telemetry: {
+                app: "telemetry",
+                optional: false,
+                requirement: "~> 0.4 or ~> 1.0",
+            },
+        },
+        inserted_at: "2024-06-19T14:22:10Z",
+        html_url: "https://hex.pm/packages/phoenix/1.7.14",
+    };
+    const retiredPayload = {
+        version: "1.6.0",
+        has_docs: false,
+        retirement: {
+            reason: "security",
+            message: "Upgrade to 1.7.14",
+        },
+        requirements: {},
+        inserted_at: "2021-09-24T10:00:00Z",
+    };
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        if (url === "https://hex.pm/api/packages/phoenix")
+            return Response.json(latestPayload);
+        if (url === "https://hex.pm/api/packages/phoenix/releases/1.7.14")
+            return Response.json(pinnedPayload);
+        if (url === "https://hex.pm/api/packages/phoenix/releases/1.6.0")
+            return Response.json(retiredPayload);
+        assert.fail(`Unexpected URL: ${url}`);
+    });
+    const client = await clientFor(t);
+
+    const latest = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+    });
+    assert.deepEqual(latest, {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.7.14",
+        latestVersion: "1.8.0-rc.0",
+        description: "Productive. Reliable. Fast.",
+        licenses: ["MIT"],
+        links: latestPayload.meta.links,
+        downloads: latestPayload.downloads,
+        updatedAt: "2026-10-01T12:00:00Z",
+        registryUrl: "https://hex.pm/packages/phoenix",
+    });
+
+    const pinned = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.7.14",
+    });
+    assert.equal(pinned.ecosystem, "hex");
+    assert.equal(pinned.name, "phoenix");
+    assert.equal(pinned.version, "1.7.14");
+    assert.equal(pinned.hasDocs, true);
+    assert.equal(pinned.retirement, undefined);
+    assert.deepEqual(pinned.requirements, pinnedPayload.requirements);
+    assert.equal(pinned.insertedAt, "2024-06-19T14:22:10Z");
+    assert.equal(pinned.registryUrl, "https://hex.pm/packages/phoenix/1.7.14");
+
+    const retired = await call(client, "package_lookup", {
+        ecosystem: "hex",
+        name: "phoenix",
+        version: "1.6.0",
+    });
+    assert.equal(retired.version, "1.6.0");
+    assert.equal(retired.hasDocs, false);
+    assert.deepEqual(retired.retirement, {
+        reason: "security",
+        message: "Upgrade to 1.7.14",
+    });
+    assert.equal(retired.registryUrl, "https://hex.pm/packages/phoenix/1.6.0");
+
+    assert.deepEqual(urls, [
+        "https://hex.pm/api/packages/phoenix",
+        "https://hex.pm/api/packages/phoenix/releases/1.7.14",
+        "https://hex.pm/api/packages/phoenix/releases/1.6.0",
+    ]);
+});
+
+test("Hex.pm invalid package names fail with zero upstream calls", async (t) => {
+    t.mock.method(globalThis, "fetch", () => {
+        assert.fail("Unexpected upstream call");
+    });
+    const client = await clientFor(t);
+    for (const name of [
+        "Phoenix",
+        "1phoenix",
+        "_phoenix",
+        "my-pkg",
+        "../phoenix",
+        "a".repeat(65),
+    ]) {
+        const result = await client.callTool({
+            name: "package_lookup",
+            arguments: { ecosystem: "hex", name },
+        });
+        assert.equal(result.isError, true);
+        await assert.rejects(
+            lookup({ ecosystem: "hex", name }),
+            /Invalid hex package name/,
+        );
+    }
 });

@@ -3260,6 +3260,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000028,
     },
   },
+  "minimax/minimax-m4": {
+    "cost": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+    "price": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+  },
+  "minimax/minimax-m4:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+    "price": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+  },
   "mirelo/sfx-2.0": {
     "cost": {
       "completionVideoSeconds": 0.01,

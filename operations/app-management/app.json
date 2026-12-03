@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🛠️",
+    "name": "AI Code Zero: Think, Build & Publish in Minutes.",
+    "url": "https://aicodezero.com",
+    "description": "Describe what you want in plain English and watch it build in seconds. Create interactive apps like tools, dashboards and games, or full websites like landing pages and portfolios.",
+    "language": "en",
+    "category": "build",
+    "platform": "desktop",
+    "githubUsername": "techmitten",
+    "githubUserId": "108380065",
+    "repositoryUrl": "https://github.com/techmitten/aicodezero",
+    "repositoryStars": null,
+    "discordUsername": "techmitten",
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20890",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/d8d02c8c-9d7f-4143-a630-2a46916845f2"
+  },
+  {
+    "emoji": "🛠️",
     "name": "Towers — AI-Run Companies",
     "url": "https://mhmdrizki803-boop.github.io/towers",
     "description": "A 3D tower where every floor is an AI company. Step into a floor, run its daily shift, and the app books the numbers; then take the result back to the owner for a reinvest / raise / hire decision.",

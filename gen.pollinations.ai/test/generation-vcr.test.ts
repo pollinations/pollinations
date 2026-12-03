@@ -2603,8 +2603,8 @@ test.for([
 test.for([
     {
         direction: "native to adapted",
-        primary: "meta/llama-3.3-70b-instruct",
-        fallback: "meta/llama-3.3-70b-instruct:deepinfra",
+        primary: "mistralai/mistral-small-3.2",
+        fallback: "mistralai/mistral-small-3.2:deepinfra",
         failing: "responsesDirect",
     },
     {

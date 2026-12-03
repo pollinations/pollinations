@@ -21,6 +21,9 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Recess](https://notsointresting.github.io/recess) | Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own Pollen. | [@notsointresting](https://github.com/notsointresting) |
+| [🎮 Machine Room](https://machine-room.pollinations.app) | ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own Pollen. | [@baimoyan2005](https://github.com/baimoyan2005) |
+| [🛠️ AI Code Zero: Think, Build & Publish in Minutes.](https://aicodezero.com) | Describe what you want in plain English and watch it build in seconds. Create interactive apps like tools, dashboards and games, or full websites like landing pages and portfolios. | [@techmitten](https://github.com/techmitten) |
 | [🛠️ Towers — AI-Run Companies](https://mhmdrizki803-boop.github.io/towers) | A 3D tower where every floor is an AI company. Step into a floor, run its daily shift, and the app books the numbers; then take the result back to the owner for a reinvest / raise / hire decision. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 | [🎮 Minefield Sprint](https://measurerain-hash.github.io/minefield-sprint) | Language models pilot bots across a grid of walls and mines to the flag. Each of the four pilots uses a different free model and a different strategy; the engine decides every rule. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [💼 Skyhive](https://danieljbinns.github.io/skyhive) | A 3D tower of AI-run companies: ride up, step into offices where Pollinations agents research, pitch, build and report for the owner to decide. Lease a floor; you pay from your own balance. | [@danieljbinns](https://github.com/danieljbinns) |
@@ -28,9 +31,6 @@
 | [🖼️ Pocket Field Guide](https://danieljbinns.github.io/pocket-field-guide) | An agent skill that writes a pocket field guide: scientific plates, field notes and a spoken tour, packed as an offline HTML booklet. Read a live sample with no sign-in. | [@danieljbinns](https://github.com/danieljbinns) |
 | [🖼️ pollinations-comic](https://github.com/ammarelshaf3y/pollinations-comic) | An agent skill that turns one premise into a lettered comic page: a text model writes the script, image models draw the panels from a locked style bible, and the words are set in HTML. | [@ammarelshaf3y](https://github.com/ammarelshaf3y) |
 | [🎬 Motion Manga](https://github.com/Ansatt/motion-manga) | An Agent Skill that turns a Pollinations anime keyframe into a restrained, shareable motion comic with camera movement, atmosphere, title treatment and optional dialogue. | [@Ansatt](https://github.com/Ansatt) |
-| [🎮 Polli Game Forge](https://oberoiraz-svg.github.io/polli-game-forge) | Describe your dream game and get a playable HTML5 Canvas game + AI cover art you can remix and share in one link, powered by Pollinations with Bring Your Own Pollen. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
-| [🎮 Gamesmith](https://danieljbinns.github.io/gamesmith) | Describe a game: agents design, draw, code, playtest and fix it. Play a sample with no account, then tweak in words and share by link. You pay from your own Pollen. | [@danieljbinns](https://github.com/danieljbinns) |
-| [📚 Tough Room](https://tough-room.jm716111.chatgpt.site) | Rehearse an interview, pitch, or oral exam. An AI interviewer asks a hard question aloud, listens to your answer, and scores clarity, evidence, structure, and delivery. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

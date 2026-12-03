@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-02",
+  "period_start": "2026-12-02",
+  "period_end": "2026-12-02",
+  "generated_at": "2026-12-03T06:16:05.639083+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/b43354c274ff217adba16c3bff6e5ab628d0fb415338e8db4e3580091ac8d8f8"
+    }
+  ],
+  "text": "Added `stepfun/step-5` with text, image, and a 1M-token context. Added `liquid/d1.3-ultra` for scoring structured decisions against text or images. `/v1/models` now flags specialist models with `is_specialized: true`. The model list learned to explain itself."
+}

@@ -1427,6 +1427,16 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "amazon/ergo-1.0",
+        config: portkeyConfig["ergo-1.0-bedrock"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "amazon/ergo-1.0:vercel",
+        config: portkeyConfig["amazon/ergo-1.0:vercel"],
+        transform: mandatoryReasoning,
+    },
+    {
         name: "poolside/laguna-s-2.1",
         config: portkeyConfig["poolside/laguna-s-2.1"],
         transform: createReasoningEffortTransform("toggle"),

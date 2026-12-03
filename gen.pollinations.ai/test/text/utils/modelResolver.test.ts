@@ -711,6 +711,29 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Ergo directly to Bedrock global cross-region inference", () => {
+        const result = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0",
+        });
+
+        expect(result.options.model).toBe("global.amazon.ergo-1.0");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "bedrock",
+            model: "global.amazon.ergo-1.0",
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0:vercel",
+        });
+        expect(fallback.options.model).toBe("amazon/ergo-1.0");
+        expect(fallback.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["bedrock"] },
+        });
+    });
+
     it("pins Ling 3.0 Flash VL to DeepInfra fp16 on OpenRouter without fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

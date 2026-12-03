@@ -686,6 +686,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "amazon/ergo-1.0": {
+        // Vercel routes to Bedrock at the same global rates.
+        "amazon/ergo-1.0:vercel": {
+            provider: "vercel",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.03),
+                promptCacheWriteTokens: perMillion(1.25),
+                completionTextTokens: perMillion(3),
+            },
+        },
+    },
     "moonshotai/kimi-k3": {
         "moonshotai/kimi-k3:fireworks": {
             supportedParameters: CHAT_PARAMETERS.fireworksReasoning,

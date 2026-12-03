@@ -101,7 +101,14 @@ function stubAzure() {
                 ? Response.json([{ type: "file" }])
                 : new Response(null, { status: 204 });
         }
-        if (url.origin === "https://api.e2b.app") return Response.json([]);
+        // abc123 is an E2B sandbox gen made.
+        if (url.origin === "https://api.e2b.app") {
+            return Response.json(
+                url.pathname === "/sandboxes/abc123"
+                    ? { metadata: { pollinations_user: "someone" } }
+                    : [],
+            );
+        }
         if (!request.url.startsWith(GROUP)) return realFetch(input, init);
         expect(request.headers.get("authorization")).toBe("Bearer azure");
         expect(url.searchParams.get("api-version")).toBe("2026-02-01-preview");
@@ -763,6 +770,13 @@ test("Azure templates refuse to start until Azure is configured", async () => {
 
 test("E2B's SDKs reach envd and ports in either provider's sandboxes through gen", async () => {
     const azure = stubAzure();
+    const owner = await sandboxKey();
+    const created = await post(owner.key, "/v2/sandboxes", {
+        templateID: "pollinations-azure",
+        timeout: 300,
+        metadata: {},
+    });
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
     const id = crypto.randomUUID();
     const envdCall = (sandbox: string, port: string) =>
         fetchGen("", "/sandbox/files?path=/x", {
@@ -773,11 +787,11 @@ test("E2B's SDKs reach envd and ports in either provider's sandboxes through gen
             },
         });
 
-    const response = await envdCall(id, "49983");
+    const response = await envdCall(sandboxID, "49983");
     expect(await response.json()).toEqual([{ type: "file" }]);
     expect(response.headers.get("content-security-policy")).toBe("sandbox");
     expect(azure.envd.at(-1)?.url).toBe(
-        `https://${id}--49983.eastus.adcproxy.io/files?path=/x`,
+        `https://${sandboxID}--49983.eastus.adcproxy.io/files?path=/x`,
     );
     expect(azure.envd.at(-1)?.headers.get("x-access-token")).toBe("token");
 
@@ -788,19 +802,17 @@ test("E2B's SDKs reach envd and ports in either provider's sandboxes through gen
     );
     expect(azure.envd.at(-1)?.headers.get("e2b-sandbox-id")).toBe("abc123");
 
-    // Only envd's port.
-    expect((await envdCall(id, "8022")).status).toBe(400);
+    // Only envd's port, of sandboxes gen made: neither another box in gen's
+    // Azure group nor another E2B team's sandbox is relayed.
+    expect((await envdCall(sandboxID, "8022")).status).toBe(400);
     expect((await envdCall("../x", "49983")).status).toBe(404);
+    const relayed = azure.envd.length;
+    expect((await envdCall(id, "49983")).status).toBe(404);
+    expect((await envdCall("stranger1", "49983")).status).toBe(404);
+    expect(azure.envd).toHaveLength(relayed);
 
     // At the hosts the returned domain names, envd and ports alike, for
     // gen's sandboxes only.
-    const owner = await sandboxKey();
-    const created = await post(owner.key, "/v2/sandboxes", {
-        templateID: "pollinations-azure",
-        timeout: 300,
-        metadata: {},
-    });
-    const { sandboxID } = await created.json<{ sandboxID: string }>();
     const visit = async (host: string) => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(

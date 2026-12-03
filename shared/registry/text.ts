@@ -39,46 +39,6 @@ export const DEFAULT_TEXT_MODEL = "openai/gpt-5.4-nano" as const;
 export type TextModelName = keyof typeof TEXT_SERVICES;
 
 const TEXT_BASE_SERVICES = {
-    "stealth/glyph-cluster": {
-        aliases: [],
-        supportedParameters: [
-            "max_tokens",
-            "stream",
-            "temperature",
-            "stop",
-            "tools",
-            "tool_choice",
-            "reasoning_effort",
-            "reasoning",
-            "include_reasoning",
-        ],
-        provider: "vercel",
-        // Vercel returned 429 bursts during light testing.
-        perUserRpm: 8,
-        publisher: "Stealth",
-        category: "text",
-        addedDate: new Date("2026-10-08").getTime(),
-        priceMultiplier: 1,
-        paidOnly: false,
-        // Free only during stealth; expiry and subsequent rates are unpublished.
-        // https://vercel.com/ai-gateway/models/glyph-cluster
-        cost: {
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
-            promptCachedTokens: perMillion(0),
-        },
-        title: "Glyph Cluster (Stealth)",
-        description:
-            "Explore long coding problems with tools. Zero data retention is unavailable, and prompts and replies may be retained and used for training.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        contextLength: 256000,
-        // The Gateway rejects required and named tool choices; auto/none work.
-        tools: true,
-        reasoning: true,
-        isSpecialized: false,
-        alpha: true,
-    },
     "openai/gpt-5.4-nano": {
         supportedParameters: CHAT_PARAMETERS.azureGpt,
         aliases: ["gpt-5.4-nano", "openai"],
@@ -2039,6 +1999,30 @@ const TEXT_BASE_SERVICES = {
         contextLength: 32768,
         isSpecialized: true,
     },
+    "baseten/groundhog-1": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Baseten",
+        category: "decision",
+        addedDate: new Date("2026-11-20").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.035),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Groundhog 1",
+        description:
+            "An efficient 4B-active-parameter decision model that returns calibrated confidence for yes/no, multiple-choice and ordered-score questions over text, JSON and images.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 16384,
+        isSpecialized: true,
+    },
     "jaredpalmer/kev-4b": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2115,6 +2099,31 @@ const TEXT_BASE_SERVICES = {
         // Same request shape as Jev: decisions route and chat adapter only.
         supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
         inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 65536,
+        isSpecialized: true,
+    },
+    "liquid/d1.3-ultra": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Liquid AI",
+        category: "decision",
+        addedDate: new Date("2026-12-01").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.042),
+            promptCachedTokens: perMillion(0.042),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Liquid d1.3 Ultra",
+        description:
+            "Score typed yes/no, multiple-choice, and scale questions against text or image context, returning calibrated probabilities without output-token generation.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: false,
         reasoning: false,
@@ -3155,6 +3164,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "inclusionai/ling-3.2-air": {
+        supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "inclusionAI",
+        category: "text",
+        addedDate: new Date("2026-11-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // OpenRouter list rates (2026-11-30) for the Featherless FP8
+            // endpoint, including the mandatory 5.5% OpenRouter credit fee.
+            promptTextTokens: perMillion(0.5) * 1.055,
+            promptCachedTokens: perMillion(0.05) * 1.055,
+            completionTextTokens: perMillion(1) * 1.055,
+        },
+        title: "Ling 3.2 Air",
+        description:
+            "Efficient reasoning and document understanding over text and images",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 262144,
+        isSpecialized: false,
+    },
     "inclusionai/ling-3.1-flash": {
         supportedParameters: CHAT_PARAMETERS.openRouterLing31,
         aliases: [],
@@ -3548,6 +3583,33 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         search: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "amazon/ergo-1.0": {
+        supportedParameters: CHAT_PARAMETERS.bedrockKimi,
+        aliases: [],
+        provider: "aws",
+        publisher: "Amazon",
+        category: "text",
+        addedDate: new Date("2026-12-01").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // AWS Bedrock global cross-region Standard rates (Amazon Ergo-1.0
+            // model card, 2026-12-01). Billed directly by AWS, so no OpenRouter fee.
+            promptTextTokens: perMillion(1),
+            promptCachedTokens: perMillion(0.03),
+            promptCacheWriteTokens: perMillion(1.25),
+            completionTextTokens: perMillion(3),
+        },
+        title: "Ergo",
+        description:
+            "Agentic software development and tool use with summarized reasoning.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
         contextLength: 1048576,
         isSpecialized: false,
     },
@@ -4635,6 +4697,31 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 131072,
+        isSpecialized: false,
+    },
+    "stepfun/step-5": {
+        supportedParameters: CHAT_PARAMETERS.step5,
+        aliases: [],
+        provider: "vercel",
+        publisher: "StepFun",
+        category: "text",
+        addedDate: new Date("2026-11-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptTextTokens: perMillion(1),
+            promptCachedTokens: perMillion(0.1),
+            completionTextTokens: perMillion(2.7),
+        },
+        title: "Step 5",
+        description:
+            "Agentic coding and long-document analysis with image input and tools.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        // Reasoning is mandatory, at low through max effort (default max).
+        reasoning: true,
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "stepfun/step-5-preview": {

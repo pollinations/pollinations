@@ -565,6 +565,10 @@ export const agentsRoutes = new Hono<Env>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Agent not found" },
+                429: {
+                    description:
+                        "Too many agent update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateAgentEnvelopeSchema),

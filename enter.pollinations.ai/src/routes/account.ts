@@ -1229,6 +1229,10 @@ export const accountRoutes = new Hono<Env>()
             return next();
         }),
     )
+    .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
+    .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
         "POST",
@@ -2198,6 +2202,10 @@ export const accountRoutes = new Hono<Env>()
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
                 409: { description: "Key changed during the update" },
+                429: {
+                    description:
+                        "Too many key update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateKeySchema),
@@ -2457,6 +2465,10 @@ export const accountRoutes = new Hono<Env>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
+                429: {
+                    description:
+                        "Too many key revocation requests. Retry after the indicated delay.",
+                },
             },
         }),
         async (c) => {
@@ -2630,35 +2642,14 @@ export const accountRoutes = new Hono<Env>()
             const keyType: ApiKeyType =
                 (apiKey.metadata?.keyType as ApiKeyType) || "secret";
 
-            // Fetch additional key details from DB
-            const db = drizzle(c.env.DB);
-            const keyDetails = await db
-                .select({
-                    expiresAt: apikeyTable.expiresAt,
-                })
-                .from(apikeyTable)
-                .where(eq(apikeyTable.id, apiKey.id))
-                .get();
-
-            let expiresAt: string | null = null;
-            let expiresIn: number | null = null;
-
-            if (keyDetails?.expiresAt) {
-                // Convert timestamp to ISO string
-                const expiryDate = new Date(keyDetails.expiresAt);
-                expiresAt = expiryDate.toISOString();
-
-                // Calculate seconds until expiry
-                const now = Date.now();
-                const msUntilExpiry = expiryDate.getTime() - now;
-
-                if (msUntilExpiry > 0) {
-                    expiresIn = Math.floor(msUntilExpiry / 1000);
-                } else {
-                    // Key is already expired
-                    expiresIn = 0;
-                }
-            }
+            const expiry = apiKey.expiresAt;
+            const expiresAt = expiry?.toISOString() ?? null;
+            const expiresIn = expiry
+                ? Math.max(
+                      0,
+                      Math.floor((expiry.getTime() - Date.now()) / 1000),
+                  )
+                : null;
 
             const permissions = {
                 models: apiKey.permissions?.models ?? null,

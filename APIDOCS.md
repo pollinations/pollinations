@@ -2005,7 +2005,11 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `data[].paid_only` * | `boolean` | True when the model needs the paid balance; the Quest balance can't pay for it. Same field as on `/models`. |
 | `data[].pricing` | `object` | Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API's name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes. |
 | `data[].pricing_units` | `object` | Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel. |
+| `data[].pricing_variants` | `object`[] | Conditional pricing that replaces the base `pricing` rates when the variant applies — e.g. higher rates above a context threshold. Each variant names the condition and its own rates; `pricing_dimensions` says when each applies and `pricing_default_label` says what the base `pricing` covers. Omitted for models with a single price. |
+| `data[].pricing_default_label` | `string` | What the base `pricing` rates cover, e.g. the context range they apply to. Present only when `pricing_variants` exists. |
+| `data[].pricing_dimensions` | `object`[] | Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price. |
 | `data[].pricing_adjustments` | `object`[] | Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges. |
+| `data[].is_specialized` | `boolean` | True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized. |
 | `data[].top_provider` * | `object` | — |
 | `data[].capabilities` | `string`[] | — |
 | `data[].supported_parameters` | `string`[] | Controls honored by this model through `/v1/chat/completions`; omitted when unverified and not applicable to `/v1/responses`. |
@@ -2126,6 +2130,17 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `paid_only` * | `boolean` | True when the model needs the paid balance; the Quest balance can't pay for it. Same field as on `/models`. |
 | `pricing` | `object` | Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API's name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes. |
 | `pricing_units` | `object` | Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel. |
+| `pricing_variants` | `object`[] | Conditional pricing that replaces the base `pricing` rates when the variant applies — e.g. higher rates above a context threshold. Each variant names the condition and its own rates; `pricing_dimensions` says when each applies and `pricing_default_label` says what the base `pricing` covers. Omitted for models with a single price. |
+| `pricing_variants[].name` * | `string` | — |
+| `pricing_variants[].label` * | `string` | — |
+| `pricing_variants[].description` * | `string` | — |
+| `pricing_variants[].pricing` * | `any` | — |
+| `pricing_default_label` | `string` | What the base `pricing` rates cover, e.g. the context range they apply to. Present only when `pricing_variants` exists. |
+| `pricing_dimensions` | `object`[] | Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price. |
+| `pricing_dimensions[].key` * | `string` | — |
+| `pricing_dimensions[].label` * | `string` | — |
+| `pricing_dimensions[].unit` | `string` | — |
+| `pricing_dimensions[].values` * | `object` | Display values keyed by pricing variant name; the empty key is base pricing. |
 | `pricing_adjustments` | `object`[] | Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges. |
 | `pricing_adjustments[].name` * | `string` | — |
 | `pricing_adjustments[].label` * | `string` | — |
@@ -2136,6 +2151,7 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `pricing_adjustments[].unit` * | `string` | — |
 | `pricing_adjustments[].suffix` | `string` | — |
 | `pricing_adjustments[].option` | `object` | — |
+| `is_specialized` | `boolean` | True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized. |
 | `top_provider` * | `object` | — |
 | `top_provider.max_completion_tokens` * | `integer` \| `null` | Maximum output tokens; null when no limit is declared. |
 | `capabilities` | `string`[] | — |

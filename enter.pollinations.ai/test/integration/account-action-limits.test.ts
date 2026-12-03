@@ -8,7 +8,12 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         throw new Error("Rejected requests must not reach D1");
     });
     const limit = vi.fn(async () => ({ success: false }));
-    for (const [method, path] of [
+    for (const [method, path, headers] of [
+        ["PATCH", "/keys/example"],
+        ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
+        ["DELETE", "/keys/example"],
+        ["PATCH", "/agents/example"],
+        ["POST", "/my-models/example/update"],
         ["POST", "/quests/check"],
         ["POST", "/my-models/models"],
         ["POST", "/my-models/test"],
@@ -22,11 +27,11 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         ["DELETE", "/sites/example"],
         ["DELETE", "/agents/example"],
         ["DELETE", "/my-models/example"],
-    ]) {
+    ] as const) {
         const response = await worker.fetch(
             new Request(`http://localhost:3000/api/account${path}`, {
                 method,
-                headers: { "CF-Connecting-IP": "192.0.2.1" },
+                headers: headers ?? { "CF-Connecting-IP": "192.0.2.1" },
             }),
             {
                 ...env,

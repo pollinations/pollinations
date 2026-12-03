@@ -144,26 +144,6 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("preserves Glyph reasoning flags when mapping reasoning_effort", async () => {
-        const resolved = resolveModelConfig(messages, {
-            model: "stealth/glyph-cluster",
-            reasoning_effort: "low",
-            reasoning: { exclude: true },
-        });
-        const model = findModelByName("stealth/glyph-cluster");
-        const transformed = await model?.transform?.(
-            messages,
-            resolved.options,
-        );
-        expect(transformed?.options.reasoning).toEqual({
-            exclude: true,
-            effort: "low",
-        });
-        expect(transformed?.options.reasoning_effort).toBeUndefined();
-        expect(resolved.options.providerOptions).toEqual({
-            gateway: { only: ["stealth"] },
-        });
-    });
     it("keeps respan/span-01-lite's native provider pin", () => {
         const result = resolveModelConfig(messages, {
             model: "respan/span-01-lite",
@@ -653,6 +633,28 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("pins Step 5 to StepFun on Vercel and OpenRouter", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "stepfun/step-5",
+        });
+        expect(primary.options.model).toBe("stepfun/step-5");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["stepfun"] },
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "stepfun/step-5:openrouter",
+        });
+        expect(fallback.options.model).toBe("stepfun/step-5");
+        expect(fallback.options.provider).toEqual({
+            only: ["stepfun/fp8"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("pins Step 5 Preview to StepFun and its fallback to DeepInfra", () => {
         const primary = resolveModelConfig(messages, {
             model: "stepfun/step-5-preview",
@@ -706,6 +708,41 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig).toMatchObject({
             provider: "openrouter",
             model: "inclusionai/ling-3.2-flash",
+        });
+    });
+
+    it("routes Ergo directly to Bedrock global cross-region inference", () => {
+        const result = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0",
+        });
+
+        expect(result.options.model).toBe("global.amazon.ergo-1.0");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "bedrock",
+            model: "global.amazon.ergo-1.0",
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0:vercel",
+        });
+        expect(fallback.options.model).toBe("amazon/ergo-1.0");
+        expect(fallback.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["bedrock"] },
+        });
+    });
+
+    it("routes Ling 3.2 Air directly to OpenRouter", () => {
+        const result = resolveModelConfig(messages, {
+            model: "inclusionai/ling-3.2-air",
+        });
+
+        expect(result.options.model).toBe("inclusionai/ling-3.2-air");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            model: "inclusionai/ling-3.2-air",
         });
     });
 

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Polli Field Lens",
+    "url": "https://oberoiraz-svg.github.io/polli-field-lens",
+    "description": "Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Bring Your Own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "oberoiraz-svg",
+    "githubUserId": "252615316",
+    "repositoryUrl": "https://github.com/oberoiraz-svg/polli-field-lens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-02",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21130",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8587f697-fa0f-478c-9dbf-140e45e75f98"
+  },
+  {
+    "emoji": "📚",
     "name": "Scale Lab",
     "url": "https://scale-lab.jm716111.chatgpt.site",
     "description": "Compare edges in a photo using a reference of known length. Pollinations vision suggests what to measure and explains how the camera angle can affect the result.",

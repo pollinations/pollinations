@@ -28,7 +28,7 @@ import {
 import {
     type CommunityModelEnv,
     type CommunityModelRegistryEntry,
-    getCommunityModelRegistryEntries,
+    getCommunityModelSnapshot,
     resetCommunityModelRegistryCache,
 } from "./community-models.ts";
 import { linkFallbackEntries } from "./fallback.ts";
@@ -283,12 +283,20 @@ function buildRegistry(
 
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
-): Promise<{ registry: GenerationModelRegistry; degraded: boolean }> {
-    let communityEntries: GenerationModelEntry[] | null = null;
+): Promise<{ registry: GenerationModelRegistry; expiresAt: number }> {
+    let communityEntries: GenerationModelEntry[] = [];
+    let expiresAt: number | undefined;
     try {
-        const entries = await getCommunityModelRegistryEntries(env);
-        if (entries)
-            communityEntries = entries.map(communityEntryToGenerationEntry);
+        const snapshot = await getCommunityModelSnapshot(env);
+        if (snapshot && snapshot.expiresAt > Date.now()) {
+            communityEntries = snapshot.entries.map(
+                communityEntryToGenerationEntry,
+            );
+            expiresAt = Math.min(
+                snapshot.expiresAt,
+                Date.now() + REGISTRY_TTL_MS,
+            );
+        }
     } catch (error) {
         // Community models are additive: every request that resolves a model
         // goes through this registry, so letting a D1 failure escape turns a
@@ -299,11 +307,8 @@ async function loadGenerationModelRegistry(
         console.error("Community model registry unavailable", error);
     }
     return {
-        registry: buildRegistry([
-            ...STATIC_ENTRIES,
-            ...(communityEntries ?? []),
-        ]),
-        degraded: communityEntries === null,
+        registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
+        expiresAt: expiresAt ?? Date.now() + DEGRADED_REGISTRY_TTL_MS,
     };
 }
 
@@ -323,12 +328,10 @@ export async function getGenerationModelRegistry(
     // cancelled the promise can never settle, wedging the isolate for good.
     // The shared catalog refresh permit bounds D1 work across requests.
     const dbBinding = env.DB;
-    const { registry, degraded } = await loadGenerationModelRegistry(env);
+    const { registry, expiresAt } = await loadGenerationModelRegistry(env);
     cachedRegistry = {
         dbBinding,
-        expiresAt:
-            Date.now() +
-            (degraded ? DEGRADED_REGISTRY_TTL_MS : REGISTRY_TTL_MS),
+        expiresAt,
         registry,
     };
     return registry;

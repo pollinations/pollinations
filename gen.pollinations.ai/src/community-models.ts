@@ -39,27 +39,59 @@ export type CommunityModelEnv = Pick<
 // The minute cron refreshes this shared catalog before expiry. Request-driven
 // expiry alone fans out the full-table query across KV's cached misses.
 // Bump the version when the entry shape changes.
-export const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v2";
+export const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v3";
 export function communityCatalog(env: CommunityModelEnv) {
     return env.COMMUNITY_CATALOG.getByName(
         "catalog",
     ) as DurableObjectStub<CommunityCatalog>;
 }
 
-export async function getCommunityModelRegistryEntries(
+export type CommunityModelSnapshot = {
+    entries: CommunityModelRegistryEntry[];
+    expiresAt: number;
+};
+
+const CATALOG_READ_WAIT_MS = 2_000;
+
+export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
-): Promise<CommunityModelRegistryEntry[] | null> {
-    const cached = await env.KV.get<CommunityModelRegistryEntry[]>(
-        COMMUNITY_CATALOG_CACHE_KEY,
-        {
-            type: "json",
-            cacheTtl: 30,
-        },
-    ).catch(() => null);
-    if (cached) return cached;
-    // KV may cache a miss at this location after another location publishes.
-    const response = await communityCatalog(env).read();
-    return response ? response.json<CommunityModelRegistryEntry[]>() : null;
+): Promise<CommunityModelSnapshot | null> {
+    const deadline = Date.now() + CATALOG_READ_WAIT_MS;
+    async function read() {
+        const cached = await env.KV.get<CommunityModelSnapshot>(
+            COMMUNITY_CATALOG_CACHE_KEY,
+            { type: "json", cacheTtl: 30 },
+        ).catch(() => null);
+        if (cached && cached.expiresAt > Date.now()) return cached;
+        if (Date.now() >= deadline) return null;
+        // A location can still cache a KV miss after another one publishes.
+        const response = await communityCatalog(env).read(deadline);
+        const snapshot = await response?.json<CommunityModelSnapshot>();
+        return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
+    }
+
+    return waitForCatalogRead(read(), deadline);
+}
+
+/** The edge and the shared coordinator use the same caller deadline. */
+export async function waitForCatalogRead<T>(
+    read: Promise<T>,
+    deadline: number,
+): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            read,
+            new Promise<null>((resolve) => {
+                timer = setTimeout(
+                    () => resolve(null),
+                    Math.max(0, deadline - Date.now()),
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export async function resetCommunityModelRegistryCache(

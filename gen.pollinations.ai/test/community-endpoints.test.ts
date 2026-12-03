@@ -110,7 +110,7 @@ import {
 } from "../src/audio/communityEndpoint.ts";
 import {
     communityCatalog,
-    getCommunityModelRegistryEntries,
+    getCommunityModelSnapshot,
 } from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
@@ -296,9 +296,9 @@ fixtureTest(
 );
 
 async function loadedCommunityModels() {
-    const entries = await getCommunityModelRegistryEntries(env);
-    if (!entries) throw new Error("Expected a fresh community catalog");
-    return entries;
+    const snapshot = await getCommunityModelSnapshot(env);
+    if (!snapshot) throw new Error("Expected a fresh community catalog");
+    return snapshot.entries;
 }
 
 type CommunityEndpointInsert = typeof communityEndpointTable.$inferInsert;

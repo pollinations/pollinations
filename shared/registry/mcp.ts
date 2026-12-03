@@ -114,7 +114,7 @@ export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
 // allowance most actions cost nothing beyond the plan fee, but apps such as
 // Google Maps use credits from the first call, even on Hobby; actual spend
 // depends on the account terms.
-const COMPOSIO_TOOL_CALL_COST = 0.002;
+export const COMPOSIO_TOOL_CALL_COST = 0.002;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic
@@ -297,6 +297,21 @@ export const MCP_SERVERS = [
         agents: false,
         accountPath: "/account#connectors",
         pricing: COMPOSIO_MCP_PRICING,
+    },
+    {
+        id: "github-issues",
+        alpha: true,
+        name: "GitHub Issues",
+        description:
+            "Read a GitHub issue by repository and issue number through your Composio connection.",
+        binding: "COMPOSIO_MCP",
+        userScoped: true,
+        accountPath: "/account#connectors",
+        provider: "composio",
+        billing: "usage_receipt",
+        priceMultiplier: 1,
+        toolCallCosts: { get_issue: COMPOSIO_TOOL_CALL_COST },
+        pricing: { rates: COMPOSIO_MCP_PRICING.rates },
     },
     {
         id: "computer",

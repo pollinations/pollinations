@@ -18,6 +18,7 @@ export type AgentRunClaims = {
     // same id would be a value the agent gets to choose.
     parentRequestId: string;
     managedAgentId?: string;
+    githubIssueRead?: true;
     // The community model id of the agent the token was minted for, so a
     // refusal during the run can name the agent that asked.
     agentModelId?: string;
@@ -36,6 +37,7 @@ export async function signAgentRunToken(opts: {
     parentApiKeyId: string;
     parentRequestId: string;
     managedAgentId?: string;
+    githubIssueRead?: true;
     agentModelId?: string;
     expiresIn?: number;
     now?: number;
@@ -49,6 +51,7 @@ export async function signAgentRunToken(opts: {
     const token = await new SignJWT({
         version: 1,
         parentRequestId: opts.parentRequestId,
+        ...(opts.githubIssueRead && { githubIssueRead: true }),
         ...(opts.managedAgentId ? { managedAgentId: opts.managedAgentId } : {}),
         ...(opts.agentModelId ? { agentModelId: opts.agentModelId } : {}),
     })
@@ -110,6 +113,7 @@ export async function verifyAgentRunToken(
     return {
         parentApiKeyId: payload.sub,
         parentRequestId: payload.parentRequestId,
+        ...(payload.githubIssueRead === true && { githubIssueRead: true }),
         ...(typeof payload.managedAgentId === "string"
             ? { managedAgentId: payload.managedAgentId }
             : {}),

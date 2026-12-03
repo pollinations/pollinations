@@ -441,9 +441,12 @@ export default defineConfig(async ({ mode }) => {
                                 const actions =
                                     payload.params?.arguments?.tools;
                                 const units =
-                                    tool === "COMPOSIO_MULTI_EXECUTE_TOOL"
-                                        ? Math.max(1, actions?.length ?? 1)
-                                        : 0;
+                                    new URL(request.url).pathname ===
+                                        "/github-issues" && tool === "get_issue"
+                                        ? 1
+                                        : tool === "COMPOSIO_MULTI_EXECUTE_TOOL"
+                                          ? Math.max(1, actions?.length ?? 1)
+                                          : 0;
                                 headers.set(
                                     "x-pollinations-mcp-cost",
                                     String(units * COMPOSIO_TOOL_CALL_PRICE),

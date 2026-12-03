@@ -139,6 +139,27 @@ test("lists the MCP servers exposed through Gen", async () => {
                 },
             },
             {
+                id: "github-issues",
+                alpha: true,
+                name: "GitHub Issues",
+                description:
+                    "Read a GitHub issue by repository and issue number through your Composio connection.",
+                url: "https://gen.pollinations.ai/mcp/github-issues",
+                pricing: {
+                    rates: [
+                        {
+                            name: "composio.tool_call.v1",
+                            label: "Tool call",
+                            kind: "tool_call",
+                            price: "0.002",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "call",
+                        },
+                    ],
+                },
+            },
+            {
                 id: "computer",
                 alpha: true,
                 name: "Computer",
@@ -660,6 +681,57 @@ test("refuses agent run tokens on Connectors", async () => {
     );
 
     expect(response.status).toBe(403);
+});
+
+test("only the GitHub Issues transport grant uses the owner's connection and holds one issue read", async () => {
+    const price = 0.002;
+    const owner = await createTestApiKey({ user: { packBalance: price } });
+    const claims = {
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: owner.id,
+        parentRequestId: crypto.randomUUID(),
+        managedAgentId: "private-prompt-agent",
+    };
+    const call = (server: string, token: string) =>
+        SELF.fetch(`https://gen.pollinations.ai/mcp/${server}`, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+                "x-pollinations-user-id": "different-user",
+            },
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: {
+                    name: "get_issue",
+                    arguments: {
+                        owner: "octocat",
+                        repo: "garden",
+                        issue_number: 1,
+                    },
+                },
+            }),
+        });
+    const lowBalance = await createTestApiKey({
+        user: { packBalance: price / 2 },
+    });
+    expect((await call("github-issues", lowBalance.key)).status).toBe(402);
+    const ordinary = await signAgentRunToken(claims);
+    const scoped = await signAgentRunToken({
+        ...claims,
+        githubIssueRead: true,
+    });
+    expect((await call("github-issues", ordinary)).status).toBe(403);
+    expect((await call("composio", scoped)).status).toBe(403);
+    const read = await call("github-issues", scoped);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({
+        result: { content: [{ text: owner.userId }] },
+    });
+    expect((await call("github-issues", scoped)).status).toBe(402);
+    expect(
+        (await getUserBalance(drizzle(env.DB), owner.userId)).packBalance,
+    ).toBe(0);
 });
 
 test("gives each agent its own Computer on the account, kept across runs", async () => {

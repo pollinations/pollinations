@@ -486,6 +486,57 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
+    it("sends none of 100 unaffordable prompts to a provider", async () => {
+        const prompt = () =>
+            request({
+                messages: [
+                    {
+                        role: "user",
+                        content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
+                    },
+                ],
+            });
+        const tier = holdFor(prompt()) / 2;
+        const { key, userId } = await account({ tier });
+        const dispatched = mockProvider(async () => completion(1));
+        const results = await Promise.all(
+            Array.from({ length: 100 }, () => chat(key, prompt())),
+        );
+        // A chat caller gets the refusal as the answer, never a provider call.
+        expect(results.filter(({ text }) => REFUSED.test(text))).toHaveLength(
+            100,
+        );
+        expect(dispatched).toHaveLength(0);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: tier,
+        });
+        expect(await heldTotal(userId)).toBe(0);
+    }, 30_000); // 100 large concurrent requests can exceed the default on CI runners.
+
+    it("sets aside a huge prompt's size even when a search option makes its cost open-ended", async () => {
+        const prompt = request({
+            web_search_options: { search_context_size: "low" },
+            messages: [
+                {
+                    role: "user",
+                    content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
+                },
+            ],
+        });
+        const { atLeast } = textAttemptCost(definition, prompt) as {
+            atLeast: number;
+        };
+        const tier = atLeast / 2;
+        const { key, userId } = await account({ tier });
+        const dispatched = mockProvider(async () => completion(1));
+        const result = await chat(key, prompt);
+        expect(result.text).toMatch(REFUSED);
+        expect(dispatched).toHaveLength(0);
+        expect(await getUserBalance(db, userId)).toMatchObject({
+            tierBalance: tier,
+        });
+    });
+
     const questRequest = () =>
         request({ response_format: { type: "json_object" } });
     const authReads = (sql: string) =>
@@ -554,8 +605,8 @@ describe("text requests through the gateway", () => {
             if (kind === "past auto top-up")
                 await db.run(sql`
                     INSERT INTO stripe_auto_top_up_attempt
-                        (id, user_id, amount_usd, pollen_grant, status)
-                    VALUES (${crypto.randomUUID()}, ${userId}, 2, 2, 'paid')`);
+                        (id, user_id, amount_usd, status)
+                    VALUES (${crypto.randomUUID()}, ${userId}, 2, 'paid')`);
             if (kind === "historical Polar buyer")
                 await db.run(sql`
                 INSERT INTO polar_checkout_credits
@@ -646,57 +697,6 @@ describe("text requests through the gateway", () => {
             "ok",
         );
         expect(dispatched).toHaveLength(1);
-    });
-
-    it("sends none of 100 unaffordable prompts to a provider", async () => {
-        const prompt = () =>
-            request({
-                messages: [
-                    {
-                        role: "user",
-                        content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
-                    },
-                ],
-            });
-        const tier = holdFor(prompt()) / 2;
-        const { key, userId } = await account({ tier });
-        const dispatched = mockProvider(async () => completion(1));
-        const results = await Promise.all(
-            Array.from({ length: 100 }, () => chat(key, prompt())),
-        );
-        // A chat caller gets the refusal as the answer, never a provider call.
-        expect(results.filter(({ text }) => REFUSED.test(text))).toHaveLength(
-            100,
-        );
-        expect(dispatched).toHaveLength(0);
-        expect(await getUserBalance(db, userId)).toMatchObject({
-            tierBalance: tier,
-        });
-        expect(await heldTotal(userId)).toBe(0);
-    }, 30_000); // 100 large concurrent requests can exceed the default on CI runners.
-
-    it("sets aside a huge prompt's size even when a search option makes its cost open-ended", async () => {
-        const prompt = request({
-            web_search_options: { search_context_size: "low" },
-            messages: [
-                {
-                    role: "user",
-                    content: `${crypto.randomUUID()} ${"x".repeat(300_000)}`,
-                },
-            ],
-        });
-        const { atLeast } = textAttemptCost(definition, prompt) as {
-            atLeast: number;
-        };
-        const tier = atLeast / 2;
-        const { key, userId } = await account({ tier });
-        const dispatched = mockProvider(async () => completion(1));
-        const result = await chat(key, prompt);
-        expect(result.text).toMatch(REFUSED);
-        expect(dispatched).toHaveLength(0);
-        expect(await getUserBalance(db, userId)).toMatchObject({
-            tierBalance: tier,
-        });
     });
 
     it("starts only as many simultaneous calls as the balance covers", async () => {

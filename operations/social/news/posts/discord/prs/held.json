@@ -169,9 +169,7 @@
     "21166": {
       "merge_sha": "963e269d5faeca64acd778af410a5b789bbcc0d0",
       "merged_at": "2026-12-03T12:58:41Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter"
-      ]
+      "required": []
     },
     "21169": {
       "merge_sha": "99bb912431589d9c0c0577f20a387f724bb8b2ce",

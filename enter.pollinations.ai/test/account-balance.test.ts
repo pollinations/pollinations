@@ -1,9 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 type BalanceBody = {
@@ -52,6 +53,47 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
+    test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        const id = await sessionUserId(sessionToken);
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "balance-reader",
+            accountPermissions: ["usage"],
+        });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const read = async () => {
+            prepare.mockClear();
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/balance", {
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+                env,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(200);
+            return prepare.mock.calls
+                .map(([sql]) => sql)
+                .filter((sql) => /^select/i.test(sql));
+        };
+        try {
+            const unpaid = await read();
+            expect(unpaid.join("\n")).toContain("stripe_checkout_credits");
+            expect(unpaid.join("\n")).not.toContain('from "user"');
+            await buyPack(id, 2);
+            expect((await read()).join("\n")).toContain(
+                "stripe_checkout_credits",
+            );
+            const warm = (await read()).join("\n");
+            expect(warm).toContain('from "apikey"');
+            expect(warm).not.toContain('from "user"');
+            expect(warm).not.toContain("stripe_checkout_credits");
+        } finally {
+            prepare.mockRestore();
+        }
+    });
+
     test("an existing key immediately sees frozen Quest Pollen separately from spendable funds", async ({
         sessionToken,
         accountToken,

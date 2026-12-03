@@ -112,6 +112,7 @@ interface CloudflareBindings {
     NOVITA_API_KEY?: string;
     NOVA_REEL_S3_BUCKET: string;
     OPENAI_API_KEY: string;
+    BFL_API_KEY?: string;
     OPENROUTER_API_KEY: string;
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;

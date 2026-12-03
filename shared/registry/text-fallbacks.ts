@@ -189,6 +189,18 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "minimax/minimax-m4": {
+        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.8) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(3.1) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5": {
         // Separate gateway to StepFun. Fallback cost includes the credit fee.
         "stepfun/step-5:openrouter": {

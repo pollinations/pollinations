@@ -18,10 +18,11 @@ const TIMEOUT_MS = 180_000;
 
 // Both handlers return their Gen JSON as a text block. generateImage also
 // includes a resource link for MCP clients. Scripts use the JSON data[].url.
+// `async` is dropped: it returns a job id that only getGenerationJob reads.
 const tools = new Map(
     [...discoveryTools, ...imageTools]
         .filter(([name]) => name === "listModels" || name === "generateImage")
-        .map(([name, , shape, handle]) => [
+        .map(([name, , { async: _async, ...shape }, handle]) => [
             name,
             { schema: z.object(shape), handle },
         ]),
@@ -31,17 +32,18 @@ const signatures = Array.from(tools, ([name, { schema }]) =>
 ).join("\n");
 const description = `Run a JavaScript async function, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. pollinations.listModels(listModelsInput) returns the live model array with names and pricing. pollinations.generateImage(generateImageInput) bills your key and returns the image API JSON with data[0].url. Up to ${MAX_CALLS} calls per execution, including failures. Rejoin a generation by sending identical image parameters.\n${signatures}`;
 
-// Serialize and cap the result inside the sandbox, so at most
+// Serialize and cap the result inside the sandbox, so normally at most
 // MAX_RESULT_CHARS cross back to this Worker. Logs are not returned, so the
-// sandbox keeps none. codemode 0.5.6 keeps the `;` of `async () => 1;`,
-// which then fails to parse as `(async () => 1;)()`.
+// sandbox keeps none. The assignment accepts a trailing `;` or comment, which
+// codemode 0.5.6 keeps and `(async () => 1;)()` would reject.
 function boundedCode(code) {
     return `async () => {
     console.log = console.warn = console.error = () => {};
     try {
-        const text = JSON.stringify(await (
-${normalizeCode(code).replace(/;\s*$/, "")}
-        )());
+        const run =
+${normalizeCode(code)}
+        ;
+        const text = JSON.stringify(await run());
         if (text === undefined) throw new Error("Return a JSON value from the code function");
         if (text.length > ${MAX_RESULT_CHARS}) throw new Error("Return at most ${MAX_RESULT_CHARS} characters of JSON");
         return text;
@@ -95,6 +97,11 @@ async function runCode(loader, code, context) {
             deadline,
         ]);
         if (error) throw new Error(error);
+        // Script code can bypass the sandbox wrapper, so check again here.
+        if (typeof result !== "string" || result.length > MAX_RESULT_CHARS)
+            throw new Error(
+                `Return at most ${MAX_RESULT_CHARS} characters of JSON`,
+            );
         return { content: [{ type: "text", text: result }] };
     } catch (error) {
         return {

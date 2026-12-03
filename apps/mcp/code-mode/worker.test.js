@@ -42,6 +42,9 @@ before(async () => {
                 seen.push({
                     query: url.searchParams.get("query"),
                     auth: req.headers.get("authorization"),
+                    ...(req.headers.has("prefer") && {
+                        prefer: req.headers.get("prefer"),
+                    }),
                 });
                 assert.equal(url.origin, gen);
                 if (url.pathname === "/image/models")
@@ -187,7 +190,22 @@ test("caps huge results, errors and logs inside the sandbox, then keeps serving"
             result.content[0].text.slice(0, 200),
         );
     }
+    // Unbalanced braces escape the sandbox wrapper; the host still caps.
+    const escaped = await run("async () => 1; }; return 'a'.repeat(100_000); {");
+    assert.match(escaped.content[0].text, /^Return at most/);
     assert.equal(value(await run("async () => 1;")), 1);
+    assert.equal(value(await run("async () => 1; // done")), 1);
+});
+
+test("generates synchronously even when a script asks for async", async () => {
+    const { tools } = await client.listTools();
+    assert.doesNotMatch(tools[0].description, /\basync\?:/);
+    const start = seen.length;
+    const result = await run(
+        "async () => (await pollinations.generateImage({prompt: 'sync', async: true})).data[0].url",
+    );
+    assert.equal(value(result), "https://media.example/sync.png");
+    assert.equal(seen[start].prefer, undefined);
 });
 
 test("isolates keys across concurrent external clients", async (t) => {

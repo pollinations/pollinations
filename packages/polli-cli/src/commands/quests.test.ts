@@ -113,4 +113,13 @@ describe("quests human output", () => {
         expect(out).toContain("🌱 $0.1");
         expect(out).not.toContain("tier");
     });
+
+    it("filters quests by --category case-insensitively", async () => {
+        const quests = [
+            { ...base, id: "q1", category: "setup", state: "available" },
+            { ...base, id: "q2", category: "contribute", state: "available" },
+        ];
+        const out = await run(["--category", "Contribute"], quests);
+        expect(out.map((q) => q.id)).toEqual(["q2"]);
+    });
 });

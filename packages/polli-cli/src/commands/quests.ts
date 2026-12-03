@@ -90,8 +90,15 @@ function filterQuests(
     if (opts.claimable) wanted.add("claimable");
     if (opts.claimed) wanted.add("claimed");
     if (opts.comingSoon) wanted.add("coming");
-    if (wanted.size === 0) return quests;
-    return quests.filter((quest) => wanted.has(questStatus(quest)));
+    const cat =
+        typeof opts.category === "string"
+            ? opts.category.trim().toLowerCase()
+            : "";
+    return quests.filter(
+        (quest) =>
+            (wanted.size === 0 || wanted.has(questStatus(quest))) &&
+            (!cat || quest.category.toLowerCase() === cat),
+    );
 }
 
 function renderQuests(quests: QuestEntry[]): void {
@@ -125,6 +132,10 @@ export const questsCommand = new Command("quests")
     .option("--claimable", "Show only quests with a reward ready to claim")
     .option("--claimed", "Show only already-claimed quests")
     .option("--coming-soon", "Show only coming-soon quests")
+    .option(
+        "--category <category>",
+        "Filter by category (setup, grow, contribute, community)",
+    )
     .action(async (opts) => {
         try {
             const data = await gen<QuestsResponse>("/account/quests", {

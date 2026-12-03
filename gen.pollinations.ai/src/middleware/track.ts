@@ -103,12 +103,16 @@ import {
 } from "@/text/responses/tracking.ts";
 import { summarizeStreamForLog } from "@/text/streamSummary.ts";
 import { generateRandomId, parseBooleanLike } from "@/util.ts";
-import { releaseApiKeyBudgetReservation } from "@/utils/generation-access.ts";
+import {
+    releaseApiKeyBudgetReservation,
+    requiresPaidBalance,
+} from "@/utils/generation-access.ts";
 import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -432,6 +436,7 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
+                    const servedHold = c.var.walletHold;
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -442,8 +447,14 @@ export const track = (eventType: EventType) =>
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
-                        modelPaidOnly: billingModel.definition.paidOnly,
+                        // Without a hold (a free model, an agent's own
+                        // price) the usual Quest-then-Paid order applies.
+                        modelPaidOnly: requiresPaidBalance(
+                            billingModel.definition.paidOnly,
+                            true,
+                        ),
                         questPollenOnly: c.var.auth?.apiKey?.questPollenOnly,
+                        walletHoldId: servedHold?.id,
                         // A private endpoint only earns a reward when it backs
                         // its owner's public listing. Cross-owner private
                         // fallbacks are rejected when the fallback is linked.
@@ -454,6 +465,9 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                     c.var.balance.apiKeyReservation = undefined;
+                    // A settled hold is gone, so it needs no release below.
+                    if (servedHold && deduction.payerBucket)
+                        c.set("walletHold", undefined);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
@@ -583,12 +597,14 @@ export const track = (eventType: EventType) =>
                 if (shouldRunAutoTopUp) {
                     await triggerAutoTopUp(c.env, userId, log);
                 }
-            })().catch(async (error) => {
-                if (!billingStarted) {
-                    await releaseApiKeyBudgetReservation(c.var, c.env);
-                }
-                throw error;
-            }),
+            })()
+                .catch(async (error) => {
+                    if (!billingStarted) {
+                        await releaseApiKeyBudgetReservation(c.var, c.env);
+                    }
+                    throw error;
+                })
+                .finally(() => releaseRequestHold(c)),
         );
     });
 
@@ -1145,7 +1161,7 @@ function finishReasonError(
             if (!hasUsage && finish.finish_reason === "content_filter") {
                 return { status: CONTENT_POLICY_STATUS };
             }
-            if (finish.finish_reason === "error") {
+            if (finish.finish_reason === "error" || finish.error) {
                 return streamError(finish.error);
             }
         }

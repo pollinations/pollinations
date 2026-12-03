@@ -15,7 +15,7 @@ service = "pollinations-composio-mcp"
 [dev]
 port = 3000
 
-# Never add a `binding` here. Enter is gen's dispatch-namespace outbound Worker:
+# Never add a `binding` here. Production Gen uses Enter as its outbound Worker:
 # with an assets binding Cloudflare rejects POST /deployments (10013) and live
 # /api/* returns 503 (1105). See #18189 and #18552; checked by
 # scripts/assets-binding.test.mjs.
@@ -71,6 +71,7 @@ name = "pollinations-enter"
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
+# To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
 
@@ -118,7 +119,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.production.triggers]
 crons = ["*/15 * * * *"]
 
@@ -162,8 +163,25 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1018"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1020"
+simple = { limit = 1, period = 10 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1022"
+simple = { limit = 60, period = 10 }
+
 [env.production.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
+D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
 WEFT_FACILITATOR_URL = "https://x402.weft.network"
 WEFT_PAY_TO = "0x657d15ea5f5a2877e766137861d7deee1a9422dc"
@@ -193,7 +211,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS7
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp-staging"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.staging.triggers]
 crons = ["*/15 * * * *"]
 
@@ -233,8 +251,25 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1019"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1021"
+simple = { limit = 1, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1023"
+simple = { limit = 60, period = 10 }
+
 [env.staging.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
+D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"
 WEFT_FACILITATOR_URL = "https://x402.staging.weft.network"
 WEFT_PAY_TO = "0x3b0b371ae3cb08f272b87319684f6518b3b313a0"

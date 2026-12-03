@@ -13,15 +13,17 @@ const endpoint = "/api/account/key";
 /** Authenticates a raw key and waits for the background writes it starts. */
 async function authenticateKey(key: string) {
     const pending: Promise<unknown>[] = [];
-    const result = await authenticateApiKeyRequest({
-        request: new Request("http://localhost", {
-            headers: { Authorization: `Bearer ${key}` },
-        }),
-        env,
-        ctx: { waitUntil: (promise) => void pending.push(promise) },
-    });
-    await Promise.all(pending);
-    return result;
+    try {
+        return await authenticateApiKeyRequest({
+            request: new Request("http://localhost", {
+                headers: { Authorization: `Bearer ${key}` },
+            }),
+            env,
+            ctx: { waitUntil: (promise) => void pending.push(promise) },
+        });
+    } finally {
+        await Promise.all(pending);
+    }
 }
 
 function updateKey(
@@ -83,6 +85,43 @@ test("API key auth keeps rejecting a refused key from the cache", {
     // The refusal is remembered for 5 minutes instead of asking D1 again.
     await updateKey(id, { enabled: true });
     expect(await authenticateKey(key)).toBeNull();
+});
+
+test("API key auth remembers a ban without caching beyond its expiry", async ({
+    accountToken,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, { name: "banned" });
+    const userId = (await authenticateKey(key))?.user?.id;
+    if (!userId) throw new Error("Test key has no owner");
+    const owner = drizzle(env.DB).update(schema.user);
+    await owner
+        .set({
+            banned: true,
+            banReason: "Test ban",
+            banExpires: new Date(Date.now() + 20_000),
+        })
+        .where(eq(schema.user.id, userId))
+        .run();
+
+    const denial = {
+        name: "BannedAccountError",
+        message: "Account banned: Test ban",
+    };
+    await expect(authenticateKey(key)).rejects.toMatchObject(denial);
+    const cache = await caches.open("invalid-api-keys");
+    const hash = await defaultKeyHasher(key);
+    const cached = await cache.match(
+        `http://localhost/__invalid-api-key/${hash}`,
+    );
+    expect(await cached?.text()).toBe(denial.message);
+    const seconds = Number(cached?.headers.get("Cache-Control")?.split("=")[1]);
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThan(20);
+
+    await owner.set({ banned: false }).where(eq(schema.user.id, userId)).run();
+    await expect(authenticateKey(key)).rejects.toMatchObject(denial);
 });
 
 test("GET /api/account/key - returns 401 without API key", async () => {
@@ -292,29 +331,27 @@ test("GET /api/account/key - works with query parameter", {
 
 test("GET /api/account/key - calculates expiresIn correctly", {
     timeout: 30000,
-}, async ({ apiKey, mocks }) => {
+}, async ({ accountToken, mocks }) => {
     await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, {
+        name: "expiring-key",
+        expiresIn: 3600,
+    });
 
     const response = await SELF.fetch(`http://localhost:3000${endpoint}`, {
         headers: {
-            Authorization: `Bearer ${apiKey}`,
+            Authorization: `Bearer ${key}`,
         },
     });
     expect(response.status).toBe(200);
 
     const data = await response.json();
-    if (data.expiresAt) {
-        expect(data.expiresIn).toBeDefined();
-        expect(typeof data.expiresIn).toBe("number");
-
-        // Verify expiresIn is calculated correctly
-        const expiresAtMs = new Date(data.expiresAt).getTime();
-        const nowMs = Date.now();
-        const expectedExpiresIn = Math.floor((expiresAtMs - nowMs) / 1000);
-
-        // Allow for some time drift during test execution (5 seconds)
-        expect(Math.abs(data.expiresIn - expectedExpiresIn)).toBeLessThan(5);
-    }
+    expect(typeof data.expiresAt).toBe("string");
+    const expectedExpiresIn = Math.floor(
+        (Date.parse(data.expiresAt) - Date.now()) / 1000,
+    );
+    expect(expectedExpiresIn).toBeGreaterThan(0);
+    expect(Math.abs(data.expiresIn - expectedExpiresIn)).toBeLessThanOrEqual(1);
 });
 
 test("GET /api/account/key - returns null for keys without expiry", {

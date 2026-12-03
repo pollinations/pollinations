@@ -1883,33 +1883,6 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 5, // xAI image edits accept up to 5 `images`.
     },
-    "x-ai/grok-imagine-image-quality": {
-        aliases: [
-            "grok-aurora",
-            "aurora",
-            "grok-imagine-image-quality",
-            "grok-imagine-image-pro",
-            "grok-imagine-pro",
-        ],
-        provider: "openrouter",
-        publisher: "xAI",
-        category: "image",
-        addedDate: new Date("2026-03-23").getTime(),
-        // xAI retires the slug and redirects it to grok-imagine-image-2.0.
-        // Provider retires this route on 2026-11-02.
-        priceMultiplier: 1,
-        paidOnly: true,
-        cost: {
-            promptImageTokens: 0.01 * 1.055, // per input image on edits
-            completionImageTokens: 0.05 * 1.055, // per 1K image
-        },
-        title: "Grok Imagine Pro",
-        description:
-            "Create detailed, lifelike images from a description or up to three reference pictures.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["image"],
-        maxReferenceImages: 3, // OpenRouter input_references limit.
-    },
     "x-ai/grok-imagine-image-2.0": {
         aliases: ["grok-imagine-image-2.0"],
         provider: "xai",
@@ -1989,6 +1962,23 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3,
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        aliases: ["recraft-v4.1-pro-vector"],
+        provider: "fal",
+        publisher: "Recraft",
+        category: "image",
+        addedDate: Date.parse("2026-11-20"),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Native, editable SVG; fal bills $0.30 per output vector.
+        cost: { completionImageTokens: 0.3 },
+        title: "Recraft V4.1 Pro Vector",
+        description:
+            "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+        maxReferenceImages: 0,
     },
     "recraft/recraft-v4.1-vector": {
         aliases: [
@@ -2456,6 +2446,79 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
+    },
+    "kwaivgi/kling-v4.0-flash": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Kuaishou",
+        category: "video",
+        addedDate: new Date("2026-11-21").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal.ai kling-video/v4/flash published rate (2026-11-21).
+        // Flat $0.094/s at 720p; native audio is included in base rate.
+        cost: {
+            completionVideoSeconds: 0.094,
+        },
+        resolutions: ["720p"],
+        title: "Kling 4.0 Flash",
+        description:
+            "Fast 720p video from text or a starting image with synchronized native audio.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "audio_output"],
+        maxReferenceImages: 1, // Video keyframe slots: start only.
+        minDuration: 3,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "lightricks/ltx-2.5-fast": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Lightricks",
+        category: "video",
+        addedDate: new Date("2026-11-13").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.03 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.06 },
+                "2k": { completionVideoSeconds: 0.12 },
+                "4k": { completionVideoSeconds: 0.24 },
+            },
+            matchResolution("1080p", "2k", "4k"),
+            {
+                "1080p": { label: "1080p", description: "Output at 1080p." },
+                "2k": { label: "2k", description: "Output at 2k." },
+                "4k": { label: "4k", description: "Output at 4k." },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "2k": "2k",
+                        "4k": "4k",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p", "2k", "4k"],
+        title: "LTX 2.5 Fast",
+        description:
+            "Fast video up to 4K with synchronized audio and optional start and end frames",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        maxReferenceImages: 2,
+        minDuration: 6,
+        maxDuration: 20,
+        defaultDuration: 6,
+        allowedDurations: [6, 8, 10, 12, 14, 16, 18, 20],
     },
     "lightricks/ltx-2.5-pro": {
         aliases: [],

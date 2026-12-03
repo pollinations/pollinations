@@ -56,6 +56,25 @@ const REALTIME_BASE_SERVICES = {
         contextLength: 131072,
         supportedEndpoints: ["/realtime", "/v1/realtime"],
     },
+    "google/gemini-3.5-transcribe-live": {
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "realtime",
+        addedDate: new Date("2026-11-20").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptAudioTokens: perMillion(3.5),
+            completionTextTokens: perMillion(21),
+        },
+        title: "Gemini 3.5 Transcribe Live",
+        description:
+            "Stream speech to receive interim captions and a verbatim transcript for each committed utterance.",
+        inputModalities: ["audio"],
+        outputModalities: ["text"],
+        supportedEndpoints: ["/realtime", "/v1/realtime"],
+    },
     "microsoft/mai-transcribe-2-streaming": {
         aliases: [],
         provider: "azure",
@@ -180,6 +199,27 @@ const REALTIME_BASE_SERVICES = {
 } satisfies Record<string, ModelDefinition>;
 
 export const REALTIME_SERVICES = mergeFallbacks(REALTIME_BASE_SERVICES, {
+    [DEFAULT_REALTIME_MODEL]: {
+        "openai/gpt-realtime-2.1:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-realtime-2.1-mini": {
+        "openai/gpt-realtime-2.1-mini:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-live-transcribe": {
+        "openai/gpt-live-transcribe:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "google/gemini-3.5-transcribe-live": {
+        "google/gemini-3.5-transcribe-live:google:us": { provider: "google" },
+    },
     "google/gemini-3.8-live": {
         "google/gemini-3.8-live:google:us": { provider: "google" },
     },

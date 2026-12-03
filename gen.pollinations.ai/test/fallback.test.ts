@@ -1090,42 +1090,39 @@ describe("withModelFallback", () => {
         expect(attempt).toHaveBeenCalledTimes(1);
     });
 
-    it("skips a model whose own limit refused it and answers with that refusal when none ran", async () => {
-        const answered = vi.fn();
-        const limited = () =>
-            skipsModel(
+    it("skips a model whose own limit refused it and answers with the first refusal when none ran", async () => {
+        const answeredBy: string[] = [];
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "third" || current.id === "broken") return;
+            throw skipsModel(
                 new UpstreamError(429, {
-                    message: "Per-user limit exceeded",
+                    message: `Per-user limit exceeded for ${current.id}`,
                     errorCode: "community_model_rate_limit",
                 }),
-                answered,
+                () => answeredBy.push(current.id),
             );
-        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
-            if (current.id !== "third") throw limited();
         });
-        const attempt = vi.fn(async (current: FallbackCandidate) => current.id);
+        const attempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "broken") throw rateLimited();
+            return current.id;
+        });
+        const run = (...ids: string[]) =>
+            withModelFallback(ids.map(candidate), attempt, [], beforeAttempt);
 
-        await expect(
-            withModelFallback(
-                [candidate("primary"), candidate("second"), candidate("third")],
-                attempt,
-                [],
-                beforeAttempt,
-            ),
-        ).resolves.toMatchObject({ result: "third", index: 2 });
-        expect(attempt).toHaveBeenCalledTimes(1);
-        expect(answered).not.toHaveBeenCalled();
+        await expect(run("primary", "second", "third")).resolves.toMatchObject({
+            result: "third",
+            index: 2,
+        });
+        expect(answeredBy).toEqual([]);
 
-        await expect(
-            withModelFallback(
-                [candidate("primary"), candidate("second")],
-                attempt,
-                [],
-                beforeAttempt,
-            ),
-        ).rejects.toThrow("Per-user limit exceeded");
-        expect(attempt).toHaveBeenCalledTimes(1);
-        expect(answered).toHaveBeenCalledTimes(1);
+        // A model that ran answers with its own failure, not a skipped limit.
+        await expect(run("primary", "broken")).rejects.toThrow("429 upstream");
+        expect(answeredBy).toEqual([]);
+
+        await expect(run("primary", "second")).rejects.toThrow(
+            "Per-user limit exceeded for primary",
+        );
+        expect(answeredBy).toEqual(["primary"]);
     });
 });
 

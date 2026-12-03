@@ -172,7 +172,7 @@ export function mediaResponses(protocol: MediaProtocol) {
         await media.body?.cancel();
         const response = createMediaResponse(
             c.var.model.requested.includes(",")
-                ? (media.headers.get("x-model-used") ?? entry.id)
+                ? (media.headers.get("x-model-used") ?? c.var.model.resolved)
                 : entry.id,
             mediaUrl,
             media.headers.get("content-type") ?? "",

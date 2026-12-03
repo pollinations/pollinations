@@ -1,7 +1,8 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -73,7 +74,7 @@ describe("Device Authorization Flow", () => {
             `user_code=${body.user_code}`,
         );
         expect(body.expires_in).toBe(1800);
-        expect(body.interval).toBe(5);
+        expect(body.interval).toBe(10);
 
         // Verify the code was persisted — info endpoint should return it
         const infoRes = await SELF.fetch(
@@ -95,6 +96,78 @@ describe("Device Authorization Flow", () => {
                 flow_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
             }),
         );
+    });
+
+    test("limits device code issuance by IP before client lookup or insertion", async () => {
+        const prepare = vi.fn();
+        const limit = vi.fn(async () => ({ success: false }));
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "CF-Connecting-IP": "192.0.2.1" },
+                body: JSON.stringify({ client_id: "example" }),
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                ACTION_RATE_LIMITER: { limit },
+            },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        expect(limit).toHaveBeenCalledWith({ key: "device-code:ip:192.0.2.1" });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("both token endpoints pace the same code and reject excess polls before D1", async () => {
+        const prepare = vi.fn();
+        const ipLimit = vi.fn(async () => ({ success: true }));
+        const codeLimit = vi.fn(async () => ({ success: false }));
+        const bindings = {
+            ...env,
+            DB: { prepare } as unknown as D1Database,
+            DEVICE_POLL_IP_RATE_LIMITER: { limit: ipLimit },
+            DEVICE_POLL_RATE_LIMITER: { limit: codeLimit },
+        };
+        for (const endpoint of ["device", "oauth"]) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/${endpoint}/token`, {
+                    method: "POST",
+                    headers: { "CF-Connecting-IP": "192.0.2.1" },
+                    body: JSON.stringify({
+                        device_code: "example-code",
+                        grant_type:
+                            "urn:ietf:params:oauth:grant-type:device_code",
+                    }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(400);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(await response.json()).toEqual({ error: "slow_down" });
+        }
+        expect(ipLimit).toHaveBeenCalledWith({ key: "ip:192.0.2.1" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(codeLimit).toHaveBeenCalledWith({
+            key: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        expect(codeLimit.mock.calls[0]).toEqual(codeLimit.mock.calls[1]);
+
+        ipLimit.mockResolvedValueOnce({ success: false });
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/token`, {
+                method: "POST",
+                body: JSON.stringify({ device_code: "another-code" }),
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+        expect(await response.json()).toEqual({ error: "slow_down" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(prepare).not.toHaveBeenCalled();
     });
 
     test("POST /api/device/code accepts form encoding (RFC 8628 §3.1)", async ({

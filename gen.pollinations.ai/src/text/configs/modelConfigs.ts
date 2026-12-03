@@ -99,21 +99,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "vllm-sr/d3",
         decisionsProtocol: "vllm-sr",
     }),
-    "stealth/glyph-cluster": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stealth/glyph-cluster",
-            responsesEndpoint: undefined,
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["stealth"] } },
-            },
-        }),
-    "stealth/glyph-cluster:kilo": () => ({
-        provider: "openai",
-        authKey: textEnvironmentValue("KILO_API_KEY"),
-        model: "stealth/glyph-cluster",
-        directEndpoint: "https://ai-gateway.kilo.ai/api/v1/chat/completions",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -212,6 +197,28 @@ export const portkeyConfig: PortkeyConfigMap = {
                 providerOptions: { gateway: { only: ["liquid"] } },
             },
         }),
+    "liquid/d1.3-ultra": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "liquid/d1.3-ultra",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["liquid"] } },
+            },
+        }),
+    "liquid/d1.3-ultra:openrouter": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "liquid/d1.3-ultra",
+        defaultOptions: {
+            provider: {
+                only: ["liquid"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.2": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
@@ -651,9 +658,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "minimax/minimax-m2.7": createPinnedOpenRouterConfig(
         "minimax/minimax-m2.7",
-        "novita/fp8",
+        "groq",
     ),
-    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "novita"),
+    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "tencent/fp8"),
     "xiaomi/mimo-v2.6-flash": () =>
         createNovitaModelConfig({ model: "xiaomimimo/mimo-v2.6-flash" }),
     "xiaomi/mimo-v2.6-pro": () =>
@@ -694,21 +701,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint: "https://api.mistral.ai/v1/chat/completions",
             useMistralChatFormat: true,
         }),
-    // Nex returns a generic server error when it cannot fetch an image URL.
-    "nex-agi/nex-n2.5-mini": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-mini",
-            "nex-agi/bf16",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
-    "nex-agi/nex-n2.5-pro": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-pro",
-            "nex-agi/fp8",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
     "inclusionai/ling-3.0-flash-vl": createPinnedOpenRouterConfig(
         "inclusionai/ling-3.0-flash-vl",
         "deepinfra/fp16",
@@ -1230,6 +1222,16 @@ export const portkeyConfig: PortkeyConfigMap = {
             serviceTier: "default",
         }),
 
+    // -- Amazon Ergo (global Bedrock cross-region inference) -------------------
+    "ergo-1.0-bedrock": () => createBedrockChatConfig("global.amazon.ergo-1.0"),
+    "amazon/ergo-1.0:vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "amazon/ergo-1.0",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["bedrock"] } },
+            },
+        }),
     // -- Kimi K3 (global Bedrock, then Fireworks) -----------------------------
     "kimi-k3-bedrock": () =>
         createBedrockChatConfig("global.moonshotai.kimi-k3"),
@@ -1622,6 +1624,21 @@ export const portkeyConfig: PortkeyConfigMap = {
     "stepfun/step-3.5-flash": () =>
         createOpenRouterModelConfig({
             model: "stepfun/step-3.5-flash",
+        }),
+    "stepfun/step-5": () =>
+        createVercelAIGatewayModelConfig({
+            model: "stepfun/step-5",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["stepfun"] } },
+            },
+        }),
+    "stepfun/step-5:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "stepfun/step-5",
+            defaultOptions: {
+                provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
+            },
         }),
     // Pinned to StepFun's own endpoint; other OpenRouter endpoints differ in
     // cache price, precision or context.

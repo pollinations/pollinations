@@ -72,8 +72,6 @@ describe("getGenerationModelRegistry", () => {
             "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
-            // Costs $0 while Vercel offers it as a stealth model.
-            "stealth/glyph-cluster",
         ]);
         const questModels = [];
         for (const id of getModels()) {

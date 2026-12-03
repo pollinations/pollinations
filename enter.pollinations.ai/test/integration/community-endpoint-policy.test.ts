@@ -445,11 +445,18 @@ describe("community endpoint configuration policy", () => {
                     'filler-' || i, 'Filler', 'https://text.example.com/v1', 'filler'
              FROM n`,
         ).run();
-        const hundredth = await create(endpointUrl, {
-            ...model,
-            bearerToken: "t".repeat(4096),
-        });
-        expect(hundredth.status, await hundredth.clone().text()).toBe(200);
+        const contenders = await Promise.all(
+            ["token-limit-a", "token-limit-b"].map((name) =>
+                create(endpointUrl, {
+                    ...model,
+                    name,
+                    bearerToken: "t".repeat(4096),
+                }),
+            ),
+        );
+        expect(contenders.map((response) => response.status).sort()).toEqual([
+            200, 400,
+        ]);
 
         const overLimit = [
             await create(`${endpointUrl}/endpoint-agents`, {

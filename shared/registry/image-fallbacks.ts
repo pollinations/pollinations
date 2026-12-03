@@ -2,19 +2,6 @@ import { defineCostVariants, matchResolution } from "./cost-variants";
 import type { FallbackMap } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-function flux31OpenRouterCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            return (
-                listPrice *
-                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
-                1.055
-            );
-        },
-    };
-}
-
 /**
  * Fallback routes for the image catalog, keyed by the model they serve and
  * then by the id each route is registered under. A route states only what
@@ -192,13 +179,13 @@ export const IMAGE_FALLBACKS = {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
     },
     "black-forest-labs/flux-3-1-image": {
-        "black-forest-labs/flux-3-1-image:openrouter": {
-            provider: "openrouter",
-            // Keep the requested fal price; the receipt supplies the actual OpenRouter cost.
-            cost: flux31OpenRouterCost(0.015),
+        "black-forest-labs/flux-3-1-image:fal": {
+            provider: "fal",
+            // fal receipts set provider cost. Customers keep the OpenRouter quote.
+            cost: { completionImageTokens: 0.015 },
             costVariants: {
-                "2k": flux31OpenRouterCost(0.04),
-                "4k": flux31OpenRouterCost(0.11),
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
             },
         },
     },

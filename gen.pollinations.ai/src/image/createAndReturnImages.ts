@@ -1091,10 +1091,10 @@ const generateImage = async (
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
-            return await callFalFlux31Image(prompt, safeParams);
-
-        case "black-forest-labs/flux-3-1-image:openrouter":
             return await callOpenRouterFlux31API(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image:fal":
+            return await callFalFlux31Image(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image-klein":
             return await callFalQwenImageAPI(

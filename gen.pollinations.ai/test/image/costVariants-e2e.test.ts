@@ -14,7 +14,7 @@ import {
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { afterEach, expect } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -31,9 +31,12 @@ type ReplicateCall = {
 
 function createBillingVariantMocks() {
     const replicateState: { calls: ReplicateCall[] } = { calls: [] };
-    const openRouterState: { calls: Record<string, unknown>[] } = { calls: [] };
+    const openRouterState: {
+        calls: Record<string, unknown>[];
+        failFlux31: boolean;
+    } = { calls: [], failFlux31: false };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
-    const falState = { submissions: 0, failFlux31: false };
+    const falState = { submissions: 0 };
     return createFetchMock({
         fal: {
             state: falState,
@@ -59,12 +62,6 @@ function createBillingVariantMocks() {
                     if (request.method === "POST") {
                         falState.submissions++;
                         if (request.url.includes("flux-3.1/fast/")) {
-                            if (falState.failFlux31) {
-                                return Response.json(
-                                    { detail: "Unavailable" },
-                                    { status: 503 },
-                                );
-                            }
                             expect(await request.json()).toMatchObject({
                                 resolution: "1k",
                             });
@@ -96,7 +93,6 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 falState.submissions = 0;
-                falState.failFlux31 = false;
             },
         },
         tinybird: createMockTinybird(),
@@ -107,6 +103,15 @@ function createBillingVariantMocks() {
                     openRouterState.calls.push(
                         (await request.json()) as Record<string, unknown>,
                     );
+                    const flux31 =
+                        openRouterState.calls.at(-1)?.model ===
+                        "black-forest-labs/flux-3-1-image";
+                    if (flux31 && openRouterState.failFlux31) {
+                        return Response.json(
+                            { error: { message: "Unavailable" } },
+                            { status: 503 },
+                        );
+                    }
                     return Response.json({
                         data: [
                             {
@@ -127,6 +132,7 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 openRouterState.calls = [];
+                openRouterState.failFlux31 = false;
             },
         },
         xai: {
@@ -443,42 +449,51 @@ test.for(["primary", "unavailable", "9:21"] as const)(
     // The real fal queue client waits five seconds before the first status poll.
     { timeout: 12_000 },
     async (scenario, { mocks }) => {
-        await mocks.enable("fal", "openrouter", "tinybird", "media");
-        mocks.fal.state.failFlux31 = scenario === "unavailable";
-        const fallback = scenario !== "primary";
-        const { key, userId } = await createTestApiKey({
-            user: { packBalance: 100 },
-        });
-        const model = "black-forest-labs/flux-3-1-image";
-        const aspectQuery = scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
-        const response = await generate(
-            `/image/fal-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
-            key,
-        );
-        expect(response.headers.get("x-usage-provider-billable-units")).toBe(
-            fallback ? "0.0075" : "1",
-        );
-        expect(mocks.fal.state.submissions).toBe(scenario === "9:21" ? 0 : 1);
-        expect(mocks.openrouter.state.calls).toHaveLength(fallback ? 1 : 0);
-        if (scenario === "9:21") {
-            expect(mocks.openrouter.state.calls[0]).toMatchObject({
-                aspect_ratio: "9:21",
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.parse("2026-12-04T00:00:00Z"));
+        try {
+            await mocks.enable("fal", "openrouter", "tinybird", "media");
+            const fallback = scenario === "unavailable";
+            mocks.openrouter.state.failFlux31 = fallback;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
             });
+            const model = "black-forest-labs/flux-3-1-image";
+            const aspectQuery =
+                scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
+            const response = await generate(
+                `/image/openrouter-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
+                key,
+            );
+            expect(
+                response.headers.get("x-usage-provider-billable-units"),
+            ).toBe(fallback ? "1" : "0.0075");
+            expect(mocks.fal.state.submissions).toBe(fallback ? 1 : 0);
+            expect(mocks.openrouter.state.calls).toHaveLength(1);
+            if (scenario === "9:21") {
+                expect(mocks.openrouter.state.calls[0]).toMatchObject({
+                    aspect_ratio: "9:21",
+                });
+            }
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0]).toMatchObject({
+                modelRequested: model,
+                modelProviderUsed: fallback ? "fal" : "openrouter",
+                modelUsed: fallback ? `${model}:fal` : model,
+                totalPrice: 0.0079125,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(
+                fallback ? 0.015 : 0.0079125,
+                9,
+            );
+            const balance = await getUserBalance(drizzle(env.DB), userId);
+            expect(balance.packBalance).toBeCloseTo(100 - 0.0079125, 9);
+        } finally {
+            clock.mockRestore();
         }
-        const billed = mocks.tinybird.state.events.filter(
-            (event) => event.isBilledUsage,
-        );
-        expect(billed).toHaveLength(1);
-        expect(billed[0]).toMatchObject({
-            modelRequested: model,
-            modelUsed: fallback ? `${model}:openrouter` : model,
-            totalPrice: 0.015,
-        });
-        expect(billed[0].totalCost).toBeCloseTo(
-            fallback ? 0.0079125 : 0.015,
-            9,
-        );
-        const balance = await getUserBalance(drizzle(env.DB), userId);
-        expect(balance.packBalance).toBeCloseTo(100 - 0.015, 9);
     },
 );

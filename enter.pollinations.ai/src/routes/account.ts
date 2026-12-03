@@ -26,8 +26,8 @@ import {
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
 import {
+    balanceFromAuthenticatedUser,
     getFundedUserBalance,
-    isInternalAutomationAccount,
 } from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
 import {
@@ -1588,20 +1588,10 @@ export const accountRoutes = new Hono<Env>()
                 | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // A missing projection needs a fresh read. SQL NULL is a loaded, empty bucket.
                 const db = drizzle(c.env.DB);
                 const balances =
-                    isInternalAutomationAccount(user.id) ||
-                    user.tierBalance === undefined ||
-                    user.packBalance === undefined ||
-                    user.questPollenRestricted === undefined
-                        ? await getFundedUserBalance(db, c.env.DB, user.id)
-                        : {
-                              tierBalance: user.tierBalance ?? 0,
-                              packBalance: user.packBalance ?? 0,
-                              questPollenRestricted:
-                                  user.questPollenRestricted === true,
-                          };
+                    balanceFromAuthenticatedUser(user) ??
+                    (await getFundedUserBalance(db, c.env.DB, user.id));
                 const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),

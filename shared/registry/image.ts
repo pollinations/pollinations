@@ -1,4 +1,5 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
+import { flux31FastCost } from "./flux31-pricing";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
@@ -10,8 +11,6 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 // https://replicate.com/pricing (shared Nvidia L40S)
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
-// BFL shows the 3.1 discount as "until 17 Dec" without a time; UTC midnight assumed.
-const FLUX31_LAUNCH_DISCOUNT_END = Date.parse("2026-12-17T00:00:00Z");
 
 // The fal fallback reports its complete USD charge, without token counts.
 const GPT_IMAGE_26_BILLING: BillingRules = {
@@ -360,42 +359,17 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "bfl",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Fast variant (quality low), BFL list rates with a 50% launch discount
-        // until 17 Dec. Settlement uses OpenRouter's reported cost plus its 5.5% fee.
-        cost: {
-            get completionImageTokens() {
-                return (
-                    (Date.now() < FLUX31_LAUNCH_DISCOUNT_END ? 0.0075 : 0.015) *
-                    1.055
-                );
-            },
-        },
+        cost: flux31FastCost(0.015),
         ...defineCostVariants(
             {
-                "2k": {
-                    get completionImageTokens() {
-                        return (
-                            (Date.now() < FLUX31_LAUNCH_DISCOUNT_END
-                                ? 0.02
-                                : 0.04) * 1.055
-                        );
-                    },
-                },
-                "4k": {
-                    get completionImageTokens() {
-                        return (
-                            (Date.now() < FLUX31_LAUNCH_DISCOUNT_END
-                                ? 0.055
-                                : 0.11) * 1.055
-                        );
-                    },
-                },
+                "2k": flux31FastCost(0.04),
+                "4k": flux31FastCost(0.11),
             },
             matchResolution("2k", "4k"),
             {

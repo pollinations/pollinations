@@ -78,6 +78,7 @@ export type McpBindingName =
     | "ASK_JEV_MCP"
     | "FFMPEG_MCP"
     | "EXA_MCP"
+    | "FIRECRAWL_MCP"
     | "COMPOSIO_MCP"
     | "COMPUTER_MCP"
     | "MACHINES_MCP"
@@ -103,6 +104,11 @@ export const FFMPEG_MCP_PRICE_PER_SECOND =
 
 const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
 const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+// Firecrawl's Standard plan list rate: $99 for 100,000 credits a month. A
+// search uses 2 credits per 10 results and a scrape 1 credit per page; the
+// Firecrawl Worker reports the credits each call used.
+export const FIRECRAWL_CREDIT_COST = 99 / 100_000;
+export const FIRECRAWL_CREDIT_RATE = "firecrawl.credit.v1";
 // What the Connectors and Computer Workers put in their receipts; Gen bills
 // from the registry rates below instead.
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
@@ -274,6 +280,36 @@ export const MCP_SERVERS = [
                         label: "Fetch",
                         quantity: 1,
                         unit: "page",
+                    },
+                },
+            ],
+        },
+    },
+    {
+        id: "firecrawl",
+        hasGuide: true,
+        alpha: true,
+        name: "Firecrawl",
+        description: "Search the web and scrape any page into clean markdown.",
+        catalogDescription:
+            "Search the web, or scrape specific pages into clean markdown, including JavaScript-heavy sites.",
+        binding: "FIRECRAWL_MCP",
+        priceMultiplier: 1,
+        billing: "usage_receipt",
+        provider: "firecrawl",
+        pricing: {
+            rates: [
+                {
+                    id: FIRECRAWL_CREDIT_RATE,
+                    description: "Firecrawl API credit",
+                    kind: "credit",
+                    unit: "credit",
+                    unitCost: FIRECRAWL_CREDIT_COST,
+                    publicPricing: {
+                        label: "Credit",
+                        quantity: 1,
+                        unit: "credit",
+                        suffix: "1 per scraped page, 2 per search of up to 10 results",
                     },
                 },
             ],

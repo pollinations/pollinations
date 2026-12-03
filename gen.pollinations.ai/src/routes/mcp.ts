@@ -206,6 +206,7 @@ const bodyLimitedMcpServers = new Set([
     "computer",
     "exa",
     "ffmpeg",
+    "firecrawl",
     "pollinations",
     "visuals",
 ]);

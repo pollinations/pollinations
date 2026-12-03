@@ -117,6 +117,28 @@ test("lists the MCP servers exposed through Gen", async () => {
                 },
             },
             {
+                id: "firecrawl",
+                alpha: true,
+                name: "Firecrawl",
+                description:
+                    "Search the web and scrape any page into clean markdown.",
+                url: "https://gen.pollinations.ai/mcp/firecrawl",
+                pricing: {
+                    rates: [
+                        {
+                            name: "firecrawl.credit.v1",
+                            label: "Credit",
+                            kind: "credit",
+                            price: "0.00099",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "credit",
+                            suffix: "1 per scraped page, 2 per search of up to 10 results",
+                        },
+                    ],
+                },
+            },
+            {
                 id: "composio",
                 alpha: true,
                 name: "Connectors",
@@ -549,6 +571,40 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("proxies Firecrawl without caller credentials and bills reported credits", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+    });
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/firecrawl",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Cookie: "session=private",
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+            content: [{ type: "text", text: "firecrawl proxied" }],
+        },
+    });
+    for (const header of Object.values(MCP_USAGE_HEADERS)) {
+        expect(response.headers.has(header)).toBe(false);
+    }
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 0,
+        packBalance: 0.99802,
+    });
+});
+
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },
@@ -575,7 +631,15 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(["ask-jev", "computer", "exa", "ffmpeg", "pollinations", "visuals"])(
+test.for([
+    "ask-jev",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "firecrawl",
+    "pollinations",
+    "visuals",
+])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();

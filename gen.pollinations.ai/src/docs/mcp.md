@@ -18,6 +18,7 @@ then choose a server:
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
+| Firecrawl | `https://gen.pollinations.ai/mcp/firecrawl` | Search the web and scrape pages into clean markdown | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/firecrawl) |
 | Connectors | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
 | Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
 | Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
@@ -210,6 +211,17 @@ of guessing them.
   highlights.
 - `web_fetch_exa` reads one or more known URLs as clean text when the search
   highlights are not enough.
+
+### Firecrawl MCP
+
+- `firecrawl_search` searches the web and returns relevant pages with their
+  titles and descriptions.
+- `firecrawl_scrape` reads one known URL as clean markdown, including pages
+  that need JavaScript to render. Set `onlyMainContent` to `false` to keep
+  navigation, headers and footers, and `maxCharacters` to change the 20,000
+  character limit.
+
+Each call bills the Firecrawl credits it used. A failed call costs nothing.
 
 ### Connectors MCP
 

@@ -1024,7 +1024,7 @@ test("a card's title says it is community models and whose fault, and its facts 
         "REPORTED  llama-3.1-8b",
     ])
         assert.ok(mismatch.includes(`│ ${row}`), row);
-    assert.match(text, /\n```\nCheck gen\.$/);
+    assert.match(text, /\n```\nCheck gen\.\n\nObserved at <t:\d+:f>$/);
 });
 
 test("the agent's sentence stays under the old monitor's 250 characters", () => {
@@ -1033,7 +1033,11 @@ test("the agent's sentence stays under the old monitor's 250 characters", () => 
         JSON.stringify({ maintainers: [line(["1"], long)] }),
         [{ ...FOUND[3], id: "1" }],
     );
-    const sentence = plan.maintainers[0].text.split("```").at(-1).trim();
+    const sentence = plan.maintainers[0].text
+        .split("```")
+        .at(-1)
+        .trim()
+        .split("\n")[0];
     assert.equal(sentence.length, 250);
     assert.ok(sentence.endsWith("…"));
 });
@@ -1052,11 +1056,11 @@ test("a post carries no link of the agent's own", () => {
     for (const post of [plan.community[0].text, plan.maintainers[0].text]) {
         const own = words(post).replace(/\n\nPublishers see .*$/s, "");
         assert.doesNotMatch(own, /https?:|www\.|\]\(/i);
-        assert.match(own, /^Owner dashboard .*done$/);
+        assert.match(own, /^Owner dashboard .*done$/m);
     }
     assert.match(
         plan.community[0].text,
-        /\[My Models\]\(https:\/\/enter\.pollinations\.ai\/my-models\)\.$/,
+        /\[My Models\]\(https:\/\/enter\.pollinations\.ai\/my-models\)\.$/m,
     );
     assert.doesNotMatch(plan.maintainers[0].text, /My Models/);
 });

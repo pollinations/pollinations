@@ -39,46 +39,6 @@ export const DEFAULT_TEXT_MODEL = "openai/gpt-5.4-nano" as const;
 export type TextModelName = keyof typeof TEXT_SERVICES;
 
 const TEXT_BASE_SERVICES = {
-    "stealth/glyph-cluster": {
-        aliases: [],
-        supportedParameters: [
-            "max_tokens",
-            "stream",
-            "temperature",
-            "stop",
-            "tools",
-            "tool_choice",
-            "reasoning_effort",
-            "reasoning",
-            "include_reasoning",
-        ],
-        provider: "vercel",
-        // Vercel returned 429 bursts during light testing.
-        perUserRpm: 8,
-        publisher: "Stealth",
-        category: "text",
-        addedDate: new Date("2026-10-08").getTime(),
-        priceMultiplier: 1,
-        paidOnly: false,
-        // Free only during stealth; expiry and subsequent rates are unpublished.
-        // https://vercel.com/ai-gateway/models/glyph-cluster
-        cost: {
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
-            promptCachedTokens: perMillion(0),
-        },
-        title: "Glyph Cluster (Stealth)",
-        description:
-            "Explore long coding problems with tools. Zero data retention is unavailable, and prompts and replies may be retained and used for training.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        contextLength: 256000,
-        // The Gateway rejects required and named tool choices; auto/none work.
-        tools: true,
-        reasoning: true,
-        isSpecialized: false,
-        alpha: true,
-    },
     "openai/gpt-5.4-nano": {
         supportedParameters: CHAT_PARAMETERS.azureGpt,
         aliases: ["gpt-5.4-nano", "openai"],
@@ -2039,6 +1999,30 @@ const TEXT_BASE_SERVICES = {
         contextLength: 32768,
         isSpecialized: true,
     },
+    "baseten/groundhog-1": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Baseten",
+        category: "decision",
+        addedDate: new Date("2026-11-20").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.035),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Groundhog 1",
+        description:
+            "An efficient 4B-active-parameter decision model that returns calibrated confidence for yes/no, multiple-choice and ordered-score questions over text, JSON and images.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 16384,
+        isSpecialized: true,
+    },
     "jaredpalmer/kev-4b": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2115,6 +2099,31 @@ const TEXT_BASE_SERVICES = {
         // Same request shape as Jev: decisions route and chat adapter only.
         supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
         inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 65536,
+        isSpecialized: true,
+    },
+    "liquid/d1.3-ultra": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Liquid AI",
+        category: "decision",
+        addedDate: new Date("2026-12-01").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(0.042),
+            promptCachedTokens: perMillion(0.042),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Liquid d1.3 Ultra",
+        description:
+            "Score typed yes/no, multiple-choice, and scale questions against text or image context, returning calibrated probabilities without output-token generation.",
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: false,
         reasoning: false,
@@ -3115,25 +3124,16 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Novita route rates (2026-09-18, includes the
-            // mandatory 5.5% OpenRouter credit fee). Ties GMICloud's flat
-            // rate but with materially better uptime (99.96% vs 99.91%) and
-            // roughly half the latency in local E2E testing. Tencent's own
-            // direct route bills a time-of-day rate the registry can't
-            // represent, and DeepInfra's discount pricing structure was
-            // passed over — both confirmed still true on re-check.
-            promptTextTokens: perMillion(0.14) * 1.055,
-            promptCachedTokens: perMillion(0.035) * 1.055,
-            completionTextTokens: perMillion(0.58) * 1.055,
+            // Tencent FP8's higher time-of-day rate, plus the 5.5% credit fee.
+            promptTextTokens: perMillion(0.132) * 1.055,
+            promptCachedTokens: perMillion(0.033) * 1.055,
+            completionTextTokens: perMillion(0.528) * 1.055,
         },
         title: "Hy3",
         description:
             "Carry out a written task step by step using external tools.",
         inputModalities: ["text"],
         outputModalities: ["text"],
-        // Forced tool_choice:"required" isn't reliably supported on any of
-        // Hy3's OpenRouter routes: Novita/GMICloud/Phala silently ignore it
-        // (plain text, no tool call, no error) and AtlasCloud hard-400s.
         tools: true,
         reasoning: true,
         contextLength: 262144,
@@ -3164,6 +3164,32 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "inclusionai/ling-3.2-air": {
+        supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "inclusionAI",
+        category: "text",
+        addedDate: new Date("2026-11-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // OpenRouter list rates (2026-11-30) for the Featherless FP8
+            // endpoint, including the mandatory 5.5% OpenRouter credit fee.
+            promptTextTokens: perMillion(0.5) * 1.055,
+            promptCachedTokens: perMillion(0.05) * 1.055,
+            completionTextTokens: perMillion(1) * 1.055,
+        },
+        title: "Ling 3.2 Air",
+        description:
+            "Efficient reasoning and document understanding over text and images",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 262144,
+        isSpecialized: false,
+    },
     "inclusionai/ling-3.1-flash": {
         supportedParameters: CHAT_PARAMETERS.openRouterLing31,
         aliases: [],
@@ -3185,58 +3211,6 @@ const TEXT_BASE_SERVICES = {
         description:
             "Analyze long passages and use tools to act on what you find.",
         inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 262144,
-        isSpecialized: false,
-    },
-    "nex-agi/nex-n2.5-mini": {
-        supportedParameters: CHAT_PARAMETERS.openRouterNexMini,
-        aliases: [],
-        provider: "openrouter",
-        publisher: "Nex AGI",
-        category: "text",
-        addedDate: new Date("2026-10-03").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter Nex AGI endpoint rates (2026-10-03), including the
-            // mandatory 5.5% OpenRouter credit fee.
-            promptTextTokens: perMillion(0.025) * 1.055,
-            promptCachedTokens: perMillion(0.0025) * 1.055,
-            completionTextTokens: perMillion(0.1) * 1.055,
-        },
-        title: "Nex N2.5 Mini",
-        description:
-            "Ask coding questions from text or screenshots and switch deeper reasoning on or off.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        tools: false,
-        reasoning: true,
-        contextLength: 262144,
-        isSpecialized: false,
-    },
-    "nex-agi/nex-n2.5-pro": {
-        supportedParameters: CHAT_PARAMETERS.openRouterNexPro,
-        aliases: [],
-        provider: "openrouter",
-        publisher: "Nex AGI",
-        category: "text",
-        addedDate: new Date("2026-10-03").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter Nex AGI endpoint rates (2026-10-03), including the
-            // mandatory 5.5% OpenRouter credit fee.
-            promptTextTokens: perMillion(0.075) * 1.055,
-            promptCachedTokens: perMillion(0.015) * 1.055,
-            completionTextTokens: perMillion(0.25) * 1.055,
-        },
-        title: "Nex N2.5 Pro",
-        description:
-            "Check changes across multiple files using screenshots and tools as feedback.",
-        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
@@ -3612,6 +3586,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "amazon/ergo-1.0": {
+        supportedParameters: CHAT_PARAMETERS.bedrockKimi,
+        aliases: [],
+        provider: "aws",
+        publisher: "Amazon",
+        category: "text",
+        addedDate: new Date("2026-12-01").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // AWS Bedrock global cross-region Standard rates (Amazon Ergo-1.0
+            // model card, 2026-12-01). Billed directly by AWS, so no OpenRouter fee.
+            promptTextTokens: perMillion(1),
+            promptCachedTokens: perMillion(0.03),
+            promptCacheWriteTokens: perMillion(1.25),
+            completionTextTokens: perMillion(3),
+        },
+        title: "Ergo",
+        description:
+            "Agentic software development and tool use with summarized reasoning.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "amazon/nova-micro-v1": {
         supportedParameters: CHAT_PARAMETERS.nova,
         aliases: ["amazon-nova-micro", "nova-micro", "nova-fast"],
@@ -3875,11 +3876,9 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Novita FP8 rates (2026-09-23), including the
-            // account's 5.5% credit-purchase fee.
-            promptTextTokens: perMillion(0.27) * 1.055,
-            promptCachedTokens: perMillion(0.054) * 1.055,
-            completionTextTokens: perMillion(1.08) * 1.055,
+            // OpenRouter Groq rates, including the 5.5% credit fee.
+            promptTextTokens: perMillion(0.6) * 1.055,
+            completionTextTokens: perMillion(1.8) * 1.055,
         },
         title: "MiniMax M2.7",
         description:
@@ -3888,7 +3887,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 200000,
+        contextLength: 196608,
         isSpecialized: false,
     },
     "minimax/minimax-m3": {
@@ -4698,6 +4697,31 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 131072,
+        isSpecialized: false,
+    },
+    "stepfun/step-5": {
+        supportedParameters: CHAT_PARAMETERS.step5,
+        aliases: [],
+        provider: "vercel",
+        publisher: "StepFun",
+        category: "text",
+        addedDate: new Date("2026-11-30").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            promptTextTokens: perMillion(1),
+            promptCachedTokens: perMillion(0.1),
+            completionTextTokens: perMillion(2.7),
+        },
+        title: "Step 5",
+        description:
+            "Agentic coding and long-document analysis with image input and tools.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        // Reasoning is mandatory, at low through max effort (default max).
+        reasoning: true,
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "stepfun/step-5-preview": {

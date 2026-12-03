@@ -1,8 +1,10 @@
 # Support Git
 
+Follow the [scheduled review scope](README.md#scheduled-review-scope).
+
 Review the [support queue](https://github.com/orgs/pollinations/projects/20/views/50?filterQuery=is%3Aopen%20source%3ACommunity%20is%3Aissue%20priority%3AUrgent%2CHigh) (open Community issues at Urgent or High)
 for `pollinations/pollinations`. Keep GitHub read-only and report only in the
-active chat. For reply drafting or case work requested in that chat, follow the
+scheduled chat. For a requested draft reply in that chat, use the
 [GitHub support skill](../../.claude/skills/pollinations-support-profile/SKILL.md).
 
 ## Collect and rank the queue
@@ -19,6 +21,9 @@ query($endCursor: String) {
         totalCount
         pageInfo { hasNextPage endCursor }
         nodes {
+          priority: fieldValueByName(name: "Priority") {
+            ... on ProjectV2ItemFieldSingleSelectValue { name }
+          }
           content {
             ... on Issue {
               number url title createdAt updatedAt

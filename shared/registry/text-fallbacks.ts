@@ -30,12 +30,6 @@ const OPENAI_CHAT_AUDIO_VOICES = [
 
 /** Exact-checkpoint provider routes used when a text model's primary fails. */
 export const TEXT_FALLBACKS = {
-    "stealth/glyph-cluster": {
-        "stealth/glyph-cluster:kilo": {
-            provider: "kilo",
-            fallbackOnStatuses: [429],
-        },
-    },
     "openai/gpt-5.5": {
         // Global rates are inferred by removing AWS's documented 10% regional
         // premium; using them before confirmation is a maintainer-approved risk.
@@ -47,6 +41,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-6.1-terra": {
         "openai/gpt-6.1-terra:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-6.1-terra:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },
@@ -85,6 +83,19 @@ export const TEXT_FALLBACKS = {
         "perplexity/pplx-decider-v1.2:perplexity": {
             provider: "perplexity",
             priceMultiplier: 1,
+        },
+    },
+    "liquid/d1.3-ultra": {
+        "liquid/d1.3-ultra:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            // OpenRouter lists $0.042/M input; include its 5.5% funding fee.
+            // Fallback is a separate gateway to the same Liquid backend.
+            cost: {
+                promptTextTokens: perMillion(0.042) * 1.055,
+                promptCachedTokens: perMillion(0.042) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
         },
     },
     "liquid/d1": {
@@ -178,6 +189,18 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "stepfun/step-5": {
+        // Separate gateway to StepFun. Fallback cost includes the credit fee.
+        "stepfun/step-5:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1) * 1.055,
+                promptCachedTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(2.7) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5-preview": {
         // Same StepFun model through Vercel's AI Gateway pinned to DeepInfra
         // (2026-10-24), without OpenRouter's credit fee.
@@ -268,6 +291,17 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "baseten/groundhog-1": {
+        // Both gateways use Baseten. This covers gateway failures.
+        "baseten/groundhog-1:openrouter:baseten": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.035) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
     "typesafe/jev-1.14": {
         // Same TypeSafe backend; covers gateway failures, not TypeSafe outages.
         "typesafe/jev-1.14:openrouter:typesafe": {
@@ -282,6 +316,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-5.6-luna": {
         "openai/gpt-5.6-luna:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-5.6-luna:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },
@@ -336,27 +374,49 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-6-astra:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-sol": {
         "openai/gpt-6-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-sol:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+        },
     },
     "openai/gpt-5.4": {
         "openai/gpt-5.4:aws": {
             provider: "aws",
             priceMultiplier: 1,
         },
+        "openai/gpt-5.4:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+            maxCompletionTokens: 128_000,
+            supportedParameters: CHAT_PARAMETERS.azureResponses,
+            supportsLogprobs: false,
+            supportsChatVerbosity: false,
+            supportsExplicitPromptCache: false,
+        },
     },
     "openai/gpt-6.1-sol": {
         "openai/gpt-6.1-sol:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6.1-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6.2-astra": {
         "openai/gpt-6.2-astra:aws": { provider: "aws" },
+        "openai/gpt-6.2-astra:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
     },
     "openai/gpt-6.2-sol": {
         "openai/gpt-6.2-sol:aws": { provider: "aws" },
+        "openai/gpt-6.2-sol:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "openai/gpt-6-luna": {
         "openai/gpt-6-luna:aws": { provider: "aws", priceMultiplier: 1 },
+        "openai/gpt-6-luna:openai": { provider: "openai", priceMultiplier: 1 },
     },
     "x-ai/grok-4.6": {
         "x-ai/grok-4.6:aws": {
@@ -452,6 +512,10 @@ export const TEXT_FALLBACKS = {
     "openai/gpt-5.6-terra": {
         "openai/gpt-5.6-terra:aws": {
             provider: "aws",
+            priceMultiplier: 1,
+        },
+        "openai/gpt-5.6-terra:openai": {
+            provider: "openai",
             priceMultiplier: 1,
         },
     },
@@ -630,6 +694,19 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.15),
                 promptImageTokens: perMillion(0.75),
                 completionTextTokens: perMillion(3.5),
+            },
+        },
+    },
+    "amazon/ergo-1.0": {
+        // Vercel routes to Bedrock at the same global rates.
+        "amazon/ergo-1.0:vercel": {
+            provider: "vercel",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.03),
+                promptCacheWriteTokens: perMillion(1.25),
+                completionTextTokens: perMillion(3),
             },
         },
     },

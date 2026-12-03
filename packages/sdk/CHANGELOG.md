@@ -2,12 +2,25 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.41] - 2026-11-29
+## [5.1.0-alpha.43] - 2026-12-03
 
 ### Changed
+
 - `ModelStatusRow.last_error_at` is `string | null`: `GET /models/status`
   returns `null` instead of `1970-01-01 00:00:00` when no attempt in the
   row returned a 5xx.
+
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
+
+## [5.1.0-alpha.41] - 2026-11-29
+
+### Changed
+
+- Rebuild the SDK with the patched esbuild toolchain.
 
 ## [5.1.0-alpha.40] - 2026-11-28
 

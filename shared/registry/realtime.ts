@@ -199,6 +199,24 @@ const REALTIME_BASE_SERVICES = {
 } satisfies Record<string, ModelDefinition>;
 
 export const REALTIME_SERVICES = mergeFallbacks(REALTIME_BASE_SERVICES, {
+    [DEFAULT_REALTIME_MODEL]: {
+        "openai/gpt-realtime-2.1:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-realtime-2.1-mini": {
+        "openai/gpt-realtime-2.1-mini:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-live-transcribe": {
+        "openai/gpt-live-transcribe:openai": {
+            provider: "openai",
+            priceMultiplier: 1,
+        },
+    },
     "google/gemini-3.5-transcribe-live": {
         "google/gemini-3.5-transcribe-live:google:us": { provider: "google" },
     },

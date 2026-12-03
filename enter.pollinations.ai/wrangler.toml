@@ -163,7 +163,28 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.production.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1026"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1018"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1020"
+simple = { limit = 1, period = 10 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1022"
+simple = { limit = 60, period = 10 }
+
 [env.production.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
@@ -235,7 +256,28 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.staging.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1027"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1019"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1021"
+simple = { limit = 1, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1023"
+simple = { limit = 60, period = 10 }
+
 [env.staging.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"

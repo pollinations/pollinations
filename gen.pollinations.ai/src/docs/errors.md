@@ -60,8 +60,8 @@ This applies to cache-backed, non-streaming text, embedding, image, video, 3D, a
 
 Set `model` to a comma-separated list of up to four models of the same category. They are tried in order until one answers, and the `x-model-used` response header names that model. Each model has its own price. Earlier failed attempts are free; only the last model tried can be charged. Repeat a model (`a,a`) to retry it.
 
-- **Next model:** the provider fails (5xx, 401, 402, 403, 404, 408, 429, network error or timeout), your balance, key budget or concurrency limit can't cover this model, or your key may not use it (on the first model this returns `403` instead).
-- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), the settings don't fit the model (for example image size or voice), the model's Pollinations rate limit returns `429`, or output has started streaming. The last model's error is returned; when no model was affordable, it is `402`.
+- **Next model:** the provider fails (5xx, 401, 402, 403, 404, 408, 429, network error or timeout), your balance, key budget, concurrency limit or the model's Pollinations rate limit doesn't allow it, or your key may not use it.
+- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), the settings don't fit the model (for example image size or voice), or output has started streaming. The last model's error is returned. When no model could run, the first refusal is returned, such as `402`, `403` or `429`.
 
 More than four models, an unknown model, mixed categories or a model that doesn't support the endpoint return `400`. A list replaces each model's own backup providers. Realtime uses only the first model. List responses are cached only for the same key or user.
 

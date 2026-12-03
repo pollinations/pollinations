@@ -25,7 +25,10 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
+import {
+    getFundedUserBalance,
+    isInternalAutomationAccount,
+} from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
 import {
     hasBoughtPack,
@@ -50,7 +53,7 @@ import {
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
+import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -1096,6 +1099,17 @@ const accountQuestRewardsResponseSchema = z.object({
     ),
 });
 
+// Per Worker isolate. Only confirmed purchases are remembered, so a first
+// purchase is visible immediately. Eviction just causes a fresh D1 lookup.
+const knownPackBuyers = new Set<string>();
+async function boughtPackForBalance(db: DrizzleD1Database, userId: string) {
+    if (knownPackBuyers.has(userId)) return true;
+    if (!(await hasBoughtPack(db, userId))) return false;
+    if (knownPackBuyers.size >= 4096) knownPackBuyers.clear();
+    knownPackBuyers.add(userId);
+    return true;
+}
+
 const KEY_CREATION_COOLDOWN_SECONDS = 10;
 const QUEST_CHECK_THROTTLE_SECONDS = 60;
 
@@ -1290,33 +1304,15 @@ export const accountRoutes = new Hono<Env>()
             const apiKey = c.var.auth.apiKey;
             const includeProfilePII = hasAccountPermission(apiKey, "profile");
 
-            const db = drizzle(c.env.DB);
-            const users = await db
-                .select({
-                    githubId: userTable.githubId,
-                    githubUsername: userTable.githubUsername,
-                    image: userTable.image,
-                    name: userTable.name,
-                    email: userTable.email,
-                })
-                .from(userTable)
-                .where(eq(userTable.id, user.id))
-                .limit(1);
-
-            const profile = users[0];
-            if (!profile) {
-                throw new HTTPException(404, { message: "User not found" });
-            }
-
             return c.json({
-                githubUsername: profile.githubUsername ?? null,
-                image: profile.image ?? null,
+                githubUsername: user.githubUsername ?? null,
+                image: user.image ?? null,
                 communityEndpointsAllowed:
-                    isCommunityEndpointOwnerAllowed(profile),
+                    isCommunityEndpointOwnerAllowed(user),
                 discordAvailable: Boolean(discordConfigFromEnv(c.env)),
                 ...(includeProfilePII && {
-                    name: profile.name ?? null,
-                    email: profile.email ?? null,
+                    name: user.name ?? null,
+                    email: user.email ?? null,
                 }),
             });
         },
@@ -1592,15 +1588,18 @@ export const accountRoutes = new Hono<Env>()
                 | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // Same helper the billing path uses, so a bucket that has gone
-                // negative is clamped here exactly as it is when spending is
-                // authorized — a raw tier + pack sum would under-report the
-                // Balance the account can actually spend.
+                // Bearer auth read these buckets in this request. Only the internal
+                // automation account needs the funding helper's refill transaction.
                 const db = drizzle(c.env.DB);
-                const [balances, boughtPack] = await Promise.all([
-                    getFundedUserBalance(db, c.env.DB, user.id),
-                    hasBoughtPack(db, user.id),
-                ]);
+                const balances = isInternalAutomationAccount(user.id)
+                    ? await getFundedUserBalance(db, c.env.DB, user.id)
+                    : {
+                          tierBalance: user.tierBalance ?? 0,
+                          packBalance: user.packBalance ?? 0,
+                          questPollenRestricted:
+                              user.questPollenRestricted === true,
+                      };
+                const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),
                     tier: balances.questPollenRestricted

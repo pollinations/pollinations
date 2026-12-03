@@ -1,6 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import {
     type AuthenticatedApiKey,
+    type AuthUser,
     assertNotBanned,
     assertStagingAccess,
     authenticateApiKeyRequest,
@@ -11,21 +12,26 @@ import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { limit } from "@shared/rate-limit.ts";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import type { Session, User } from "../auth.ts";
 import { createAuth } from "../auth.ts";
 import type { Env } from "../env.ts";
 import type { LoggerVariables } from "./logger.ts";
 
+// Only bearer authentication loads the full D1 user row.
+type RequestUser = User &
+    Partial<Pick<AuthUser, "tierBalance" | "packBalance">>;
+
 export type AuthVariables = {
     auth: {
         client: ReturnType<typeof createAuth>;
-        user?: User;
+        user?: RequestUser;
         session?: Session;
         apiKey?: AuthenticatedApiKey;
         rawApiKey?: string;
         agentRun?: AgentRunClaims;
         requireAuthorization: (options?: { message?: string }) => Promise<void>;
-        requireUser: () => User;
+        requireUser: () => RequestUser;
     };
 };
 
@@ -40,7 +46,7 @@ export type AuthOptions = {
 };
 
 interface AuthResult {
-    user?: User;
+    user?: RequestUser;
     session?: Session;
     apiKey?: AuthenticatedApiKey;
     rawApiKey?: string;
@@ -121,7 +127,7 @@ export const auth = (options: AuthOptions) =>
             }
         };
 
-        const requireUser = (): User => {
+        const requireUser = (): RequestUser => {
             if (!user) {
                 throw new HTTPException(401, {
                     message: AUTHENTICATION_REQUIRED_MESSAGE,
@@ -148,7 +154,25 @@ export const auth = (options: AuthOptions) =>
 export const accountRateLimit = createMiddleware<Env & AuthEnv>(
     async (c, next) => {
         const user = c.var.auth.user;
-        if (user) await limit(c, c.env.ACCOUNT_RATE_LIMITER, user.id, 60);
+        if (!user) return next();
+        try {
+            await limit(c, c.env.ACCOUNT_RATE_LIMITER, user.id, 60);
+        } catch (error) {
+            if (error instanceof HTTPException && error.status === 429) {
+                c.var.log.info("Account request", {
+                    userId: user.id,
+                    path: routePath(c, -1),
+                    status: 429,
+                    accountRateLimited: true,
+                });
+            }
+            throw error;
+        }
         await next();
+        c.var.log.info("Account request", {
+            userId: user.id,
+            path: routePath(c, -1),
+            status: c.res.status,
+        });
     },
 );

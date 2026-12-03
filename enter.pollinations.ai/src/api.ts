@@ -1,5 +1,4 @@
 import { reportServerError } from "@shared/error.ts";
-import { accountRateLimit } from "@shared/rate-limit.ts";
 import { Hono } from "hono";
 import { createAuth } from "./auth.ts";
 import type { Env } from "./env.ts";
@@ -34,10 +33,6 @@ const authRoutes = new Hono<Env>()
     });
 
 export const api = new Hono<Env>()
-    .use("/account/*", accountRateLimit)
-    .use("/auth/get-session/*", accountRateLimit)
-    .use("/session-token/*", accountRateLimit)
-    .use("/quests/standings/*", accountRateLimit)
     .route("/auth", authRoutes)
     .route("/quests", questLeaderboardRoutes)
     .route("/", frontendApi)

@@ -9,7 +9,6 @@ type RateLimitEnv = {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
         ACTION_RATE_LIMITER?: RateLimit;
-        ACCOUNT_RATE_LIMITER?: RateLimit;
     };
 };
 
@@ -35,15 +34,9 @@ export function actionRateLimit(action: string) {
     return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
 }
 
-/** Share one pre-auth budget across account routes, including session lookups. */
-export const accountRateLimit = edgeLimit(false, "ACCOUNT_RATE_LIMITER", 60);
-
 function edgeLimit(
     byIp: boolean,
-    binding:
-        | "EDGE_RATE_LIMITER"
-        | "ACTION_RATE_LIMITER"
-        | "ACCOUNT_RATE_LIMITER",
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
     period: number,
     action?: string,
 ) {

@@ -557,3 +557,16 @@ value = 1
         expect(codexInstalledIds(toml, BASE_URL)).toEqual(["ffmpeg"]);
     });
 });
+
+describe("antigravity adapter", () => {
+    it("installs, recovers key, and removes servers in ~/.gemini/antigravity/mcp_config.json", async () => {
+        const ctx = freshCtx();
+        const client = findClient("antigravity");
+        expect(client).toBeDefined();
+        await client?.install(ctx, SERVERS, "sk-agy");
+        expect(client?.status(ctx).installed).toEqual(["pollinations", "ffmpeg"]);
+        expect(client?.existingKey?.(ctx)).toBe("sk-agy");
+        await client?.remove(ctx, ["ffmpeg"]);
+        expect(client?.status(ctx).installed).toEqual(["pollinations"]);
+    });
+});

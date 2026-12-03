@@ -1437,6 +1437,11 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "subquadratic/subq-snap-1.2",
+        config: portkeyConfig["subquadratic/subq-snap-1.2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "amazon/ergo-1.0",
         config: portkeyConfig["ergo-1.0-bedrock"],
         transform: mandatoryReasoning,

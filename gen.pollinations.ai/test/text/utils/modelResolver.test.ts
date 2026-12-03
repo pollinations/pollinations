@@ -753,7 +753,7 @@ describe("resolveModelConfig", () => {
 
         expect(result.options.model).toBe("inclusionai/ling-3.0-flash-vl");
         expect(result.options.provider).toEqual({
-            only: ["deepinfra/fp16"],
+            only: ["deepinfra/fp4"],
             allow_fallbacks: false,
         });
     });

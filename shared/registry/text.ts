@@ -3227,7 +3227,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra fp16 route rates (2026-09-19), including
+            // OpenRouter DeepInfra fp4 route rates (2026-12-03), including
             // the mandatory 5.5% OpenRouter credit fee. OpenRouter publishes
             // one prompt rate and no separate image/video rates: images and
             // video parts are tokenized into the prompt total.

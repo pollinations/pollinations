@@ -41,7 +41,7 @@ describe("inclusionai/ling-3.0-flash-vl video input", () => {
                 model: "inclusionai/ling-3.0-flash-vl",
             }).defaultOptions,
         ).toMatchObject({
-            provider: { only: ["deepinfra/fp16"], allow_fallbacks: false },
+            provider: { only: ["deepinfra/fp4"], allow_fallbacks: false },
         });
     });
 });

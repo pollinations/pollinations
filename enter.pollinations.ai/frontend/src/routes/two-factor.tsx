@@ -22,7 +22,7 @@ export const Route = createFileRoute("/two-factor")({
                     url.origin === window.location.origin &&
                     url.pathname !== "/two-factor"
                 )
-                    returnTo = url.href;
+                    returnTo = search.returnTo;
             } catch {}
         }
         return { returnTo };

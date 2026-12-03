@@ -1,9 +1,13 @@
 import { env, SELF } from "cloudflare:test";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import * as schema from "@shared/db/better-auth.ts";
+import {
+    defaultParseSearch,
+    defaultStringifySearch,
+} from "@tanstack/react-router";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, vi } from "vitest";
+import { assert, describe, expect, vi } from "vitest";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
 import {
     confirmDashboardAccount,
@@ -366,6 +370,24 @@ test("an enrolled user's dashboard OAuth request waits for the second factor", a
     expect(challenge.searchParams.get("returnTo")).toBe(
         returnTo.pathname + returnTo.search,
     );
+    // The browser router writes validated search params to the address bar,
+    // then validates them again when it matches the challenge route.
+    vi.stubGlobal("window", { location: challenge });
+    vi.stubEnv("MODE", "development");
+    let destination: string;
+    try {
+        const { Route } = await import("../frontend/src/routes/two-factor.tsx");
+        const validate = Route.options.validateSearch;
+        assert.isFunction(validate);
+        const addressBar = defaultStringifySearch(
+            validate(defaultParseSearch(challenge.search)),
+        );
+        destination = validate(defaultParseSearch(addressBar)).returnTo;
+        expect(destination).toBe(returnTo.pathname + returnTo.search);
+    } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    }
     const verified = await SELF.fetch(
         `${BASE}/api/auth/two-factor/verify-backup-code`,
         {
@@ -380,15 +402,13 @@ test("an enrolled user's dashboard OAuth request waits for the second factor", a
     );
     expect(verified.status).toBe(200);
     const cookie = responseCookies(verified);
-    const resumed = await SELF.fetch(
-        new URL(challenge.searchParams.get("returnTo") || "", BASE),
-        {
-            headers: { Cookie: cookie, Accept: "text/html" },
-            redirect: "manual",
-        },
-    );
+    const resumed = await SELF.fetch(new URL(destination, BASE), {
+        headers: { Cookie: cookie, Accept: "text/html" },
+        redirect: "manual",
+    });
     const final = await confirmDashboardAccount(resumed, cookie);
     expect(final.origin + final.pathname).toBe(REDIRECT_URI);
+    expect(final.searchParams.get("state")).toBe("test-state");
     expect(
         (await exchangeCode(final.searchParams.get("code") || "")).status,
     ).toBe(200);

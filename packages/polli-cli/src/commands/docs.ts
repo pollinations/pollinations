@@ -13,9 +13,16 @@ import {
 
 const DOCS_URL = `${BASE_URL}/docs`;
 const LLM_TXT_URL = `${BASE_URL}/docs/llm.txt`;
+const AGENT_SKILLS_INDEX_URL = `${BASE_URL}/.well-known/agent-skills/index.json`;
 
-async function fetchLlmTxt(): Promise<string> {
-    const res = await fetch(LLM_TXT_URL, {
+interface AgentSkillEntry {
+    name: string;
+    description: string;
+    url: string;
+}
+
+async function fetchText(url: string): Promise<string> {
+    const res = await fetch(url, {
         signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
@@ -41,11 +48,67 @@ export const docsCommand = new Command("docs")
         "Filter docs to a specific endpoint (e.g. /image, /v1/chat/completions)",
     )
     .option("--open", "Open documentation in browser instead of printing")
-    .action(async (endpoint: string | undefined, opts: { open?: boolean }) => {
-        // Default: print to terminal. --open: launch browser.
-        if (!opts.open) {
-            try {
-                const doc = await fetchLlmTxt();
+    .option("--skills", "List published Pollinations Agent Skills")
+    .option("--skill <name>", "Print a specific Agent Skill SKILL.md")
+    .action(
+        async (
+            endpoint: string | undefined,
+            opts: { open?: boolean; skills?: boolean; skill?: string },
+        ) => {
+            if (opts.skills) {
+                try {
+                    const data = JSON.parse(
+                        await fetchText(AGENT_SKILLS_INDEX_URL),
+                    ) as { skills?: AgentSkillEntry[] };
+                    const skills = (data.skills ?? []).map((s) => ({
+                        name: s.name,
+                        description: s.description,
+                        url: s.url.startsWith("http")
+                            ? s.url
+                            : `${BASE_URL}${s.url}`,
+                    }));
+                    if (getOutputMode() === "json") {
+                        printResult({ skills });
+                    } else {
+                        for (const s of skills) {
+                            process.stdout.write(
+                                `${s.name} — ${s.description}\n  ${s.url}\n`,
+                            );
+                        }
+                    }
+                } catch (err) {
+                    fail("Failed to fetch agent skills", err);
+                }
+                return;
+            }
+
+            if (opts.skill) {
+                try {
+                    const name = opts.skill.trim();
+                    if (!/^[a-z0-9-]+$/i.test(name)) {
+                        fail(`Invalid skill name "${opts.skill}"`);
+                    }
+                    const md = await fetchText(
+                        `${BASE_URL}/.well-known/agent-skills/${encodeURIComponent(name)}/SKILL.md`,
+                    );
+                    if (getOutputMode() === "json") {
+                        printResult({ skill: name, content: md });
+                    } else {
+                        process.stdout.write(
+                            process.stdout.isTTY ? styleMarkdown(md) : md,
+                        );
+                        if (!md.endsWith("\n")) process.stdout.write("\n");
+                    }
+                } catch (err) {
+                    fail(`Failed to fetch skill "${opts.skill}"`, err);
+                }
+                return;
+            }
+
+            // Default: print to terminal. --open: launch browser.
+            if (!opts.open) {
+                try {
+                    const doc = await fetchText(LLM_TXT_URL);
                 const isJson = getOutputMode() === "json";
 
                 let content = doc;
@@ -121,4 +184,5 @@ export const docsCommand = new Command("docs")
 
         printInfo(`Opening ${chalk.underline(url)}`);
         await open(url);
-    });
+        },
+    );

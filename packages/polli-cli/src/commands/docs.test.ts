@@ -150,3 +150,37 @@ it.each([
 
     expect(JSON.parse(String(write.mock.calls[0][0])).content).toBe(section);
 });
+
+it("lists agent skills with --skills and prints a skill with --skill", async () => {
+    const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+            new Response(
+                JSON.stringify({
+                    skills: [
+                        {
+                            name: "polli",
+                            description: "CLI skill",
+                            url: "/.well-known/agent-skills/polli/SKILL.md",
+                        },
+                    ],
+                }),
+            ),
+        )
+        .mockResolvedValueOnce(new Response("# polli skill\n"));
+    vi.stubGlobal("fetch", fetchMock);
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await docsCommand.parseAsync(["--skills"], { from: "user" });
+    const listOut = JSON.parse(String(write.mock.calls[0][0]));
+    expect(listOut.skills[0].name).toBe("polli");
+    expect(listOut.skills[0].url).toContain("/.well-known/agent-skills/polli/SKILL.md");
+
+    await docsCommand.parseAsync(["--skill", "polli"], { from: "user" });
+    const skillOut = JSON.parse(String(write.mock.calls[1][0]));
+    expect(skillOut.skill).toBe("polli");
+    expect(skillOut.content).toBe("# polli skill\n");
+});

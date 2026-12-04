@@ -119,9 +119,17 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                     stored.headers.delete(name);
                 }
             }
+            const stream = c.var.generationMediaStream;
             return {
                 response: captured,
-                write: c.env.MEDIA.put(cacheKey, stored, c.var.requestId),
+                write: stream
+                    ? c.env.MEDIA.putStream(
+                          cacheKey,
+                          stream.body,
+                          stream.length,
+                          stored.headers,
+                      )
+                    : c.env.MEDIA.put(cacheKey, stored, c.var.requestId),
             };
         },
     };

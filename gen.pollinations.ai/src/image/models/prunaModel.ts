@@ -27,7 +27,10 @@ import {
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import type {
+    StreamedVideoGenerationResult,
+    VideoGenerationResult,
+} from "./veoVideoModel.ts";
 
 const logOps = debug("pollinations:pruna:ops");
 const logError = debug("pollinations:pruna:error");
@@ -203,7 +206,7 @@ async function runPrunaPrediction<TInput>(
     displayName: string,
     predictionDeadlineMinutes?: number,
     signal?: AbortSignal,
-): Promise<{ output: string; videoOutputDurationSeconds?: number }> {
+) {
     try {
         const result = await runReplicatePrediction<TInput, string>({
             model,
@@ -220,10 +223,7 @@ async function runPrunaPrediction<TInput>(
                 message: `${displayName} returned no output`,
             });
         }
-        return {
-            output: result.output,
-            videoOutputDurationSeconds: result.videoOutputDurationSeconds,
-        };
+        return result;
     } catch (err) {
         logError(`${displayName} prediction failed:`, err);
         throw toReplicateUpstreamError(err, `${displayName} generation failed`);
@@ -526,6 +526,88 @@ export async function callPrunaLipsyncAPI(
         "Pruna lip sync",
         AbortSignal.timeout(300_000),
     );
+}
+
+export async function callPrunaUpscaleTurboAPI(
+    params: ImageParams,
+): Promise<StreamedVideoGenerationResult> {
+    const model = "prunaai/p-video-upscale";
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    if (!video || otherVideos.length) {
+        throw new UpstreamError(400, {
+            message: "Provide exactly one source video.",
+        });
+    }
+    const { fps } = params;
+    if (fps !== undefined && (!Number.isInteger(fps) || fps < 16 || fps > 60)) {
+        throw new UpstreamError(400, {
+            message: "Select a whole frame rate from 16 to 60 fps.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The source sets the duration, aspect ratio, and soundtrack.",
+        });
+    }
+
+    const deadline = AbortSignal.timeout(300_000);
+    const { output, videoBilling } = await runPrunaPrediction(
+        model,
+        {
+            video,
+            target: params.resolution ?? "1080p",
+            fps,
+            turbo: true,
+            enable_safety_filter: true,
+        },
+        "Pruna video upscale",
+        4.75,
+        deadline,
+    );
+    const resolution = videoBilling?.resolution_target;
+    const seconds = videoBilling?.video_output_duration_seconds;
+    if (
+        !resolution ||
+        !(IMAGE_SERVICES[model].resolutions as readonly string[]).includes(
+            resolution,
+        ) ||
+        !seconds ||
+        !Number.isFinite(seconds) ||
+        seconds < 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned no valid billable video resolution or duration.",
+        });
+    }
+    const response = await fetchUpstream(output, {
+        errorLabel: "Failed to download Pruna video upscale output",
+        signal: deadline,
+    });
+    const length = Number(response.headers.get("content-length"));
+    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
+        await response.body?.cancel();
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned a video without a valid content length.",
+        });
+    }
+    return {
+        stream: response.body,
+        length,
+        mimeType: "video/mp4",
+        durationSeconds: seconds,
+        trackingData: {
+            actualModel: model,
+            usage: { completionVideoSeconds: seconds },
+            pricingInput: { resolution },
+        },
+    };
 }
 
 async function generatePrunaVideoFromMedia<TInput>(

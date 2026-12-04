@@ -30,6 +30,10 @@ const LIPSYNC_VIDEO = "https://media.example.test/source.mp4";
 const LIPSYNC_AUDIO = "https://media.example.test/speech.wav";
 const LIPSYNC_PATH = `/video/lip-sync?model=${LIPSYNC_MODEL}&seed=196&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}&reference_audios=${encodeURIComponent(LIPSYNC_AUDIO)}`;
 
+const UPSCALE_MODEL = "prunaai/p-video-upscale";
+const UPSCALE_PATH = `/video/upscale?model=${UPSCALE_MODEL}&resolution=720p&fps=60&seed=197&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}`;
+const VIDEO_BYTES = new Uint8Array([0, 0, 0, 24]);
+
 type ReplicateCall = {
     model: string;
     cancelAfter: string | null;
@@ -41,6 +45,7 @@ function createBillingVariantMocks() {
         calls: ReplicateCall[];
         omitLipsyncUsage: boolean;
     } = { calls: [], omitLipsyncUsage: false };
+    const mediaState = { truncateVideo: false };
     const openRouterState: {
         calls: Record<string, unknown>[];
         failFlux31: boolean;
@@ -179,6 +184,20 @@ function createBillingVariantMocks() {
                         cancelAfter: request.headers.get("cancel-after"),
                         input: body.input,
                     });
+                    if (match[1] === UPSCALE_MODEL) {
+                        return Response.json({
+                            id: "upscale-prediction",
+                            status: "succeeded",
+                            output: OUTPUT_VIDEO_URL,
+                            metrics: {
+                                resolution_target: "720p",
+                                billing: {
+                                    resolution_target: "4k",
+                                    video_output_duration_seconds: 15,
+                                },
+                            },
+                        });
+                    }
                     const isLipsync = match[1] === LIPSYNC_MODEL;
                     const isVideo =
                         isLipsync ||
@@ -211,7 +230,7 @@ function createBillingVariantMocks() {
             },
         },
         media: {
-            state: {},
+            state: mediaState,
             handlerMap: {
                 "media.example.test": async (request: Request) => {
                     const pathname = new URL(request.url).pathname;
@@ -240,8 +259,14 @@ function createBillingVariantMocks() {
                         });
                     }
                     if (pathname.endsWith(".mp4")) {
-                        return new Response(new Uint8Array([0, 0, 0, 24]), {
-                            headers: { "content-type": "video/mp4" },
+                        return new Response(VIDEO_BYTES, {
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-length": String(
+                                    VIDEO_BYTES.length +
+                                        Number(mediaState.truncateVideo),
+                                ),
+                            },
                         });
                     }
                     return new Response("unexpected media URL", {
@@ -249,7 +274,9 @@ function createBillingVariantMocks() {
                     });
                 },
             },
-            reset: () => {},
+            reset: () => {
+                mediaState.truncateVideo = false;
+            },
         },
     });
 }
@@ -515,6 +542,84 @@ test("Lipsync rejects missing audio and fails closed on missing billing usage", 
     expect((await getUserBalance(drizzle(env.DB), userId)).packBalance).toBe(
         100,
     );
+});
+
+test("Upscale Turbo bills the returned 4K tier when 720p is requested", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const first = await generate(UPSCALE_PATH, key);
+    const replay = await generate(UPSCALE_PATH, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(first.headers.get("x-usage-completion-video-seconds")).toBe("15");
+    expect(replay.headers.get("x-cache")).toBe("HIT");
+    expect(mocks.replicate.state.calls).toEqual([
+        {
+            model: UPSCALE_MODEL,
+            cancelAfter: "285s",
+            input: {
+                video: LIPSYNC_VIDEO,
+                target: "720p",
+                fps: 60,
+                turbo: true,
+                enable_safety_filter: true,
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: UPSCALE_MODEL,
+        modelProviderUsed: "replicate",
+        costVariant: "4k",
+        tokenCountCompletionVideoSeconds: 15,
+        totalCost: expect.closeTo(0.42, 8),
+        totalPrice: 0.42,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(99.58, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Upscale Turbo rejects a truncated video before billing and permits a retry", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    mocks.media.state.truncateVideo = true;
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${UPSCALE_PATH}`, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        context,
+    );
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    await response.arrayBuffer();
+    await waitOnExecutionContext(context);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
+    expect((await getUserBalance(drizzle(env.DB), userId)).packBalance).toBe(
+        100,
+    );
+
+    mocks.media.state.truncateVideo = false;
+    await generate(UPSCALE_PATH, key);
+    expect(mocks.replicate.state.calls).toHaveLength(2);
+    expect(
+        (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+    ).toBeCloseTo(99.58, 8);
 });
 
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({

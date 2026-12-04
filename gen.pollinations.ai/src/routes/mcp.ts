@@ -1,5 +1,9 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
-import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
+import {
+    type AuthUser,
+    extractApiKey,
+    isPooledPrepaidKey,
+} from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
@@ -253,6 +257,17 @@ export const mcpRoutes = new Hono<Env>()
         const server = getMcpServerDefinition(serverId);
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
+        }
+        if (
+            isPooledPrepaidKey(c.var.auth.apiKey) &&
+            (server.userScoped ||
+                server.id === "machines" ||
+                (server.billing === "usage_receipt" &&
+                    server.priceMultiplier > 0))
+        ) {
+            throw new HTTPException(403, {
+                message: `${server.name} requires an individual account.`,
+            });
         }
         if (server.agents === false && c.var.auth.agentRun) {
             throw new HTTPException(403, {

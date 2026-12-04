@@ -6,8 +6,13 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
+import {
+    createFetchMock,
+    teardownFetchMock,
+} from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -39,6 +44,69 @@ function testJob(key: string, method = "GET"): GenerationJobHead {
         },
     };
 }
+
+it("keeps prepaid job status and results private across grants on the same wallet", async () => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const account = await createTestApiKey({ name: "x402 2.00" });
+    const userId = account.userId;
+    const ordinary = await createTestApiKey({ userId });
+    const first = await createTestApiKey({ userId, createdVia: "x402" });
+    const second = await createTestApiKey({ userId, createdVia: "x402" });
+    const delegated = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: first.id,
+        parentRequestId: crypto.randomUUID(),
+    });
+    const id = crypto.randomUUID().replaceAll("-", "").repeat(2);
+    const stub = env.GENERATION_COORDINATOR.getByName(id);
+    const cache = { storage: "media" as const, key: id };
+    await env.MEDIA.put(
+        id,
+        new Response("completed result", {
+            headers: { "content-type": "image/png" },
+        }),
+    );
+    // Older records attest only the account. They cannot identify a buyer.
+    await runInDurableObject(stub, async (_, state) => {
+        await state.storage.put("async", {
+            ownerIds: [userId],
+            cache,
+            status: "succeeded",
+            createdAt: Date.now(),
+        });
+    });
+    const read = async (key: string, suffix = "") => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai/v1/jobs/${id}${suffix}`, {
+                headers: { Authorization: `Bearer ${key}` },
+            }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response.status;
+    };
+    expect(await read(first.key)).toBe(404);
+    expect(await read(second.key, "/result")).toBe(404);
+    expect(await read(account.key)).toBe(200);
+    expect(await read(ordinary.key, "/result")).toBe(200);
+
+    await stub.submit({
+        ...testJob(id),
+        cache,
+        auth: {
+            user: { id: userId, tier: "seed" },
+            apiKey: { id: first.id, metadata: { createdVia: "x402" } },
+        },
+    });
+    expect(await read(first.key, "/result")).toBe(200);
+    expect(await read(delegated)).toBe(200);
+    expect(await read(second.key)).toBe(404);
+    expect(await read(second.key, "/result")).toBe(404);
+});
 
 async function waitForAlarm(state: DurableObjectState): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt += 1) {

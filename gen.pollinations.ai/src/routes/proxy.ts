@@ -33,6 +33,7 @@ import {
 const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
     baseResolver(schema, { reused: "ref" });
 
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
@@ -47,6 +48,7 @@ import {
     DEFAULT_3D_MODEL,
     getModel3dModelIds,
 } from "@shared/registry/model3d.ts";
+import { isPrepaidImageModel } from "@shared/registry/prepaid-models.ts";
 import {
     DEFAULT_REALTIME_MODEL,
     REALTIME_MODEL_NAMES,
@@ -322,6 +324,8 @@ function filterEntriesByPermissions(
 function hasPaidBalance(c: any): boolean | undefined {
     const user = c.var?.auth?.user;
     if (!user) return undefined;
+    if (isPooledPrepaidKey(c.var.auth.apiKey))
+        return (c.var.auth.apiKey.pollenBalance ?? 0) > 0;
     // A Quest-balance-only key can't use paid-only models whatever the balance.
     if (c.var.auth.apiKey?.questPollenOnly) return false;
     return (user.packBalance ?? 0) > 0;
@@ -351,9 +355,16 @@ const modelsListHandler = (
     ] as const;
 
 async function getVisibleModelEntries(c: Context<Env>) {
-    return (await getGenerationModelRegistry(c.env)).visibleEntries(
-        c.var.auth?.user?.id,
-    );
+    const registry = await getGenerationModelRegistry(c.env);
+    if (isPooledPrepaidKey(c.var.auth?.apiKey)) {
+        return registry
+            .visibleEntries()
+            .filter(
+                (entry) =>
+                    !entry.communityEndpoint && isPrepaidImageModel(entry.id),
+            );
+    }
+    return registry.visibleEntries(c.var.auth?.user?.id);
 }
 
 async function getVisibleModelEntriesForEventType(
@@ -475,6 +486,11 @@ async function resolveVisibleModelEntry(
 ): Promise<GenerationModelEntry | null> {
     const entry = (await getGenerationModelRegistry(c.env)).resolve(modelId);
     if (!entry) return null;
+    if (
+        isPooledPrepaidKey(c.var.auth?.apiKey) &&
+        (entry.communityEndpoint || !isPrepaidImageModel(entry.id))
+    )
+        return null;
     if (!entry.visible) {
         const endpoint = entry.communityEndpoint;
         if (

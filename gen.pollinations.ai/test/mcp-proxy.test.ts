@@ -662,6 +662,46 @@ test("refuses agent run tokens on Connectors", async () => {
     expect(response.status).toBe(403);
 });
 
+test("prepaid keys and their agents cannot open account-scoped MCP services", async () => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    onTestFinished(teardownFetchMock);
+    const prepaid = await createTestApiKey({
+        createdVia: "x402",
+        user: { packBalance: 2 },
+        pollenBudget: 2,
+    });
+    const run = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: prepaid.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: "community/owner/agent",
+    });
+    for (const key of [prepaid.key, run]) {
+        for (const server of ["computer", "composio", "machines"]) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/mcp/${server}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "tools/list",
+                    }),
+                }),
+                env,
+                ctx,
+            );
+            expect(response.status, server).toBe(403);
+            await waitOnExecutionContext(ctx);
+        }
+    }
+});
+
 test("gives each agent its own Computer on the account, kept across runs", async () => {
     const parent = await createTestApiKey({
         user: { packBalance: 1 },

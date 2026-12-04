@@ -86,6 +86,7 @@ const KEY_IDENTITIES: Record<
         type?: string;
         name?: string | null;
         userId?: string | null;
+        pooledPrepaid?: true;
         byopApp?: { clientKeyId: string } | null;
     }
 > = {
@@ -119,6 +120,20 @@ const KEY_IDENTITIES: Record<
         name: "service-key",
         userId: null,
         byopApp: null,
+    },
+    sk_prepaid: {
+        id: "purchased-key-one",
+        valid: true,
+        type: "secret",
+        pooledPrepaid: true,
+        userId: null,
+    },
+    sk_prepaid_two: {
+        id: "purchased-key-two",
+        valid: true,
+        type: "secret",
+        pooledPrepaid: true,
+        userId: null,
     },
     // Deleting media is secret-key only, so delete tests use these.
     sk_alice: {
@@ -1925,6 +1940,27 @@ describe("media.pollinations.ai", () => {
         expect(res.status).toBe(400);
     });
 
+    it("prepaid uploads cannot claim a gallery item or a custom namespace", async () => {
+        for (const options of [
+            { tags: ["gallery"] },
+            { extraFields: { id: "cover" } },
+        ]) {
+            expect((await uploadViaForm("sk_prepaid", options)).status).toBe(
+                400,
+            );
+        }
+        const item = await uploadViaForm("sk_alice", { tags: ["gallery"] });
+        expect(item.status).toBe(200);
+        const response = await SELF.fetch(
+            `https://media.pollinations.ai/media/${(item.body as UploadResponse).id}`,
+            {
+                method: "DELETE",
+                headers: { Authorization: "Bearer sk_prepaid" },
+            },
+        );
+        expect(response.status).toBe(403);
+    });
+
     it("keys without a user can't publish, but plain uploads still work", async () => {
         const withTag = await uploadViaForm("sk_nouser", {
             fileName: "nouser-tagged.png",
@@ -2510,25 +2546,34 @@ describe("media.pollinations.ai", () => {
             expect(env.ENTER.fetch).toHaveBeenCalledTimes(2);
         });
 
-        it("caps uploads per account across its keys", async () => {
-            const bucket = createTestR2Bucket();
-            const mediaEnv = {
-                ...createMediaEnv(bucket),
-                UPLOAD_RATE_LIMITER: limiter(2),
-            };
-            const upload = (key: string) =>
-                send(mediaEnv, "POST", "/upload", { key, ip: "203.0.113.7" });
-            const statuses = [];
-            for (const key of ["sk_app_alice", "sk_alice", "sk_app_alice"]) {
-                statuses.push((await upload(key)).status);
-            }
-            expect(statuses).toEqual([200, 200, 429]);
-            expect((await upload("sk_alice")).headers.get("retry-after")).toBe(
-                "60",
-            );
-            expect((await upload("sk_bob")).status).toBe(200);
-            expect(bucket.putCount).toBe(3);
-        });
+        it.each([
+            ["sk_app_alice", "sk_alice"],
+            ["sk_prepaid", "sk_prepaid_two"],
+        ])(
+            "caps uploads across the funding group for %s and %s",
+            async (first, second) => {
+                const bucket = createTestR2Bucket();
+                const mediaEnv = {
+                    ...createMediaEnv(bucket),
+                    UPLOAD_RATE_LIMITER: limiter(2),
+                };
+                const upload = (key: string) =>
+                    send(mediaEnv, "POST", "/upload", {
+                        key,
+                        ip: "203.0.113.7",
+                    });
+                const statuses = [];
+                for (const key of [first, second, first]) {
+                    statuses.push((await upload(key)).status);
+                }
+                expect(statuses).toEqual([200, 200, 429]);
+                expect((await upload(second)).headers.get("retry-after")).toBe(
+                    "60",
+                );
+                expect((await upload("sk_bob")).status).toBe(200);
+                expect(bucket.putCount).toBe(3);
+            },
+        );
 
         it("caps public gallery reads per IP before D1", async () => {
             const mediaEnv = limitedEnv();

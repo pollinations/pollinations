@@ -1,6 +1,7 @@
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findPublishableClientKey } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
 import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
@@ -437,6 +438,11 @@ export async function exchangeDeviceCode(
  */
 export async function handleUserinfo(c: AuthedContext) {
     const user = c.var.auth.requireUser();
+    if (isPooledPrepaidKey(c.var.auth.apiKey)) {
+        throw new HTTPException(403, {
+            message: "An individual account is required for userinfo.",
+        });
+    }
     const includeProfilePII = hasAccountPermission(
         c.var.auth.apiKey,
         "profile",

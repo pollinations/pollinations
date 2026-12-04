@@ -1,4 +1,5 @@
 import { IMAGE_SERVICES, type ImageModelName } from "@shared/registry/image.ts";
+import { PREPAID_IMAGE_MODELS } from "@shared/registry/prepaid-models.ts";
 import {
     calculatePrice,
     getVisibleImageModels,
@@ -26,10 +27,11 @@ const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
 
 describe("quoteMediaRequest", () => {
-    it("quotes a flat-rate image at the billed price of one image", () => {
-        expect(quote("tongyi-mai/z-image-turbo")).toBe(
-            billed("tongyi-mai/z-image-turbo", { completionImageTokens: 1 }),
-        );
+    it.each(PREPAID_IMAGE_MODELS)("fully funds one image from %s", (model) => {
+        const price = billed(model, { completionImageTokens: 1 });
+        expect(price).toBeGreaterThan(0);
+        expect(quote(model)).toBe(price);
+        expect(quote(model, { width: 1536, height: 1024 })).toBe(price);
     });
 
     it("quotes video by its seconds, with sound only when asked for", () => {

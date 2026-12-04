@@ -70,6 +70,8 @@ export type GenerationOutcome =
 export type AsyncJobRecord = {
     /** All accounts that actually submitted this identical request. */
     ownerIds: string[];
+    /** Prepaid submissions have no individual account owner. */
+    prepaidKeyIds?: string[];
     cache: GenerationCacheIdentity;
     status: "pending" | "succeeded" | "failed";
     createdAt: number;

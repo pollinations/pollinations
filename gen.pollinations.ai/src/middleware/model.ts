@@ -1,3 +1,4 @@
+import { isPooledPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import {
     type CommunityEndpointRuntime,
     usesAgentRunToken,
@@ -6,6 +7,7 @@ import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
 import { DEFAULT_EMBEDDING_MODEL } from "@shared/registry/embeddings.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
 import { keyAllowsModel } from "@shared/registry/model-permissions.ts";
+import { isPrepaidImageModel } from "@shared/registry/prepaid-models.ts";
 import { DEFAULT_REALTIME_MODEL } from "@shared/registry/realtime.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
@@ -312,13 +314,35 @@ export function resolveModel(
         // routes, so the caller identity is available to gate private
         // endpoints. If it isn't (unauthenticated path), callerUserId is
         // undefined and a private endpoint fails closed — never exposed.
+        const apiKey = c.var.auth?.apiKey;
+        const prepaid = isPooledPrepaidKey(apiKey);
         const resolved = await resolveModelDefinition(
             model,
             eventType,
             c.env,
-            c.var.auth?.user?.id,
+            prepaid ? undefined : c.var.auth?.user?.id,
             options?.supportedEndpoint,
         );
+        if (prepaid) {
+            const imageRoute =
+                c.req.path.startsWith("/image/") ||
+                c.req.path === "/v1/images/generations" ||
+                c.req.path === "/v1/images/edits";
+            if (
+                !imageRoute ||
+                model.includes(",") ||
+                resolved.communityEndpoint ||
+                !Number.isFinite(apiKey?.pollenBalance) ||
+                !isPrepaidImageModel(resolved.resolved)
+            ) {
+                throw new HTTPException(403, {
+                    message:
+                        "This prepaid key supports single fixed-price image requests. See /image/models for available models.",
+                });
+            }
+            // A second supplier attempt would exceed the one-image reservation.
+            resolved.fallbackEntries = undefined;
+        }
         // Caller-selected alternatives need their own permission. Declared
         // provider routes retain the public model's existing permission.
         if (model.includes(",") && resolved.fallbackEntries) {

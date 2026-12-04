@@ -173,14 +173,15 @@ name = "ACTION_RATE_LIMITER"
 namespace_id = "1018"
 simple = { limit = 10, period = 60 }
 
-# Device sign-in codes, per app and in total at one location, before D1.
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
 [[env.production.ratelimits]]
 name = "DEVICE_CODE_APP_RATE_LIMITER"
 namespace_id = "1028"
 simple = { limit = 30, period = 60 }
 
 [[env.production.ratelimits]]
-name = "DEVICE_CODE_RATE_LIMITER"
+name = "PUBLIC_ROUTE_RATE_LIMITER"
 namespace_id = "1030"
 simple = { limit = 300, period = 60 }
 
@@ -277,14 +278,15 @@ name = "ACTION_RATE_LIMITER"
 namespace_id = "1019"
 simple = { limit = 10, period = 60 }
 
-# Device sign-in codes, per app and in total at one location, before D1.
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
 [[env.staging.ratelimits]]
 name = "DEVICE_CODE_APP_RATE_LIMITER"
 namespace_id = "1029"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
-name = "DEVICE_CODE_RATE_LIMITER"
+name = "PUBLIC_ROUTE_RATE_LIMITER"
 namespace_id = "1031"
 simple = { limit = 300, period = 60 }
 

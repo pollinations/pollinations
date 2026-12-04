@@ -123,7 +123,7 @@ describe("Device Authorization Flow", () => {
 
     test.each([
         ["DEVICE_CODE_APP_RATE_LIMITER", expect.stringMatching(/^app:/)],
-        ["DEVICE_CODE_RATE_LIMITER", "all"],
+        ["PUBLIC_ROUTE_RATE_LIMITER", "/api/device/code"],
     ])(
         "%s refuses a device code flood over many IPs before D1",
         async (binding, key) => {
@@ -138,6 +138,35 @@ describe("Device Authorization Flow", () => {
                     ...env,
                     DB: { prepare } as unknown as D1Database,
                     [binding]: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test.each([
+        ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
+        ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
+        ["GET", "/api/x402/keys/5", "/api/x402/keys/"],
+        ["GET", "/api/auth/callback/github?state=x", "/api/auth/callback/"],
+        ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
+        ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
+        ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+    ])(
+        "%s %s is capped as a whole route before D1",
+        async (method, path, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}${path}`, { method }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit },
                 },
                 createExecutionContext(),
             );

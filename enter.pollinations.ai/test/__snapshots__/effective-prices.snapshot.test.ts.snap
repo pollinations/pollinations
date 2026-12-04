@@ -5169,6 +5169,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.02,
     },
   },
+  "prunaai/p-video-2-pro-lipsync": {
+    "cost": {
+      "completionVideoSeconds": 0.025,
+    },
+    "price": {
+      "completionVideoSeconds": 0.025,
+    },
+  },
   "prunaai/p-video-2-pro-replace": {
     "cost": {
       "completionVideoSeconds": 0.1,

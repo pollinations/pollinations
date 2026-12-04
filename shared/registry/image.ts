@@ -3136,6 +3136,33 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 10,
         billedSecondsFollowReference: true,
     },
+    "prunaai/p-video-2-pro-lipsync": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        resolutions: ["source"],
+        title: "P-Video-2-Pro-Lipsync",
+        description:
+            "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+        inputModalities: ["video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 0,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 60,
+        defaultDuration: 5, // Estimate only. The shorter input sets the output length.
+        billedSecondsFollowReference: true,
+    },
     "kandinskylab/kandinsky-6.0-lite": {
         aliases: [],
         provider: "fal",

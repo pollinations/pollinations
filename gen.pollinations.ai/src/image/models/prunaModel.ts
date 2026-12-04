@@ -1,4 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 /**
  * Pruna image generation via DeepInfra and video generation via Replicate.
  *
@@ -9,24 +11,32 @@ import { UpstreamError } from "@shared/error.ts";
  */
 
 import debug from "debug";
+import { Input, MP4, QTFF, UrlSource, WEBM } from "mediabunny";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestByRatio, closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import { base64ToBuffer, toDataUri } from "../utils/imageDownload.ts";
+import {
+    base64ToBuffer,
+    downloadImageAsBase64,
+    toDataUri,
+} from "../utils/imageDownload.ts";
 import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import type {
+    StreamedVideoGenerationResult,
+    VideoGenerationResult,
+} from "./veoVideoModel.ts";
 
 const logOps = debug("pollinations:pruna:ops");
 const logError = debug("pollinations:pruna:error");
 const DEEPINFRA_INFERENCE_BASE = "https://api.deepinfra.com/v1/inference";
 const DEEPINFRA_TIMEOUT_MS = 120_000;
-const DEEPINFRA_IMAGE_MODELS = {
+const DEEPINFRA_IMAGE_SERVICES = {
     "prunaai/p-image": "PrunaAI/p-image",
     "prunaai/p-image-edit": "PrunaAI/p-image-Edit",
     "black-forest-labs/flux.1-schnell:deepinfra":
@@ -98,7 +108,7 @@ interface DeepInfraImageOutput {
 }
 
 async function generateDeepInfraImage(
-    actualModel: keyof typeof DEEPINFRA_IMAGE_MODELS,
+    actualModel: keyof typeof DEEPINFRA_IMAGE_SERVICES,
     input: PImageInput | PImageEditInput | FluxSchnellInput,
     billReportedCost = false,
 ): Promise<ImageGenerationResult> {
@@ -113,7 +123,7 @@ async function generateDeepInfraImage(
         });
     }
 
-    const url = `${DEEPINFRA_INFERENCE_BASE}/${DEEPINFRA_IMAGE_MODELS[actualModel]}`;
+    const url = `${DEEPINFRA_INFERENCE_BASE}/${DEEPINFRA_IMAGE_SERVICES[actualModel]}`;
     const response = await fetchUpstream(url, {
         method: "POST",
         headers: {
@@ -194,11 +204,15 @@ async function runPrunaPrediction<TInput>(
     model: string,
     input: TInput,
     displayName: string,
-): Promise<{ output: string; videoOutputDurationSeconds?: number }> {
+    predictionDeadlineMinutes?: number,
+    signal?: AbortSignal,
+) {
     try {
         const result = await runReplicatePrediction<TInput, string>({
             model,
             input,
+            predictionDeadlineMinutes,
+            signal,
         });
         logOps(`${displayName} prediction succeeded:`, {
             id: result.id,
@@ -209,10 +223,7 @@ async function runPrunaPrediction<TInput>(
                 message: `${displayName} returned no output`,
             });
         }
-        return {
-            output: result.output,
-            videoOutputDurationSeconds: result.videoOutputDurationSeconds,
-        };
+        return result;
     } catch (err) {
         logError(`${displayName} prediction failed:`, err);
         throw toReplicateUpstreamError(err, `${displayName} generation failed`);
@@ -223,9 +234,11 @@ async function runPrunaPrediction<TInput>(
 async function downloadOutput(
     url: string,
     displayName: string,
+    signal?: AbortSignal,
 ): Promise<Buffer> {
     const response = await fetchUpstream(url, {
         errorLabel: `Failed to download ${displayName} output`,
+        signal,
     });
     return Buffer.from(await response.arrayBuffer());
 }
@@ -380,3 +393,244 @@ export const callPrunaVideoAPI = (
         prompt,
         safeParams,
     );
+
+async function readSourceVideoDuration(url: string): Promise<number> {
+    const source = validateUserMediaUrl(url);
+    if (!source.ok) {
+        throw new UpstreamError(400, {
+            message: "Provide a publicly accessible source video URL.",
+        });
+    }
+
+    const deadline = AbortSignal.timeout(8_000);
+    const input = new Input({
+        formats: [MP4, QTFF, WEBM],
+        source: new UrlSource(source.url, {
+            requestInit: { redirect: "manual" },
+            getRetryDelay: () => null,
+            maxCacheSize: 1024 * 1024,
+            fetchFn: (url, init) =>
+                fetch(url, {
+                    ...init,
+                    signal: init?.signal
+                        ? AbortSignal.any([deadline, init.signal])
+                        : deadline,
+                }),
+        }),
+    });
+    try {
+        const track = await input.getPrimaryVideoTrack();
+        const duration = await track?.computeDuration({ skipLiveWait: true });
+        if (duration && Number.isFinite(duration) && duration > 0) {
+            return duration;
+        }
+    } catch (error) {
+        logOps(
+            "Could not read the source video duration:",
+            (error as Error).name,
+        );
+    } finally {
+        input.dispose();
+    }
+    throw new UpstreamError(400, {
+        message:
+            "Could not read the source video duration. Use a public MP4, MOV, or WebM URL.",
+    });
+}
+
+export async function callPrunaReplaceAPI(
+    prompt: string,
+    params: ImageParams,
+): Promise<VideoGenerationResult> {
+    const model = "prunaai/p-video-2-pro-replace";
+    const [video, ...extraVideos] = params.reference_videos ?? [];
+    const images = [...(params.reference_images ?? []), ...params.image];
+
+    if (!video || extraVideos.length || !images.length || images.length > 2) {
+        throw new UpstreamError(400, {
+            message:
+                "Provide exactly one source video and one or two replacement photos.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        (params.fps !== undefined && params.fps !== 24)
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The source video sets duration and aspect ratio. Output is 24 fps.",
+        });
+    }
+
+    const deadline = AbortSignal.timeout(300_000);
+    const maxDuration = IMAGE_SERVICES[model].maxDuration;
+    const sourceDuration = await readSourceVideoDuration(video);
+    // Allow sub-millisecond container timestamp rounding at the boundary.
+    if (sourceDuration > maxDuration + 0.001) {
+        throw new UpstreamError(400, {
+            message: `Source video must be ${maxDuration} seconds or shorter.`,
+        });
+    }
+    const imageDeadline = AbortSignal.timeout(8_000);
+    const photos = await Promise.all(
+        images.map(async (url) => {
+            const { base64, mimeType } = await downloadImageAsBase64(
+                url,
+                imageDeadline,
+            );
+            return `data:${mimeType};base64,${base64}`;
+        }),
+    );
+    return generatePrunaVideoFromMedia(
+        model,
+        {
+            video,
+            images: photos,
+            instruction_prompt: prompt,
+            resolution: params.resolution ?? "768p",
+            save_audio: params.audio ?? true,
+            enable_safety_filter: true,
+            seed: params.seed,
+        },
+        "Pruna person replacement",
+        deadline,
+    );
+}
+
+export async function callPrunaLipsyncAPI(
+    params: ImageParams,
+): Promise<VideoGenerationResult> {
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    const [audio, ...otherAudios] = params.reference_audios ?? [];
+    if (!video || !audio || otherVideos.length || otherAudios.length) {
+        throw new UpstreamError(400, {
+            message:
+                "Provide exactly one source video and one replacement audio track.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false ||
+        (params.fps !== undefined && params.fps !== 24)
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The inputs set the duration, aspect ratio, and soundtrack. Output is 24 fps.",
+        });
+    }
+    return generatePrunaVideoFromMedia(
+        "prunaai/p-video-2-pro-lipsync",
+        { video, audio, enable_safety_filter: true, seed: params.seed },
+        "Pruna lip sync",
+        AbortSignal.timeout(300_000),
+    );
+}
+
+export async function callPrunaUpscaleTurboAPI(
+    params: ImageParams,
+): Promise<StreamedVideoGenerationResult> {
+    const model = "prunaai/p-video-upscale";
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    if (!video || otherVideos.length) {
+        throw new UpstreamError(400, {
+            message: "Provide exactly one source video.",
+        });
+    }
+    const { fps } = params;
+    if (fps !== undefined && (!Number.isInteger(fps) || fps < 16 || fps > 60)) {
+        throw new UpstreamError(400, {
+            message: "Select a whole frame rate from 16 to 60 fps.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The source sets the duration, aspect ratio, and soundtrack.",
+        });
+    }
+
+    const deadline = AbortSignal.timeout(300_000);
+    const { output, videoBilling } = await runPrunaPrediction(
+        model,
+        {
+            video,
+            target: params.resolution ?? "1080p",
+            fps,
+            turbo: true,
+            enable_safety_filter: true,
+        },
+        "Pruna video upscale",
+        4.75,
+        deadline,
+    );
+    const resolution = videoBilling?.resolution_target;
+    const seconds = videoBilling?.video_output_duration_seconds;
+    if (
+        !resolution ||
+        !(IMAGE_SERVICES[model].resolutions as readonly string[]).includes(
+            resolution,
+        ) ||
+        !seconds ||
+        !Number.isFinite(seconds) ||
+        seconds < 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned no valid billable video resolution or duration.",
+        });
+    }
+    const response = await fetchUpstream(output, {
+        errorLabel: "Failed to download Pruna video upscale output",
+        signal: deadline,
+    });
+    const length = Number(response.headers.get("content-length"));
+    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
+        await response.body?.cancel();
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned a video without a valid content length.",
+        });
+    }
+    return {
+        stream: response.body,
+        length,
+        mimeType: "video/mp4",
+        durationSeconds: seconds,
+        trackingData: {
+            actualModel: model,
+            usage: { completionVideoSeconds: seconds },
+            pricingInput: { resolution },
+        },
+    };
+}
+
+async function generatePrunaVideoFromMedia<TInput>(
+    model: string,
+    input: TInput,
+    displayName: string,
+    deadline: AbortSignal,
+): Promise<VideoGenerationResult> {
+    const { output, videoOutputDurationSeconds: seconds } =
+        await runPrunaPrediction(model, input, displayName, 4.75, deadline);
+
+    if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
+        throw UpstreamError.fromProvider(502, {
+            message: "Replicate returned no valid billable video duration.",
+        });
+    }
+    return {
+        buffer: await downloadOutput(output, displayName, deadline),
+        mimeType: "video/mp4",
+        durationSeconds: seconds,
+        trackingData: {
+            actualModel: model,
+            usage: { completionVideoSeconds: seconds },
+        },
+    };
+}

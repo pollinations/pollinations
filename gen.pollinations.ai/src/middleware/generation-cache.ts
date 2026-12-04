@@ -31,6 +31,11 @@ export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
     generationCacheSkipWrite?: boolean;
+    /** Detached media can hand the cache its only copy of a large provider stream. */
+    generationMediaStream?: {
+        body: ReadableStream<Uint8Array>;
+        length: number;
+    };
     generationCache?: {
         adapter: GenerationCacheAdapter;
         key: string;
@@ -307,6 +312,9 @@ export function createGenerationExecutionCache(
         const cacheWrite = capture(c, adapter, cacheKey);
         if (!cacheWrite) return;
 
+        // A streamed result is only successful after Media has the entire body.
+        // Settle before the outer tracking middleware can bill it.
+        if (c.var.generationMediaStream) await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });
 }

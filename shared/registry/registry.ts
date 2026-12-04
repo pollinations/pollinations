@@ -609,7 +609,7 @@ export const UPSTREAM_RETIRED_MODELS = [
     "stepfun/step-3.5-flash",
     "thinkingmachines/inkling",
     "xiaomi/mimo-v2.5",
-] as const;
+] as const satisfies readonly ModelName[];
 
 for (const id of UPSTREAM_RETIRED_MODELS) {
     MODEL_REGISTRY[id].hidden = true;

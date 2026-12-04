@@ -11,6 +11,7 @@ import {
     getModels,
     getRegistryModelDefinition,
     isFreeModel,
+    UPSTREAM_RETIRED_MODELS,
 } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -84,6 +85,21 @@ describe("getGenerationModelRegistry", () => {
             if (!definition.paidOnly) questModels.push(id);
         }
         expect(new Set(questModels)).toEqual(exceptions);
+    });
+
+    it("keeps retired upstream routes out of discovery while still resolving them", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const listed = new Set(registry.visibleEntries().map((e) => e.id));
+        for (const id of UPSTREAM_RETIRED_MODELS) {
+            expect(listed.has(id), `${id} should not be listed`).toBe(false);
+            expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
+                id,
+            );
+            expect(
+                getRegistryModelDefinition(id).hidden,
+                `${id} should stay hidden`,
+            ).toBe(true);
+        }
     });
 
     it("declares unique Chat controls for every configured route", async () => {

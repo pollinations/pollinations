@@ -19,9 +19,7 @@ describe("retired upstream routes", () => {
 
     it("stay resolvable for pinned clients", () => {
         for (const id of UPSTREAM_RETIRED_MODELS) {
-            const definition = getRegistryModelDefinition(
-                id as Parameters<typeof getRegistryModelDefinition>[0],
-            );
+            const definition = getRegistryModelDefinition(id);
             expect(definition, `${id} should still resolve`).toBeDefined();
             expect(definition.hidden, `${id} should stay hidden`).toBe(true);
         }

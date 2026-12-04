@@ -121,18 +121,32 @@ describe("getGenerationModelRegistry", () => {
         }
     });
 
-    it("keeps retired routes off the /v1/models listing", async () => {
-        const response = await SELF.fetch(
-            "https://gen.pollinations.ai/v1/models?source=official",
-        );
-        expect(response.status).toBe(200);
-        const body = (await response.json()) as {
+    it("keeps retired routes out of the advertised catalogs", async () => {
+        const [openaiResponse, catalogResponse] = await Promise.all([
+            SELF.fetch(
+                "https://gen.pollinations.ai/v1/models?source=official",
+            ),
+            SELF.fetch("https://gen.pollinations.ai/models?source=official"),
+        ]);
+        expect(openaiResponse.status).toBe(200);
+        expect(catalogResponse.status).toBe(200);
+
+        const openaiBody = (await openaiResponse.json()) as {
             data?: { id: string }[];
         };
-        const ids = new Set((body.data ?? []).map((entry) => entry.id));
-        expect(ids.size).toBeGreaterThan(0);
+        const catalog = (await catalogResponse.json()) as { name: string }[];
+        const openaiIds = new Set((openaiBody.data ?? []).map(({ id }) => id));
+        const catalogNames = new Set(catalog.map(({ name }) => name));
+        expect(openaiIds.size).toBeGreaterThan(0);
+        expect(catalogNames.size).toBeGreaterThan(0);
+
         for (const id of RETIRED_ROUTES) {
-            expect(ids.has(id), `${id} should not be listed`).toBe(false);
+            expect(openaiIds.has(id), `${id} should not be in /v1/models`).toBe(
+                false,
+            );
+            expect(catalogNames.has(id), `${id} should not be in /models`).toBe(
+                false,
+            );
         }
     });
 

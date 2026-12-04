@@ -976,7 +976,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
-        "crusoe/bf16",
+        "crusoe",
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------

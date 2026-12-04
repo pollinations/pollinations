@@ -154,10 +154,10 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
-                await Promise.all([
-                    refreshQuestBoards(env),
-                    deleteExpiredDeviceCodes(env.DB),
-                ]);
+                // Tracked separately, so a failed cleanup cannot end the
+                // handler while the quest boards are still refreshing.
+                ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
+                await refreshQuestBoards(env);
             },
         ),
 } satisfies ExportedHandler<Env["Bindings"]>;

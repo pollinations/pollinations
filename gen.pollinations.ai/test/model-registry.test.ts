@@ -123,9 +123,7 @@ describe("getGenerationModelRegistry", () => {
 
     it("keeps retired routes out of the advertised catalogs", async () => {
         const [openaiResponse, catalogResponse] = await Promise.all([
-            SELF.fetch(
-                "https://gen.pollinations.ai/v1/models?source=official",
-            ),
+            SELF.fetch("https://gen.pollinations.ai/v1/models?source=official"),
             SELF.fetch("https://gen.pollinations.ai/models?source=official"),
         ]);
         expect(openaiResponse.status).toBe(200);
@@ -137,8 +135,19 @@ describe("getGenerationModelRegistry", () => {
         const catalog = (await catalogResponse.json()) as { name: string }[];
         const openaiIds = new Set((openaiBody.data ?? []).map(({ id }) => id));
         const catalogNames = new Set(catalog.map(({ name }) => name));
-        expect(openaiIds.size).toBeGreaterThan(0);
-        expect(catalogNames.size).toBeGreaterThan(0);
+
+        // A visible route must be present in both catalogs, otherwise the
+        // absence checks below pass vacuously.
+        const registry = await getGenerationModelRegistry(env);
+        const visibleId = registry.visibleEntries()[0]?.id ?? "";
+        expect(visibleId).not.toBe("");
+        expect(openaiIds.has(visibleId), `${visibleId} should be listed`).toBe(
+            true,
+        );
+        expect(
+            catalogNames.has(visibleId),
+            `${visibleId} should be listed`,
+        ).toBe(true);
 
         for (const id of RETIRED_ROUTES) {
             expect(openaiIds.has(id), `${id} should not be in /v1/models`).toBe(

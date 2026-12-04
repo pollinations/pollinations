@@ -2553,6 +2553,23 @@ describe("media.pollinations.ai", () => {
             expect(neighbour.status).toBe(200);
         });
 
+        it("caps public tag listings across addresses", async () => {
+            const mediaEnv = {
+                ...createMediaEnv(),
+                LIST_RATE_LIMITER: limiter(2),
+            };
+            const statuses = [];
+            for (let i = 0; i < 3; i++) {
+                const res = await app.request(
+                    `/media?tag=flood${i}`,
+                    { headers: { "CF-Connecting-IP": `203.0.113.${i}` } },
+                    mediaEnv,
+                );
+                statuses.push(res.status);
+            }
+            expect(statuses).toEqual([200, 200, 429]);
+        });
+
         it("stops one key across IPs before the delete key check", async () => {
             const mediaEnv = limitedEnv();
             const statuses = [];

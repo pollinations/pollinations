@@ -177,6 +177,85 @@ describe("Device Authorization Flow", () => {
         },
     );
 
+    test("one session has one allowance however its cookie is written", async ({
+        sessionToken,
+    }) => {
+        const limit = vi.fn(async () => ({ success: true }));
+        const name = "better-auth.session_token";
+        const [token, signature] = decodeURIComponent(sessionToken).split(".");
+        const cookies = [
+            `${name}=${sessionToken}`,
+            `${name}=${token}.${encodeURIComponent(signature)}`,
+            `other=1;  ${name}="${token}.${signature}"`,
+            // Authentication reads the first of two cookies with one name.
+            `${name}=${sessionToken}; ${name}=made-up.signature`,
+            // The name this environment does not use is not a session.
+            `${name}=${sessionToken}; __Secure-${name}=made-up.signature`,
+        ];
+        for (const Cookie of cookies) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/auth/get-session`, {
+                    headers: { Cookie },
+                }),
+                { ...env, SESSION_COOKIE_RATE_LIMITER: { limit } },
+                createExecutionContext(),
+            );
+            expect(await response.json()).toMatchObject({
+                user: { id: expect.any(String) },
+            });
+        }
+        expect(limit).toHaveBeenCalledTimes(cookies.length);
+        expect(new Set(limit.mock.calls.map(([call]) => call.key)).size).toBe(
+            1,
+        );
+    });
+
+    test("a session over its allowance is refused before D1", async ({
+        sessionToken,
+    }) => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/auth/get-session`, {
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                SESSION_COOKIE_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(429);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("a device poll over the shared allowance is told to slow down, then completes", async () => {
+        const limit = vi.fn(async () => ({ success: false }));
+        const bindings = { ...env, PUBLIC_ROUTE_RATE_LIMITER: { limit } };
+        const poll = () =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    body: JSON.stringify({ device_code: "unknown-code" }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+        const refused = await poll();
+        expect(refused.status).toBe(400);
+        expect(refused.headers.get("Retry-After")).toBe("10");
+        expect(await refused.json()).toEqual({ error: "slow_down" });
+        expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+
+        limit.mockResolvedValue({ success: true });
+        const later = await poll();
+        expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+    });
+
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
         const ipLimit = vi.fn(async () => ({ success: true }));
@@ -516,12 +595,28 @@ describe("Device Authorization Flow", () => {
         });
         expect(approveRes.status).toBe(200);
 
-        // Poll for the token
-        const tokenRes = await SELF.fetch(`${BASE}/api/device/token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ device_code: device.deviceCode }),
-        });
+        // A poll while all polls together are over their allowance is told
+        // to slow down, and the login still completes on the next poll.
+        const poll = (allowed: boolean) =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ device_code: device.deviceCode }),
+                }),
+                {
+                    ...env,
+                    DEVICE_POLL_RATE_LIMITER: undefined,
+                    PUBLIC_ROUTE_RATE_LIMITER: {
+                        limit: async () => ({ success: allowed }),
+                    },
+                },
+                createExecutionContext(),
+            );
+        const slowed = await poll(false);
+        expect(await slowed.json()).toEqual({ error: "slow_down" });
+
+        const tokenRes = await poll(true);
         const tokenBody = (await tokenRes.json()) as {
             access_token: string;
             token_type: string;

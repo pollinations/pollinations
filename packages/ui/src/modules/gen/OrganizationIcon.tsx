@@ -6,6 +6,7 @@ import logoAnthropic from "../../brand/organizations/anthropic.svg";
 import logoAssemblyai from "../../brand/organizations/assemblyai.svg";
 import logoAws from "../../brand/organizations/aws.svg";
 import logoAzure from "../../brand/organizations/azure.svg";
+import logoBaseten from "../../brand/organizations/baseten.svg";
 import logoBlackForestLabs from "../../brand/organizations/black-forest-labs.svg";
 import logoBytedance from "../../brand/organizations/bytedance.svg";
 import logoByteplus from "../../brand/organizations/byteplus.svg";
@@ -67,10 +68,12 @@ import logoSonilo from "../../brand/organizations/sonilo.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
+import logoSubquadratic from "../../brand/organizations/subquadratic.svg";
 import logoTencent from "../../brand/organizations/tencent.svg";
 import logoThinkingMachines from "../../brand/organizations/thinking-machines.svg";
 import logoTripo from "../../brand/organizations/tripo.svg";
 import logoTypesafe from "../../brand/organizations/typesafe.svg";
+import logoUpstage from "../../brand/organizations/upstage.svg";
 import logoVllmSr from "../../brand/organizations/vllm-sr.svg";
 import logoXai from "../../brand/organizations/xai.svg";
 import logoXiaomi from "../../brand/organizations/xiaomi.svg";
@@ -86,6 +89,7 @@ const logos: Record<string, string> = {
     "AssemblyAI": logoAssemblyai,
     "AWS": logoAws,
     "Azure": logoAzure,
+    "Baseten": logoBaseten,
     "Black Forest Labs": logoBlackForestLabs,
     "ByteDance": logoBytedance,
     "BytePlus": logoByteplus,
@@ -150,10 +154,12 @@ const logos: Record<string, string> = {
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,
+    "Subquadratic": logoSubquadratic,
     "Tencent": logoTencent,
     "Thinking Machines": logoThinkingMachines,
     "Tripo": logoTripo,
     "TypeSafe": logoTypesafe,
+    "Upstage": logoUpstage,
     "vLLM Semantic Router": logoVllmSr,
     "xAI": logoXai,
     "Xiaomi": logoXiaomi,

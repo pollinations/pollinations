@@ -88,6 +88,7 @@ interface RunOptions<TInput> {
     version?: string;
     input: TInput;
     predictionDeadlineMinutes?: number;
+    signal?: AbortSignal;
 }
 
 interface RunResult<TOutput> {
@@ -112,6 +113,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         version,
         input,
         predictionDeadlineMinutes = DEFAULT_PREDICTION_DEADLINE_MINUTES,
+        signal,
     } = opts;
     const deadlineAt = Date.now() + predictionDeadlineMinutes * 60 * 1000;
 
@@ -128,7 +130,10 @@ export async function runReplicatePrediction<TInput, TOutput>(
         url,
         body,
         prefer: `wait=${PREFER_WAIT_SECONDS}`,
-        cancelAfter: `${predictionDeadlineMinutes}m`,
+        signal,
+        cancelAfter: Number.isInteger(predictionDeadlineMinutes)
+            ? `${predictionDeadlineMinutes}m`
+            : `${predictionDeadlineMinutes * 60}s`,
     });
     const pollUrl =
         prediction.urls?.get || `${API_BASE}/predictions/${prediction.id}`;
@@ -152,6 +157,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
             method: "GET",
             url: pollUrl,
+            signal,
         });
     }
 
@@ -243,7 +249,7 @@ async function replicateFetch<T>(
         const message = error instanceof Error ? error.message : String(error);
         throw new ReplicateError(
             `Replicate ${args.method} ${args.url} network failure: ${message}`,
-            502,
+            args.signal?.aborted ? 504 : 502,
             args.url,
         );
     }

@@ -19,7 +19,6 @@ const PROVIDER_NAMES: Record<string, string> = {
     google: "Google",
     inception: "Inception Labs",
     inferenceport: "InferencePort",
-    kilo: "Kilo Gateway",
     mistral: "Mistral AI",
     novita: "Novita AI",
     openai: "OpenAI",

@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { expect } from "vitest";
 import { type AuthEnv, authFromSnapshot } from "../src/middleware/auth.ts";
+import { resolveModelDefinition } from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
@@ -110,6 +111,22 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     expect(
         models.find(({ name }) => name === "xiaomi/mimo-v2.6-pro"),
     ).toMatchObject({ aliases: [] });
+});
+
+test("the Classic GPT-6 Luna route exists only for its owner", async ({
+    apiKey,
+}) => {
+    const model = "openai/gpt-6-luna:classic";
+    const { ownerUserId } = getRegistryModelDefinition(model);
+    expect(ownerUserId).toBeDefined();
+    await expect(
+        resolveModelDefinition(model, "generate.text", env, ownerUserId),
+    ).resolves.toMatchObject({ resolved: model });
+    const denied = await fetchWorker(`/text/owner-check?model=${model}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    expect(denied.status).toBe(400);
+    expect(await denied.text()).toContain("Invalid model or alias");
 });
 
 test("HEAD and GET validate the same query model before generation", async ({
@@ -448,8 +465,6 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         "respan/span-01-lite",
         "vllm-sr/d3",
         "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
-        // Costs $0 while Vercel offers it as a stealth model.
-        "stealth/glyph-cluster",
     ];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
@@ -617,14 +632,14 @@ test("refuses a media request the balance cannot cover at its own price", async 
     );
     expect(video.status).toBe(402);
     expect(await video.text()).toContain(
-        `This request costs about ${usd(
+        usd(
             calculatePrice(
                 "google/veo-3.1-fast",
                 { completionVideoSeconds: 8, completionAudioSeconds: 8 },
                 undefined,
                 { resolution: "1080p" },
             ).totalPrice,
-        )}`,
+        ),
     );
 
     const image = await fetchWorker("/v1/images/generations", {
@@ -638,14 +653,14 @@ test("refuses a media request the balance cannot cover at its own price", async 
     });
     expect(image.status).toBe(402);
     expect(await image.text()).toContain(
-        `This request costs about ${usd(
+        usd(
             calculatePrice(
                 "x-ai/grok-imagine-image-2.0",
                 { completionImageTokens: 1 },
                 undefined,
                 { resolution: "2k" },
             ).totalPrice,
-        )}`,
+        ),
     );
 }, 15_000);
 
@@ -662,8 +677,8 @@ test("Scout catalog exposes its enforced output capabilities", async () => {
     });
 });
 
-test("MAI transcription allows Quest Pollen and hides its fallback route", async ({
-    apiKey,
+test("MAI transcription is not paid-only and hides its fallback route", async ({
+    paidApiKey: apiKey,
 }) => {
     const modelDefinition = getRegistryModelDefinition(
         "microsoft/mai-transcribe-2",

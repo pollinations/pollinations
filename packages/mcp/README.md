@@ -18,7 +18,7 @@ Authorization: Bearer YOUR_KEY
 ```
 
 Get a key from [enter.pollinations.ai](https://enter.pollinations.ai/keys).
-Calls use that key's wallet, permissions, and budget.
+Calls use your account balance and follow the key’s permissions and spending limit.
 
 For all Pollinations-hosted MCP servers, see the
 [MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).
@@ -34,15 +34,18 @@ For all Pollinations-hosted MCP servers, see the
 | `transcribeAudio` | Transcribe a public HTTPS audio URL | `/v1/audio/transcriptions` |
 | `isolateSpeech` | Remove background noise from a spoken audio or video URL | `/v1/audio/voice-isolator` |
 | `changeVoice` | Transform the speaker identity of an audio URL | `/v1/audio/voice-changer` |
+| `separateStems` | Split an audio URL into vocal and instrument stems (ZIP of MP3s) | `/alpha/audio/stem-separation` |
 | `generate3D` | Generate a GLB model | `/3d/{prompt}` |
+| `getGenerationJob` | Poll a media job started with `async=true`; returns the media link once it succeeds | `/v1/jobs/{id}`, `/v1/jobs/{id}/result` |
 | `createEmbeddings` | Create text or multimodal embeddings | `/v1/embeddings` |
 | `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
 | `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
-| `getEarnings` | Developer earnings from BYOP apps and community models; requires `account:usage` | `/account/earnings` |
+| `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
 | `listQuests` | Quests with reward and claim state; requires `account:usage` | `/account/quests` |
+| `getProfile` | Account profile: linked GitHub username, image, community model access; name/email need `account:profile` | `/account/profile` |
 | `listKeys` | List API keys; requires `account:keys` | `/account/keys` |
 | `createKey` | Create a secret or publishable app key; requires `account:keys` | `POST /account/keys` |
 | `revokeKey` | Revoke a key by id; requires `account:keys` | `DELETE /account/keys/{id}` |
@@ -53,6 +56,12 @@ For all Pollinations-hosted MCP servers, see the
 Generated media is returned as an MCP resource link using the API's existing
 public Media URL. No download or re-upload is needed, and binary data does not
 consume model context. Anyone with the link can access it; expired files return 404.
+
+Long generations can pass `async=true` to `generateImage`, `generateVideo`,
+`generateAudio` or `generate3D`: the tool returns a job id at once instead of
+holding the request open, and `getGenerationJob` polls that id until it
+succeeds, then returns the same public media link. A cached result comes back
+at once, without a job.
 
 Models, voices, capabilities, and pricing come from the live registry. Use
 `listModels` before selecting a model or voice.
@@ -69,7 +78,7 @@ Requires Node.js 20 or newer. Run the tests with:
 npm test
 ```
 
-The hosted Cloudflare Worker lives in [`apps/mcp/`](../../apps/mcp/) and is
+The hosted Cloudflare Worker lives in [`apps/mcp/pollinations/`](../../apps/mcp/pollinations/) and is
 routed through Gen.
 
 ## Previous stdio server

@@ -122,11 +122,21 @@ async function verifyApiKey(
             headers: { Authorization: `Bearer ${apiKey}` },
         })
         .catch(() => undefined);
-    // Only a 4xx means a bad key. A throttled, failing or malformed check must
-    // not tell the owner of a valid key that it is invalid.
-    if (res && res.status >= 400 && res.status < 500 && res.status !== 429) {
-        return null;
+    // Enter refused to check the key: pass its 429 and wait on, so the client
+    // slows down instead of seeing an outage. Thrown before the caller's
+    // invalid-key count, which a valid key must never feed.
+    if (res?.status === 429) {
+        throw new HTTPException(429, {
+            res: new Response("Too many requests. Please slow down.", {
+                headers: {
+                    "Retry-After": res.headers.get("Retry-After") ?? "10",
+                },
+            }),
+        });
     }
+    // Only a 4xx means a bad key. A failing or malformed check must not tell
+    // the owner of a valid key that it is invalid.
+    if (res && res.status >= 400 && res.status < 500) return null;
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;

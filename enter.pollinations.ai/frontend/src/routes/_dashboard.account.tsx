@@ -32,6 +32,7 @@ const DELETE_CONFIRMATION = "DELETE";
 
 type DiscordConnection = {
     id: string;
+    authAccountId: string;
     username: string | null;
     displayName: string | null;
     avatarUrl: string | null;
@@ -387,7 +388,7 @@ function CommunityConnections({
 
                 const infoResponse = await authClient
                     .accountInfo({
-                        query: { accountId: account.accountId },
+                        query: { accountId: account.id },
                     })
                     .catch(() => null);
                 const info = infoResponse?.data;
@@ -396,6 +397,7 @@ function CommunityConnections({
                     | undefined;
                 setDiscordConnection({
                     id: account.accountId,
+                    authAccountId: account.id,
                     username:
                         typeof profile?.username === "string"
                             ? profile.username
@@ -418,7 +420,7 @@ function CommunityConnections({
         try {
             if (discordConnection) {
                 const { error } = await authClient.unlinkAccount({
-                    providerId: "discord",
+                    accountId: discordConnection.authAccountId,
                 });
                 if (error) {
                     setConnectionError("Could not disconnect Discord.");

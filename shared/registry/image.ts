@@ -4,6 +4,19 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
+
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
@@ -73,6 +86,47 @@ const MINIMAX_H3_IMAGE = {
     outputModalities: ["image"],
     maxReferenceImages: 16,
 } as const satisfies Partial<ModelDefinition>;
+
+function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
+    return {
+        aliases: [],
+        provider: "fal",
+        publisher: "HeyGen",
+        category: "video",
+        addedDate: new Date("2026-11-20").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: baseRate },
+        ...defineCostVariants(
+            { "2k": { completionVideoSeconds: rate2k } },
+            matchResolution("2k"),
+            { "2k": { label: "2K", description: "Applies at 2K resolution." } },
+            "1080p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1080p", "2k": "2K" },
+                },
+            ],
+        ),
+        resolutions: ["1080p", "2k"],
+        title,
+        description:
+            "Animate a photo or an illustrated character reference video with a speech audio track.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 1,
+        maxReferenceVideos: 1,
+    } as const satisfies ModelDefinition;
+}
 
 const IMAGE_BASE_SERVICES = {
     [HOTSHOT_XL_MODEL]: {
@@ -311,6 +365,54 @@ const IMAGE_BASE_SERVICES = {
         title: "FLUX.3 Image",
         description:
             "Create or edit a 1K or 2K image using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
+    "black-forest-labs/flux-3-1-image": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Black Forest Labs",
+        category: "image",
+        addedDate: new Date("2026-12-03").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: flux31OpenRouterCost(0.015),
+        ...defineCostVariants(
+            {
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "1K",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        title: "FLUX.3.1 Image",
+        description:
+            "Create or edit a 1K, 2K, or 4K image using up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -632,6 +734,52 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations route cap from Replicate schema.
+    },
+    "bytedance-seed/seedream-5-5": {
+        aliases: ["seedream-5.5", "bytedance/seedream-5.5"],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "image",
+        addedDate: new Date("2026-11-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+        },
+        cost: {
+            promptImageTokens: 0.008,
+            completionImageTokens: 0.02,
+        },
+        ...defineCostVariants(
+            {
+                "2k": {
+                    promptImageTokens: 0.008,
+                    completionImageTokens: 0.035,
+                },
+            },
+            matchResolution("2k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description: "High-resolution output.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k"],
+        title: "Seedream 5.5",
+        description:
+            "ByteDance image generation and editing with up to ten references",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
     },
     "bytedance/seedream-5.0-flash": {
         aliases: [],
@@ -1796,33 +1944,6 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 5, // xAI image edits accept up to 5 `images`.
     },
-    "x-ai/grok-imagine-image-quality": {
-        aliases: [
-            "grok-aurora",
-            "aurora",
-            "grok-imagine-image-quality",
-            "grok-imagine-image-pro",
-            "grok-imagine-pro",
-        ],
-        provider: "openrouter",
-        publisher: "xAI",
-        category: "image",
-        addedDate: new Date("2026-03-23").getTime(),
-        // xAI retires the slug and redirects it to grok-imagine-image-2.0.
-        // Provider retires this route on 2026-11-02.
-        priceMultiplier: 1,
-        paidOnly: true,
-        cost: {
-            promptImageTokens: 0.01 * 1.055, // per input image on edits
-            completionImageTokens: 0.05 * 1.055, // per 1K image
-        },
-        title: "Grok Imagine Pro",
-        description:
-            "Create detailed, lifelike images from a description or up to three reference pictures.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["image"],
-        maxReferenceImages: 3, // OpenRouter input_references limit.
-    },
     "x-ai/grok-imagine-image-2.0": {
         aliases: ["grok-imagine-image-2.0"],
         provider: "xai",
@@ -1902,6 +2023,23 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3,
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        aliases: ["recraft-v4.1-pro-vector"],
+        provider: "fal",
+        publisher: "Recraft",
+        category: "image",
+        addedDate: Date.parse("2026-11-20"),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Native, editable SVG; fal bills $0.30 per output vector.
+        cost: { completionImageTokens: 0.3 },
+        title: "Recraft V4.1 Pro Vector",
+        description:
+            "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+        maxReferenceImages: 0,
     },
     "recraft/recraft-v4.1-vector": {
         aliases: [
@@ -2370,6 +2508,79 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 15,
         defaultDuration: 5,
     },
+    "kwaivgi/kling-v4.0-flash": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Kuaishou",
+        category: "video",
+        addedDate: new Date("2026-11-21").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal.ai kling-video/v4/flash published rate (2026-11-21).
+        // Flat $0.094/s at 720p; native audio is included in base rate.
+        cost: {
+            completionVideoSeconds: 0.094,
+        },
+        resolutions: ["720p"],
+        title: "Kling 4.0 Flash",
+        description:
+            "Fast 720p video from text or a starting image with synchronized native audio.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "audio_output"],
+        maxReferenceImages: 1, // Video keyframe slots: start only.
+        minDuration: 3,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "lightricks/ltx-2.5-fast": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Lightricks",
+        category: "video",
+        addedDate: new Date("2026-11-13").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.03 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.06 },
+                "2k": { completionVideoSeconds: 0.12 },
+                "4k": { completionVideoSeconds: 0.24 },
+            },
+            matchResolution("1080p", "2k", "4k"),
+            {
+                "1080p": { label: "1080p", description: "Output at 1080p." },
+                "2k": { label: "2k", description: "Output at 2k." },
+                "4k": { label: "4k", description: "Output at 4k." },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "2k": "2k",
+                        "4k": "4k",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p", "2k", "4k"],
+        title: "LTX 2.5 Fast",
+        description:
+            "Fast video up to 4K with synchronized audio and optional start and end frames",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        maxReferenceImages: 2,
+        minDuration: 6,
+        maxDuration: 20,
+        defaultDuration: 6,
+        allowedDurations: [6, 8, 10, 12, 14, 16, 18, 20],
+    },
     "lightricks/ltx-2.5-pro": {
         aliases: [],
         provider: "fal",
@@ -2450,6 +2661,12 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 20,
         defaultDuration: 5,
     },
+    "heygen/heygen-avatar-6": heygenAvatar6("HeyGen Avatar 6", 0.1, 0.145),
+    "heygen/heygen-avatar-6-turbo": heygenAvatar6(
+        "HeyGen Avatar 6 Turbo",
+        0.05,
+        0.0875,
+    ),
     "heygen/heygen-video-1": {
         aliases: [],
         provider: "fal",

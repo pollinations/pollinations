@@ -53,6 +53,17 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "lightricks/ltx-2.5-fast": {
+        "lightricks/ltx-2.5-fast:fal": {
+            provider: "fal",
+            cost: { completionVideoSeconds: 0.09 },
+            costVariants: {
+                "1080p": { completionVideoSeconds: 0.13 },
+                "2k": { completionVideoSeconds: 0.19 },
+                "4k": { completionVideoSeconds: 0.3 },
+            },
+        },
+    },
     "lightricks/ltx-2.5-pro": {
         "lightricks/ltx-2.5-pro:azure": {
             provider: "azure",
@@ -68,6 +79,21 @@ export const IMAGE_FALLBACKS = {
         "stability-ai/stable-image-core:stability": {
             provider: "stability",
             cost: { completionImageTokens: 0.03 },
+        },
+    },
+    "bytedance-seed/seedream-5-5": {
+        "bytedance-seed/seedream-5-5:openrouter": {
+            provider: "openrouter",
+            cost: {
+                promptImageTokens: 0.008 * 1.055,
+                completionImageTokens: 0.02 * 1.055,
+            },
+            costVariants: {
+                "2k": {
+                    promptImageTokens: 0.008 * 1.055,
+                    completionImageTokens: 0.035 * 1.055,
+                },
+            },
         },
     },
     "bytedance/seedream-5.0-pro": {
@@ -151,6 +177,17 @@ export const IMAGE_FALLBACKS = {
     },
     "openai/gpt-image-2.6-sunburst": {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
+    },
+    "black-forest-labs/flux-3-1-image": {
+        "black-forest-labs/flux-3-1-image:fal": {
+            provider: "fal",
+            // fal receipts set provider cost. Customers keep the OpenRouter quote.
+            cost: { completionImageTokens: 0.015 },
+            costVariants: {
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
+            },
+        },
     },
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {
@@ -343,6 +380,31 @@ export const IMAGE_FALLBACKS = {
             maxReferenceImages: 10,
         },
     },
+    "heygen/heygen-avatar-6": {
+        "heygen/heygen-avatar-6:openrouter": {
+            provider: "openrouter",
+            cost: { completionVideoSeconds: 0.1 * 1.055 },
+            costVariants: { "2k": { completionVideoSeconds: 0.145 * 1.055 } },
+        },
+    },
+    "heygen/heygen-avatar-6-turbo": {
+        "heygen/heygen-avatar-6-turbo:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-11-20").getTime(),
+            cost: { completionVideoSeconds: 0.05 * 1.055 },
+            ...defineCostVariants(
+                { "2k": { completionVideoSeconds: 0.0875 * 1.055 } },
+                matchResolution("2k"),
+                {
+                    "2k": {
+                        label: "2K",
+                        description: "Applies at 2K resolution.",
+                    },
+                },
+                "1080p",
+            ),
+        },
+    },
     "heygen/heygen-video-1": {
         "heygen/heygen-video-1:openrouter": {
             provider: "openrouter",
@@ -474,6 +536,14 @@ export const IMAGE_FALLBACKS = {
                 },
                 "720p",
             ),
+        },
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        "recraft/recraft-v4.1-pro-vector:openrouter": {
+            provider: "openrouter",
+            addedDate: Date.parse("2026-11-20"),
+            // OpenRouter fixed $0.30 per SVG plus 5.5% credit fee.
+            cost: { completionImageTokens: 0.3 * 1.055 },
         },
     },
     "recraft/recraft-v4.1-flash": {

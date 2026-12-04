@@ -4,6 +4,11 @@ import type { LoggerVariables } from "./middleware/logger.ts";
 
 export type Env = {
     Bindings: CloudflareBindings & {
+        ACCOUNT_RATE_LIMITER?: RateLimit;
+        ACTION_RATE_LIMITER?: RateLimit;
+        DEVICE_POLL_RATE_LIMITER?: RateLimit;
+        DEVICE_POLL_IP_RATE_LIMITER?: RateLimit;
+        KEY_CREATION_SESSION_ONLY?: string;
         WEFT_SELLER_API_KEY?: string;
         WEFT_FACILITATOR_URL?: string;
         WEFT_PAY_TO?: string;

@@ -13,6 +13,8 @@ interface CloudflareBindings {
     PACKAGES_MCP: Fetcher;
     NEWS_MCP: Fetcher;
     RESEARCH_MCP: Fetcher;
+    REPO_MCP: Fetcher;
+    VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
     ZONOS3_VPC?: Fetcher;
@@ -42,6 +44,10 @@ interface CloudflareBindings {
     KV: KVNamespace;
     MEDIA: Service<import("../media.pollinations.ai/src/media-upload.ts").MediaUpload>;
     TEXT_BUCKET: R2Bucket;
+    SANDBOX_CAPACITY: DurableObjectNamespace<import("./src/durable-objects/SandboxCapacity.ts").SandboxCapacity>;
+    AZURE_PORT_WAKE: DurableObjectNamespace<
+        import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
+    >;
     GENERATION_COORDINATOR: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;
@@ -73,6 +79,10 @@ interface CloudflareBindings {
     AWS_BEDROCK_REGION?: string;
     BEDROCK_GUARDRAIL_ID?: string;
     BEDROCK_GUARDRAIL_VERSION?: string;
+    BEDROCK_SENSITIVE_GUARDRAIL_ID?: string;
+    BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
+    BEDROCK_SHIELD_INLINE?: "on";
+    BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;
@@ -98,16 +108,20 @@ interface CloudflareBindings {
     GOOGLE_PROJECT_ID: string;
     KLEIN_URL: string;
     MISTRAL_API_KEY: string;
+    INCEPTION_API_KEY?: string;
     NOVITA_API_KEY?: string;
     NOVA_REEL_S3_BUCKET: string;
     OPENAI_API_KEY: string;
+    BFL_API_KEY?: string;
     OPENROUTER_API_KEY: string;
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
+    ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    REPO_SEARCH_RATE_LIMITER?: RateLimit;
 }
 
 declare namespace Cloudflare {

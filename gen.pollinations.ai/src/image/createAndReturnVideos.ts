@@ -13,7 +13,9 @@ import {
 import { callFluxMaxVideoAPI } from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
+import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
+import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
 import { callLtxVideo } from "./models/ltxVideoModel.ts";
 import {
     callMinimaxH3API,
@@ -80,6 +82,12 @@ export async function createAndReturnVideo(
         case "heygen/heygen-video-1":
             result = await callFalFallbackVideo(prompt, safeParams);
             break;
+        case "heygen/heygen-avatar-6":
+        case "heygen/heygen-avatar-6:openrouter":
+        case "heygen/heygen-avatar-6-turbo":
+        case "heygen/heygen-avatar-6-turbo:openrouter":
+            result = await callHeygenAvatar6(prompt, safeParams);
+            break;
         case "mirelo/sfx-2.0":
             result = await callMireloSfxAPI(prompt, safeParams);
             break;
@@ -117,6 +125,7 @@ export async function createAndReturnVideo(
             break;
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
+        case "kwaivgi/kling-v4.0-flash":
         case "kwaivgi/kling-v3.0-pro:azure":
             result = await callKlingVideoAPI(
                 prompt,
@@ -127,6 +136,10 @@ export async function createAndReturnVideo(
         case "lightricks/ltx-2.5-pro":
         case "lightricks/ltx-2.5-pro:azure":
             result = await callLtxVideo(prompt, safeParams);
+            break;
+        case "lightricks/ltx-2.5-fast":
+        case "lightricks/ltx-2.5-fast:fal":
+            result = await callLtxFastVideo(prompt, safeParams);
             break;
         case "black-forest-labs/flux-3-max":
             result = await callFluxMaxVideoAPI(prompt, safeParams);

@@ -31,7 +31,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -379,8 +379,7 @@ async function enforceEndpointProbeThrottle<E extends Env>(
     return undefined;
 }
 
-export const communityEndpointsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({

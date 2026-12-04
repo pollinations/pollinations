@@ -321,10 +321,15 @@ export async function authenticateApiKeyRequest(opts: {
     }
 
     // Counted per location, just before the D1 lookup nothing above served.
-    const overBudget =
-        opts.env.KEY_LOOKUP_BUDGET &&
-        !(await opts.env.KEY_LOOKUP_BUDGET.limit({ key: "key-lookup" }))
-            .success;
+    let overBudget = false;
+    try {
+        const counted = await opts.env.KEY_LOOKUP_BUDGET?.limit({
+            key: "key-lookup",
+        });
+        overBudget = counted?.success === false;
+    } catch {
+        // Only measures: a failing counter must not stop authentication.
+    }
     const report = (outcome: KeyLookupOutcome) => {
         if (overBudget) opts.onKeyLookupOverBudget?.(outcome);
     };

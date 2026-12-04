@@ -207,6 +207,56 @@ test("the key lookup budget only reports what it would refuse", async ({
     expect(outcomes).toEqual(["valid", "rejected", "error"]);
 });
 
+test("a failing lookup budget does not stop a valid key", async ({
+    accountToken,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, { name: "broken" });
+    const result = await authenticateApiKeyRequest({
+        request: new Request("http://localhost", {
+            headers: { Authorization: `Bearer ${key}` },
+        }),
+        env: {
+            ...env,
+            KEY_LOOKUP_BUDGET: {
+                limit: () => {
+                    throw new Error("binding unavailable");
+                },
+            },
+        },
+    });
+    expect(result?.apiKey).toBeTruthy();
+});
+
+test("mounted account routes look the key up once and keep their permissions", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const agents = (key: string) =>
+        SELF.fetch("http://localhost:3000/api/account/agents", {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+    const allowed = await createApiKeyViaApi(accountToken, {
+        name: "agents-reader",
+        accountPermissions: ["keys"],
+    });
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect((await agents(allowed.key)).status).toBe(200);
+        const keyLookups = prepare.mock.calls.filter(([sql]) =>
+            sql.includes("byop_client_key"),
+        );
+        expect(keyLookups).toHaveLength(1);
+    } finally {
+        prepare.mockRestore();
+    }
+    const refused = await createApiKeyViaApi(accountToken, {
+        name: "agents-no-permission",
+    });
+    expect((await agents(refused.key)).status).toBe(403);
+});
+
 test("API key auth remembers a ban without caching beyond its expiry", async ({
     accountToken,
     mocks,

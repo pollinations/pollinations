@@ -149,6 +149,26 @@ test("a session token over its account allowance is refused before D1", async ()
     expect(prepare).not.toHaveBeenCalled();
 });
 
+test("without a signing secret a session token never spends an account's allowance", async () => {
+    const limit = vi.fn(async () => ({ success: true }));
+    const token = await signSessionToken({
+        secret: String(undefined),
+        userId: "someone-else",
+    });
+    await worker.fetch(
+        new Request("http://localhost:3000/api/account/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+        }),
+        {
+            ...env,
+            BETTER_AUTH_SECRET: undefined as unknown as string,
+            ACCOUNT_RATE_LIMITER: { limit },
+        },
+        createExecutionContext(),
+    );
+    expect(limit).not.toHaveBeenCalled();
+});
+
 test("site deployment also checks the authenticated account before creating a site", async ({
     accountToken,
     apiKey,

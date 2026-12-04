@@ -183,7 +183,11 @@ async function limitAccount(c: Context<Env & AuthEnv>, userId: string) {
 export const sessionTokenRateLimit = createMiddleware<Env & AuthEnv>(
     async (c, next) => {
         const token = extractApiKey(c.req.raw);
-        if (token?.startsWith(SESSION_TOKEN_PREFIX)) {
+        // Without a signing secret no session token is valid, as in auth.
+        if (
+            c.env.BETTER_AUTH_SECRET &&
+            token?.startsWith(SESSION_TOKEN_PREFIX)
+        ) {
             const userId = await verifySessionToken(
                 token,
                 c.env.BETTER_AUTH_SECRET,

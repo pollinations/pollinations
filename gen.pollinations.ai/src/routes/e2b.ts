@@ -1304,6 +1304,12 @@ const portRefusal = (status: number, message: string) =>
 
 const notShared = () => portRefusal(404, "No sandbox port is shared here.");
 
+const PORT_MEMO_ORIGIN = "https://sandbox-ports.internal";
+const portMemo = (seconds: number) =>
+    new Response(null, {
+        headers: { "Cache-Control": `max-age=${seconds}` },
+    });
+
 // ponytail: per isolate, whether gen made a sandbox, so its hosts serve only
 // gen's sandboxes and only an isolate's first request reads the provider. An
 // ID never changes hands, so a yes holds; a no is read again after a minute,
@@ -1512,12 +1518,31 @@ async function forwardPort(
         }
         return response;
     }
-    const shared = await findSharedPort(env, sandboxID, port);
-    if (!shared) {
-        return (await madeByGen(env, sandboxID))
-            ? send(request, providerOrigin(env, sandboxID, port))
-            : notGens();
+    // Any made-up ID costs D1 this lookup, from any address. Once unknown IDs
+    // pass UNKNOWN_SANDBOX_RATE_LIMITER at a location, only sandboxes already
+    // served there are looked up for a minute; the rest are refused before D1.
+    const cache = await caches.open("sandbox-ports");
+    const served = new Request(`${PORT_MEMO_ORIGIN}/served/${sandboxID}`);
+    const flooded = new Request(`${PORT_MEMO_ORIGIN}/unknown-flood`);
+    const known = Boolean(await cache.match(served));
+    if (!known && (await cache.match(flooded))) {
+        return portRefusal(
+            429,
+            "Too many requests for unknown sandboxes. Try again in a minute.",
+        );
     }
+    const shared = await findSharedPort(env, sandboxID, port);
+    if (!shared && !(await madeByGen(env, sandboxID))) {
+        const unknown = await env.UNKNOWN_SANDBOX_RATE_LIMITER?.limit({
+            key: "all",
+        });
+        if (unknown && !unknown.success) {
+            ctx.waitUntil(cache.put(flooded, portMemo(60)));
+        }
+        return notGens();
+    }
+    if (!known) ctx.waitUntil(cache.put(served, portMemo(3600)));
+    if (!shared) return send(request, providerOrigin(env, sandboxID, port));
     if (shared.discordPublicKey) {
         return receiveDiscordInteraction(
             request,

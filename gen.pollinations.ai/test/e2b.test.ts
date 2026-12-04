@@ -14,7 +14,7 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
-import { sandboxPortHost } from "../src/routes/e2b.ts";
+import { sandboxPortHost, servePort } from "../src/routes/e2b.ts";
 
 const E2B = "https://api.e2b.app";
 // The fake's 2 vCPU, 512 MiB sandbox for 300 s, at E2B's list rates.
@@ -1466,6 +1466,44 @@ test("staging SDK IDs route single-level hosts while provider, keep and port IDs
     expect(await keeps()).toEqual([]);
     expect((await api(path, undefined, owner.key, "DELETE")).status).toBe(204);
     expect(e2b.sandboxes).toEqual([]);
+});
+
+test("a flood of made-up sandbox IDs is refused before D1, and a served sandbox still answers", async () => {
+    stubE2b();
+    const owner = await sandboxKey();
+    const created = await createSandbox(owner.key);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    expect((await sharePort(owner.key, sandboxID, 3000)).status).toBe(200);
+    const real = `3000-${sandboxID}.pollinations.app`;
+    expect((await visit(real)).status).toBe(200);
+
+    const ctx = createExecutionContext();
+    const guess = (id: string) =>
+        servePort(
+            new Request(`https://3000-${id}.pollinations.app/`),
+            {
+                ...env,
+                UNKNOWN_SANDBOX_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+            ctx,
+            { port: 3000, sandboxID: id },
+        );
+    expect((await guess("madeupone")).status).toBe(404);
+    await waitOnExecutionContext(ctx);
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect((await guess("madeuptwo")).status).toBe(429);
+        expect(prepare).not.toHaveBeenCalled();
+    } finally {
+        prepare.mockRestore();
+    }
+    expect((await visit(real)).status).toBe(200);
+    // The cache outlives a test; the flood must not reach the next one.
+    const cache = await caches.open("sandbox-ports");
+    await cache.delete("https://sandbox-ports.internal/unknown-flood");
 });
 
 test("a shared port wakes its paused sandbox, paid in advance by the key that shared it", async () => {

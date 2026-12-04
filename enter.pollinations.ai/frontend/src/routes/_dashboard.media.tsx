@@ -457,7 +457,9 @@ function MediaRow({
                     {file.canExtend && (
                         <Button
                             size="sm"
-                            intent="neutral"
+                            intent="commit"
+                            icon={<ClockIcon />}
+                            aria-busy={extending === item.id}
                             disabled={extending !== null}
                             onClick={() => extend(item)}
                         >

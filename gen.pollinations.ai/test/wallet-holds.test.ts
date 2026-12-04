@@ -506,6 +506,11 @@ describe("text requests through the gateway", () => {
                 ),
             ),
         ).toBe(false);
+
+        // The flood that follows a refusal repeats it without D1.
+        prepare.mockClear();
+        expect((await chat(key, request())).text).toMatch(/Quest/i);
+        expect(prepare).not.toHaveBeenCalled();
     });
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {

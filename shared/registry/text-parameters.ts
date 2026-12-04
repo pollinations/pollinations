@@ -253,6 +253,16 @@ export const CHAT_PARAMETERS = {
         "stop",
         "logit_bias",
     ],
+    // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
+    solarMini45: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...PENALTIES,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "structured_outputs",
+    ],
     inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,

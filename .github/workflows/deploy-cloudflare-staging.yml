@@ -74,6 +74,7 @@ jobs:
         run: npm ci
 
       - name: Register the Enter receipts entrypoint
+        if: inputs.service == 'all'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         shell: bash
@@ -93,6 +94,7 @@ jobs:
           npm run deploy:staging --workspace pollinations-enter
 
       - name: Deploy isolated staging Media Worker
+        if: inputs.service == 'all'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run deploy:staging --workspace media.pollinations.ai

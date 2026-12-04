@@ -1162,6 +1162,17 @@ export const portkeyConfig: PortkeyConfigMap = {
         "qwen/qwen3-vl-235b-a22b-thinking",
         "novita/bf16",
     ),
+    "z-ai/glm-5.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.4",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["baseten"] } },
+            },
+        }),
+    "z-ai/glm-5.4:openrouter:primeintellect": createPinnedOpenRouterConfig(
+        "z-ai/glm-5.4",
+        "primeintellect",
+    ),
     "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",

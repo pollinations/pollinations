@@ -1429,6 +1429,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "z-ai/glm-5.4": {
+        "z-ai/glm-5.4:openrouter:primeintellect": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
+            provider: "openrouter",
+            maxCompletionTokens: 131072,
+            cost: {
+                promptTextTokens: perMillion(1.2) * 1.055,
+                promptCachedTokens: perMillion(0.22) * 1.055,
+                completionTextTokens: perMillion(4) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "z-ai/glm-5.3": {
         "z-ai/glm-5.3:deepinfra": {
             supportedParameters: [

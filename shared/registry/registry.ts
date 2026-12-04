@@ -147,6 +147,8 @@ export type BillingRules = {
         output: unknown,
         input?: PricingInput,
     ) => number | undefined;
+    /** Keep the listed token price when a provider reports a different cost. */
+    priceFromUsage?: true;
 };
 
 // Per-rule billing breakdown, returned in parallel to the numeric usage maps.
@@ -515,7 +517,7 @@ function rateAgainst(
     return {
         cost: reportedCost === undefined ? cost : { totalCost: reportedCost },
         price:
-            reportedCost === undefined
+            reportedCost === undefined || svc.billing?.priceFromUsage
                 ? price
                 : {
                       totalPrice: roundPollenLedgerAmount(

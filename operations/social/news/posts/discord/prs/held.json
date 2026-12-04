@@ -207,7 +207,6 @@
       "merge_sha": "78ca3ed2e31ae76d6f4947cee5a3b030661c6182",
       "merged_at": "2026-12-04T00:07:19Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
@@ -215,7 +214,6 @@
       "merge_sha": "aca99eb9ed26ee46bbe4f038ff6ee5122588bb9f",
       "merged_at": "2026-12-03T23:46:16Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     }

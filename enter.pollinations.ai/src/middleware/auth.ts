@@ -14,7 +14,7 @@ import {
     verifySessionToken,
 } from "@shared/auth/session-token.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
-import { limit } from "@shared/rate-limit.ts";
+import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -95,6 +95,8 @@ export const auth = (options: AuthOptions) =>
             if (!options.allowApiKey) return null;
             try {
                 const result = await authenticateApiKeyRequest({
+                    onKeyGuessingBlock: () =>
+                        recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER"),
                     request: c.req.raw,
                     env: c.env,
                     ctx: c.executionCtx,
@@ -160,7 +162,7 @@ export const auth = (options: AuthOptions) =>
 
 async function limitAccount(c: Context<Env & AuthEnv>, userId: string) {
     try {
-        await limit(c, c.env.ACCOUNT_RATE_LIMITER, userId, 60);
+        await limit(c, "ACCOUNT_RATE_LIMITER", userId, 60);
     } catch (error) {
         if (error instanceof HTTPException && error.status === 429) {
             c.var.log.info("Account request", {

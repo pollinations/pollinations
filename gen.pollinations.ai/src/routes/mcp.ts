@@ -284,7 +284,7 @@ export const mcpRoutes = new Hono<Env>()
             if (server.id === "repo" && tool === "search_code") {
                 await limit(
                     c,
-                    c.env.REPO_SEARCH_RATE_LIMITER,
+                    "REPO_SEARCH_RATE_LIMITER",
                     `user:${user.id}`,
                     60,
                 );

@@ -14,7 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { actionRateLimit } from "@shared/rate-limit.ts";
+import { actionRateLimit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -280,6 +280,7 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 )
         ).meta.changes === 1;
     if (!claimed) {
+        recordRateLimitRefusal(c, "AGENT_SYNC_COOLDOWN");
         throw new HTTPException(429, {
             message: "Agent sync is limited to once every 30 seconds",
         });

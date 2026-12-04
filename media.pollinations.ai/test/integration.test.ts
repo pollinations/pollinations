@@ -2497,7 +2497,10 @@ describe("media.pollinations.ai", () => {
         });
 
         it("refuses an address that keeps sending made-up keys before asking Enter", async () => {
+            const writeDataPoint = vi.fn();
             const mediaEnv = {
+                REFUSAL_METRICS: { writeDataPoint },
+                REFUSAL_SERVICE: "media",
                 ...createMediaEnv(),
                 INVALID_KEY_RATE_LIMITER: limiter(2),
             };
@@ -2523,6 +2526,17 @@ describe("media.pollinations.ai", () => {
                     ip: "198.51.100.9",
                 });
                 expect(elsewhere.status).toBe(401);
+                expect(writeDataPoint).toHaveBeenCalledTimes(2);
+                expect(writeDataPoint).toHaveBeenCalledWith({
+                    doubles: [1],
+                    indexes: ["media:INVALID_KEY_RATE_LIMITER"],
+                    blobs: [
+                        "media",
+                        "/upload",
+                        "INVALID_KEY_RATE_LIMITER",
+                        expect.any(String),
+                    ],
+                });
             } finally {
                 // The cache outlives a test.
                 const cache = await caches.open("key-guessing");

@@ -306,7 +306,12 @@ new_sqlite_classes = ["AzurePortWake"]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
 
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
 BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
@@ -449,7 +454,7 @@ simple = { limit = 10, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1042"
 simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -458,12 +463,12 @@ simple = { limit = 600, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.staging.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1044"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
 
 [[env.staging.durable_objects.bindings]]
@@ -515,7 +520,12 @@ new_sqlite_classes = ["GenerationAuthAdmission"]
 tag = "v8"
 deleted_classes = ["GenerationAuthAdmission"]
 
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"
@@ -601,12 +611,12 @@ bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
 name = "ACTION_RATE_LIMITER"
-namespace_id = "1024"
+namespace_id = "1050"
 simple = { limit = 10, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -615,12 +625,12 @@ simple = { limit = 10000, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.test.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1049"
 simple = { limit = 3, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
 
 [[env.test.durable_objects.bindings]]

@@ -80,7 +80,8 @@ const app = new Hono<Env>()
         const route = PUBLIC_D1_ROUTES.find((prefix) =>
             c.req.path.startsWith(prefix),
         );
-        if (route) await limit(c, c.env.PUBLIC_ROUTE_RATE_LIMITER, route, 60);
+        if (route)
+            await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
         // without D1, so counting per session token bounds what one session
@@ -95,7 +96,7 @@ const app = new Hono<Env>()
         if (signed) {
             await limit(
                 c,
-                c.env.SESSION_COOKIE_RATE_LIMITER,
+                "SESSION_COOKIE_RATE_LIMITER",
                 await hashRateLimitKey(
                     signed.slice(0, signed.lastIndexOf(".")),
                 ),

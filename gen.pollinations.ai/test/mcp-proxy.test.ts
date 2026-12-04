@@ -973,22 +973,28 @@ test("refuses tool calls from a Quest Pollen only key without Quest Pollen", asy
     });
 });
 
-test("rejects MCP batch requests at the proxy", async () => {
-    const { key } = await createTestApiKey();
-    const response = await SELF.fetch(
-        "https://gen.pollinations.ai/mcp/pollinations",
-        {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
+test.for(["pollinations", "composio"])(
+    "rejects JSON-RPC batch requests at the %s proxy",
+    async (serverId) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            `https://gen.pollinations.ai/mcp/${serverId}`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify([MCP_REQUEST]),
             },
-            body: JSON.stringify([MCP_REQUEST]),
-        },
-    );
+        );
 
-    expect(response.status).toBe(400);
-});
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain(
+            "MCP batch requests are not supported",
+        );
+    },
+);
 
 test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () => {
     const parent = await createTestApiKey({
@@ -1032,9 +1038,10 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
 test.each([
     { count: 3, balance: 0.0006, status: 200 },
     { count: 3, balance: 0.00059999, status: 402 },
-    { count: 20, balance: 0.004, status: 200 },
-    { count: 21, balance: 0, status: 400 },
-    { count: 21, balance: 1, status: 400 },
+    { count: 50, balance: 0.01, status: 200 },
+    { count: 50, balance: 0.00999999, status: 402 },
+    { count: 51, balance: 0, status: 400 },
+    { count: 51, balance: 1, status: 400 },
 ])(
     "Composio multi-execute with $count tools and $balance Pollen returns $status",
     async ({ count, balance, status }) => {
@@ -1065,7 +1072,7 @@ test.each([
         );
         expect(response.status).toBe(status);
         if (status === 400) {
-            expect(await response.text()).toContain("at most 20 tools");
+            expect(await response.text()).toContain("at most 50 tools");
         }
         expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
             tierBalance: status === 200 ? 0 : balance,

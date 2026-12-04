@@ -13,7 +13,6 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
-    COMPOSIO_MAX_MULTI_EXECUTE_TOOLS,
     COMPOSIO_TOOL_CALL_COST,
     getMcpPricingInfo,
     getMcpServerDefinition,
@@ -203,6 +202,8 @@ async function settleUsage(
         ),
     );
 }
+
+const COMPOSIO_MAX_MULTI_EXECUTE_TOOLS = 50;
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,

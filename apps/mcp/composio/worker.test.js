@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-    COMPOSIO_MAX_MULTI_EXECUTE_TOOLS,
     MCP_USAGE_HEADERS,
     MCP_USER_ID_HEADER,
 } from "../../../shared/registry/mcp.ts";
@@ -221,59 +220,6 @@ test("records tool requests rejected before reaching Composio without charging",
     assert.equal(response.headers.get(MCP_USAGE_HEADERS.cost), "0");
     assert.equal(calls.length, 0);
 });
-
-for (const [label, body, expectedCost] of [
-    [
-        "multi-execute calls past COMPOSIO_MAX_MULTI_EXECUTE_TOOLS",
-        {
-            jsonrpc: "2.0",
-            id: 2,
-            method: "tools/call",
-            params: {
-                name: "COMPOSIO_MULTI_EXECUTE_TOOL",
-                arguments: {
-                    tools: Array.from(
-                        { length: COMPOSIO_MAX_MULTI_EXECUTE_TOOLS + 1 },
-                        (_, i) => ({
-                            slug: `ACTION_${i}`,
-                            arguments: {},
-                        }),
-                    ),
-                },
-            },
-        },
-        "0",
-    ],
-    [
-        "JSON-RPC batches",
-        [{ jsonrpc: "2.0", id: 1, method: "tools/list" }],
-        null,
-    ],
-]) {
-    test(`rejects ${label} before contacting Composio`, async () => {
-        const { worker, env, calls } = createHarness();
-        const response = await worker.fetch(
-            new Request("https://composio.internal", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    [MCP_USER_ID_HEADER]: "user-1",
-                    "mcp-session-id": btoa(
-                        JSON.stringify(["trs_user_1", "upstream-session"]),
-                    ),
-                },
-                body: JSON.stringify(body),
-            }),
-            env,
-        );
-        assert.equal(response.status, 400);
-        assert.equal(
-            response.headers.get(MCP_USAGE_HEADERS.cost),
-            expectedCost,
-        );
-        assert.equal(calls.length, 0);
-    });
-}
 
 test("creates a hosted connection link with the current session contract", async () => {
     const requests = [];

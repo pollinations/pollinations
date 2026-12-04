@@ -1002,7 +1002,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
         }),
     "zai-org/GLM-5.2": () =>
-        createDeepInfraModelConfig({ model: "zai-org/GLM-5.2" }),
+        createDeepInfraModelConfig({
+            model: "zai-org/GLM-5.2",
+            authKey: textEnvironmentValue("DEEPINFRA_TEAM_API_KEY"),
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
+        }),
     "zai-org/GLM-5.3": () =>
         createDeepInfraModelConfig({
             model: "zai-org/GLM-5.3",
@@ -1209,14 +1215,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         "moonshotai/kimi-k2.7-code",
         "inceptron/int4",
     ),
-    // StreamLake cannot fetch remote image URLs.
-    "kimi-code-openrouter-streamlake": () => ({
-        ...createPinnedOpenRouterConfig(
-            "moonshotai/kimi-k2.7-code",
-            "streamlake",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
+    "kimi-code-openrouter-coreweave": createPinnedOpenRouterConfig(
+        "moonshotai/kimi-k2.7-code",
+        "coreweave/int4",
+    ),
     "glm-5.2-openrouter-zai": createPinnedOpenRouterConfig(
         "z-ai/glm-5.2",
         "z-ai/fp8",

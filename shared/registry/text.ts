@@ -2926,13 +2926,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Inceptron int4 rates (2026-11-11), including the
+            // OpenRouter Inceptron int4 rates (2026-12-03), including the
             // account's 5.5% credit-purchase fee. Same int4 checkpoint as
             // Moonshot's own endpoint; no separate cache-write rate.
-            promptTextTokens: perMillion(0.6) * 1.055,
-            promptCachedTokens: perMillion(0.16) * 1.055,
-            promptCacheWriteTokens: perMillion(0.6) * 1.055,
-            promptImageTokens: perMillion(0.6) * 1.055,
+            promptTextTokens: perMillion(0.63) * 1.055,
+            promptCachedTokens: perMillion(0.15) * 1.055,
+            promptCacheWriteTokens: perMillion(0.63) * 1.055,
+            promptImageTokens: perMillion(0.63) * 1.055,
             completionTextTokens: perMillion(3.5) * 1.055,
         },
         title: "Kimi K2.7 Code",
@@ -3746,18 +3746,26 @@ const TEXT_BASE_SERVICES = {
     "z-ai/glm-5.2": {
         supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
         aliases: ["glm-5.2", "glm-5p2", "glm"],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-01-06").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Z.AI FP8 rates (2026-09-23), including the account's
-            // 5.5% credit-purchase fee.
-            promptTextTokens: perMillion(1.4) * 1.055,
-            promptCachedTokens: perMillion(0.26) * 1.055,
-            completionTextTokens: perMillion(4.4) * 1.055,
+            // DeepInfra FP4 standard tier, 25% discount with no announced end date.
+            promptTextTokens: perMillion(0.5625),
+            promptCachedTokens: perMillion(0.105),
+            completionTextTokens: perMillion(1.8),
+        },
+        billing: {
+            resolveTotalCost: reportedTextCost(1, "deepinfra"),
+            // Preserve the public quote from the previous Z.AI route.
+            priceFromUsage: {
+                promptTextTokens: perMillion(1.477),
+                promptCachedTokens: perMillion(0.2743),
+                completionTextTokens: perMillion(4.642),
+            },
         },
         title: "GLM-5.2",
         description:

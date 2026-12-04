@@ -1,14 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
-/**
- * Pruna image generation via DeepInfra and video generation via Replicate.
- *
- * DeepInfra hosts the exact PrunaAI/p-image and PrunaAI/p-image-Edit
- * checkpoints behind the canonical prunaai/p-image and prunaai/p-image-edit
- * IDs. p-video stays on Replicate and uses one canonical model with
- * request-selected resolution pricing.
- */
 
 import debug from "debug";
 import { Input, MP4, QTFF, UrlSource, WEBM } from "mediabunny";
@@ -314,6 +306,42 @@ export async function callPrunaImageEditAPI(
 // p-video: Text/Image-to-Video
 // =============================================================================
 
+async function runDeepInfraVideo(input: PVideoInput) {
+    const key = getImageEnv("DEEPINFRA_TEAM_API_KEY");
+    if (!key)
+        throw UpstreamError.fromProvider(502, {
+            message: "P-Video team credential unavailable",
+        });
+    const response = await fetchUpstream(
+        `${DEEPINFRA_INFERENCE_BASE}/PrunaAI/p-video`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(input),
+            errorLabel: "DeepInfra P-Video generation failed",
+        },
+    );
+    const result = (await response.json()) as {
+        video_url?: string;
+        inference_status?: { output_length?: number };
+    };
+    const seconds = result.inference_status?.output_length;
+    if (
+        !result.video_url ||
+        typeof seconds !== "number" ||
+        !Number.isFinite(seconds) ||
+        seconds <= 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "DeepInfra P-Video returned no video or billable duration",
+        });
+    }
+    return { output: result.video_url, videoOutputDurationSeconds: seconds };
+}
+
 // prunaai/p-video is priced per second by resolution (720p $0.02/s, 1080p
 // $0.04/s in standard mode). Resolution is explicit and never inferred from
 // width/height, so provider routing and registry billing use the same fact.
@@ -355,19 +383,16 @@ async function generatePrunaVideo(
     });
 
     const { output, videoOutputDurationSeconds } =
-        await runPrunaPrediction<PVideoInput>(
-            "prunaai/p-video",
-            input,
-            displayName,
-        );
+        safeParams.model === "prunaai/p-video:replicate"
+            ? await runPrunaPrediction("prunaai/p-video", input, displayName)
+            : await runDeepInfraVideo(input);
 
     const buffer = await downloadOutput(output, displayName);
     logOps(
         `Video downloaded, size: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`,
     );
 
-    // Bill on the actual output length Replicate reports; fall back to the
-    // requested duration if the metric is missing.
+    // Replicate can omit the measured duration. DeepInfra always supplies it.
     const billedDuration = videoOutputDurationSeconds ?? duration;
 
     return {
@@ -375,7 +400,7 @@ async function generatePrunaVideo(
         mimeType: "video/mp4",
         durationSeconds: billedDuration,
         trackingData: {
-            actualModel: "prunaai/p-video",
+            actualModel: safeParams.model,
             usage: {
                 completionVideoSeconds: billedDuration,
             },

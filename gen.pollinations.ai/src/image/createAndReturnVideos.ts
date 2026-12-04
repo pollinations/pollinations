@@ -121,6 +121,7 @@ export async function createAndReturnVideo(
             result = await callWan3FalAPI(prompt, safeParams);
             break;
         case "prunaai/p-video":
+        case "prunaai/p-video:replicate":
             result = await callPrunaVideoAPI(prompt, safeParams);
             break;
         case "prunaai/p-video-upscale":

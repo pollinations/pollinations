@@ -5218,6 +5218,19 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.007,
     },
   },
+  "prunaai/p-video:replicate": {
+    "cost": {
+      "completionVideoSeconds": 0.02,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.04,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.02,
+    },
+  },
   "quiverai/arrow-2": {
     "cost": {
       "completionTextTokens": 0.00002,

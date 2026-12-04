@@ -3023,7 +3023,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 2,
     },
-    // Pruna p-video is one Replicate model priced per second by resolution:
+    // Both P-Video providers bill standard output seconds by resolution:
     // 720p $0.02/s and 1080p $0.04/s in standard mode.
     "prunaai/p-video": {
         aliases: [
@@ -3033,14 +3033,14 @@ const IMAGE_BASE_SERVICES = {
             "pruna-video-1080p",
             "p-video",
         ],
-        provider: "replicate",
+        provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.02, // Replicate 720p per sec
+            completionVideoSeconds: 0.02, // 720p per second
         },
         ...defineCostVariants(
             {

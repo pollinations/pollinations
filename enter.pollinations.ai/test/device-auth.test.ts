@@ -149,6 +149,8 @@ describe("Device Authorization Flow", () => {
     );
 
     test.each([
+        ["POST", "/api/device/token", "/api/device/token"],
+        ["POST", "/api/oauth/token", "/api/oauth/token"],
         ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
         ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
         ["GET", "/api/x402/keys/5", "/api/x402/keys/"],

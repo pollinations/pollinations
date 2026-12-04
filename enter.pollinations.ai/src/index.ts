@@ -42,6 +42,8 @@ function redirectLegacyDocs(c: Context<Env>): Response {
  */
 const PUBLIC_D1_ROUTES = [
     "/api/device/code",
+    "/api/device/token",
+    "/api/oauth/token",
     "/api/device/info",
     "/api/app-lookup",
     "/api/x402/keys/",

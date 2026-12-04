@@ -140,11 +140,6 @@
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
-    "21274": {
-      "merge_sha": "9f1e3bb90a299cec858e9bd68fe5051b7517dd8b",
-      "merged_at": "2026-12-04T14:43:18Z",
-      "required": []
-    },
     "21275": {
       "merge_sha": "e67f1f30fb1c93f134110cbb32e87c24232f6efd",
       "merged_at": "2026-12-04T14:23:43Z",

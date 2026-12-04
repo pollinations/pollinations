@@ -121,6 +121,33 @@ describe("Device Authorization Flow", () => {
         expect(prepare).not.toHaveBeenCalled();
     });
 
+    test.each([
+        ["DEVICE_CODE_APP_RATE_LIMITER", expect.stringMatching(/^app:/)],
+        ["DEVICE_CODE_RATE_LIMITER", "all"],
+    ])(
+        "%s refuses a device code flood over many IPs before D1",
+        async (binding, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/device/code`, {
+                    method: "POST",
+                    body: JSON.stringify({ client_id: "pk_example" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    [binding]: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
         const ipLimit = vi.fn(async () => ({ success: true }));

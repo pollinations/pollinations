@@ -149,6 +149,24 @@ test("a session token over its account allowance is refused before D1", async ()
     expect(prepare).not.toHaveBeenCalled();
 });
 
+test("an admitted session token spends one slot of its account's allowance", async ({
+    accountToken,
+}) => {
+    const owner = await env.DB.prepare("SELECT id FROM user").first<string>(
+        "id",
+    );
+    const limit = vi.fn(async () => ({ success: true }));
+    const response = await worker.fetch(
+        new Request("http://localhost:3000/api/account/profile", {
+            headers: { Authorization: `Bearer ${accountToken}` },
+        }),
+        { ...env, ACCOUNT_RATE_LIMITER: { limit } },
+        createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    expect(limit.mock.calls).toEqual([[{ key: owner }]]);
+});
+
 test("without a signing secret a session token never spends an account's allowance", async () => {
     const limit = vi.fn(async () => ({ success: true }));
     const token = await signSessionToken({

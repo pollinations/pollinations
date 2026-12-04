@@ -29,6 +29,7 @@ on:
       - 'package-lock.json'
       - '.github/workflows/deploy-cloudflare-production.yml'
       - '.github/scripts/production-d1-schema.py'
+      - '.github/scripts/deploy-media-library.py'
   workflow_dispatch:
     inputs:
       service:
@@ -122,6 +123,7 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/deploy-cloudflare-production.yml'
+              - '.github/scripts/deploy-media-library.py'
             infra_watch:
               - 'operations/monitoring/infra-watch/**'
               - 'shared/registry/**'
@@ -324,10 +326,11 @@ jobs:
             -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --silent
 
   deploy-enter:
-    needs: [changes, migrate, deploy-mcp-apps]
+    needs: [changes, migrate, deploy-mcp-apps, deploy-media]
     if: >-
       always() &&
       needs.changes.outputs.enter == 'true' &&
+      (needs.changes.outputs.media != 'true' || needs.deploy-media.result == 'success') &&
       needs.migrate.result == 'success' &&
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
@@ -354,6 +357,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run deploy:production --workspace pollinations-enter
+
+      - name: Complete the first Media library rollout
+        if: needs.deploy-media.outputs.bootstrap == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+        run: npm run deploy:production --workspace media.pollinations.ai
 
       - name: Setup SOPS
         uses: nhedger/setup-sops@v3
@@ -491,6 +500,8 @@ jobs:
         run: npm run apply-lifecycle:production --workspace pollinations-gen
 
   deploy-media:
+    outputs:
+      bootstrap: ${{ steps.media.outputs.bootstrap }}
     needs: [changes, migrate]
     # always() as in deploy-enter: a skipped test-gen (no gen changes) would
     # otherwise skip this job through migrate, even when media changed.
@@ -527,11 +538,11 @@ jobs:
         working-directory: ./media.pollinations.ai
 
       - name: Deploy to Cloudflare
+        id: media
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-        run: npm run deploy:production
-        working-directory: ./media.pollinations.ai
+        run: python3 .github/scripts/deploy-media-library.py production "${{ needs.changes.outputs.enter }}"
 
   # A Worker must exist before Gen or Enter can deploy a service binding to it.
   # Deploy changed private MCP applications first. The automatic Applications

@@ -723,10 +723,17 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint: "https://api.mistral.ai/v1/chat/completions",
             useMistralChatFormat: true,
         }),
-    "inclusionai/ling-3.0-flash-vl": createPinnedOpenRouterConfig(
-        "inclusionai/ling-3.0-flash-vl",
-        "deepinfra/fp16",
-    ),
+    "inclusionai/ling-3.0-flash-vl": () =>
+        createDeepInfraModelConfig({
+            model: "inclusionAI/Ling-3.0-flash-VL",
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
+    "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4":
+        createPinnedOpenRouterConfig(
+            "inclusionai/ling-3.0-flash-vl",
+            "deepinfra/fp4",
+        ),
     // Reasoning models: explicit max_tokens default below. Without one, the
     // upstream provider's own default applies (Chutes AI defaults to 1024),
     // which reasoning models can burn entirely on their internal thinking

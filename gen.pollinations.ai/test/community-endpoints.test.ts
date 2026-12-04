@@ -99,7 +99,7 @@ import {
 import { generateText } from "ai";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
@@ -460,7 +460,12 @@ async function createEnterCommunityApi(): Promise<Hono<Env>> {
             "../../enter.pollinations.ai/src/middleware/auth.ts",
             import.meta.url,
         ).href
-    )) as typeof import("../../enter.pollinations.ai/src/middleware/auth.ts");
+    )) as {
+        auth: (options: {
+            allowSessionCookie: boolean;
+            allowApiKey: boolean;
+        }) => MiddlewareHandler;
+    };
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);

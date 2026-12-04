@@ -402,6 +402,38 @@ describe("gen worker routing", () => {
         expect(await llms.text()).toContain("/llms-full.txt");
     });
 
+    it("serves Search for Agents and advertises it to agents", async () => {
+        const search = await fetchWorker(
+            "/.well-known/search?q=authentication",
+        );
+        expect(search.status).toBe(200);
+        expect(search.headers.get("Content-Type")).toContain("text/markdown");
+        expect(search.headers.get("Accept-Query")).toBe("?q=");
+        const body = await search.text();
+        expect(body.startsWith("# Search results for: authentication")).toBe(
+            true,
+        );
+        expect(body).toContain("Authentication");
+        expect(body).toContain(
+            "Source: https://staging.gen.pollinations.ai/docs/llm.txt",
+        );
+
+        const noQuery = await fetchWorker("/.well-known/search");
+        expect(noQuery.status).toBe(200);
+        expect(await noQuery.text()).toContain("/.well-known/search?q={query}");
+
+        const html = await (await fetchWorker("/docs")).text();
+        expect(html).toContain('name="agent:endpoint"');
+        expect(html).toContain("/.well-known/search?q={query}");
+
+        const markdown = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/markdown" },
+        });
+        const markdownBody = await markdown.text();
+        expect(markdownBody).toContain("agent:");
+        expect(markdownBody).toContain("/.well-known/search?q={query}");
+    });
+
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");
         expect(index.status).toBe(200);
@@ -564,7 +596,9 @@ describe("gen worker routing", () => {
             "text/markdown; charset=utf-8",
         );
         expect(agentHome.headers.get("Vary")).toBe("Accept");
-        expect(await agentHome.text()).toMatch(/^# Pollinations\n/);
+        expect(await agentHome.text()).toMatch(
+            /^---\nagent:\n[\s\S]*?\n---\n# Pollinations\n/,
+        );
 
         const caseInsensitive = await fetchWorker("/", envWithEnter(), {
             headers: { Accept: "Text/Markdown" },

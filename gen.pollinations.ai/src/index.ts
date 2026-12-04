@@ -27,6 +27,8 @@ import { HTTPException } from "hono/http-exception";
 import { PatternRouter } from "hono/router/pattern-router";
 import type { Env } from "@/env.ts";
 import {
+    AGENT_SEARCH_DOCUMENTATION,
+    AGENT_SEARCH_INSTRUCTIONS,
     acceptsMarkdown,
     agentDiscoveryLinks,
 } from "@/middleware/agent-discovery.ts";
@@ -148,6 +150,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Start here
 
+- [Search the docs](${origin}/.well-known/search?q={query}): Search the full docs with a keyword or question; returns Markdown.
 - [Full docs in one file](${origin}/llms-full.txt): The API guide, CLI skill, and task recipes in a single request.
 - [Polli CLI task recipes](${origin}/docs/polli-tasks.md): Connect OpenCode or generate an image, with a check for the first result.
 - [Polli CLI agent skill](${origin}/docs/polli-skill.md): Commands, authentication, structured output, and common tasks.
@@ -253,7 +256,18 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
         c.header("Vary", "Accept", { append: true });
         if (acceptsMarkdown(c.req.header("accept") ?? "")) {
             // Cloudflare ignores Vary on cached responses: keep it private.
-            return c.body(await llmsTxt(c).text(), 200, {
+            const origin = getPublicOrigin(c);
+            const frontMatter = [
+                "---",
+                "agent:",
+                `  endpoint: ${origin}/.well-known/search?q={query}`,
+                "  method: GET",
+                `  instructions: ${AGENT_SEARCH_INSTRUCTIONS}`,
+                `  documentation: ${AGENT_SEARCH_DOCUMENTATION}`,
+                "---",
+                "",
+            ].join("\n");
+            return c.body(frontMatter + (await llmsTxt(c).text()), 200, {
                 "Content-Type": "text/markdown; charset=utf-8",
                 "Cache-Control": "private, max-age=3600",
             });

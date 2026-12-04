@@ -1,6 +1,10 @@
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
+import {
+    AGENT_SEARCH_DOCUMENTATION,
+    AGENT_SEARCH_INSTRUCTIONS,
+} from "@/middleware/agent-discovery.ts";
 
 export const SEO_TITLE = "Docs | pollinations.ai";
 export const SEO_SHORT_TITLE = "Docs";
@@ -79,6 +83,10 @@ export function docsSocialHeadTags(c: Context<Env>): string {
     <link rel="canonical" href="${canonical}" />
     <link rel="describedby" href="${getPublicOrigin(c)}/llms.txt" type="text/plain" />
     <link rel="alternate" href="${getPublicOrigin(c)}/docs/llm.txt" type="text/plain" />
+    <meta name="agent:endpoint" content="${getPublicOrigin(c)}/.well-known/search?q={query}" />
+    <meta name="agent:instructions" content="${AGENT_SEARCH_INSTRUCTIONS}" />
+    <meta name="agent:method" content="GET" />
+    <meta name="agent:documentation" content="${AGENT_SEARCH_DOCUMENTATION}" />
 
     <!-- Open Graph / Social Media Meta Tags -->
     <meta property="og:title" content="${title}" />

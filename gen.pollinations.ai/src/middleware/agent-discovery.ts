@@ -6,6 +6,12 @@ import type { Env } from "@/env.ts";
 // paths first.
 const DISCOVERY_PATHS = new Set(["/", "/docs"]);
 
+// Search for Agents: the endpoint and the two strings every surface repeats.
+export const AGENT_SEARCH_INSTRUCTIONS =
+    "Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.";
+export const AGENT_SEARCH_DOCUMENTATION =
+    "https://developers.cloudflare.com/ai-search/how-to/search-for-agents/";
+
 // RFC 8288 Web Linking, with relations from the IANA registry (RFC 8288
 // §2.1.2) plus RFC 8631 (service-desc, service-doc) and RFC 9727
 // (api-catalog). SEP-2127 discovery stays catalog-first; the describedby link

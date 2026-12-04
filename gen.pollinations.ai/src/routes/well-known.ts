@@ -1,14 +1,16 @@
 import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { MCP_SERVERS } from "@shared/registry/mcp.ts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { etag } from "hono/etag";
 import type { Env } from "@/env.ts";
+import { AGENT_SEARCH_INSTRUCTIONS } from "@/middleware/agent-discovery.ts";
 import BYOP_SKILL from "../../../.claude/skills/bring-your-own-pollen/SKILL.md?raw";
 import API_SKILL from "../../../.claude/skills/pollinations-api/SKILL.md?raw";
 import SDK_SKILL from "../../../.claude/skills/pollinations-sdk/SKILL.md?raw";
 import QUEST_CONTRIBUTOR_SKILL from "../../../.claude/skills/quest-contributor/SKILL.md?raw";
 import CLI_SKILL from "../../../packages/polli-cli/SKILL.md?raw";
+import { LLMS_FULL_TEXT } from "./docs.ts";
 import { SERVER_CARD_MEDIA_TYPE } from "./mcp-card.ts";
 
 // Agent Skills discovery (RFC 8615 well-known URI), schema v0.2.0:
@@ -63,6 +65,131 @@ function buildCatalogEntries(origin: string) {
     }));
 }
 
+type DocsSection = {
+    heading: string;
+    parent: string;
+    text: string;
+};
+
+// Split the one-file docs into searchable sections. Fenced code blocks are
+// skipped so a shell comment cannot become a heading.
+function parseDocsSections(markdown: string): DocsSection[] {
+    const sections: DocsSection[] = [];
+    let parent = "";
+    let current: DocsSection | null = null;
+    let inFence = false;
+    for (const line of markdown.split("\n")) {
+        if (line.startsWith("```")) inFence = !inFence;
+        const heading = inFence ? null : /^(#{2,3})\s+(.+)$/.exec(line);
+        if (heading) {
+            if (current) sections.push(current);
+            const level = heading[1].length;
+            const title = heading[2].trim();
+            if (level === 2) parent = title;
+            current = {
+                heading: title,
+                parent: level === 3 ? parent : "",
+                text: "",
+            };
+        } else if (current) {
+            current.text += `${line}\n`;
+        }
+    }
+    if (current) sections.push(current);
+    return sections.filter((section) => section.text.trim().length > 0);
+}
+
+const DOC_SECTIONS = parseDocsSections(LLMS_FULL_TEXT);
+
+function searchDocs(query: string, limit = 5): DocsSection[] {
+    const normalized = query.toLowerCase();
+    const terms = normalized
+        .split(/[^a-z0-9]+/)
+        .filter((term) => term.length >= 2);
+    if (terms.length === 0) return [];
+    return DOC_SECTIONS.map((section) => {
+        const title = `${section.parent} ${section.heading}`.toLowerCase();
+        const body = section.text.toLowerCase();
+        let score = 0;
+        for (const term of terms) {
+            const titleHits = title.split(term).length - 1;
+            const bodyHits = body.split(term).length - 1;
+            score += titleHits * 8 + Math.min(bodyHits, 25);
+        }
+        if (title.includes(normalized)) score += 20;
+        if (body.includes(normalized)) score += 10;
+        return { section, score };
+    })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map((entry) => entry.section);
+}
+
+// Search for Agents: a site-wide Markdown search endpoint that saves an agent
+// from crawling every docs page. The Cloudflare convention is GET ?q= plus an
+// Accept-Query header and a leading "# Search results for:" heading.
+function searchForAgents(c: Context<Env>): Response {
+    const origin = getPublicOrigin(c);
+    const query = (c.req.query("q") ?? "").trim().replace(/\s+/g, " ");
+    const headers = {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+        "Accept-Query": "?q=",
+    };
+    if (!query) {
+        return c.body(
+            [
+                "# Search results for: (no query)",
+                "",
+                AGENT_SEARCH_INSTRUCTIONS,
+                "",
+                `Call \`GET ${origin}/.well-known/search?q={query}\` with a keyword or question.`,
+                "",
+                "## Suggested queries",
+                "",
+                "- authentication",
+                "- image generation",
+                "- rate limits",
+                "- mcp",
+                "- publish an agent",
+            ].join("\n"),
+            200,
+            headers,
+        );
+    }
+    const results = searchDocs(query);
+    const lines = [`# Search results for: ${query}`, ""];
+    if (results.length === 0) {
+        lines.push(
+            "No matching sections. Try a broader query or read the full docs:",
+            "",
+            `- [Full docs](${origin}/llms-full.txt)`,
+            `- [API guide](${origin}/docs/llm.txt)`,
+        );
+    } else {
+        lines.push(
+            `Found ${results.length} matching section${results.length === 1 ? "" : "s"} in the Pollinations docs.`,
+            "",
+        );
+        results.forEach((section, index) => {
+            const title = section.parent
+                ? `${section.parent} → ${section.heading}`
+                : section.heading;
+            const text = section.text.trim().slice(0, 1200);
+            lines.push(
+                `## ${index + 1}. ${title}`,
+                "",
+                text,
+                "",
+                `Source: ${origin}/docs/llm.txt`,
+                "",
+            );
+        });
+    }
+    return c.body(lines.join("\n"), 200, headers);
+}
+
 export const wellKnownRoutes = new Hono<Env>()
     // SEP-2127 AI Catalog: one entry per hosted MCP server's Server Card.
     .get("/ai-catalog.json", etag(), (c) => {
@@ -113,6 +240,7 @@ export const wellKnownRoutes = new Hono<Env>()
         c.header("Cache-Control", "public, max-age=3600");
         return c.body(skill.markdown);
     })
+    .get("/search", (c) => searchForAgents(c))
     .get("/api-catalog", (c) => {
         // RFC 9727 API catalog (linkset): lets agents discover the OpenAPI
         // schema and the plain-text API guide without prior URL knowledge.

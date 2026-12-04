@@ -1,9 +1,27 @@
 import type { ErrorVariables } from "@shared/error.ts";
+import type { MediaLibraryPage } from "@shared/media-library.ts";
 import type { RequestIdVariables } from "hono/request-id";
 import type { LoggerVariables } from "./middleware/logger.ts";
 
 export type Env = {
     Bindings: CloudflareBindings & {
+        MEDIA_LIBRARY: {
+            listLibrary(
+                userId: string,
+                appId: string | null,
+                options: {
+                    limit: number;
+                    cursor?: string;
+                    mediaOnly?: boolean;
+                },
+            ): Promise<MediaLibraryPage>;
+            extendLibrary(
+                userId: string,
+                appId: string | null,
+                id: string,
+                storedAt: string,
+            ): Promise<{ expiresAt: string } | null>;
+        };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;
         ACCOUNT_RATE_LIMITER?: RateLimit;

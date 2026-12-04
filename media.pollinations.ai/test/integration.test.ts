@@ -20,6 +20,7 @@ import {
     vi,
 } from "vitest";
 import app from "../src/index";
+import { extendLibrary, listLibrary } from "../src/library.ts";
 import {
     MediaUpload,
     rawUploadFileName,
@@ -166,6 +167,7 @@ function createMediaEnv(bucket = createTestR2Bucket()) {
         MAX_FILE_SIZE: "104857600",
         DB: env.DB,
         ENTER: env.ENTER,
+        LIBRARY_RECEIPTS: env.LIBRARY_RECEIPTS,
     };
 }
 
@@ -1295,6 +1297,50 @@ describe("media.pollinations.ai", () => {
         expect(rows).toEqual([{ size: replacement.byteLength }]);
     });
 
+    it("keeps a replaced custom upload out of the old app's library if cataloging fails", async () => {
+        const first = await uploadViaForm("sk_app_alice", {
+            extraFields: { id: "cover" },
+        });
+        const { id } = first.body as UploadResponse;
+        await env.MEDIA_BUCKET.delete(id);
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE UPDATE ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        try {
+            const replacement = await uploadViaForm("sk_alice_app2", {
+                extraFields: { id: "cover" },
+            });
+            expect(replacement.status).toBe(500);
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_catalog");
+        }
+        const headers = {
+            Authorization: "Bearer sk_app_alice",
+            "Content-Type": "application/json",
+        };
+        const root = "https://media.pollinations.ai/media";
+        const page = await SELF.fetch(`${root}/mine`, { headers });
+        expect(((await page.json()) as MediaPageResponse).items).toEqual([]);
+        const object = await env.MEDIA_BUCKET.head(id);
+        expect(object).toBeTruthy();
+        expect(
+            (
+                await SELF.fetch(`${root}/${id}/extend`, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({
+                        storedAt: object.customMetadata.uploadedAt,
+                    }),
+                })
+            ).status,
+        ).toBe(404);
+        expect(
+            (await SELF.fetch(`${root}/${id}`, { method: "DELETE", headers }))
+                .status,
+        ).toBe(404);
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(object.version);
+    });
+
     it("reserves published custom IDs until their gallery entries are deleted", async () => {
         const first = await uploadViaForm("sk_app_alice", {
             tags: ["gallery"],
@@ -2256,6 +2302,223 @@ describe("media.pollinations.ai", () => {
         });
     });
 
+    it("lists a cached file for both recipients and retains only the account that extends it", async () => {
+        const id = "c".repeat(64);
+        const initial = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 16 * 86400000).toISOString(),
+            },
+        });
+        const storedAt = initial.customMetadata.uploadedAt;
+        const receipt = {
+            id,
+            stored_at: storedAt,
+            received_at: Math.floor(Date.now() / 1000),
+        };
+        const receipts = new Map([
+            ["user_alice", [receipt]],
+            ["user_bob", [receipt]],
+        ]);
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async (owner: string, app: string | null) =>
+                    app === null || app === "app-1"
+                        ? (receipts.get(owner) ?? [])
+                        : [],
+            },
+        };
+        for (const owner of receipts.keys()) {
+            const page = await listLibrary(library, owner, null, { limit: 5 });
+            expect(
+                page.items.map(({ id, source, storedAt }) => ({
+                    id,
+                    source,
+                    storedAt,
+                })),
+            ).toEqual([{ id, source: "generated", storedAt }]);
+        }
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(initial.version);
+        expect(
+            await extendLibrary(library, "user_alice", "app-2", id, storedAt),
+        ).toBeNull();
+
+        const later = initial.uploaded.getTime() + 16 * 86400000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+        await env.DB.exec(
+            "CREATE TRIGGER reject_extension BEFORE INSERT ON media_extension BEGIN SELECT RAISE(FAIL, 'simulate unavailable D1 write'); END;",
+        );
+        try {
+            await expect(
+                extendLibrary(library, "user_alice", "app-1", id, storedAt),
+            ).rejects.toThrow();
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_extension");
+            clock.mockRestore();
+        }
+        const current = await env.MEDIA_BUCKET.head(id);
+        expect(current.version).not.toBe(initial.version);
+        const extended = await extendLibrary(
+            library,
+            "user_alice",
+            "app-1",
+            id,
+            storedAt,
+        );
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(current.version);
+        expect(extended?.expiresAt).toBe(
+            new Date(current.uploaded.getTime() + 30 * 86400000).toISOString(),
+        );
+        expect(
+            (await listLibrary(library, "user_alice", null, { limit: 5 }))
+                .items,
+        ).toHaveLength(1);
+        receipts.clear();
+        expect(
+            (await listLibrary(library, "user_alice", null, { limit: 5 }))
+                .items,
+        ).toHaveLength(1);
+        expect(
+            (await listLibrary(library, "user_alice", "app-2", { limit: 5 }))
+                .items,
+        ).toHaveLength(0);
+        expect(
+            (await listLibrary(library, "user_bob", null, { limit: 5 })).items,
+        ).toHaveLength(0);
+        await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(later).toISOString(),
+            },
+        });
+        expect(
+            (await listLibrary(library, "user_alice", null, { limit: 5 }))
+                .items,
+        ).toHaveLength(0);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toBeNull();
+    });
+
+    it("extends a nearly expired receipt on a recently refreshed object and lists a later cache hit once", async () => {
+        const id = "a".repeat(64);
+        const day = 86400000;
+        const old = Math.floor((Date.now() - 29 * day) / 1000);
+        const storedAt = new Date(old * 1000).toISOString();
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: { keyType: "generation", uploadedAt: storedAt },
+        });
+        let receiptTime = old;
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async (
+                    _user: string,
+                    _app: string | null,
+                    query: { before_time?: number },
+                ) =>
+                    query.before_time !== undefined &&
+                    receiptTime >= query.before_time
+                        ? []
+                        : [
+                              {
+                                  id,
+                                  received_at: receiptTime,
+                                  stored_at: storedAt,
+                              },
+                          ],
+            },
+        };
+        const before = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+        });
+        expect(before.items[0].expiresAt).toBe(
+            new Date(old * 1000 + 30 * day).toISOString(),
+        );
+        const confirmed = await extendLibrary(
+            library,
+            "user_alice",
+            null,
+            id,
+            storedAt,
+        );
+        expect(confirmed?.expiresAt).toBe(
+            new Date(object.uploaded.getTime() + 30 * day).toISOString(),
+        );
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(object.version);
+
+        receiptTime = Math.floor(Date.now() / 1000);
+        const first = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+        });
+        expect(first.items.map((row) => row.id)).toEqual([id]);
+        expect(first.items[0].expiresAt).toBe(confirmed?.expiresAt);
+        expect(first.items[0].createdAt).toBe(
+            new Date(receiptTime * 1000).toISOString(),
+        );
+        if (!first.nextCursor) throw new Error("Missing generation cursor");
+        const next = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+            cursor: first.nextCursor,
+        });
+        expect(next.items).toEqual([]);
+        expect(next.hasMore).toBe(false);
+    });
+
+    it("does not restore the old object when a generation is replaced during Extend", async () => {
+        const bucket = env.MEDIA_BUCKET;
+        const id = "e".repeat(64);
+        const storedAt = new Date().toISOString();
+        const initial = await bucket.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: { keyType: "generation", uploadedAt: storedAt },
+        });
+        const later = initial.uploaded.getTime() + 16 * 86400000;
+        const replacedTime = new Date(later).toISOString();
+        const nativePut = bucket.put.bind(bucket);
+        vi.spyOn(bucket, "put").mockImplementationOnce(
+            async (key, body, options) => {
+                await nativePut(key, TINY_PNG, {
+                    httpMetadata: { contentType: "image/png" },
+                    customMetadata: {
+                        keyType: "generation",
+                        uploadedAt: replacedTime,
+                    },
+                });
+                return nativePut(key, body, options);
+            },
+        );
+        vi.spyOn(Date, "now").mockReturnValue(later);
+        const result = await extendLibrary(
+            {
+                ...createMediaEnv(bucket),
+                LIBRARY_RECEIPTS: {
+                    list: async () => [
+                        {
+                            id,
+                            stored_at: storedAt,
+                            received_at: Math.floor(
+                                initial.uploaded.getTime() / 1000,
+                            ),
+                        },
+                    ],
+                },
+            },
+            "user_alice",
+            null,
+            id,
+            storedAt,
+        );
+        expect(result).toBeNull();
+        expect((await bucket.head(id)).customMetadata.uploadedAt).toBe(
+            replacedTime,
+        );
+    });
+
     it("GET /media/mine lists all of the owner's uploads with a secret key", async () => {
         const untagged = (
             await uploadViaForm("sk_app_alice", { bytes: variant(50) })
@@ -2309,6 +2572,26 @@ describe("media.pollinations.ai", () => {
             "mine-tag",
         ]);
         expect(items.find((item) => item.id === raw.id)?.tags).toEqual([]);
+
+        const storedAt = (await env.MEDIA_BUCKET.head(untagged.id))
+            .customMetadata.uploadedAt;
+        const extend = (key: string, version: string) =>
+            SELF.fetch(
+                `https://media.pollinations.ai/media/${untagged.id}/extend`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ storedAt: version }),
+                },
+            );
+        expect((await extend("sk_alice", storedAt)).status).toBe(200);
+        expect((await extend("sk_bob", storedAt)).status).toBe(404);
+        expect(
+            (await extend("sk_alice", "2000-01-01T00:00:00.000Z")).status,
+        ).toBe(404);
 
         // A key another app received through Alice's sign-in sees and
         // deletes only that app's uploads (these came from pk_app_1).

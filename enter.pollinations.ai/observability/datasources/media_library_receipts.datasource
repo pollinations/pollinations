@@ -1,0 +1,16 @@
+DESCRIPTION >
+    Authenticated deliveries of stored generated media, including cache hits.
+
+TOKEN tinybird_ingest APPEND
+
+SCHEMA >
+    `user_id` String `json:$.user_id`,
+    `app_id` String `json:$.app_id`,
+    `id` String `json:$.id`,
+    `stored_at` String `json:$.stored_at`,
+    `received_at` UInt32 `json:$.received_at`
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMM(toDateTime(received_at))
+ENGINE_SORTING_KEY user_id, id, stored_at, received_at
+ENGINE_TTL toDateTime(received_at) + toIntervalDay(30)

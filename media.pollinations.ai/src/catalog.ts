@@ -6,6 +6,14 @@
 // catalog data.
 
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
+import { encodeCursor } from "@shared/media-library.ts";
+
+export {
+    decodeCursor,
+    encodeCursor,
+    InvalidCursorError,
+} from "@shared/media-library.ts";
+
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -69,6 +77,7 @@ export interface InsertUploadParams {
     appKeyId: string | null;
     contentType: string;
     size: number;
+    storedAt?: string;
     // May be empty: tags only decide which public galleries list the upload.
     tags: string[];
 }
@@ -88,6 +97,7 @@ export async function insertUploadCatalogItem(
         appKeyId: params.appKeyId,
         contentType: params.contentType,
         size: params.size,
+        storedAt: params.storedAt ?? null,
         createdAt: new Date(),
     };
     const insertItem = db
@@ -119,12 +129,20 @@ export async function catalogItemOwner(
     db: CatalogDb,
     itemId: string,
 ): Promise<
-    { ownerUserId: string | null; appKeyId: string | null } | undefined
+    | {
+          ownerUserId: string | null;
+          appKeyId: string | null;
+          storedAt: string | null;
+          createdAt: Date;
+      }
+    | undefined
 > {
     const [row] = await db
         .select({
             ownerUserId: mediaItem.ownerUserId,
             appKeyId: mediaItem.appKeyId,
+            storedAt: mediaItem.storedAt,
+            createdAt: mediaItem.createdAt,
         })
         .from(mediaItem)
         .where(eq(mediaItem.id, itemId))
@@ -152,53 +170,25 @@ export interface CatalogItem {
     id: string;
     contentType: string;
     size: number | null;
+    storedAt: string | null;
     createdAt: Date;
+}
+
+// Older catalog rows have second-precision creation times, written after the R2 upload.
+export function matchesCatalogUpload(
+    storedAt: string,
+    catalogVersion: string | null,
+    createdAt: Date,
+) {
+    return catalogVersion !== null
+        ? storedAt === catalogVersion
+        : Math.floor(Date.parse(storedAt) / 1000) <= createdAt.getTime() / 1000;
 }
 
 export interface CatalogPage {
     items: CatalogItem[];
     nextCursor: string | null;
     hasMore: boolean;
-}
-
-/** base64url(JSON [createdAtEpochSeconds, id]) keyset cursor. */
-export function encodeCursor(createdAt: Date, id: string): string {
-    const json = JSON.stringify([Math.floor(createdAt.getTime() / 1000), id]);
-    return btoa(json)
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_")
-        .replace(/=+$/, "");
-}
-
-export class InvalidCursorError extends Error {
-    constructor() {
-        super("Invalid cursor");
-        this.name = "InvalidCursorError";
-    }
-}
-
-export function decodeCursor(cursor: string): {
-    createdAt: Date;
-    id: string;
-} {
-    try {
-        const padded = cursor
-            .replace(/-/g, "+")
-            .replace(/_/g, "/")
-            .padEnd(Math.ceil(cursor.length / 4) * 4, "=");
-        const [epochSeconds, id] = JSON.parse(atob(padded)) as [number, string];
-        if (
-            typeof epochSeconds !== "number" ||
-            !Number.isFinite(epochSeconds) ||
-            typeof id !== "string" ||
-            id === ""
-        ) {
-            throw new Error("malformed cursor payload");
-        }
-        return { createdAt: new Date(epochSeconds * 1000), id };
-    } catch {
-        throw new InvalidCursorError();
-    }
 }
 
 export const DEFAULT_LIMIT = 20;
@@ -208,6 +198,7 @@ const catalogItemColumns = {
     id: mediaItem.id,
     contentType: mediaItem.contentType,
     size: mediaItem.size,
+    storedAt: mediaItem.storedAt,
     createdAt: mediaItem.createdAt,
 };
 
@@ -251,11 +242,17 @@ export async function listOwnerMedia(
     params: {
         ownerUserId: string;
         appKeyId: string | null;
+        mediaOnly?: boolean;
         limit: number;
         cursor?: { createdAt: Date; id: string };
     },
 ): Promise<CatalogPage> {
     const conditions: SQL[] = [eq(mediaItem.ownerUserId, params.ownerUserId)];
+    if (params.mediaOnly) {
+        conditions.push(
+            sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%')`,
+        );
+    }
     if (params.appKeyId !== null) {
         conditions.push(eq(mediaItem.appKeyId, params.appKeyId));
     }

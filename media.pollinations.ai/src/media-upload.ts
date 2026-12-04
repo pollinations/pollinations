@@ -3,6 +3,7 @@ import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
+    matchR2UploadTime,
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
@@ -300,6 +301,12 @@ async function mediaHeaders(
             );
         }
     }
+    if (
+        object.customMetadata?.keyType === "generation" &&
+        object.customMetadata.uploadedAt
+    ) {
+        headers.set("X-Media-Stored-At", object.customMetadata.uploadedAt);
+    }
     // Set last: no stored header may let a file run script.
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set(
@@ -324,7 +331,7 @@ async function refreshAgedMedia(
             storageClass: object.storageClass,
             // A concurrent delete or replacement must win, or the refresh
             // would resurrect an object no API can delete any more.
-            onlyIf: { etagMatches: object.etag },
+            onlyIf: matchR2UploadTime(object),
         }),
         object.body.pipeTo(upload.writable),
     ]);

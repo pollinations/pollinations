@@ -31,14 +31,16 @@ import {
     decodeCursor,
     deleteCatalogItem,
     getDb,
+    InvalidCursorError,
     insertUploadCatalogItem,
     listMedia,
-    listOwnerMedia,
     MAX_LIMIT,
+    matchesCatalogUpload,
     normalizeTags,
     TagError,
     tagsForItems,
 } from "./catalog.ts";
+import { extendLibrary, type LibraryEnv, listLibrary } from "./library.ts";
 import {
     rawUploadFileName,
     readMedia,
@@ -52,6 +54,7 @@ import {
     stageMultipartUpload,
 } from "./multipart-upload.ts";
 
+export { MediaLibrary } from "./library.ts";
 export { MediaUpload } from "./media-upload.ts";
 
 const DOMAIN = "media.pollinations.ai";
@@ -81,10 +84,8 @@ async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
     return data;
 }
 
-interface Env {
-    MEDIA_BUCKET: R2Bucket;
+interface Env extends LibraryEnv {
     MAX_FILE_SIZE: string;
-    DB: D1Database;
     ENTER: Fetcher;
     REFUSAL_METRICS?: AnalyticsEngineDataset;
     REFUSAL_SERVICE?: string;
@@ -929,6 +930,7 @@ api.post(
                 privacyApplied = true;
             }
 
+            const storedAt = new Date().toISOString();
             const putOptions: R2PutOptions = {
                 ...(requestedId !== undefined && {
                     onlyIf: new Headers({ "If-None-Match": "*" }),
@@ -938,7 +940,7 @@ api.post(
                     cacheControl,
                 },
                 customMetadata: {
-                    uploadedAt: new Date().toISOString(),
+                    uploadedAt: storedAt,
                     originalName: storedFileName(fileName),
                     ...uploader,
                 },
@@ -978,6 +980,7 @@ api.post(
                     appKeyId: authResult.byopClientKeyId,
                     contentType,
                     size: fileSize,
+                    storedAt,
                     tags,
                 });
             }
@@ -1077,15 +1080,28 @@ api.get(
     "/media/mine",
     describeRoute({
         tags: ["media.pollinations.ai"],
-        summary: "List your uploads",
+        summary: "List your media library",
         description:
-            "List every file you uploaded with a user-owned API key, tagged or not, newest first. Generations are not included. Requires your **secret (`sk_`)** API key. A key an app received through sign-in lists only that app's uploads. Listing does not change visibility: every retrieval URL stays public. Expired items keep their entry, but their url 404s. **Alpha:** this endpoint is new and its API may still change.",
+            "List your uploads and stored image, video and audio generation results, including cached results, newest first. An app key obtained through sign-in lists only that app's results. Requires a user-owned secret API key. File URLs are public. Expired or replaced files are skipped, so a page may be short. Follow nextCursor while hasMore is true.",
         responses: {
             200: {
                 description: "Page of your media items",
                 content: {
                     "application/json": {
-                        schema: resolver(MediaPageResponseSchema),
+                        schema: resolver(
+                            MediaPageResponseSchema.extend({
+                                items: z.array(
+                                    MediaItemResponseSchema.extend({
+                                        source: z.enum([
+                                            "uploaded",
+                                            "generated",
+                                        ]),
+                                        storedAt: z.string(),
+                                        expiresAt: z.string(),
+                                    }),
+                                ),
+                            }),
+                        ),
                     },
                 },
             },
@@ -1119,26 +1135,74 @@ api.get(
         if (auth instanceof Response) return auth;
 
         const query = c.req.valid("query");
-        let cursor: { createdAt: Date; id: string } | undefined;
-        if (query.cursor) {
-            try {
-                cursor = decodeCursor(query.cursor);
-            } catch {
-                return c.json({ error: "Invalid cursor" }, 400);
-            }
-        }
-
-        const db = getDb(c.env.DB);
         c.header("Cache-Control", "private, no-store");
-        const page = await listOwnerMedia(db, {
-            ownerUserId: auth.userId,
-            // A key an app received through sign-in (BYOP) sees only that
-            // app's uploads, not the user's whole library.
-            appKeyId: auth.byopClientKeyId,
-            limit: query.limit ?? DEFAULT_LIMIT,
-            cursor,
-        });
-        return c.json(await toPageResponse(db, page));
+        try {
+            return c.json(
+                await listLibrary(c.env, auth.userId, auth.byopClientKeyId, {
+                    limit: query.limit ?? DEFAULT_LIMIT,
+                    cursor: query.cursor,
+                }),
+            );
+        } catch (error) {
+            if (error instanceof InvalidCursorError)
+                return c.json({ error: "Invalid cursor" }, 400);
+            throw error;
+        }
+    },
+);
+
+api.post(
+    "/media/:id/extend",
+    describeRoute({
+        tags: ["media.pollinations.ai"],
+        summary: "Extend a file in your media library",
+        description:
+            "Renew a file with 15 days or less remaining. Send its original storedAt value from your private library. Repeating a successful renewal returns the current expiry.",
+        parameters: [
+            {
+                name: "id",
+                in: "path",
+                required: true,
+                schema: {
+                    type: "string",
+                    example: "a1b2c3d4-e5f6-47a8-b9c0-d1e2f3a4b5c6",
+                },
+                description: "The file ID from your library.",
+            },
+        ],
+        responses: {
+            200: {
+                description: "Confirmed expiry",
+                content: {
+                    "application/json": {
+                        schema: resolver(z.object({ expiresAt: z.string() })),
+                    },
+                },
+            },
+            400: { description: "Invalid storedAt timestamp" },
+            401: { description: "Missing or invalid key" },
+            403: { description: "A user-owned secret key is required" },
+            404: { description: "Entry missing, expired or replaced" },
+            429: RateLimitedResponse,
+            503: KeyCheckUnavailableResponse,
+        },
+    }),
+    keyCheckRateLimit,
+    validator("json", z.object({ storedAt: z.iso.datetime() })),
+    async (c) => {
+        const auth = await verifyOwnerKey(c, "Extending media");
+        if (auth instanceof Response) return auth;
+        const result = await extendLibrary(
+            c.env,
+            auth.userId,
+            auth.byopClientKeyId,
+            c.req.param("id"),
+            c.req.valid("json").storedAt,
+        );
+        c.header("Cache-Control", "private, no-store");
+        return result
+            ? c.json(result)
+            : c.json({ error: "Media item not found" }, 404);
     },
 );
 
@@ -1235,6 +1299,19 @@ api.delete(
                 { error: "Untagged uploads can't be deleted yet" },
                 409,
             );
+        }
+
+        if (id.startsWith("u_")) {
+            const object = await c.env.MEDIA_BUCKET.head(id);
+            if (
+                object &&
+                !matchesCatalogUpload(
+                    object.customMetadata?.uploadedAt ?? "",
+                    item.storedAt,
+                    item.createdAt,
+                )
+            )
+                return c.json({ error: "Media item not found" }, 404);
         }
 
         // Blob first, then catalog rows: if either step fails the item is
@@ -1401,7 +1478,8 @@ app.get("/", (c) => {
             retrieve: "GET /:id",
             metadata: "GET /:id/metadata",
             listMedia: "GET /media?tag=<tag> (public tag gallery; no auth)",
-            listMyMedia: "GET /media/mine (your uploads; secret sk_ API key)",
+            listMyMedia:
+                "GET /media/mine (your uploads and generations; secret sk_ API key)",
             deleteMedia:
                 "DELETE /media/:id (owner's secret sk_ API key required)",
             docs: "GET /openapi.json",

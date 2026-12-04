@@ -166,19 +166,29 @@ owner, newest first. Fully public — no API key.
 
 ### `GET /media/mine` (alpha)
 
-List every file you uploaded with a user-owned API key, tagged or not, newest
-first. Generations are not included. **Requires your secret (`sk_`) API key.**
-A key an app received through sign-in lists only that app's uploads. Listing
-doesn't change visibility: retrieval URLs stay public.
+List your uploads and stored image, video and audio results, newest first. An
+authenticated generation request adds its result to the end user's library,
+including on a cache hit. Requires a user-owned secret API key. A connected
+app sees only its own results. Anyone with a file URL can view it.
 
-**Query params:** `limit` (1–100, default 20), `cursor` (opaque, from a prior response's `nextCursor`).
+**Query params:** `limit` (1–100, default 20), `cursor` (from a prior page).
 
-**Response:** `{ items, nextCursor, hasMore }`, same item shape as the tag gallery.
+**Response:** `{ items, nextCursor, hasMore }`. Each item has `source`
+(`uploaded` or `generated`), its original `storedAt`, and `expiresAt`.
+Listing reads metadata only. Expired and replaced files are skipped, so
+continue while `hasMore` is true even after a short page.
 
 **Errors:**
 - `400` - Invalid `limit`/`cursor`
 - `401` - Missing or invalid API key
 - `403` - Not a secret key, or key has no user account
+
+### `POST /media/:id/extend`
+
+Send `{"storedAt":"…"}` using the timestamp from your private list and your
+secret key. The response includes the confirmed `expiresAt`. Files can be
+extended in the final 15 days. A missing, replaced, or inaccessible item
+returns 404.
 
 ### `DELETE /media/:id` (alpha)
 
@@ -254,7 +264,7 @@ Each upload gets a unique id. That single id is the storage key, the retrieval i
 ## 📌 Retention Policy
 
 - **30-day lifecycle:** A GET refreshes an object once it is at least 15 days old, avoiding a storage rewrite on every access. **This applies to published (tagged) items too** — an expired published item keeps its catalog entry in the gallery, but the URL 404s.
-- **List and delete (alpha):** Owners list their uploads with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged random-ID uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
+- **List and delete (alpha):** Owners list their uploads and generations with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged random-ID uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
 - **Publishing (alpha):** Tag uploads (via the `tags` field) to publish them, then list with `GET /media?tag=`. See the API Reference.
 - **Abuse/copyright:** For takedown requests, contact the Pollinations team.
 

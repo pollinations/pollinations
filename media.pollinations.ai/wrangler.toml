@@ -26,6 +26,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 binding = "ENTER"
 service = "pollinations-enter"
 
+[[env.development.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
+
 # Private staging Worker used through service bindings.
 [env.staging]
 name = "pollinations-media-staging"
@@ -52,6 +57,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[env.staging.services]]
 binding = "ENTER"
 service = "pollinations-enter-staging"
+
+[[env.staging.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-staging"
+entrypoint = "LibraryReceipts"
 
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
@@ -128,6 +138,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 binding = "ENTER"
 service = "pollinations-enter-production"
 
+[[env.production.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-production"
+entrypoint = "LibraryReceipts"
+
 # Caps key checks before they reach Enter's D1; see shared/rate-limit.ts.
 # Media's own namespaces, far below gen's: the busiest normal uploader peaks
 # near 50 a minute, while bad-key floods from one IP reached 3,500 a second.
@@ -178,6 +193,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[services]]
 binding = "ENTER"
 service = "pollinations-enter"
+
+[[services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
 
 # Dev server settings
 [dev]

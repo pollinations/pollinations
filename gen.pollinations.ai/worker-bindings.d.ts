@@ -43,6 +43,7 @@ interface CloudflareBindings {
     // The disk image every Azure sandbox boots.
     AZURE_SANDBOX_IMAGE?: string;
     KV: KVNamespace;
+    MEDIA_LIBRARY_RECEIPTS: Queue<import("./src/media/library-receipts.ts").MediaLibraryReceipt>;
     MEDIA: Service<import("../media.pollinations.ai/src/media-upload.ts").MediaUpload>;
     TEXT_BUCKET: R2Bucket;
     SANDBOX_CAPACITY: DurableObjectNamespace<import("./src/durable-objects/SandboxCapacity.ts").SandboxCapacity>;

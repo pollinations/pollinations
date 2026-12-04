@@ -9,6 +9,7 @@ import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
 import type { AsyncJobRecord } from "@/middleware/generation-deduplication.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
+import { recordMediaDelivery } from "../media/library-receipts.ts";
 
 const idSchema = z
     .string()
@@ -118,6 +119,13 @@ export const jobRoutes = new Hono<Env>()
                 throw new HTTPException(404, {
                     message: "Job result is no longer available",
                 });
+            await recordMediaDelivery(
+                c.env,
+                c.var.auth,
+                job.cache.key,
+                result,
+                c.req.method,
+            );
             // The R2 object may be public-cacheable; its authenticated job URL is not.
             result.headers.set("Cache-Control", "private, no-store");
             result.headers.set("Vary", "Authorization");

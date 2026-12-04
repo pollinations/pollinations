@@ -17,6 +17,8 @@ import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
 
+export { LibraryReceipts } from "./services/media-library-receipts.ts";
+
 function stripTrailingSlash(path: string): string {
     return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
@@ -153,7 +155,14 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
-                await refreshQuestBoards(env);
+                await Promise.all([
+                    refreshQuestBoards(env),
+                    env.DB.prepare(
+                        "DELETE FROM media_extension WHERE rowid IN (SELECT rowid FROM media_extension WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000)",
+                    )
+                        .bind(Date.now())
+                        .run(),
+                ]);
             },
         ),
 } satisfies ExportedHandler<Env["Bindings"]>;

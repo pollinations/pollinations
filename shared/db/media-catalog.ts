@@ -3,12 +3,12 @@
 // gets a row so its owner can list and delete it; tags additionally publish
 // it to public galleries. Uploads without a user-owned key stay uncataloged
 // blobs behind their UUID. The row id is the R2 storage key and the public
-// retrieval id. (Generations are not cataloged yet; see the
-// generation-tagging followup.)
+// retrieval id. Normal generation receipts live in Tinybird.
 
 import {
     index,
     integer,
+    primaryKey,
     sqliteTable,
     text,
     uniqueIndex,
@@ -27,6 +27,7 @@ export const mediaItem = sqliteTable(
         appKeyId: text("app_key_id"),
         contentType: text("content_type").notNull(),
         size: integer("size"),
+        storedAt: text("stored_at"),
         createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     },
     (table) => [
@@ -51,5 +52,25 @@ export const mediaTag = sqliteTable(
         // without touching the row; ordering comes from media_item.created_at
         // via the join.
         index("idx_media_tag_tag_item").on(table.tag, table.itemId),
+    ],
+);
+
+// A generated file can be extended independently by each account or app.
+// The empty app_id denotes an extension made directly by the owner.
+export const mediaExtension = sqliteTable(
+    "media_extension",
+    {
+        ownerUserId: text("owner_user_id")
+            .notNull()
+            .references(() => user.id, { onDelete: "cascade" }),
+        appId: text("app_id").notNull(),
+        id: text("id").notNull(),
+        storedAt: text("stored_at").notNull(),
+        receivedAt: integer("received_at").notNull(),
+        expiresAt: integer("expires_at").notNull(),
+    },
+    (table) => [
+        primaryKey({ columns: [table.ownerUserId, table.appId, table.id] }),
+        index("idx_media_extension_expiry").on(table.expiresAt),
     ],
 );

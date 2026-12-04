@@ -9,6 +9,9 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "prunaai/p-video": {
+        "prunaai/p-video:replicate": { provider: "replicate" },
+    },
     "bytedance/seedance-2.5-flash": {
         "bytedance/seedance-2.5-flash:openrouter": {
             provider: "openrouter",

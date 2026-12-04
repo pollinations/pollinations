@@ -28,6 +28,7 @@ interface CloudflareBindings {
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;
+    DEEPINFRA_TEAM_API_KEY?: string;
     FAL_KEY: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;

@@ -18,6 +18,7 @@ import { afterEach, expect, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
+import { prunaOverLimit, prunaSource } from "./fixtures/pruna-source-videos.ts";
 
 const INPUT_IMAGE_URL = "https://media.example.test/input.png";
 const OUTPUT_IMAGE_URL = "https://media.example.test/output.png";
@@ -26,6 +27,7 @@ const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 type ReplicateCall = {
     model: string;
+    cancelAfter: string | null;
     input: Record<string, unknown>;
 };
 
@@ -166,9 +168,12 @@ function createBillingVariantMocks() {
                     };
                     replicateState.calls.push({
                         model: match[1],
+                        cancelAfter: request.headers.get("cancel-after"),
                         input: body.input,
                     });
-                    const isVideo = match[1] === "prunaai/p-video";
+                    const isVideo =
+                        match[1] === "prunaai/p-video" ||
+                        match[1] === "prunaai/p-video-2-pro-replace";
                     return Response.json({
                         id: `prediction-${replicateState.calls.length}`,
                         status: "succeeded",
@@ -176,7 +181,11 @@ function createBillingVariantMocks() {
                         metrics: isVideo
                             ? {
                                   predict_time: 1,
-                                  video_output_duration_seconds: 5,
+                                  video_output_duration_seconds:
+                                      match[1] ===
+                                      "prunaai/p-video-2-pro-replace"
+                                          ? 10
+                                          : 5,
                               }
                             : { predict_time: 1 },
                     });
@@ -194,6 +203,25 @@ function createBillingVariantMocks() {
                     if (pathname.endsWith(".png")) {
                         return new Response(PNG_BYTES, {
                             headers: { "content-type": "image/png" },
+                        });
+                    }
+                    if (
+                        pathname === "/source.mp4" ||
+                        pathname === "/over-limit.mp4"
+                    ) {
+                        const fixture =
+                            pathname === "/source.mp4"
+                                ? prunaSource
+                                : prunaOverLimit;
+                        const data = Uint8Array.from(atob(fixture), (byte) =>
+                            byte.charCodeAt(0),
+                        );
+                        return new Response(data, {
+                            status: 206,
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-range": `bytes 0-${data.byteLength - 1}/${data.byteLength}`,
+                            },
                         });
                     }
                     if (pathname.endsWith(".mp4")) {
@@ -323,6 +351,72 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
         totalCost: 0.2,
         totalPrice: 0.2,
     });
+});
+
+test("Pro Replace bills the 4K boundary clip once from the provider receipt", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const model = "prunaai/p-video-2-pro-replace";
+    const video = "https://media.example.test/source.mp4";
+    const url = `/video/replace-the-rider?model=${model}&resolution=4k&seed=105&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`;
+
+    const first = await generate(url, key);
+    const replay = await generate(url, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(replay.headers.get("content-type")).toContain("video/mp4");
+    expect(mocks.replicate.state.calls).toHaveLength(1);
+    expect(mocks.replicate.state.calls[0]).toMatchObject({
+        model,
+        cancelAfter: "285s",
+        input: {
+            video,
+            images: [expect.stringMatching(/^data:image\/png;base64,/)],
+            resolution: "4k",
+            save_audio: true,
+            enable_safety_filter: true,
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "replicate",
+        costVariant: "4k",
+        tokenCountCompletionVideoSeconds: 10,
+        totalCost: expect.closeTo(1.8, 8),
+        totalPrice: 1.8,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(98.2, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Pro Replace rejects an oversized source before submitting to Replicate", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("replicate", "media");
+    const video = "https://media.example.test/over-limit.mp4";
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/video/replace-the-rider?model=prunaai/p-video-2-pro-replace&resolution=4k&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        ),
+        withInlineGenerationCoordinator(env),
+        context,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("seconds or shorter");
+    expect(mocks.replicate.state.calls).toHaveLength(0);
+    await waitOnExecutionContext(context);
 });
 
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({

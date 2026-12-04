@@ -28,7 +28,7 @@ import {
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
-import { callPrunaVideoAPI } from "./models/prunaModel.ts";
+import { callPrunaReplaceAPI, callPrunaVideoAPI } from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
 import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
@@ -116,6 +116,9 @@ export async function createAndReturnVideo(
             break;
         case "prunaai/p-video":
             result = await callPrunaVideoAPI(prompt, safeParams);
+            break;
+        case "prunaai/p-video-2-pro-replace":
+            result = await callPrunaReplaceAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);

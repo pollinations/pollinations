@@ -5169,6 +5169,28 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.02,
     },
   },
+  "prunaai/p-video-2-pro-replace": {
+    "cost": {
+      "completionVideoSeconds": 0.1,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.12,
+      },
+      "2k": {
+        "completionVideoSeconds": 0.14,
+      },
+      "480p": {
+        "completionVideoSeconds": 0.05,
+      },
+      "4k": {
+        "completionVideoSeconds": 0.18,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.1,
+    },
+  },
   "quiverai/arrow-2": {
     "cost": {
       "completionTextTokens": 0.00002,

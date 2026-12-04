@@ -11,10 +11,11 @@
 
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow
-checks the latest production D1 migration attempt on GitHub. When its target
-and migration tree match and its successful migration receipt is available,
-the migration job can finish without contacting D1. Gen tests and Worker
-deployment checks still run as usual.
+checks the latest production D1 migration attempt on GitHub. If the target
+and SQL fingerprint match its successful receipt, the migration job can finish
+without contacting D1. With the current Wrangler settings, the fingerprint
+covers top-level SQL migrations. Snapshot and deferred-file edits can reuse
+the receipt. Gen tests and Worker deployment checks still run as usual.
 
 The first release under this workflow needs a successful live migration check
 to establish the receipt. A changed schema, interrupted migration, or expired
@@ -25,9 +26,19 @@ starting a fresh production workflow. Retrying a failed Worker job rechecks
 the recorded attempt. If a newer migration intervened, use **Re-run all
 jobs** to evaluate the schema again.
 
+If D1 overload interrupts a schema release, reverting its SQL files cannot
+authorize an older receipt. Wrangler applies files separately, so earlier
+files may have committed even if a later file failed. Keep the attempted SQL
+in place, wait for D1 to recover, and rerun the migration check. Add any
+required correction as a new migration. Ship a code-only incident fix ahead
+of pending migrations when the two changes can be released independently.
+[Wrangler migration semantics](https://developers.cloudflare.com/d1/wrangler-commands/#d1-migrations-apply)
+
 When both Enter and Gen change, the workflow finishes deploying Enter before
 starting Gen. After deploying Gen, it checks the account route through the
-public gateway.
+public gateway. The probe sends no credentials and expects HTTP 401. If it
+fails, check the active Worker version before retrying. Gen has already deployed
+by that step. A failure alone does not establish a D1 outage.
 
 `deploy-applications.yml` finds `deploy.json` in application directories one
 or two levels below `apps/` or `operations/`. It deploys from

@@ -1,7 +1,10 @@
-/** One Analytics Engine point per refusal. All labels are deployment constants,
- * registered route patterns or Cloudflare metadata, never request inputs.
- * Group by blob1 (service), blob2 (route), blob3 (limiter), blob4 (colo)
- * and sum _sample_interval to account for Analytics Engine sampling. */
+// Preserve quiet traffic and reduce Analytics Engine writes during bursts.
+const EXACT_PER_SECOND = 8;
+const BURST_WEIGHT = 100;
+let second = -1;
+let refusals = 0;
+
+/** Labels are registered routes, deployment constants and Cloudflare metadata. */
 export function writeRateLimitRefusal(
     env: {
         REFUSAL_METRICS?: AnalyticsEngineDataset;
@@ -12,9 +15,17 @@ export function writeRateLimitRefusal(
     limiter: string,
 ) {
     if (!env.REFUSAL_METRICS || !env.REFUSAL_SERVICE) return;
+    const now = Math.floor(Date.now() / 1000);
+    if (now !== second) {
+        second = now;
+        refusals = 0;
+    }
+    const weight = ++refusals <= EXACT_PER_SECOND ? 1 : BURST_WEIGHT;
+    if (weight > 1 && Math.random() >= 1 / weight) return;
     try {
         const colo = request.cf?.colo;
         env.REFUSAL_METRICS.writeDataPoint({
+            doubles: [weight],
             indexes: [`${env.REFUSAL_SERVICE}:${limiter}`],
             blobs: [
                 env.REFUSAL_SERVICE,

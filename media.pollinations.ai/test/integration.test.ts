@@ -2528,6 +2528,7 @@ describe("media.pollinations.ai", () => {
                 expect(elsewhere.status).toBe(401);
                 expect(writeDataPoint).toHaveBeenCalledTimes(2);
                 expect(writeDataPoint).toHaveBeenCalledWith({
+                    doubles: [1],
                     indexes: ["media:INVALID_KEY_RATE_LIMITER"],
                     blobs: [
                         "media",

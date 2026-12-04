@@ -85,6 +85,7 @@ describe("edge rate limit", () => {
         );
         expect((await app.fetch(request, bindings)).status).toBe(429);
         expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
             indexes: ["gen:EDGE_RATE_LIMITER"],
             blobs: ["gen", "/text/:prompt", "EDGE_RATE_LIMITER", "BER"],
         });

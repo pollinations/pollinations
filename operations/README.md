@@ -29,18 +29,23 @@ Infra-watch checks the Enter and Gen D1 telemetry in Tinybird every minute.
 Release the `infra_watch_d1` endpoint before the monitoring Worker. One
 recorded overload or two consecutive minutes with mean latency of at least
 250 ms opens a D1 alert. Three consecutive throttled Enter probes open a
-degraded alert.
+degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
+`/api/account/key` in the affected location. Cross-zone Worker subrequests
+can share an address, so that count also includes other callers. The probe
+status and refusal counts together help interpret the alert.
 
 ### Rate-limit refusals
 
 In Cloudflare Workers Analytics Engine, run this query to see which route and
 limiter refused requests in each location over the past ten minutes. Use
 `rate_limit_refusals_staging` for staging. Counts are sampling-adjusted
-estimates. Each dataset appears after its first refusal.
+estimates. Each isolate records its first eight refusals per second, then
+samples one in 100 on average. Field `double1` holds the application sampling
+weight. Each dataset appears after its first recorded refusal.
 
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
-       SUM(_sample_interval) AS refusals
+       SUM(_sample_interval * double1) AS refusals
 FROM rate_limit_refusals
 WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
 GROUP BY blob1, blob2, blob3, blob4

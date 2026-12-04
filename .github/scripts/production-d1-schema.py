@@ -38,7 +38,23 @@ def migration_target():
     identity = [os.environ["CLOUDFLARE_ACCOUNT_ID"], database, command]
     target = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     directory = ENTER / database["migrations_dir"]
-    return target, directory
+    # Custom Wrangler patterns may select nested files. Keep the conservative
+    # whole-directory fingerprint for those configurations.
+    if "migrations_pattern" in database:
+        tree = git("rev-parse", f"HEAD:{directory}")
+    else:
+        entries = subprocess.check_output(["git", "ls-tree", "-z", f"HEAD:{directory}"])
+        sql = []
+        for entry in entries.split(b"\0"):
+            header, _, name = entry.partition(b"\t")
+            if (
+                header.startswith((b"100644 ", b"100755 "))
+                and name.endswith(b".sql")
+                and not name.startswith(b".")
+            ):
+                sql.append(entry)
+        tree = hashlib.sha256(b"\0".join(sql)).hexdigest()
+    return target, directory, tree
 
 
 def proven(record, target, tree, read):
@@ -71,8 +87,7 @@ def check_schema(read):
             "The production migration gate requires the production branch."
         )
 
-    target, directory = migration_target()
-    tree = git("rev-parse", f"HEAD:{directory}")
+    target, directory, tree = migration_target()
     # Separate task from ordinary environment deployments. Look only at the
     # newest attempt, including attempts interrupted after a partial migration.
     attempts = read("deployments?environment=production&task=d1-migration&per_page=1")

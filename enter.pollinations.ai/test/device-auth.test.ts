@@ -257,6 +257,7 @@ describe("Device Authorization Flow", () => {
         expect(await refused.json()).toEqual({ error: "slow_down" });
         expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
         expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
             indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
             blobs: [
                 "enter",

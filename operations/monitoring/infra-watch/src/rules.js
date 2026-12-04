@@ -250,8 +250,8 @@ export function earlyErrors(minutes) {
     };
 }
 
-// A 250 ms minute-wide mean held for two consecutive minutes in each Dec 2–4
-// incident window. In the 330 quiet minutes on Dec 4 the highest mean was 148 ms.
+// A 250 ms minute-wide mean held for two consecutive minutes in the Dec 2, Dec 3
+// and Dec 4 morning incidents. The later device-code flood triggered overload errors. In the 330 quiet minutes on Dec 4 the highest mean was 148 ms.
 // Explicit D1 overloads count on the first observation. Three completed minutes
 // allow a check to see a pair after delayed telemetry arrives.
 export function d1Health(minutes) {

@@ -117,18 +117,27 @@ class MigrationReceiptTest(unittest.TestCase):
                     )
 
                 commit()
-                target, _ = gate["migration_target"]()
+                target, _, tree = gate["migration_target"]()
                 record = {
                     "sha": git("rev-parse", "HEAD"),
                     "creator": {"login": "github-actions[bot]"},
                     "payload": {
                         "target": target,
-                        "tree": git("rev-parse", f"HEAD:{sql.parent}"),
+                        "tree": tree,
                     },
                 }
+                for nested in ("meta/001.json", "deferred/002.sql"):
+                    path = sql.parent / nested
+                    path.parent.mkdir()
+                    path.write_text("deferred")
+                git("add", ".")
+                commit()
+                self.assertEqual(gate["migration_target"]()[2], tree)
                 (sql.parent / "002.sql").write_text("SELECT 2;")
                 git("add", ".")
                 commit()
+                added = gate["migration_target"]()[2]
+                self.assertNotEqual(added, tree)
                 read = {
                     "deployments?environment=production&task=d1-migration&per_page=1": [
                         record
@@ -137,6 +146,7 @@ class MigrationReceiptTest(unittest.TestCase):
                 self.assertEqual(gate["check_schema"](read)["migrate"], "true")
                 sql.write_text("SELECT 3;")
                 commit()
+                self.assertNotEqual(gate["migration_target"]()[2], added)
                 with self.assertRaisesRegex(SystemExit, "forward migration"):
                     gate["check_schema"](read)
                 sql.unlink()

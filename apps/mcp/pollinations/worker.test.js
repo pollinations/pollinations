@@ -118,10 +118,36 @@ test("caps each client IP before the bearer check", async () => {
     assert.deepEqual(
         refusals,
         Array(2).fill({
+            doubles: [1],
             indexes: ["mcp:IP_RATE_LIMITER"],
             blobs: ["mcp", "/", "IP_RATE_LIMITER", "unknown"],
         }),
     );
+});
+
+test("samples burst refusals and resumes exact counts in the next second", async (t) => {
+    let now = 20_000;
+    t.mock.method(Date, "now", () => now);
+    let sampled = 0;
+    t.mock.method(Math, "random", () => (++sampled % 100 === 0 ? 0 : 0.5));
+    const weights = [];
+    const env = {
+        REFUSAL_METRICS: {
+            writeDataPoint: ({ doubles }) => weights.push(doubles[0]),
+        },
+        REFUSAL_SERVICE: "mcp",
+        IP_RATE_LIMITER: { limit: async () => ({ success: false }) },
+    };
+    const request = new Request("https://mcp.pollinations.ai/", {
+        headers: { "CF-Connecting-IP": "203.0.113.7" },
+    });
+
+    for (let i = 0; i < 108; i++) {
+        assert.equal((await worker.fetch(request, env)).status, 429);
+    }
+    now += 1000;
+    assert.equal((await worker.fetch(request, env)).status, 429);
+    assert.deepEqual(weights, [...Array(8).fill(1), 100, 1]);
 });
 
 test("serves current and 2025 Streamable HTTP without sessions", async () => {

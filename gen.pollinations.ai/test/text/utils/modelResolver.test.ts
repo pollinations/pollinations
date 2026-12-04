@@ -711,6 +711,29 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Savant 1.4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-savant-1.4",
+        });
+
+        expect(result.options.model).toBe("subquadratic/subq-savant-1.4");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "subquadratic/subq-savant-1.4",
+        });
+    });
+
+    it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-snap-1.2",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            model: "subquadratic/subq-snap-1.2",
+        });
+    });
+
     it("routes Ergo directly to Bedrock global cross-region inference", () => {
         const result = resolveModelConfig(messages, {
             model: "amazon/ergo-1.0",
@@ -746,14 +769,31 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Ling 3.0 Flash VL to DeepInfra fp16 on OpenRouter without fallback", () => {
+    it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
         const result = resolveModelConfig(messages, {
-            model: "inclusionai/ling-3.0-flash-vl",
+            model: "minimax/minimax-m4",
         });
 
-        expect(result.options.model).toBe("inclusionai/ling-3.0-flash-vl");
-        expect(result.options.provider).toEqual({
-            only: ["deepinfra/fp16"],
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "minimax/minimax-m4",
+        });
+    });
+
+    it("routes Ling 3.0 Flash VL directly with a pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "inclusionai/ling-3.0-flash-vl",
+        });
+        expect(primary.options.model).toBe("inclusionAI/Ling-3.0-flash-VL");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://api.deepinfra.com/v1/openai/chat/completions",
+        );
+        const fallback = resolveModelConfig(messages, {
+            model: "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4",
+        });
+        expect(fallback.options.model).toBe("inclusionai/ling-3.0-flash-vl");
+        expect(fallback.options.provider).toEqual({
+            only: ["deepinfra/fp4"],
             allow_fallbacks: false,
         });
     });

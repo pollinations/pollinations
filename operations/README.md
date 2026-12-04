@@ -76,7 +76,7 @@ LIMIT 50
 | Folder | What it is |
 | --- | --- |
 | [`infrastructure/gpu`](infrastructure/gpu/GPU_INSTANCES.md) | Image GPU servers and the live fleet list |
-| [`infrastructure/cpu`](infrastructure/cpu/) | CPU host list and its encrypted secrets |
+| [`infrastructure/cpu`](infrastructure/cpu/) | Encrypted credentials for retired CPU hosts |
 | [`infrastructure/e2b`](infrastructure/e2b/) | E2B sandbox template |
 | [`infrastructure/azure-sandboxes`](infrastructure/azure-sandboxes/) | Azure sandbox image |
 | [`infrastructure/deployment`](infrastructure/deployment/README.md) | Deploy scripts for every app with a `deploy.json` |

@@ -151,4 +151,3 @@ function formatOutput(result: {
     if (result.exitCode !== 0) parts.push(`[exit code ${result.exitCode}]`);
     return parts.join("\n");
 }
-

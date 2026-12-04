@@ -40,7 +40,7 @@ export async function recordMediaDelivery(
 
 export async function ingestMediaReceipts(
     batch: MessageBatch<MediaLibraryReceipt>,
-    env: CloudflareBindings,
+    env: CloudflareBindings & { MEDIA_TINYBIRD_DEPLOYMENT?: string },
 ): Promise<void> {
     const url = new URL(
         getTinybirdDatasourceIngestUrl(
@@ -49,6 +49,11 @@ export async function ingestMediaReceipts(
         ),
     );
     url.searchParams.set("wait", "true");
+    if (env.MEDIA_TINYBIRD_DEPLOYMENT)
+        url.searchParams.set(
+            "__tb__min_deployment",
+            env.MEDIA_TINYBIRD_DEPLOYMENT,
+        );
     const result = await fetch(url, {
         method: "POST",
         headers: {

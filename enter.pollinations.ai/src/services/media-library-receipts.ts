@@ -2,7 +2,9 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { requireTinybirdReadToken } from "./tinybird.ts";
 
 /** Internal service binding for Media. File IDs give access to public URLs. */
-export class LibraryReceipts extends WorkerEntrypoint<CloudflareBindings> {
+export class LibraryReceipts extends WorkerEntrypoint<
+    CloudflareBindings & { MEDIA_TINYBIRD_DEPLOYMENT?: string }
+> {
     async list(
         userId: string,
         appId: string | null,
@@ -18,6 +20,11 @@ export class LibraryReceipts extends WorkerEntrypoint<CloudflareBindings> {
             "/v0/pipes/media_library_receipts_api.json",
             this.env.TINYBIRD_INGEST_URL,
         );
+        if (this.env.MEDIA_TINYBIRD_DEPLOYMENT)
+            url.searchParams.set(
+                "__tb__deployment",
+                this.env.MEDIA_TINYBIRD_DEPLOYMENT,
+            );
         url.searchParams.set("user_id", userId);
         if (appId !== null) url.searchParams.set("app_id", appId);
         url.searchParams.set("limit", String(options.limit));

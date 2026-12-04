@@ -31,7 +31,7 @@ binding = "LIBRARY_RECEIPTS"
 service = "pollinations-enter"
 entrypoint = "LibraryReceipts"
 
-# Private staging Worker used through service bindings.
+# Separate staging storage for upload and retention tests.
 [env.staging]
 name = "pollinations-media-staging"
 workers_dev = false
@@ -40,13 +40,18 @@ workers_dev = false
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals_staging"
 
+[[env.staging.routes]]
+pattern = "staging.media.pollinations.ai"
+custom_domain = true
+
 [env.staging.vars]
+MEDIA_ORIGIN = "https://staging.media.pollinations.ai"
 REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"
-bucket_name = "pollinations-media"
+bucket_name = "pollinations-media-staging"
 
 [[env.staging.d1_databases]]
 binding = "DB"

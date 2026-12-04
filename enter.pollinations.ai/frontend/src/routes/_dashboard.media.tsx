@@ -31,6 +31,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { apiClient } from "../api.ts";
 import { CatalogSearchInput } from "../components/catalog-search-input.tsx";
+import { CopyDocs } from "../components/copy-docs.tsx";
 import {
     CardLoading,
     LoadError,
@@ -71,7 +72,7 @@ function MediaPage() {
 
 function MediaLibrary() {
     return (
-        <Section title="Media">
+        <Section title="Media" action={<CopyDocs section="media-storage" />}>
             <MediaResults />
             <Footnotes>
                 <p className="flex items-start gap-1.5">

@@ -20,7 +20,15 @@ export function storedFileName(fileName: string | undefined): string {
         .join("");
 }
 
+export function mediaUrl(
+    id: string,
+    origin = "https://media.pollinations.ai",
+): string {
+    return `${origin}/${id}`;
+}
+
 type MediaStorageEnv = {
+    MEDIA_ORIGIN?: string;
     MEDIA_BUCKET: R2Bucket;
     MAX_FILE_SIZE: string;
 };
@@ -85,7 +93,7 @@ export async function uploadUnlistedMedia(
     if (input.id && (await env.MEDIA_BUCKET.head(id))) {
         return {
             id,
-            url: `https://media.pollinations.ai/${id}`,
+            url: mediaUrl(id, env.MEDIA_ORIGIN),
             contentType,
             size: input.size,
         };
@@ -118,7 +126,7 @@ export async function uploadUnlistedMedia(
 
     return {
         id,
-        url: `https://media.pollinations.ai/${id}`,
+        url: mediaUrl(id, env.MEDIA_ORIGIN),
         contentType,
         size: input.size,
     };
@@ -153,7 +161,7 @@ export async function readMedia(
     if (method === "GET" && rangeHeader) {
         const meta = await env.MEDIA_BUCKET.head(id);
         if (!meta) return null;
-        const headers = await mediaHeaders(env.MEDIA_BUCKET, meta, id);
+        const headers = await mediaHeaders(env, meta, id);
         const range = requestedByteRange(rangeHeader, meta.size);
         if (range === "unsatisfiable") {
             headers.set("Content-Range", `bytes */${meta.size}`);
@@ -187,7 +195,7 @@ export async function readMedia(
         : env.MEDIA_BUCKET.get(id));
     if (!object) return null;
 
-    const headers = await mediaHeaders(env.MEDIA_BUCKET, object, id);
+    const headers = await mediaHeaders(env, object, id);
     if (!("body" in object)) {
         headers.set("Content-Length", object.size.toString());
         return new Response(null, { headers });
@@ -265,11 +273,11 @@ export async function storedMediaContentType(
 }
 
 async function mediaHeaders(
-    bucket: R2Bucket,
+    env: MediaStorageEnv,
     object: R2Object,
     id: string,
 ): Promise<Headers> {
-    const contentType = await storedMediaContentType(bucket, object);
+    const contentType = await storedMediaContentType(env.MEDIA_BUCKET, object);
     const disposition = opensInline(contentType) ? "inline" : "attachment";
     const originalName = object.customMetadata?.originalName;
     const headers = new Headers({
@@ -279,7 +287,7 @@ async function mediaHeaders(
         "Accept-Ranges": "bytes",
         "X-Content-Id": id,
         "X-Content-Size": object.size.toString(),
-        Link: `<https://media.pollinations.ai/${id}>; rel="enclosure"`,
+        Link: `<${mediaUrl(id, env.MEDIA_ORIGIN)}>; rel="enclosure"`,
         "Content-Disposition": originalName
             ? `${disposition}; filename*=UTF-8''${encodeURIComponent(originalName)}`
             : disposition,

@@ -42,6 +42,7 @@ import {
 } from "./catalog.ts";
 import { extendLibrary, type LibraryEnv, listLibrary } from "./library.ts";
 import {
+    mediaUrl,
     rawUploadFileName,
     readMedia,
     storedFileName,
@@ -245,10 +246,6 @@ function fileTooLargeError(maxSize: number): { error: string } {
     return { error: `File too large. Max size: ${maxSize / 1024 / 1024}MB` };
 }
 
-function mediaUrl(id: string): string {
-    return `https://${DOMAIN}/${id}`;
-}
-
 // Splits comma-separated `tags` values from validated multipart or JSON input.
 function splitTags(values: unknown[]): string[] {
     const tags: string[] = [];
@@ -272,10 +269,11 @@ interface MediaItemResponse {
 function toItemResponse(
     item: CatalogItem,
     tagsByItem: Map<string, string[]>,
+    origin: string | undefined,
 ): MediaItemResponse {
     return {
         id: item.id,
-        url: mediaUrl(item.id),
+        url: mediaUrl(item.id, origin),
         contentType: item.contentType,
         size: item.size,
         tags: tagsByItem.get(item.id) ?? [],
@@ -286,6 +284,7 @@ function toItemResponse(
 async function toPageResponse(
     db: ReturnType<typeof getDb>,
     page: CatalogPage,
+    origin: string | undefined,
 ): Promise<{
     items: MediaItemResponse[];
     nextCursor: string | null;
@@ -294,7 +293,9 @@ async function toPageResponse(
     const itemIds = page.items.map((item) => item.id);
     const tagsByItem = await tagsForItems(db, itemIds);
     return {
-        items: page.items.map((item) => toItemResponse(item, tagsByItem)),
+        items: page.items.map((item) =>
+            toItemResponse(item, tagsByItem, origin),
+        ),
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
     };
@@ -990,7 +991,7 @@ api.post(
             if (privacyApplied) c.header("X-Safety-Applied", "privacy");
             return c.json({
                 id,
-                url: mediaUrl(id),
+                url: mediaUrl(id, c.env.MEDIA_ORIGIN),
                 contentType,
                 size: fileSize,
                 ...(tags.length > 0 ? { tags } : {}),
@@ -1072,7 +1073,7 @@ api.get(
         await limitRequests(c, "LIST_RATE_LIMITER", "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });
-        return c.json(await toPageResponse(db, page));
+        return c.json(await toPageResponse(db, page, c.env.MEDIA_ORIGIN));
     },
 );
 
@@ -1499,7 +1500,7 @@ app.get("/openapi.json", async (c, next) => {
                 description:
                     "Media storage for Pollinations. Upload images, audio, and video and get back a unique id and URL. Uploads require a secret pollinations.ai API key (`sk_`). Retrieval is public. User-owned uploads appear in the private list. Tagging an upload publishes it to that tag's public gallery; the gallery features (tags, listing, delete) are **alpha** — their API may still change.",
             },
-            servers: [{ url: `https://${DOMAIN}` }],
+            servers: [{ url: c.env.MEDIA_ORIGIN ?? `https://${DOMAIN}` }],
             components: {
                 securitySchemes: {
                     bearerAuth: {

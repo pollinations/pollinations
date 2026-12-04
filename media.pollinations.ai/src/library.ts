@@ -18,6 +18,8 @@ import {
     tagsForItems,
 } from "./catalog.ts";
 
+import { mediaUrl } from "./media-upload.ts";
+
 export type ListOptions = {
     limit: number;
     cursor?: string;
@@ -25,6 +27,7 @@ export type ListOptions = {
 };
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
+    MEDIA_ORIGIN?: string;
     DB: D1Database;
     MEDIA_BUCKET: R2Bucket;
     LIBRARY_RECEIPTS: {
@@ -212,7 +215,7 @@ export async function listLibrary(
             return {
                 id: row.id,
                 source: row.source,
-                url: `https://media.pollinations.ai/${row.id}`,
+                url: mediaUrl(row.id, env.MEDIA_ORIGIN),
                 contentType:
                     object.httpMetadata?.contentType ??
                     "application/octet-stream",

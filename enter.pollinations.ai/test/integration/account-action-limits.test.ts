@@ -1,5 +1,6 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { defaultKeyHasher } from "@better-auth/api-key";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { expect, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { test } from "../fixtures.ts";
@@ -115,6 +116,36 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         expect(response.status, `${method} ${path}`).toBe(429);
         expect(response.headers.get("Retry-After")).toBe("60");
     }
+    expect(prepare).not.toHaveBeenCalled();
+});
+
+test("a session token over its account allowance is refused before D1", async () => {
+    const prepare = vi.fn(() => {
+        throw new Error("Rejected requests must not reach D1");
+    });
+    const limit = vi.fn(async () => ({ success: false }));
+    const token = await signSessionToken({
+        secret: env.BETTER_AUTH_SECRET,
+        userId: "flooding-account",
+    });
+    for (const path of ["profile", "integrations"]) {
+        const response = await worker.fetch(
+            new Request(`http://localhost:3000/api/account/${path}`, {
+                headers: { Authorization: `Bearer ${token}` },
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                ACCOUNT_RATE_LIMITER: { limit },
+            },
+            createExecutionContext(),
+        );
+        expect(response.status, path).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+    }
+    expect(limit.mock.calls).toEqual(
+        Array(2).fill([{ key: "flooding-account" }]),
+    );
     expect(prepare).not.toHaveBeenCalled();
 });
 

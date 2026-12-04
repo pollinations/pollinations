@@ -61,6 +61,7 @@ jobs:
             /.github/workflows/
             /operations/infrastructure/deployment/
             /apps/*/deploy.json
+            /apps/*/*/deploy.json
             /operations/*/deploy.json
             /operations/*/*/deploy.json
 

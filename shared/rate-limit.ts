@@ -8,6 +8,7 @@ type RateLimitEnv = {
     Bindings: {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
+        ACTION_RATE_LIMITER?: RateLimit;
     };
 };
 
@@ -25,28 +26,42 @@ type RateLimitEnv = {
  * location, so this caps floods rather than enforcing an exact quota.
  */
 export function rateLimit({ byIp }: { byIp: boolean }) {
+    return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
+}
+
+/** Apply an independent burst limit to an expensive action before authentication. */
+export function actionRateLimit(action: string) {
+    return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
+}
+
+function edgeLimit(
+    byIp: boolean,
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
+    period: number,
+    action?: string,
+) {
     return createMiddleware<RateLimitEnv>(async (c, next) => {
+        const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${getRealClientIp(c)}`;
         if (apiKey) {
-            const digest = await crypto.subtle.digest(
-                "SHA-256",
-                new TextEncoder().encode(apiKey),
-            );
-            await limit(
-                c,
-                c.env.EDGE_RATE_LIMITER,
-                `key:${bytesToHex(digest)}`,
-            );
+            const hash = await hashRateLimitKey(apiKey);
+            await limit(c, c.env[binding], `${prefix}key:${hash}`, period);
             if (byIp) await limit(c, c.env.EDGE_IP_RATE_LIMITER, ip);
         } else if (byIp) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, c.env[binding], ip, period);
         }
         if (!byIp && c.req.header("cf-connecting-ip")) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, c.env[binding], ip, period);
         }
         await next();
     });
+}
+
+export async function hashRateLimitKey(value: string) {
+    return bytesToHex(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    );
 }
 
 /** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */

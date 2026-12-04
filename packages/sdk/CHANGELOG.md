@@ -2,6 +2,18 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
+
+## [5.1.0-alpha.41] - 2026-11-29
+
+### Changed
+
+- Rebuild the SDK with the patched esbuild toolchain.
+
 ## [5.1.0-alpha.40] - 2026-11-28
 
 ### Changed

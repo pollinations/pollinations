@@ -17,6 +17,7 @@ import {
     SidebarBalance,
 } from "../frontend/src/components/pollen/pollen-balance.tsx";
 import { PollenPackButtons } from "../frontend/src/components/pollen/pollen-pack-controls.tsx";
+import { RequestLimitBanner } from "../frontend/src/components/pollen/request-limit-banner.tsx";
 
 vi.hoisted(() => {
     vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } });
@@ -461,6 +462,50 @@ describe("out-of-pollen banner", () => {
         ).toEqual(links);
         // A wallet with pollen renders nothing, not a banner without links.
         expect(html === "").toBe(links.length === 0);
+    });
+    it("adds the request limit to the out-of-credit banner, with no second link", () => {
+        const router = createRouter({
+            routeTree: createRootRoute(),
+            history: createMemoryHistory(),
+        });
+        const html = renderToStaticMarkup(
+            createElement(
+                RouterContextProvider,
+                { router },
+                createElement(OutOfPollenBanner, {
+                    tierBalance: 0,
+                    packBalance: 0,
+                    questPollenRestricted: false,
+                    requestLimit: 5,
+                }),
+            ),
+        );
+        expect(html).toContain("You’re out of credit");
+        expect(html).toContain(
+            "You can run up to 5 paid requests at the same time.",
+        );
+        expect(html.match(/href="/g)).toHaveLength(2);
+    });
+
+    it("asks accounts that haven't topped up to lift the request limit, and no one else", () => {
+        const router = createRouter({
+            routeTree: createRootRoute(),
+            history: createMemoryHistory(),
+        });
+        const html = renderToStaticMarkup(
+            createElement(
+                RouterContextProvider,
+                { router },
+                createElement(RequestLimitBanner, { requestLimit: 5 }),
+            ),
+        );
+        expect(html).toContain(
+            "Buying a credit pack ($2 or more) removes this limit for good.",
+        );
+        expect(html).toContain('href="/pollen#buy-pollen"');
+        expect(
+            renderToStaticMarkup(createElement(RequestLimitBanner, {})),
+        ).toBe("");
     });
 });
 

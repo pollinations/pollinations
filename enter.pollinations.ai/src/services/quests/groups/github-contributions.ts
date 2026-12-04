@@ -31,7 +31,7 @@ import {
 const PR_REWARD = 5;
 const ISSUE_REPORT_REWARD = 2;
 // PRs merged before this earn the old one-time first-PR reward instead. Same
-// date as REWARDS_START in operations/infrastructure/project-manager/project_manager.py.
+// date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
 const ISSUE_REPORT_EXCLUDED_LABELS = new Set([
     "DRAFT-QUEST",

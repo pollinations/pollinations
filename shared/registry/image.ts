@@ -4,6 +4,19 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
+
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
@@ -352,6 +365,54 @@ const IMAGE_BASE_SERVICES = {
         title: "FLUX.3 Image",
         description:
             "Create or edit a 1K or 2K image using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
+    "black-forest-labs/flux-3-1-image": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Black Forest Labs",
+        category: "image",
+        addedDate: new Date("2026-12-03").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: flux31OpenRouterCost(0.015),
+        ...defineCostVariants(
+            {
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "1K",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        title: "FLUX.3.1 Image",
+        description:
+            "Create or edit a 1K, 2K, or 4K image using up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,

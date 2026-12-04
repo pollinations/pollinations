@@ -332,7 +332,7 @@ test("catalog returns quest definitions without ledger stats", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -416,7 +416,7 @@ test("catalog returns quest definitions without ledger stats", async ({
         balanceBucket: "tier",
     });
     expectStableCatalogFields("discord_boost", {
-        state: "available",
+        state: "completed",
         rewardAmount: 20,
         balanceBucket: "tier",
     });
@@ -477,7 +477,7 @@ test("catalog lists the pull request and issue rewards", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -521,7 +521,7 @@ test("catalog hides assigned and closed GitHub quest issues", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     seedQuestIssue(mocks.github.state, {
         issueNumber: 801,
@@ -589,7 +589,7 @@ test("catalog keeps the last GitHub quest issues while GitHub is rate limited", 
         reward: 10,
     });
     const catalogIds = async () => {
-        await env.KV.delete("quests:catalog:v32");
+        await env.KV.delete("quests:catalog:v33");
         const response = await SELF.fetch(
             "http://localhost:3000/api/quests/catalog",
         );
@@ -626,7 +626,7 @@ test("quest checks reuse the GitHub quest issues the catalog just fetched", asyn
         completedByGithubId: user.githubId,
         completedByLogin: user.githubUsername,
     });
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -650,7 +650,7 @@ test("catalog keeps a reopened multi-winner quest available", async ({
     mocks,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     // Multi-winner quests are reopened after each winner, but GitHub keeps the
     // merged PRs that closed them before the reopen.
@@ -683,7 +683,7 @@ test("account quests merge earned rewards into completed status", async ({
 }) => {
     const db = drizzle(env.DB, { schema });
     await mocks.enable("github", "tinybird");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     const user = await getOnlyUser();
 
     const createKeyResponse = await SELF.fetch(
@@ -1209,25 +1209,19 @@ test("POST /account/quests/check throttles a user to once per minute", async ({
 }) => {
     const user = await getOnlyUser();
     await mocks.enable("github", "tinybird");
-    await env.KV.delete(`quest-check:throttle:${user.id}`);
-
-    const first = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
+    const responses = await Promise.all(
+        Array.from({ length: 3 }, () =>
+            SELF.fetch("http://localhost:3000/api/account/quests/check", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${accountToken}` },
+            }),
+        ),
     );
-    expect(first.status).toBe(200);
-
-    const second = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
-    );
-    expect(second.status).toBe(429);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 429, 429,
+    ]);
+    const second = responses.find((response) => response.status === 429);
+    if (!second) throw new Error("Missing throttled response");
     expect(second.headers.get("Retry-After")).toBe("60");
     const body = (await second.json()) as { error: string };
     expect(body.error).toBe("rate_limited");
@@ -2382,7 +2376,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
         }
     }
 
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     mocks.github.state.requests = [];
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",

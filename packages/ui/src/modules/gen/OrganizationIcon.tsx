@@ -68,6 +68,7 @@ import logoSonilo from "../../brand/organizations/sonilo.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
+import logoSubquadratic from "../../brand/organizations/subquadratic.svg";
 import logoTencent from "../../brand/organizations/tencent.svg";
 import logoThinkingMachines from "../../brand/organizations/thinking-machines.svg";
 import logoTripo from "../../brand/organizations/tripo.svg";
@@ -153,6 +154,7 @@ const logos: Record<string, string> = {
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,
+    "Subquadratic": logoSubquadratic,
     "Tencent": logoTencent,
     "Thinking Machines": logoThinkingMachines,
     "Tripo": logoTripo,

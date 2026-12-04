@@ -20,7 +20,7 @@ or the [CLI](./polli-cli) for terminal use.
 | Package | Purpose |
 | --- | --- |
 | [auth/](./auth) | Private server/session and React helpers for Pollinations' internal dashboards. |
-| [mcp/](./mcp) | Private tool handlers for the hosted [Pollinations MCP Worker](../apps/mcp); clients connect to the hosted service. |
+| [mcp/](./mcp) | Private tool handlers for the hosted [Pollinations MCP Worker](../apps/mcp/pollinations); clients connect to the hosted service. |
 
 ## OAuth protocol examples
 

@@ -147,38 +147,51 @@ const KEY_GUESSING_BLOCK_SECONDS = 60;
  * `verifyApiKey` for a caller's request. Each made-up key costs Enter's D1 a
  * lookup, and Enter never sees who sent it. An address that sent more of them
  * than INVALID_KEY_RATE_LIMITER allows is refused here for a minute, before
- * Enter is asked.
+ * Enter is asked. A refused key is remembered for that address for a minute
+ * too, so repeating it reaches neither Enter nor the count.
  */
 async function checkCallerKey(
     c: Context<{ Bindings: Env }>,
     apiKey: string,
 ): Promise<AuthResult | null> {
     const ip = c.req.header("cf-connecting-ip");
+    if (!ip) return verifyApiKey(c.env.ENTER, apiKey);
+
     const cache = await caches.open("key-guessing");
-    const blocked = `https://${DOMAIN}/__key-guessing/${encodeURIComponent(ip ?? "")}`;
-    if (ip && (await cache.match(blocked))) {
+    const address = `https://${DOMAIN}/__key-guessing/${encodeURIComponent(ip)}`;
+    if (await cache.match(address)) {
+        c.header("Retry-After", String(KEY_GUESSING_BLOCK_SECONDS));
         throw new HTTPException(429, {
             message:
                 "Too many invalid API keys from this address. Retry in a minute.",
         });
     }
+    // A key already refused for this address is counted once: a client
+    // retrying one stale key must not get its whole address refused.
+    const keyHash = bytesToHex(
+        new Uint8Array(
+            await crypto.subtle.digest(
+                "SHA-256",
+                new TextEncoder().encode(apiKey),
+            ),
+        ),
+    );
+    const refusedKey = `${address}/${keyHash}`;
+    if (await cache.match(refusedKey)) return null;
+
     const auth = await verifyApiKey(c.env.ENTER, apiKey);
-    if (!auth && ip) {
-        const guesses = await c.env.INVALID_KEY_RATE_LIMITER?.limit({
-            key: ip,
+    if (auth) return auth;
+
+    const forAMinute = () =>
+        new Response(null, {
+            headers: {
+                "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
+            },
         });
-        if (guesses && !guesses.success) {
-            await cache.put(
-                blocked,
-                new Response(null, {
-                    headers: {
-                        "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
-                    },
-                }),
-            );
-        }
-    }
-    return auth;
+    await cache.put(refusedKey, forAMinute());
+    const guesses = await c.env.INVALID_KEY_RATE_LIMITER?.limit({ key: ip });
+    if (guesses && !guesses.success) await cache.put(address, forAMinute());
+    return null;
 }
 
 function fileTooLargeError(maxSize: number): { error: string } {

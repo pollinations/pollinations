@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { PROMPT_AGENT_BASE_URL_PLACEHOLDER } from "@shared/community-endpoints.ts";
 import { communityEndpoint } from "@shared/db/better-auth.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
@@ -234,6 +235,80 @@ test("every catalog entry states paid_only as a boolean", async () => {
     }
 });
 
+test("OpenAI-compatible model listings expose required safety checks from primary and fallback models", async () => {
+    const owner = `safety-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const id = `community/${owner}/safe`;
+    const fallbackId = `community/${owner}/safe-fallback`;
+    const payload = (fallbacks: string[]) =>
+        JSON.stringify({
+            paidOnly: false,
+            bearerTokenCiphertext: "test-placeholder-not-used-for-generation",
+            api: "chat_completions",
+            modality: "text",
+            imagePricing: "request",
+            inputModalities: ["text"],
+            perUserRpm: null,
+            fallbacks,
+            prices: {},
+        });
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values([
+            {
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name: "safe",
+                title: "safe",
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                requiredSafetyFeatures: ["privacy"],
+                visibility: "public" as const,
+                payload: payload([fallbackId]),
+            },
+            {
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name: "safe-fallback",
+                title: "safe-fallback",
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                requiredSafetyFeatures: ["secrets"],
+                visibility: "public" as const,
+                payload: payload([]),
+            },
+        ]);
+    await resetGenerationModelRegistryCache(env);
+
+    const registry = await getGenerationModelRegistry(env);
+    expect(registry.resolve(id)?.info.required_safety).toEqual(["privacy"]);
+    expect(
+        registry
+            .resolve(id)
+            ?.fallbackEntries?.map((fallback) => fallback.info.required_safety),
+    ).toEqual([["secrets"]]);
+
+    const listResponse = await fetchWorker("/v1/models?reliability=all");
+    expect(listResponse.status).toBe(200);
+    const list = (await listResponse.json()) as {
+        data: { id: string; required_safety?: string[] }[];
+    };
+    expect(list.data.find((model) => model.id === id)?.required_safety).toEqual(
+        ["privacy", "secrets"],
+    );
+
+    const detailResponse = await fetchWorker(
+        `/v1/models/${encodeURIComponent(id)}`,
+    );
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()) as {
+        required_safety?: string[];
+    };
+    expect(detail.required_safety).toEqual(["privacy", "secrets"]);
+});
+
 test("community reliability is discovery-only and legacy hide metadata no longer filters public models", async () => {
     const owner = `catalog-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });
@@ -328,6 +403,68 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     expect(registry.resolve(id)?.visible).toBe(true);
 });
 
+test("agents follow the community reliability rule and a missing base model counts as down", async () => {
+    const owner = `agents-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const bases = {
+        flaky: "openai/gpt-5.4-nano",
+        orphan: "community/deleted/base-model",
+        fresh: "openai/gpt-5.4-nano",
+    };
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            Object.entries(bases).map(([name, baseModel]) => {
+                const id = crypto.randomUUID();
+                return {
+                    id,
+                    ownerUserId,
+                    name,
+                    title: name,
+                    type: "prompt_agent" as const,
+                    baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                    upstreamModel: id,
+                    visibility: "public" as const,
+                    payload: JSON.stringify({
+                        systemPrompt: "Test",
+                        baseModel,
+                        mcpServers: [],
+                    }),
+                };
+            }),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth([
+        {
+            model: id("flaky"),
+            event_type: "generate.text",
+            is_rollup: 1,
+            status_2xx: 25,
+            errors_5xx: 25,
+        },
+    ]);
+    const names = async (query: string) =>
+        (
+            (await (
+                await fetchWorker(`/models?agent=true${query}`)
+            ).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+    expect(await names("")).toEqual([id("fresh")]);
+    expect(await names("&reliability=all")).toEqual(
+        [id("flaky"), id("fresh"), id("orphan")].sort(),
+    );
+    const orphan = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("orphan"))}`)
+    ).json()) as { health: { status: string } };
+    expect(orphan.health.status).toBe("down");
+});
+
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {
     type CatalogPrice = Pick<ModelInfo, "pricing" | "pricing_variants"> & {
         name?: string;
@@ -380,6 +517,131 @@ test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async 
             }
         }
     }
+});
+
+test("model listings carry billing units so agents can price a call", async () => {
+    type ListedModel = { id: string; pricing_units?: unknown };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.pricing_units, model.id).toEqual(
+            registry.resolve(model.id)?.info.pricing_units,
+        );
+    }
+
+    const withUnits = list.data.filter((model) => model.pricing_units);
+    expect(withUnits.length).toBeGreaterThan(0);
+    for (const model of withUnits) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.pricing_units, model.id).toEqual(model.pricing_units);
+    }
+});
+
+test("model listings expose pricing variants so agents can price long-context calls", async () => {
+    type ListedModel = {
+        id: string;
+        pricing?: Record<string, string>;
+        pricing_variants?: {
+            name: string;
+            label: string;
+            description: string;
+            pricing: Record<string, string>;
+        }[];
+        pricing_default_label?: string;
+        pricing_dimensions?: {
+            key: string;
+            label: string;
+            unit?: string;
+            values: Record<string, string>;
+        }[];
+    };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        const info = registry.resolve(model.id)?.info;
+        expect(model.pricing_variants, model.id).toEqual(
+            info?.pricing_variants,
+        );
+        expect(model.pricing_default_label, model.id).toEqual(
+            info?.pricing_default_label,
+        );
+        expect(model.pricing_dimensions, model.id).toEqual(
+            info?.pricing_dimensions,
+        );
+    }
+
+    const withVariants = list.data.filter(
+        (model) => model.pricing_variants?.length,
+    );
+    expect(withVariants.length).toBeGreaterThan(0);
+    // The variant must actually change the price, or it is noise: Haiku 5.5
+    // bills 5x past 100K prompt tokens, so a 150K-token call priced from the
+    // base rate alone would underestimate cost 5x.
+    const haiku = withVariants.find(
+        (model) => model.id === "anthropic/claude-haiku-5.5",
+    );
+    expect(haiku, "claude-haiku-5.5 listed with variants").toBeDefined();
+    expect(haiku?.pricing_default_label).toBe("≤100K context");
+    expect(haiku?.pricing_dimensions?.[0]?.key).toBe("context");
+    const longContext = haiku?.pricing_variants?.find(
+        (variant) => variant.name === "long_context",
+    );
+    expect(longContext?.label).toBe("Long context (>100K)");
+    const baseRate = Number(haiku?.pricing?.promptTextTokens);
+    const variantRate = Number(longContext?.pricing.promptTextTokens);
+    expect(baseRate).toBeGreaterThan(0);
+    expect(variantRate / baseRate).toBeCloseTo(5, 5);
+
+    for (const model of withVariants) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.pricing_variants, model.id).toEqual(
+            model.pricing_variants,
+        );
+        expect(retrieved.pricing_default_label, model.id).toEqual(
+            model.pricing_default_label,
+        );
+        expect(retrieved.pricing_dimensions, model.id).toEqual(
+            model.pricing_dimensions,
+        );
+    }
+});
+
+test("model listings expose reference media limits on /v1/models", async () => {
+    type ListedModel = {
+        id: string;
+        max_reference_images?: number;
+        max_reference_videos?: number;
+    };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+
+    for (const model of list.data) {
+        const info = registry.resolve(model.id)?.info;
+        expect(model.max_reference_images, model.id).toEqual(
+            info?.max_reference_images,
+        );
+        expect(model.max_reference_videos, model.id).toEqual(
+            info?.max_reference_videos,
+        );
+    }
+    expect(list.data.some((model) => model.max_reference_images)).toBe(true);
 });
 
 test("retrieves a model by canonical ID", async () => {
@@ -448,6 +710,15 @@ test("retrieve matches the list entry exactly (shared mapper)", async () => {
     const list = (await listResponse.json()) as {
         data: Record<string, unknown>[];
     };
+    const registry = await getGenerationModelRegistry(env);
+    for (const model of list.data) {
+        const entry = registry.resolve(String(model.id));
+        expect(entry).not.toBeNull();
+        expect(model.top_provider).toEqual({
+            max_completion_tokens: entry?.info.max_completion_tokens ?? null,
+        });
+        expect(model).not.toHaveProperty("max_completion_tokens");
+    }
     const listed = list.data.find((m) => m.id === "openai/gpt-5-nano");
     expect(listed).toBeDefined();
 
@@ -706,4 +977,186 @@ test("advertises reasoning capability for Azure GPT models that accept reasoning
             expect.arrayContaining(["reasoning"]),
         );
     }
+});
+
+test("video models advertise the durations they accept", async () => {
+    type ListedModel = {
+        id: string;
+        category: string;
+        video_capabilities?: string[];
+        min_duration?: number;
+        max_duration?: number;
+        default_duration?: number;
+        allowed_durations?: number[];
+    };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    const videos = list.data.filter((model) => model.category === "video");
+    expect(videos.length).toBeGreaterThan(0);
+    for (const model of videos) {
+        const info = registry.resolve(model.id)?.info;
+        expect(model.video_capabilities, model.id).toEqual(
+            info?.video_capabilities,
+        );
+        expect(model.min_duration, model.id).toBe(info?.min_duration);
+        expect(model.max_duration, model.id).toBe(info?.max_duration);
+        expect(model.default_duration, model.id).toBe(info?.default_duration);
+        expect(model.allowed_durations, model.id).toEqual(
+            info?.allowed_durations,
+        );
+    }
+});
+
+test("speech models advertise the voices they accept", async () => {
+    type ListedModel = { id: string; category: string; voices?: string[] };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    const audio = list.data.filter((model) => model.category === "audio");
+    expect(audio.some((model) => model.voices?.length)).toBe(true);
+    for (const model of audio) {
+        expect(model.voices, model.id).toEqual(
+            registry.resolve(model.id)?.info?.voices,
+        );
+    }
+});
+
+test("media models advertise the resolutions they accept", async () => {
+    type ListedModel = { id: string; resolutions?: string[] };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.resolutions, model.id).toEqual(
+            registry.resolve(model.id)?.info.resolutions,
+        );
+    }
+    const withResolutions = list.data.filter(
+        (model) => model.resolutions?.length,
+    );
+    expect(withResolutions.length).toBeGreaterThan(0);
+    for (const model of withResolutions) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.resolutions, model.id).toEqual(model.resolutions);
+    }
+});
+
+test("model listings expose pricing adjustments so agents can see Gemini surcharges", async () => {
+    type Adjustment = {
+        name: string;
+        price: string;
+        quantity: number;
+        unit: string;
+    };
+    type ListedModel = { id: string; pricing_adjustments?: Adjustment[] };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.pricing_adjustments, model.id).toEqual(
+            registry.resolve(model.id)?.info.pricing_adjustments,
+        );
+    }
+    const withAdjustments = list.data.filter(
+        (model) => model.pricing_adjustments,
+    );
+    expect(withAdjustments.length).toBeGreaterThan(0);
+    // Gemini search grounding carries a per-query surcharge on top of the
+    // token price; an agent must see it before choosing the model.
+    const search = withAdjustments.find((model) =>
+        model.pricing_adjustments?.some(
+            (adjustment) =>
+                adjustment.name === "google.gemini_3.search_query.v1",
+        ),
+    );
+    expect(
+        search,
+        "a listed model carries the Gemini search surcharge",
+    ).toBeDefined();
+    const searchCharge = search?.pricing_adjustments?.find(
+        (adjustment) => adjustment.name === "google.gemini_3.search_query.v1",
+    );
+    expect(searchCharge?.price).toBe("14");
+    expect(searchCharge?.quantity).toBe(1000);
+    expect(searchCharge?.unit).toBe("search queries");
+    for (const model of withAdjustments) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.pricing_adjustments, model.id).toEqual(
+            model.pricing_adjustments,
+        );
+    }
+});
+
+test("model listings expose is_specialized so agents can tell specialist models from general-purpose ones", async () => {
+    type ListedModel = { id: string; is_specialized?: boolean };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.is_specialized, model.id).toEqual(
+            registry.resolve(model.id)?.info.is_specialized || undefined,
+        );
+    }
+    const specializedModels = list.data.filter((model) => model.is_specialized);
+    expect(specializedModels.length).toBeGreaterThan(0);
+    // A decision model answers with choices, not free text — it must be flagged.
+    const decisionModel = specializedModels.find(
+        (model) => model.id === "typesafe/jev-1.14",
+    );
+    expect(decisionModel?.is_specialized, "typesafe/jev-1.14").toBe(true);
+    // A general-purpose model and an unmarked model both omit the field.
+    const generalModel = list.data.find(
+        (model) => model.id === "openai/gpt-5.4-nano",
+    );
+    expect(generalModel?.is_specialized, "openai/gpt-5.4-nano").toBeUndefined();
+    const unmarkedModel = list.data.find(
+        (model) => model.id === "tongyi-mai/z-image-turbo",
+    );
+    expect(
+        unmarkedModel?.is_specialized,
+        "tongyi-mai/z-image-turbo",
+    ).toBeUndefined();
+    const response = await fetchWorker("/v1/models/typesafe%2Fjev-1.14");
+    expect(response.status, "typesafe/jev-1.14").toBe(200);
+    const retrieved = (await response.json()) as ListedModel;
+    expect(retrieved.is_specialized, "typesafe/jev-1.14").toBe(true);
+});
+test("experimental models advertise that they are alpha", async () => {
+    type ListedModel = { id: string; alpha?: boolean };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.alpha, model.id).toEqual(
+            registry.resolve(model.id)?.info.alpha || undefined,
+        );
+    }
+    const alphaModels = list.data.filter((model) => model.alpha);
+    expect(alphaModels.length).toBeGreaterThan(0);
+    const first = alphaModels[0];
+    const response = await fetchWorker(
+        `/v1/models/${encodeURIComponent(first.id)}`,
+    );
+    expect(response.status, first.id).toBe(200);
+    const retrieved = (await response.json()) as ListedModel;
+    expect(retrieved.alpha, first.id).toBe(true);
 });

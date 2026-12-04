@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
-import { audioTools, transcribeAudio } from "../src/services/audioService.js";
+import {
+    audioTools,
+    changeVoice,
+    isolateSpeech,
+    separateStems,
+    transcribeAudio,
+} from "../src/services/audioService.js";
 
 const SOURCE = "https://cdn.example.com/speech.mp3";
 const CONTEXT = { http: { authInfo: { token: "sk_test" } } };
@@ -127,4 +133,283 @@ test("rejects redirecting audio URLs without following them", async (t) => {
         /redirects/,
     );
     assert.deepEqual(calls, [SOURCE]);
+});
+
+test("isolateSpeech posts the source audio and returns the gateway link", async (t) => {
+    const [, , shape, run] = audioTools.find(
+        ([name]) => name === "isolateSpeech",
+    );
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            assert.equal(init.redirect, "manual");
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: { "Content-Type": "video/mp4" },
+            });
+        }
+        assert.equal(
+            url,
+            "https://gen.pollinations.ai/v1/audio/voice-isolator",
+        );
+        assert.equal(init.method, "POST");
+        assert.equal(init.headers.Authorization, "Bearer sk_test");
+        return new Response(new Uint8Array([4, 5]), {
+            headers: {
+                "Content-Type": "audio/mpeg",
+                Link: '<https://media.pollinations.ai/speech.mp3>; rel="enclosure"',
+            },
+        });
+    };
+
+    const args = z.object(shape).parse({
+        source: SOURCE,
+        model: "elevenlabs/voice-isolator",
+    });
+    const result = await run(args, CONTEXT);
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].init.body.get("file").size, 3);
+    assert.equal(calls[1].init.body.get("model"), "elevenlabs/voice-isolator");
+    assert.deepEqual(result.content[0], {
+        type: "resource_link",
+        uri: "https://media.pollinations.ai/speech.mp3",
+        name: "Isolated speech",
+        mimeType: "audio/mpeg",
+    });
+});
+
+test("changeVoice sends the target voice and returns the gateway link", async (t) => {
+    const [, , shape, run] = audioTools.find(
+        ([name]) => name === "changeVoice",
+    );
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            return new Response(new Uint8Array([9]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        assert.equal(url, "https://gen.pollinations.ai/v1/audio/voice-changer");
+        return new Response(new Uint8Array([5, 6]), {
+            headers: {
+                "Content-Type": "audio/mpeg",
+                Link: '<https://media.pollinations.ai/changed.mp3>; rel="enclosure"',
+            },
+        });
+    };
+
+    const args = z.object(shape).parse({
+        source: SOURCE,
+        voice: "alloy",
+        response_format: "mp3",
+    });
+    const result = await run(args, CONTEXT);
+
+    assert.equal(calls[1].init.body.get("voice"), "alloy");
+    assert.equal(calls[1].init.body.get("response_format"), "mp3");
+    assert.equal(
+        result.content[0].uri,
+        "https://media.pollinations.ai/changed.mp3",
+    );
+    assert.equal(result.content[0].name, "Voice-changed audio");
+});
+
+test("separateStems sends the stem variation and returns the ZIP link", async (t) => {
+    const [, , shape, run] = audioTools.find(
+        ([name]) => name === "separateStems",
+    );
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        assert.equal(
+            url,
+            "https://gen.pollinations.ai/alpha/audio/stem-separation",
+        );
+        assert.equal(init.method, "POST");
+        assert.equal(init.headers.Authorization, "Bearer sk_test");
+        return new Response(new Uint8Array([7, 8]), {
+            headers: {
+                "Content-Type": "application/zip",
+                Link: '<https://media.pollinations.ai/stems>; rel="enclosure"',
+            },
+        });
+    };
+
+    const args = z.object(shape).parse({
+        source: SOURCE,
+        stem_variation_id: "two_stems_v1",
+    });
+    const result = await run(args, CONTEXT);
+
+    assert.equal(calls[1].init.body.get("file").size, 3);
+    assert.equal(calls[1].init.body.get("stem_variation_id"), "two_stems_v1");
+    assert.equal(calls[1].init.body.get("model"), null);
+    assert.deepEqual(result.content[0], {
+        type: "resource_link",
+        uri: "https://media.pollinations.ai/stems",
+        name: "Separated stems",
+        mimeType: "application/zip",
+    });
+    assert.throws(() =>
+        z.object(shape).parse({ source: SOURCE, stem_variation_id: "four" }),
+    );
+});
+
+test("speech transforms fail when the gateway returns no stored link", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) => {
+        if (String(input) === SOURCE) {
+            return new Response(new Uint8Array([1]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        // The server never downloads media, so a missing link is an error.
+        return new Response(new Uint8Array([1, 2, 3]), {
+            headers: { "Content-Type": "audio/mpeg" },
+        });
+    };
+
+    await assert.rejects(
+        isolateSpeech({ source: SOURCE }, CONTEXT),
+        /no public file URL/,
+    );
+});
+
+test("speech transforms require an API key", async () => {
+    await assert.rejects(
+        changeVoice({ source: SOURCE, voice: "alloy" }, {}),
+        /API key|Authorization|token/i,
+    );
+    await assert.rejects(
+        separateStems({ source: SOURCE }, {}),
+        /API key|Authorization|token/i,
+    );
+});
+
+test("transcribeAudio forwards response_format and returns srt as plain text", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            return new Response(new Uint8Array([1]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        return new Response("1\n00:00:00,000 --> 00:00:01,000\nHello\n", {
+            headers: { "Content-Type": "text/plain" },
+        });
+    };
+
+    const result = await transcribeAudio(
+        { source: SOURCE, response_format: "srt" },
+        CONTEXT,
+    );
+
+    assert.equal(calls[1].init.body.get("response_format"), "srt");
+    assert.match(result.content[0].text, /Hello/);
+});
+
+test("transcribeAudio returns diarized JSON whole", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        const url = String(input);
+        calls.push({ url, init });
+        if (url === SOURCE) {
+            return new Response(new Uint8Array([1]), {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        // Gen's diarized shape, which always includes text as well.
+        return Response.json({
+            task: "transcribe",
+            duration: 12.5,
+            text: "hi there",
+            segments: [{ speaker: "A", start: 0, end: 1.4, text: "hi there" }],
+            usage: { type: "duration", seconds: 12.5 },
+        });
+    };
+
+    const result = await transcribeAudio(
+        {
+            source: SOURCE,
+            response_format: "diarized_json",
+            speakers_expected: 2,
+        },
+        CONTEXT,
+    );
+
+    assert.equal(calls[1].init.body.get("response_format"), "diarized_json");
+    assert.equal(calls[1].init.body.get("speakers_expected"), "2");
+    // The segments and speakers survive; returning only `text` would drop them.
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+        task: "transcribe",
+        duration: 12.5,
+        text: "hi there",
+        segments: [{ speaker: "A", start: 0, end: 1.4, text: "hi there" }],
+        usage: { type: "duration", seconds: 12.5 },
+    });
+});
+
+test("generateAudio with async=true returns the job id instead of waiting", async (t) => {
+    const [, , shape, generateAudio] = audioTools.find(
+        ([name]) => name === "generateAudio",
+    );
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let seenPrefer;
+    globalThis.fetch = async (_input, init) => {
+        seenPrefer = init.headers.Prefer;
+        return new Response(
+            JSON.stringify({
+                id: "job-abc",
+                status: "pending",
+                status_url: "u",
+            }),
+            {
+                status: 202,
+                headers: { "Content-Type": "application/json" },
+            },
+        );
+    };
+    const args = z.object(shape).parse({ text: "hello", async: true });
+    const res = await generateAudio(args, CONTEXT);
+    assert.equal(seenPrefer, "respond-async");
+    assert.equal(res.content[0].type, "text");
+    assert.match(res.content[0].text, /"status": "pending"/);
 });

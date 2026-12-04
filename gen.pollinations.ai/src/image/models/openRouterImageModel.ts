@@ -1,7 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
-import type { ImageGenerationResult } from "../createAndReturnImages.ts";
+import type {
+    AuthResult,
+    ImageGenerationResult,
+} from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import {
@@ -18,22 +21,26 @@ import {
     toDataUri,
 } from "../utils/imageDownload.ts";
 import { writeExifMetadata } from "../writeExifMetadata.ts";
+import { checkMaiInputs } from "./azureMaiImageModel.ts";
 import { resolveQwenImage3Size } from "./falQwenImageModel.ts";
+
+import { resolveSeedreamGatewayRatio } from "./seedreamReplicateModel.ts";
 
 const logOps = debug("pollinations:openrouter-image:ops");
 const logError = debug("pollinations:openrouter-image:error");
 
 const OPENROUTER_IMAGE_URL = "https://openrouter.ai/api/v1/images";
-const GROK_IMAGINE_QUALITY_MODEL = "x-ai/grok-imagine-image-quality";
 const GROK_IMAGINE_IMAGE_2_MODEL = "x-ai/grok-imagine-image-2.0";
 const RECRAFT_VECTOR_MODEL = "recraft/recraft-v4.1-vector";
+const RECRAFT_PRO_VECTOR_MODEL = "recraft/recraft-v4.1-pro-vector";
 const RECRAFT_FLASH_MODEL = "recraft/recraft-v4.1-flash";
 // Docs show PNG, but the live endpoint returned WebP (2026-09-23).
 // Both Recraft V4.1 models accept these (and "auto"); 3:2 is rejected.
 const RECRAFT_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 const FLUX2_MAX_MODEL = "black-forest-labs/flux.2-max";
 const FLUX3_MODEL = "black-forest-labs/flux-3-image";
-const FLUX3_ASPECT_RATIOS = [
+const FLUX31_MODEL = "black-forest-labs/flux-3-1-image";
+export const FLUX3_ASPECT_RATIOS = [
     "21:9",
     "2:1",
     "16:9",
@@ -53,25 +60,6 @@ const FLUX3_ASPECT_RATIOS = [
 const SEEDREAM_PRO_MODEL = "bytedance-seed/seedream-4.5";
 const QWEN_IMAGE_3_PRO_MODEL = "qwen/qwen-image-3-pro";
 const SEEDREAM_FLASH_MODEL = "bytedance-seed/seedream-5-0-flash";
-const SEEDREAM_FLASH_ASPECT_RATIOS = [
-    "1:1",
-    "1:2",
-    "2:1",
-    "2:3",
-    "3:2",
-    "3:4",
-    "4:3",
-    "4:5",
-    "5:4",
-    "9:16",
-    "16:9",
-    "9:19.5",
-    "19.5:9",
-    "9:20",
-    "20:9",
-    "9:21",
-    "21:9",
-] as const;
 const SVG_MEDIA_TYPE = "image/svg+xml";
 const SEEDREAM_PRO_ASPECT_RATIOS = [
     "1:1",
@@ -439,10 +427,13 @@ export async function callOpenRouterSeedreamProAPI(
     };
 }
 
-export async function callOpenRouterSeedreamFlashAPI(
+async function callOpenRouterSeedreamImageAPI(
     prompt: string,
     safeParams: ImageParams,
+    upstreamModel: string,
+    actualModel: string,
 ): Promise<ImageGenerationResult> {
+    const is55 = upstreamModel === "bytedance-seed/seedream-5-5";
     const apiKey = requireOpenRouterImageApiKey();
     const downloadedImages = await Promise.all(
         safeParams.image.map((image) => downloadUserImage(image)),
@@ -454,20 +445,12 @@ export async function callOpenRouterSeedreamFlashAPI(
         },
     }));
     const requestBody: Record<string, unknown> = {
-        model: SEEDREAM_FLASH_MODEL,
+        model: upstreamModel,
         prompt,
         n: 1,
         seed: safeParams.seed,
         resolution: safeParams.resolution === "2k" ? "2K" : "1K",
-        aspect_ratio:
-            safeParams.aspectRatio === "adaptive"
-                ? "auto"
-                : (safeParams.aspectRatio ??
-                  closestRatioLogSpace(
-                      safeParams.width,
-                      safeParams.height,
-                      SEEDREAM_FLASH_ASPECT_RATIOS,
-                  )),
+        aspect_ratio: resolveSeedreamGatewayRatio(safeParams, is55),
         provider: {
             only: ["seed"],
             allow_fallbacks: false,
@@ -480,7 +463,7 @@ export async function callOpenRouterSeedreamFlashAPI(
     const data = await postOpenRouterImage(
         apiKey,
         requestBody,
-        "OpenRouter Seedream 5.0 Flash request failed",
+        "OpenRouter Seedream image request failed",
     );
     const encodedImage = data.data?.[0]?.b64_json;
     if (!encodedImage) {
@@ -496,7 +479,7 @@ export async function callOpenRouterSeedreamFlashAPI(
         invalidOpenRouterImageUsage(data.usage);
     }
 
-    logOps("Seedream 5.0 Flash generation complete", {
+    logOps("Seedream image generation complete", {
         referenceImages: inputReferences.length,
         providerCost,
     });
@@ -504,11 +487,41 @@ export async function callOpenRouterSeedreamFlashAPI(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: "bytedance/seedream-5.0-flash",
+            actualModel,
             providerBilling: { units: providerCost, unitCost: 1.055 },
-            usage: { completionImageTokens: 1 },
+            usage: {
+                ...(is55 &&
+                    inputReferences.length > 0 && {
+                        promptImageTokens: inputReferences.length,
+                    }),
+                completionImageTokens: 1,
+            },
         },
     };
+}
+
+export function callOpenRouterSeedreamFlashAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterSeedreamImageAPI(
+        prompt,
+        safeParams,
+        SEEDREAM_FLASH_MODEL,
+        "bytedance/seedream-5.0-flash",
+    );
+}
+
+export function callOpenRouterSeedream55API(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterSeedreamImageAPI(
+        prompt,
+        safeParams,
+        "bytedance-seed/seedream-5-5",
+        "bytedance-seed/seedream-5-5:openrouter",
+    );
 }
 
 type OpenRouterAlibabaQwenRoute = {
@@ -618,58 +631,90 @@ export function callOpenRouterQwenImage21ProAPI(
     );
 }
 
-export async function callOpenRouterGrokImagineProAPI(
+export async function callOpenRouterMiniMaxH3ImageAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
-    const inputReferences = safeParams.image.map((url) => ({
-        type: "image_url",
-        image_url: { url },
-    }));
+    const references = await Promise.all(safeParams.image.map(toDataUri));
     const requestBody: Record<string, unknown> = {
-        model: GROK_IMAGINE_QUALITY_MODEL,
+        model: safeParams.model.split(":")[0],
         prompt,
         n: 1,
-        resolution: "1K",
+        seed: safeParams.seed,
+        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
+        provider: { only: ["minimax"], allow_fallbacks: false },
     };
-
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
-    if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
-
-    if (inputReferences.length > 0) {
-        requestBody.input_references = inputReferences;
+    if (safeParams.aspectRatio !== "adaptive") {
+        requestBody.aspect_ratio =
+            safeParams.aspectRatio ??
+            closestRatioLogSpace(safeParams.width, safeParams.height, [
+                "1:1",
+                "1:2",
+                "1:3",
+                "2:1",
+                "2:3",
+                "3:1",
+                "3:2",
+                "4:3",
+                "3:4",
+                "16:9",
+                "9:16",
+                "21:9",
+            ]);
     }
-
+    if (references.length > 0) {
+        requestBody.input_references = references.map((url) => ({
+            type: "image_url",
+            image_url: { url },
+        }));
+    }
     const data = await postOpenRouterImage(
         apiKey,
         requestBody,
-        "OpenRouter image generation request failed",
+        "OpenRouter MiniMax H3 Image request failed",
     );
     const encodedImage = data.data?.[0]?.b64_json;
-    if (!encodedImage) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter image API returned no image",
-            responseBody: JSON.stringify(data),
-            requestUrl: new URL(OPENROUTER_IMAGE_URL),
-        });
+    if (!encodedImage) throw buildOpenRouterNoImageError(data);
+    const providerCost = data.usage?.cost;
+    if (
+        typeof providerCost !== "number" ||
+        !Number.isFinite(providerCost) ||
+        providerCost <= 0
+    ) {
+        invalidOpenRouterImageUsage(data.usage);
     }
-
-    logOps("Grok Imagine Pro generation complete", {
-        referenceImages: inputReferences.length,
-        providerCost: data.usage?.cost,
-    });
-
+    const promptTotal = data.usage?.prompt_tokens;
+    const promptImage = data.usage?.prompt_tokens_details?.image_tokens;
+    const completionImage = data.usage?.completion_tokens_details?.image_tokens;
+    const completionTotal = data.usage?.completion_tokens;
+    const usage: Usage = {
+        // On edits, some receipts combine text and reference tokens without a split.
+        ...(isTokenCount(promptTotal) &&
+        (!references.length || isTokenCount(promptImage))
+            ? {
+                  promptTextTokens: Math.max(
+                      0,
+                      promptTotal -
+                          (isTokenCount(promptImage) ? promptImage : 0),
+                  ),
+              }
+            : {}),
+        ...(isTokenCount(promptImage)
+            ? { promptImageTokens: promptImage }
+            : {}),
+        ...(isTokenCount(completionImage)
+            ? { completionImageTokens: completionImage }
+            : isTokenCount(completionTotal)
+              ? { completionImageTokens: completionTotal }
+              : {}),
+    };
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: "x-ai/grok-imagine-image-quality",
-            usage: {
-                ...(inputReferences.length > 0
-                    ? { promptImageTokens: inputReferences.length }
-                    : {}),
-                completionImageTokens: 1,
-            },
+            actualModel: safeParams.model,
+            usage,
+            providerBilling: { units: providerCost, unitCost: 1.055 },
         },
     };
 }
@@ -819,9 +864,10 @@ export async function callOpenRouterFlux2MaxAPI(
     };
 }
 
-export async function callOpenRouterFlux3API(
+async function callOpenRouterFlux3Family(
     prompt: string,
     safeParams: ImageParams,
+    config: { model: string; resolution: string; quality?: "low" | "high" },
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     // BFL does not follow redirects, so inline references as data URIs.
@@ -835,10 +881,11 @@ export async function callOpenRouterFlux3API(
         },
     }));
     const requestBody: Record<string, unknown> = {
-        model: FLUX3_MODEL,
+        model: config.model,
         prompt,
         n: 1,
-        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
+        resolution: config.resolution,
+        ...(config.quality ? { quality: config.quality } : {}),
         aspect_ratio:
             safeParams.aspectRatio === "adaptive"
                 ? "auto"
@@ -884,7 +931,7 @@ export async function callOpenRouterFlux3API(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: FLUX3_MODEL,
+            actualModel: config.model,
             // Our cost is OpenRouter's reported charge plus its 5.5%
             // credit-purchase fee, so the launch discount ending needs no
             // code change.
@@ -892,6 +939,28 @@ export async function callOpenRouterFlux3API(
             usage: { completionImageTokens: 1 },
         },
     };
+}
+
+export function callOpenRouterFlux3API(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterFlux3Family(prompt, safeParams, {
+        model: FLUX3_MODEL,
+        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
+    });
+}
+
+// FLUX 3.1 Image Fast: quality "low" matches the Fast price table.
+export function callOpenRouterFlux31API(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterFlux3Family(prompt, safeParams, {
+        model: FLUX31_MODEL,
+        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
+        quality: "low",
+    });
 }
 
 export async function callOpenRouterGeminiImageAPI(
@@ -1001,6 +1070,73 @@ function resolveRecraftAspectRatio(safeParams: ImageParams): string {
     );
 }
 
+/** MAI Image fallback on OpenRouter's Azure endpoint (`<model>:openrouter`). */
+export async function callOpenRouterMaiImageAPI(
+    prompt: string,
+    safeParams: ImageParams,
+    userInfo: AuthResult,
+): Promise<ImageGenerationResult> {
+    const apiKey = requireOpenRouterImageApiKey();
+    // Same Content Safety checks as the Azure route.
+    const references = (await checkMaiInputs(prompt, safeParams, userInfo)).map(
+        ({ buffer, mimeType }) =>
+            `data:${mimeType};base64,${buffer.toString("base64")}`,
+    );
+    const data = await postOpenRouterImage(
+        apiKey,
+        {
+            model: safeParams.model.replace(/:openrouter$/, ""),
+            prompt,
+            n: 1,
+            // Like Azure, edits follow the first reference's shape.
+            ...(references.length > 0
+                ? {
+                      input_references: references.map((url) => ({
+                          type: "image_url",
+                          image_url: { url },
+                      })),
+                  }
+                : { size: `${safeParams.width}x${safeParams.height}` }),
+            provider: { only: ["azure"], allow_fallbacks: false },
+        },
+        "OpenRouter MAI Image request failed",
+    );
+    const encodedImage = data.data?.[0]?.b64_json;
+    if (!encodedImage) {
+        throw buildOpenRouterNoImageError(data);
+    }
+
+    const usage = data.usage;
+    const completionImageTokens =
+        usage?.completion_tokens_details?.image_tokens;
+    if (
+        !isTokenCount(usage?.prompt_tokens) ||
+        !isTokenCount(completionImageTokens) ||
+        completionImageTokens === 0
+    ) {
+        invalidOpenRouterImageUsage(usage);
+    }
+    logOps("MAI Image generation complete", {
+        references: references.length,
+        providerCost: usage.cost,
+    });
+
+    return {
+        buffer: base64ToBuffer(encodedImage),
+        trackingData: {
+            actualModel: safeParams.model,
+            usage: {
+                // OpenRouter reports one prompt count. With references it bills
+                // all of it at the image-input rate (probe, 2026-10-24).
+                [references.length > 0
+                    ? "promptImageTokens"
+                    : "promptTextTokens"]: usage.prompt_tokens,
+                completionImageTokens,
+            },
+        },
+    };
+}
+
 export async function callOpenRouterRecraftFlashAPI(
     prompt: string,
     safeParams: ImageParams,
@@ -1043,11 +1179,12 @@ export async function callOpenRouterRecraftFlashAPI(
 export async function callOpenRouterRecraftVectorAPI(
     prompt: string,
     safeParams: ImageParams,
+    upstreamModel = RECRAFT_VECTOR_MODEL,
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     const referenceImage = safeParams.image?.[0];
     const requestBody: Record<string, unknown> = {
-        model: RECRAFT_VECTOR_MODEL,
+        model: upstreamModel,
         prompt,
         n: 1,
         aspect_ratio: resolveRecraftAspectRatio(safeParams),
@@ -1111,9 +1248,20 @@ export async function callOpenRouterRecraftVectorAPI(
         buffer: base64ToBuffer(generatedImage.b64_json),
         mimeType: SVG_MEDIA_TYPE,
         trackingData: {
-            actualModel: "recraft/recraft-v4.1-vector",
-            // OpenRouter bills this endpoint a fixed $0.08 per output image.
+            actualModel: safeParams.model,
+            // Each Recraft vector model bills a fixed rate per SVG.
             usage: { completionImageTokens: 1 },
         },
     };
+}
+
+export async function callOpenRouterRecraftProVectorAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterRecraftVectorAPI(
+        prompt,
+        safeParams,
+        RECRAFT_PRO_VECTOR_MODEL,
+    );
 }

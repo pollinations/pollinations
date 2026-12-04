@@ -124,6 +124,7 @@ Publishing requires a key attached to a user account.
 **Errors:**
 - `400` - No file provided, empty file, invalid JSON/base64, or invalid tags
 - `413` - File too large (max 400 MiB for multipart/raw uploads; 100 MiB for JSON)
+- `429` - Too many requests from one key, IP or account
 
 ### `GET /:id`
 
@@ -187,7 +188,7 @@ its URL 404s. **Requires your secret (`sk_`) API key**; publishable (`pk_`)
 keys are rejected since anyone can read them out of a public client. A key an
 app received through sign-in deletes only that app's uploads.
 
-Untagged uploads are listed but can't be deleted yet (they are cached by the
+Untagged random-ID uploads are listed but can't be deleted yet (they are cached by the
 CDN), and uploads made without a user-owned key have no owner — both expire on
 their own (see Retention Policy).
 
@@ -248,18 +249,18 @@ Production deploys run through the `Deploy / Cloudflare production` workflow.
 
 Each upload gets a unique id. That single id is the storage key, the retrieval id (`GET /:id`), and — for uploads made with a user-owned key — the catalog id you list and delete by. Re-uploading the same bytes yields a new id (no content deduplication).
 
-- **Immutable bytes:** an id is never reused for other content. Untagged random-ID uploads use long-lived immutable caching; tagged and custom-ID uploads use `no-store` because owners can delete them.
+- **Immutable bytes:** random upload IDs are never reused. Untagged random-ID uploads use long-lived immutable caching; tagged and custom-ID uploads use `no-store` because owners can delete them.
 
 ## 📌 Retention Policy
 
 - **30-day lifecycle:** A GET refreshes an object once it is at least 15 days old, avoiding a storage rewrite on every access. **This applies to published (tagged) items too** — an expired published item keeps its catalog entry in the gallery, but the URL 404s.
-- **List and delete (alpha):** Owners list their uploads with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
+- **List and delete (alpha):** Owners list their uploads with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged random-ID uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
 - **Publishing (alpha):** Tag uploads (via the `tags` field) to publish them, then list with `GET /media?tag=`. See the API Reference.
 - **Abuse/copyright:** For takedown requests, contact the Pollinations team.
 
 ## 🔑 Authentication
 
-Uploads require a pollinations.ai API key (`pk_` or `sk_`). Get one at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
+Uploads require a secret pollinations.ai API key (`sk_`). Get one at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
 Pass the key via:
 - `Authorization: Bearer <key>` header (recommended)

@@ -1,0 +1,16 @@
+{
+  "name": "quest-dashboard",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.14.1"
+  },
+  "overrides": {
+    "undici@7": "7.30.2"
+  }
+}

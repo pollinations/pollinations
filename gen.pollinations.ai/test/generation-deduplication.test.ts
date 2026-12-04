@@ -247,6 +247,35 @@ describe("generation request deduplication", () => {
         );
     });
 
+    it("replays HEAD as GET so the executor caches a body", async () => {
+        const cache = new Map<string, string>();
+        let job: GenerationJobHead | undefined;
+        const generation = createApp(createAdapter(cache));
+        const bindings = {
+            GENERATION_COORDINATOR: {
+                getByName: () => ({
+                    startAndWait: async (head: GenerationJobHead) => {
+                        job = head;
+                        cache.set("same-request", "generated");
+                        return { status: "cached" as const };
+                    },
+                }),
+            },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate?model=test", {
+                method: "HEAD",
+            }),
+            bindings,
+            executionContext(),
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("");
+        expect(job?.request.method).toBe("GET");
+    });
+
     it("reports a fresh generation as a MISS and saves it only once", async () => {
         const cache = new Map<string, string>();
         const adapter = createAdapter(cache);
@@ -476,42 +505,46 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(0);
     });
 
-    it("preserves a detached generation error for every caller", async () => {
-        const generation = createApp(createAdapter(new Map()));
-        const bindings = {
-            GENERATION_COORDINATOR: {
-                getByName: () => ({
-                    startAndWait: async () => ({
-                        status: "failed",
-                        error: {
-                            httpStatus: 422,
-                            headers: [
-                                ["content-type", "application/json"],
-                                ["retry-after", "30"],
-                            ],
-                            body: new TextEncoder().encode(
-                                JSON.stringify({ error: "blocked" }),
-                            ),
-                        },
-                    }),
-                }),
-            },
-        } as unknown as CloudflareBindings;
+    it.each([
+        [422, "content_policy_violation"],
+        [429, "community_model_rate_limit"],
+        [429, "rate_limit_exceeded"],
+    ])(
+        "replays a joined %s %s without another execution",
+        async (status, code) => {
+            const generation = createApp(createAdapter(new Map()));
+            const payload = { error: { code } };
+            const startAndWait = vi.fn(async () => ({
+                status: "failed",
+                ranFor: "another-request",
+                error: {
+                    httpStatus: status,
+                    headers: [
+                        ["content-type", "application/json"],
+                        ["retry-after", "30"],
+                    ],
+                    body: new TextEncoder().encode(JSON.stringify(payload)),
+                },
+            }));
+            const bindings = {
+                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+            } as unknown as CloudflareBindings;
 
-        const response = await generation.app.fetch(
-            new Request("https://gen.pollinations.ai/generate"),
-            bindings,
-            executionContext(),
-        );
-
-        expect(response.status).toBe(422);
-        expect(response.headers.get("content-type")).toContain(
-            "application/json",
-        );
-        expect(response.headers.get("retry-after")).toBe("30");
-        expect(response.headers.get("x-cache-type")).toBeNull();
-        expect(await response.json()).toEqual({ error: "blocked" });
-    });
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                bindings,
+                executionContext(),
+            );
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(response.status).toBe(status);
+            expect(response.headers.get("content-type")).toContain(
+                "application/json",
+            );
+            expect(response.headers.get("retry-after")).toBe("30");
+            expect(response.headers.get("x-cache-type")).toBeNull();
+            expect(await response.json()).toEqual(payload);
+        },
+    );
 
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();

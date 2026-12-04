@@ -1,9 +1,18 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
+import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
+import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import {
+    hashRateLimitKey,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -19,9 +28,13 @@ type AuthedContext = Context<{
     Variables: Env["Variables"] & AuthVariables;
 }>;
 
-const KV_TTL = 600; // 10 minutes
+const KV_MIN_TTL = 60;
 const DEVICE_CODE_LENGTH = 40;
+const POLL_INTERVAL_SECONDS = 10;
 const DEFAULT_EXPIRES_IN = 1800; // 30 minutes
+// This public route's answer about an app id is reused at one location, so a
+// flood naming one app costs D1 its insert only. Approval checks the app again.
+const CLIENT_CHECK_CACHE_SECONDS = 60;
 
 type DeviceStatus = "pending" | "approved" | "denied";
 
@@ -59,6 +72,48 @@ async function requirePendingDevice(
         throw new HTTPException(400, { message: "Device code expired" });
     }
     return device;
+}
+
+/**
+ * Reject client ids that cannot be approved. Issuing a code for an unknown or
+ * revoked app key only fails later on the consent page with an opaque error,
+ * after the CLI has already told the user to approve it.
+ */
+async function isKnownDeviceClient(
+    c: Context<Env>,
+    clientId: string,
+): Promise<boolean> {
+    if (!clientId.startsWith("pk_")) return false;
+    const cache = await caches.open("device-clients");
+    const cacheKey = new Request(
+        new URL(
+            `/__device-client/${await defaultKeyHasher(clientId)}`,
+            c.req.url,
+        ),
+    );
+    const cached = await cache.match(cacheKey);
+    if (cached) return (await cached.text()) === "known";
+
+    // Better Auth's verifyApiKey would add two writes and a sweep per call.
+    const key = await findUsableApiKey(c.env, clientId);
+    const owner =
+        key?.prefix === "pk"
+            ? await drizzle(c.env.DB, { schema }).query.user.findFirst({
+                  where: eq(schema.user.id, key.referenceId),
+              })
+            : undefined;
+    const known = Boolean(owner && !isUserBanned(owner));
+    c.executionCtx.waitUntil(
+        cache.put(
+            cacheKey,
+            new Response(known ? "known" : null, {
+                headers: {
+                    "Cache-Control": `max-age=${CLIENT_CHECK_CACHE_SECONDS}`,
+                },
+            }),
+        ),
+    );
+    return known;
 }
 
 /** Generate a cryptographically random alphanumeric string. */
@@ -109,7 +164,30 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  */
 export const deviceRoutes = new Hono<Env>()
     .post("/code", async (c) => {
+        await limit(
+            c,
+            "ACTION_RATE_LIMITER",
+            `device-code:ip:${getRealClientIp(c)}`,
+            60,
+        );
         const body = await parseFormOrJsonBody(c);
+        // Sign-ins arrive a few a minute. One app is capped far above that at
+        // each location before D1; index.ts caps the route as a whole.
+        await limit(
+            c,
+            "DEVICE_CODE_APP_RATE_LIMITER",
+            `app:${await hashRateLimitKey(body.client_id ?? "")}`,
+            60,
+        );
+        if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
+            return c.json(
+                {
+                    error: "invalid_client",
+                    error_description: "Unknown or revoked client_id",
+                },
+                400,
+            );
+        }
 
         const deviceCode = generateCode(DEVICE_CODE_LENGTH);
         const userCode = generateUserCode(USER_CODE_LENGTH);
@@ -138,7 +216,7 @@ export const deviceRoutes = new Hono<Env>()
             verification_uri: `${baseUrl}/device`,
             verification_uri_complete: `${baseUrl}/device?user_code=${userCode}`,
             expires_in: DEFAULT_EXPIRES_IN,
-            interval: 5,
+            interval: POLL_INTERVAL_SECONDS,
         });
     })
     .get("/info", async (c) => {
@@ -195,7 +273,17 @@ export const deviceRoutes = new Hono<Env>()
                         // stored at issuance ("" = narrowed to zero)
                         scope: body.scope ?? null,
                     }),
-                    { expirationTtl: KV_TTL },
+                    // Kept until the device code expires, so a CLI that
+                    // polls late still gets the key. KV's minimum is 60s.
+                    {
+                        expirationTtl: Math.max(
+                            KV_MIN_TTL,
+                            Math.ceil(
+                                (device.expiresAt.getTime() - Date.now()) /
+                                    1000,
+                            ),
+                        ),
+                    },
                 ),
                 db
                     .update(schema.deviceCode)
@@ -275,6 +363,33 @@ export async function exchangeDeviceCode(
         );
     }
 
+    // Bound lookups for invented codes by IP, and pace both token URLs by
+    // device code even if the client switches networks during authorization.
+    const slowDown = (binding: string) => {
+        recordRateLimitRefusal(c, binding);
+        return c.json({ error: "slow_down" }, 400, {
+            "Retry-After": String(POLL_INTERVAL_SECONDS),
+        });
+    };
+    const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
+        key: `ip:${getRealClientIp(c)}`,
+    });
+    if (ipBudget?.success === false)
+        return slowDown("DEVICE_POLL_IP_RATE_LIMITER");
+    const codeBudget = await c.env.DEVICE_POLL_RATE_LIMITER?.limit({
+        key: await hashRateLimitKey(body.device_code),
+    });
+    if (codeBudget?.success === false)
+        return slowDown("DEVICE_POLL_RATE_LIMITER");
+    // All polls together, counted only when one is about to read D1, so a
+    // flood of invented codes from many addresses is bounded and a waiting
+    // login just polls again.
+    const routeBudget = await c.env.PUBLIC_ROUTE_RATE_LIMITER?.limit({
+        key: "device-token-lookup",
+    });
+    if (routeBudget?.success === false)
+        return slowDown("PUBLIC_ROUTE_RATE_LIMITER");
+
     const db = drizzle(c.env.DB, { schema });
     const device = await db.query.deviceCode.findFirst({
         where: eq(schema.deviceCode.deviceCode, body.device_code),
@@ -327,6 +442,8 @@ export async function exchangeDeviceCode(
                 scope?: string | null;
             } | null;
 
+            // KV may not show a fresh write from another location yet, so
+            // keep polling; the key now lives until the code expires.
             if (!stored) {
                 return c.json({ error: "authorization_pending" }, 400);
             }

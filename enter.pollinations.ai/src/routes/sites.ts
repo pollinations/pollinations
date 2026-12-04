@@ -11,6 +11,7 @@ import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
+import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteSite,
     prepareInlineFiles,
@@ -226,7 +227,7 @@ export const sitesRoutes = new Hono<Env>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "machines");
+            requireAccountPermission(c, "machines");
             const rows = await drizzle(c.env.DB)
                 .select()
                 .from(site)
@@ -249,6 +250,10 @@ export const sitesRoutes = new Hono<Env>()
                 "`buckets` lists the hashes Cloudflare doesn't have yet. POST each bucket to `uploadUrl` with `Authorization: Bearer <jwt>` as multipart form data, one field per file: the hash as name, the base64 content as value. The last upload returns the JWT for step 2. If `buckets` is empty, use `jwt` as is.",
             ].join("\n"),
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Upload session",
                     content: {
@@ -284,7 +289,8 @@ export const sitesRoutes = new Hono<Env>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "machines");
+            requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "site-upload", user.id);
             const { name } = c.req.valid("param");
             await claimSite(c.env.DB, name, user.id);
             return c.json(
@@ -309,6 +315,10 @@ export const sitesRoutes = new Hono<Env>()
                     ", and the first deploy claims the name.",
             ].join("\n"),
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Published site",
                     content: {
@@ -351,7 +361,8 @@ export const sitesRoutes = new Hono<Env>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "machines");
+            requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "site-publish", user.id);
             const { name } = c.req.valid("param");
             const body = c.req.valid("json");
             const db = drizzle(c.env.DB);
@@ -387,6 +398,10 @@ export const sitesRoutes = new Hono<Env>()
             summary: "Delete Site",
             description: "Takes the site offline and frees its name.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Deleted site",
                     content: {
@@ -405,7 +420,8 @@ export const sitesRoutes = new Hono<Env>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "machines");
+            requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "deployment-delete", user.id);
             const { name } = c.req.valid("param");
             const db = drizzle(c.env.DB);
             const row = await findSite(db, name);

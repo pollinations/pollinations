@@ -82,6 +82,17 @@ function unavailable(message: string): GenerationOutcome {
     };
 }
 
+/** The API error's own message, so a refused job reads like a refused request. */
+function errorMessage(body: Uint8Array): string {
+    const text = new TextDecoder().decode(body);
+    try {
+        const message = (JSON.parse(text) as { error?: { message?: unknown } })
+            .error?.message;
+        if (typeof message === "string") return message;
+    } catch {}
+    return text.slice(0, 500);
+}
+
 export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private handoff?: { nonce: string; job: GenerationJobHead };
@@ -97,8 +108,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         let immediate: GenerationOutcome | undefined;
         let wait: Promise<GenerationOutcome> | undefined;
 
+        // External cache I/O must not hold the 30-second concurrency gate.
+        // The alarm rechecks a stale miss before executing the admitted job.
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
             if (cachePresent) {
@@ -110,6 +123,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     await this.settleCacheHitRecord();
                 }
                 immediate = { status: "cached" };
+                this.resolveWaiters(immediate);
                 return;
             }
 
@@ -136,8 +150,8 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
@@ -165,6 +179,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
             });
             if (cachePresent) {
                 await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+                this.resolveWaiters({ status: "cached" });
             }
         });
         return status;
@@ -199,7 +214,6 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
 
     async alarm(): Promise<void> {
         let stored: PersistedJob | undefined;
-        let interrupted: PersistedJob | undefined;
 
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
@@ -209,29 +223,28 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
             }
 
             // The alarm provides an independent timeout, not retry semantics.
-            // Claim before the provider call so a restarted alarm fails closed.
-            if (job.started) {
-                interrupted = job;
-                return;
+            // Keep the previous claim state; only fresh jobs may call a provider.
+            stored = job;
+            if (!job.started) {
+                await this.ctx.storage.put(JOB_KEY, { ...job, started: true });
             }
-
-            stored = { ...job, started: true };
-            await this.ctx.storage.put(JOB_KEY, stored);
         });
 
-        if (interrupted) {
-            await this.finish(
-                unavailable("Detached generation was interrupted"),
-                interrupted.bodyChunks,
-            );
-            return;
-        }
         if (!stored) return;
 
         let settlement: Promise<void> | undefined;
         try {
             if (await cacheExists(this.env, stored.cache)) {
                 await this.finish({ status: "cached" }, stored.bodyChunks);
+                return;
+            }
+            // An interrupted execution may have saved its result before dying.
+            // Without that result, fail closed instead of generating it again.
+            if (stored.started) {
+                await this.finish(
+                    unavailable("Detached generation was interrupted"),
+                    stored.bodyChunks,
+                );
                 return;
             }
 
@@ -353,6 +366,11 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
+            // Waiters learn whose request a failure ran for, so one who only
+            // joined it can tell another account's refusal from its own.
+            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
+                ?.requestId;
+            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -364,17 +382,20 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: new TextDecoder()
-                                .decode(outcome.error.body)
-                                .slice(0, 500),
+                            message: errorMessage(outcome.error.body),
                         },
                     }),
                 });
                 await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
             }
-            for (const resolve of this.waiters) resolve(outcome);
-            this.waiters.clear();
+            this.resolveWaiters(outcome);
         });
+    }
+
+    /** Cache-hit recovery may cancel the only alarm that could wake callers. */
+    private resolveWaiters(outcome: GenerationOutcome): void {
+        for (const resolve of this.waiters) resolve(outcome);
+        this.waiters.clear();
     }
 
     /** A cache-hit join settles the pending record when the alarm cannot. */

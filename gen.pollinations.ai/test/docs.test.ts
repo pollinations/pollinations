@@ -212,12 +212,15 @@ describe("docs routes", () => {
         );
         expect(routes.length).toBeGreaterThan(0);
         for (const { method, path } of routes) {
-            const docPath = `${E2B_PATH}${path.replace(":id", "{id}")}`;
+            const docPath = `${E2B_PATH}${path
+                .replace(":id", "{id}")
+                .replace(":port", "{port}")}`;
             const operation = schema.paths[docPath]?.[method.toLowerCase()];
             expect(operation, `${method} ${docPath}`).toMatchObject({
                 tags: ["Sandboxes API"],
             });
-            if (path !== "/pricing") {
+            // Pollinations' own routes have no E2B page.
+            if (path !== "/pricing" && !path.endsWith("/ports/:port")) {
                 expect(operation.description).toContain(
                     "https://docs.e2b.dev/api-reference/sandboxes/",
                 );
@@ -459,7 +462,7 @@ describe("docs routes", () => {
         expect(resources?.tags).toContain("Community Agents");
         expect(resources?.tags).not.toContain("Publish an Agent");
         expect(schema.tags.map((tag) => tag.name)).toContain(
-            "Connect User Wallets",
+            "Pollinations Pay",
         );
         expect(schema.tags.map((tag) => tag.name)).toContain("Publish a Model");
         expect(schema.tags.map((tag) => tag.name)).toContain(
@@ -522,7 +525,20 @@ describe("docs routes", () => {
         const realtimeResponses = realtimeGet?.responses as
             | Record<string, unknown>
             | undefined;
-        expect(realtimeResponses?.["426"]).toBeDefined();
+        expect(realtimeResponses?.["400"]).toMatchObject({
+            content: {
+                "application/json": {
+                    schema: {
+                        anyOf: expect.arrayContaining([
+                            expect.objectContaining({ required: ["error"] }),
+                        ]),
+                    },
+                },
+            },
+        });
+        expect(realtimeResponses?.["426"]).toMatchObject({
+            content: { "text/plain": { schema: { type: "string" } } },
+        });
         expect(realtimeResponses?.["503"]).toBeDefined();
         expect(
             renderEndpoint(schema, "get", "/v1/realtime", realtimeGet ?? {}),
@@ -619,6 +635,28 @@ describe("docs routes", () => {
         expect(amountList.servers).toEqual(purchase.servers);
         expect(amountList.get.tags).toEqual(["x402 Prepaid Keys"]);
         expect(amountList.get.security).toEqual([]);
+
+        // Model discovery is readable without a key, so every listing route
+        // must say so instead of inheriting the spec-level bearer requirement.
+        for (const path of [
+            "/models",
+            "/v1/models",
+            "/v1/models/{model}",
+            "/text/models",
+            "/image/models",
+            "/audio/models",
+            "/video/models",
+            "/3d/models",
+            "/embeddings/models",
+            "/models/status",
+            "/models/stats",
+        ]) {
+            const modelGet = (
+                schema.paths[path] as Record<string, unknown> | undefined
+            )?.get as Record<string, unknown> | undefined;
+            expect(modelGet, `GET ${path} missing`).toBeDefined();
+            expect(modelGet?.security, `GET ${path} security`).toEqual([]);
+        }
 
         vi.mocked(fetch).mockResolvedValue(Response.json(schema));
         await expect(
@@ -744,8 +782,10 @@ describe("docs routes", () => {
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
-        expect(html).toContain("window.location.hash === '#tag/byop'");
-        expect(html).toContain("#tag/connect-user-wallets");
+        expect(html).toContain(
+            "window.location.hash === '#tag/byop' || window.location.hash === '#tag/connect-user-wallets'",
+        );
+        expect(html).toContain("#tag/pollinations-pay");
     });
 
     it("adds the pinned sign-in button without rendering credentials", async () => {
@@ -982,7 +1022,7 @@ describe("docs routes", () => {
         );
         expect(walletRes.status).toBe(301);
         expect(walletRes.headers.get("Location")).toBe(
-            "/docs#tag/connect-user-wallets",
+            "/docs#tag/pollinations-pay",
         );
 
         const missingRes = await worker.fetch(
@@ -1016,17 +1056,28 @@ describe("docs routes", () => {
         expect(realtimeSection).toContain("`GET /realtime`");
         expect(realtimeSection).toContain("`GET /v1/realtime`");
         expect(apiBody).not.toContain("/v1/audio/transcriptions/realtime");
-        expect(apiBody).not.toContain("## Connect User Wallets");
+        expect(apiBody).not.toContain("## Pollinations Pay");
 
-        const byopRes = await worker.fetch(
+        const payRes = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/llm.txt?section=pollinations-pay",
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        expect(payRes.status).toBe(200);
+        const payBody = await payRes.text();
+        expect(payBody).toContain("## Pollinations Pay");
+
+        const legacyPayRes = await worker.fetch(
             new Request(
                 "https://gen.pollinations.ai/docs/llm.txt?section=byop",
             ),
             envWithEnterSchema({}),
             ctx,
         );
-        expect(byopRes.status).toBe(200);
-        expect(await byopRes.text()).toContain("## Connect User Wallets");
+        expect(legacyPayRes.status).toBe(200);
+        expect(await legacyPayRes.text()).toBe(payBody);
 
         const modelsRes = await worker.fetch(
             new Request(

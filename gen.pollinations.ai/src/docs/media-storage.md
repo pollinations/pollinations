@@ -12,9 +12,10 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 | `GET /{id}` | Retrieve a previously uploaded file |
 | `GET /{id}/metadata` | Get file metadata as JSON |
 | `GET /media?tag={tag}` | List the public gallery for a tag (no auth) |
-| `DELETE /media/{id}` | Delete a published item you own (secret `sk_` key) |
+| `GET /media/mine` | List your uploads (secret `sk_` key) |
+| `DELETE /media/{id}` | Delete a tagged or custom-ID upload you own (secret `sk_` key) |
 
-Upload requires an API key; retrieval is public. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads remain limited to 100 MiB because they buffer the file in Worker memory. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it. Three upload formats are accepted:
+Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads remain limited to 100 MiB because they buffer the file in Worker memory. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it. Three upload formats are accepted:
 
 Raw file body (streams to storage; returns a random, unlisted ID):
 
@@ -47,6 +48,6 @@ curl -X POST "https://media.pollinations.ai/upload" \
 
 **Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. Without it, files are stored byte for byte.
 
-Files uploaded with a user-owned key are listed for you at `GET /media/mine` (needs your secret key). Tagged files can be deleted with `DELETE /media/{id}`; untagged files can't be deleted yet. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A failed upload can still leave its ID occupied, so a retry may return `409`. Custom-ID and tagged files are served with `Cache-Control: no-store`.
+Files uploaded with a user-owned key are listed for you at `GET /media/mine` (needs your secret key). Tagged and custom-ID uploads can be deleted with `DELETE /media/{id}`. Untagged uploads with random IDs expire through the storage lifecycle. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A failed upload can still leave its ID occupied, so a retry may return `409`. Custom-ID and tagged files are served with `Cache-Control: no-store`.
 
 **Tags publish (alpha).** An optional `tags` field (comma-separated string, or a JSON array in the JSON format) publishes the upload into each tag's public gallery, where anyone can list it via `GET /media?tag={tag}`. Untagged uploads stay unlisted; all retrieval URLs are public, not access-controlled. Knowing one custom URL makes other predictable names in that account guessable. Full endpoint reference: https://media.pollinations.ai/openapi.json

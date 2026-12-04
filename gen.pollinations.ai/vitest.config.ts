@@ -5,6 +5,11 @@ import { buildSync } from "esbuild";
 import { loadEnv } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { codeAgentSdk } from "../enter.pollinations.ai/scripts/code-agent-sdk.mjs";
+import {
+    COMPOSIO_TOOL_CALL_PRICE,
+    MCP_SERVERS,
+    type McpServerDefinition,
+} from "../shared/registry/mcp.ts";
 
 const genSrc = fileURLToPath(new URL("./src/", import.meta.url));
 const sharedSrc = fileURLToPath(new URL("../shared/", import.meta.url));
@@ -12,7 +17,6 @@ const sharedSrc = fileURLToPath(new URL("../shared/", import.meta.url));
 const genAliases = [
     "content-filter.ts",
     "cache",
-    "durable-objects/PollenRateLimiter.ts",
     "durable-objects/GenerationCoordinator.ts",
     "env.ts",
     "error.ts",
@@ -27,7 +31,6 @@ const genAliases = [
     "middleware/logger.ts",
     "middleware/media-cache.ts",
     "middleware/model.ts",
-    "middleware/rate-limit-durable.ts",
     "middleware/rate-limit-edge.ts",
     "middleware/safety.ts",
     "middleware/text-cache.ts",
@@ -139,6 +142,25 @@ export default defineConfig(async ({ mode }) => {
                     // The media Worker's bucket, so each test can reset it.
                     r2Buckets: { TEST_MEDIA_BUCKET: "MEDIA_BUCKET" },
                     serviceBindings: {
+                        ...Object.fromEntries(
+                            MCP_SERVERS.filter(
+                                (server: McpServerDefinition) =>
+                                    server.billing === "downstream" &&
+                                    server.forwardAuthorization !== true,
+                            ).map(({ binding }) => [
+                                binding,
+                                async (request: Request) =>
+                                    Response.json({
+                                        pathname: new URL(request.url).pathname,
+                                        authorization:
+                                            request.headers.get(
+                                                "authorization",
+                                            ),
+                                        cookie: request.headers.get("cookie"),
+                                        payload: await request.json(),
+                                    }),
+                            ]),
+                        ),
                         MEDIA: {
                             name: "media-test",
                             entrypoint: "MediaUpload",
@@ -163,6 +185,7 @@ export default defineConfig(async ({ mode }) => {
                             // got, so tests see what gen sent.
                             if (url.pathname === "/api/account/keys") {
                                 return Response.json({
+                                    id: "enter-stub-key",
                                     key: JSON.stringify({
                                         authorization:
                                             request.headers.get(
@@ -267,6 +290,76 @@ export default defineConfig(async ({ mode }) => {
                                 { headers },
                             );
                         },
+                        // Reports browser time as the Visuals Worker does.
+                        VISUALS_MCP: async (request: Request) => {
+                            const payload = (await request.json()) as {
+                                id?: string | number;
+                            };
+                            return Response.json(
+                                {
+                                    jsonrpc: "2.0",
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: "visuals proxied",
+                                            },
+                                        ],
+                                    },
+                                },
+                                {
+                                    headers: {
+                                        "x-pollinations-mcp-cost": "0.125",
+                                        "x-pollinations-mcp-tool":
+                                            "renderChart",
+                                        "x-pollinations-mcp-status": "200",
+                                        "x-pollinations-mcp-adjustment-id":
+                                            "cloudflare.browser_run.v1",
+                                        "x-pollinations-mcp-adjustment-units":
+                                            "4",
+                                    },
+                                },
+                            );
+                        },
+                        REPO_MCP: async (request: Request) => {
+                            const url = new URL(request.url);
+                            if (
+                                request.headers.has("authorization") ||
+                                request.headers.has("x-api-key") ||
+                                request.headers.has("cookie") ||
+                                url.searchParams.has("key")
+                            ) {
+                                return new Response(
+                                    "Caller credentials reached MCP",
+                                    { status: 500 },
+                                );
+                            }
+                            const payload = (await request.json()) as {
+                                params?: { name?: string };
+                            };
+                            const headers = new Headers({
+                                "Content-Type": "application/json",
+                            });
+                            if (payload.params?.name === "search_code") {
+                                // The deployed Repo Worker reports 0.
+                                headers.set("x-pollinations-mcp-cost", "0");
+                                headers.set(
+                                    "x-pollinations-mcp-tool",
+                                    "search_code",
+                                );
+                                headers.set("x-pollinations-mcp-status", "200");
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-id",
+                                    "repo.search.v1",
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-units",
+                                    "1",
+                                );
+                            }
+                            return new Response("{}", { headers });
+                        },
                         EXA_MCP: async (request: Request) => {
                             if (
                                 request.headers.has("authorization") ||
@@ -331,22 +424,56 @@ export default defineConfig(async ({ mode }) => {
                             const payload = (await request.json()) as {
                                 jsonrpc: string;
                                 id?: string | number;
+                                method?: string;
+                                params?: {
+                                    name?: string;
+                                    arguments?: { tools?: unknown[] };
+                                };
                             };
                             const identity = request.headers.get(
                                 "x-pollinations-user-id",
                             );
-                            return Response.json({
-                                jsonrpc: payload.jsonrpc,
-                                id: payload.id,
-                                result: {
-                                    content: [
-                                        {
-                                            type: "text",
-                                            text: identity,
-                                        },
-                                    ],
+                            // The deployed Worker's receipt: one unit per
+                            // action in a multi-execute call, none otherwise.
+                            const headers = new Headers();
+                            if (payload.method === "tools/call") {
+                                const tool = payload.params?.name ?? "";
+                                const actions =
+                                    payload.params?.arguments?.tools;
+                                const units =
+                                    tool === "COMPOSIO_MULTI_EXECUTE_TOOL"
+                                        ? Math.max(1, actions?.length ?? 1)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(units * COMPOSIO_TOOL_CALL_PRICE),
+                                );
+                                headers.set("x-pollinations-mcp-tool", tool);
+                                headers.set("x-pollinations-mcp-status", "200");
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-id",
+                                    "composio.tool_call.v1",
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-units",
+                                    String(units),
+                                );
+                            }
+                            return Response.json(
+                                {
+                                    jsonrpc: payload.jsonrpc,
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: identity,
+                                            },
+                                        ],
+                                    },
                                 },
-                            });
+                                { headers },
+                            );
                         },
                         COMPUTER_MCP: async (request: Request) => {
                             if (
@@ -403,6 +530,10 @@ export default defineConfig(async ({ mode }) => {
         ],
         resolve,
         test: {
+            // Prebundle the browser build so Workerd can load the URL reader.
+            deps: {
+                optimizer: { ssr: { include: ["mediabunny"], enabled: true } },
+            },
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,

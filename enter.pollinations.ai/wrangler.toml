@@ -15,9 +15,13 @@ service = "pollinations-composio-mcp"
 [dev]
 port = 3000
 
+# Never add a `binding` here. Production Gen uses Enter as its outbound Worker:
+# with an assets binding Cloudflare rejects POST /deployments (10013) and live
+# /api/* returns 503 (1105). See #18189 and #18552; checked by
+# scripts/assets-binding.test.mjs.
 [assets]
 directory = "dist/client"
-not_found_handling = "single-page-application"
+not_found_handling = "404-page"
 run_worker_first = [ "/api/*", "/.well-known/*" ]
 
 [[d1_databases]]
@@ -32,6 +36,11 @@ name = "EMAIL"
 [[kv_namespaces]]
 # development-pollinations-enter-kv
 binding = "KV"
+id = "84512601e2a44679a4d3b0f7415d90ec"
+
+[[kv_namespaces]]
+# Setup reward holds; development reuses the development KV namespace
+binding = "SETUP_HOLDS"
 id = "84512601e2a44679a4d3b0f7415d90ec"
 
 [vars]
@@ -62,6 +71,7 @@ name = "pollinations-enter"
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
+# To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
 
@@ -77,6 +87,11 @@ name = "EMAIL"
 [[env.local.kv_namespaces]]
 # development-pollinations-enter-kv
 binding = "KV"
+id = "84512601e2a44679a4d3b0f7415d90ec"
+
+[[env.local.kv_namespaces]]
+# Setup reward holds; development reuses the development KV namespace
+binding = "SETUP_HOLDS"
 id = "84512601e2a44679a4d3b0f7415d90ec"
 
 [env.local.vars]
@@ -104,11 +119,9 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
-# Explicitly detach cron schedules. Deleting the [triggers] block leaves
-# previously-deployed crons attached (crons undefined = unchanged); only
-# `crons = []` removes them. See Cloudflare Workers cron-triggers docs.
+# Refreshes both quest board snapshots.
 [env.production.triggers]
-crons = []
+crons = ["*/15 * * * *"]
 
 [env.production.observability]
 enabled = true
@@ -138,8 +151,73 @@ name = "EMAIL"
 binding = "KV"
 id = "a621f17ad3e34000971cffa616675c5b"
 
+[[env.production.kv_namespaces]]
+# Domain detection input shared with infra-watch; D1 owns account restrictions.
+binding = "SETUP_HOLDS"
+id = "957b3d13dc2c4142ab22fdf889f27bec"
+
+# Per-key limit before auth; see shared/rate-limit.ts. Separate namespace
+# from gen's 1001 so a request passing through both isn't counted twice.
+[[env.production.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 600, period = 10 }
+
+[[env.production.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1026"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1034"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1018"
+simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.production.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1028"
+simple = { limit = 30, period = 60 }
+
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.production.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1039"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1030"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1020"
+simple = { limit = 1, period = 10 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1022"
+simple = { limit = 60, period = 10 }
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "enter"
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
+D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
 WEFT_FACILITATOR_URL = "https://x402.weft.network"
 WEFT_PAY_TO = "0x657d15ea5f5a2877e766137861d7deee1a9422dc"
@@ -169,9 +247,9 @@ STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS7
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp-staging"
 
-# See production note above: explicit empty crons detaches the schedule.
+# Refreshes both quest board snapshots.
 [env.staging.triggers]
-crons = []
+crons = ["*/15 * * * *"]
 
 [[env.staging.routes]]
 pattern = "staging.enter.myceli.ai"
@@ -197,8 +275,73 @@ name = "EMAIL"
 binding = "KV"
 id = "ba22195551794751b9792e4e67eb074a"
 
+[[env.staging.kv_namespaces]]
+# Setup reward holds; staging reuses the staging KV namespace
+binding = "SETUP_HOLDS"
+id = "ba22195551794751b9792e4e67eb074a"
+
+# Per-key limit before auth; see shared/rate-limit.ts. Separate namespace
+# from gen's 1001 so a request passing through both isn't counted twice.
+[[env.staging.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1045"
+simple = { limit = 600, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1027"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1035"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1019"
+simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.staging.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1029"
+simple = { limit = 30, period = 60 }
+
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.staging.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1040"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1031"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1021"
+simple = { limit = 1, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1023"
+simple = { limit = 60, period = 10 }
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "enter"
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
+D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"
 WEFT_FACILITATOR_URL = "https://x402.staging.weft.network"
 WEFT_PAY_TO = "0x3b0b371ae3cb08f272b87319684f6518b3b313a0"
@@ -223,8 +366,8 @@ STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 # Staging OAuth lockdown — GitHub IDs are immutable; emails allow one-off
 # team access when the exact GitHub account is unknown. Issue #11137.
-STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid"
+STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
 [env.dev]
 
 [[env.dev.services]]
@@ -248,6 +391,11 @@ name = "EMAIL"
 [[env.dev.kv_namespaces]]
 # development-pollinations-enter-kv
 binding = "KV"
+id = "84512601e2a44679a4d3b0f7415d90ec"
+
+[[env.dev.kv_namespaces]]
+# Setup reward holds; development reuses the development KV namespace
+binding = "SETUP_HOLDS"
 id = "84512601e2a44679a4d3b0f7415d90ec"
 
 [env.dev.vars]
@@ -289,6 +437,11 @@ name = "EMAIL"
 [[env.test.kv_namespaces]]
 # development-pollinations-enter-kv
 binding = "KV"
+id = "84512601e2a44679a4d3b0f7415d90ec"
+
+[[env.test.kv_namespaces]]
+# Setup reward holds; development reuses the development KV namespace
+binding = "SETUP_HOLDS"
 id = "84512601e2a44679a4d3b0f7415d90ec"
 
 [env.test.vars]

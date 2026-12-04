@@ -9,17 +9,6 @@ export function generateRandomId(): string {
     ).join("");
 }
 
-export function safeRound(amount: number, precision: number = 6): number {
-    if (!Number.isFinite(amount) || Number.isNaN(amount)) {
-        return 0;
-    }
-    if (Math.abs(amount) < 10 ** -(precision + 2)) {
-        return 0;
-    }
-    const factor = 10 ** precision;
-    return Math.round(amount * factor) / factor;
-}
-
 export function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
     const bytes =
         buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);

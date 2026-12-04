@@ -769,6 +769,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Qwen 4 35B A3B to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "qwen4-35b-a3b",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "alibaba/qwen4-35b-a3b",
+        });
+    });
+
     it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
         const result = resolveModelConfig(messages, {
             model: "minimax/minimax-m4",

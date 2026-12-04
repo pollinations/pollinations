@@ -809,6 +809,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "alibaba/qwen4-max",
         }),
+    "qwen/qwen4-35b-a3b": () =>
+        createVercelAIGatewayModelConfig({
+            model: "alibaba/qwen4-35b-a3b",
+        }),
+    "qwen/qwen4-35b-a3b:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "qwen/qwen4-35b-a3b",
+        }),
     "qwen3.8-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen3.8-max",

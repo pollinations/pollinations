@@ -654,6 +654,16 @@ const models: ModelDefinition[] = [
         transform: forcedToolWithoutReasoning,
     },
     {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen/qwen4-35b-a3b"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:openrouter",
+        config: portkeyConfig["qwen/qwen4-35b-a3b:openrouter"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
         name: "qwen/qwen3.8-max",
         config: portkeyConfig["qwen3.8-max-alibaba"],
         transform: forcedToolWithoutReasoning,

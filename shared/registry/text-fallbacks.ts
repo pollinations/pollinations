@@ -363,6 +363,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "qwen/qwen4-35b-a3b": {
+        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "qwen/qwen4-35b-a3b:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.003) * 1.055,
+                promptCacheWriteTokens: perMillion(0.075) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
+            },
+        },
+    },
     "qwen/qwen3.8-max": {
         "qwen/qwen3.8-max:openrouter:alibaba": {
             provider: "openrouter",

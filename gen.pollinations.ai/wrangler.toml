@@ -227,6 +227,20 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1032"
+simple = { limit = 120, period = 60 }
+
 [[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1024"
@@ -414,6 +428,20 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1033"
+simple = { limit = 120, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1025"
@@ -477,6 +505,15 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.staging.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"

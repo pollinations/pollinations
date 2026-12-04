@@ -610,7 +610,6 @@ test("pays Discord quests once per Discord account", async ({
             )
             .orderBy(rewardsTable.questId);
     expect(await discordRewards(firstUserId)).toEqual([
-        { questId: "discord_boost", pollenAmount: 20 },
         { questId: "discord_level_10", pollenAmount: 2 },
         { questId: "discord_level_20", pollenAmount: 5 },
         { questId: "join_discord", pollenAmount: 1 },

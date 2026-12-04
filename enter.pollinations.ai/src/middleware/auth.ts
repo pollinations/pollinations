@@ -6,10 +6,16 @@ import {
     assertStagingAccess,
     authenticateApiKeyRequest,
     BannedAccountError,
+    extractApiKey,
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
+import {
+    SESSION_TOKEN_PREFIX,
+    verifySessionToken,
+} from "@shared/auth/session-token.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { limit } from "@shared/rate-limit.ts";
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
@@ -33,6 +39,8 @@ export type AuthVariables = {
         requireAuthorization: (options?: { message?: string }) => Promise<void>;
         requireUser: () => RequestUser;
     };
+    /** Set by `sessionTokenRateLimit`, so the account is counted once. */
+    accountLimitChecked?: boolean;
 };
 
 export type AuthEnv = {
@@ -150,25 +158,55 @@ export const auth = (options: AuthOptions) =>
         await next();
     });
 
+async function limitAccount(c: Context<Env & AuthEnv>, userId: string) {
+    try {
+        await limit(c, c.env.ACCOUNT_RATE_LIMITER, userId, 60);
+    } catch (error) {
+        if (error instanceof HTTPException && error.status === 429) {
+            c.var.log.info("Account request", {
+                userId,
+                path: routePath(c, -1),
+                status: 429,
+                accountRateLimited: true,
+                sampleRate: 1,
+            });
+        }
+        throw error;
+    }
+}
+
+/**
+ * Goes before `auth`. A signed session token names its account without D1, so
+ * an account over its allowance is refused before auth reads its user row:
+ * a dashboard burst was 60% of D1's calls in the 2026-12-03 overload.
+ */
+export const sessionTokenRateLimit = createMiddleware<Env & AuthEnv>(
+    async (c, next) => {
+        const token = extractApiKey(c.req.raw);
+        // Without a signing secret no session token is valid, as in auth.
+        if (
+            c.env.BETTER_AUTH_SECRET &&
+            token?.startsWith(SESSION_TOKEN_PREFIX)
+        ) {
+            const userId = await verifySessionToken(
+                token,
+                c.env.BETTER_AUTH_SECRET,
+            ).catch(() => undefined);
+            if (userId) {
+                await limitAccount(c, userId);
+                c.set("accountLimitChecked", true);
+            }
+        }
+        await next();
+    },
+);
+
 /** All credentials of an authenticated account share its route allowance. */
 export const accountRateLimit = createMiddleware<Env & AuthEnv>(
     async (c, next) => {
         const user = c.var.auth.user;
         if (!user) return next();
-        try {
-            await limit(c, c.env.ACCOUNT_RATE_LIMITER, user.id, 60);
-        } catch (error) {
-            if (error instanceof HTTPException && error.status === 429) {
-                c.var.log.info("Account request", {
-                    userId: user.id,
-                    path: routePath(c, -1),
-                    status: 429,
-                    accountRateLimited: true,
-                    sampleRate: 1,
-                });
-            }
-            throw error;
-        }
+        if (!c.var.accountLimitChecked) await limitAccount(c, user.id);
         await next();
         const sampleRate = c.res.status === 429 ? 1 : 0.01;
         if (sampleRate < 1 && Math.random() >= sampleRate) return;

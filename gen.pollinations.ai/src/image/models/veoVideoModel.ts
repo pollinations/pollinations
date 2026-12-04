@@ -62,6 +62,14 @@ export interface VideoGenerationResult {
     trackingData: TrackingData & { actualModel: string };
 }
 
+export type StreamedVideoGenerationResult = Omit<
+    VideoGenerationResult,
+    "buffer"
+> & {
+    stream: ReadableStream<Uint8Array>;
+    length: number;
+};
+
 interface VeoOperationResponse {
     name?: string;
     done?: boolean;

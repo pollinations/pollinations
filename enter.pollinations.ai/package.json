@@ -59,6 +59,7 @@
         "@x402/core": "2.29.0",
         "@x402/evm": "2.29.0",
         "better-auth": "1.7.29",
+        "better-call": "1.4.6",
         "date-fns": "^4.1.0",
         "drizzle-orm": "0.45.2",
         "eventsource-parser": "^3.0.6",

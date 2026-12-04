@@ -105,6 +105,7 @@ const columns = {
     source: "Source",
     type: "File type",
     format: "Format",
+    size: "Size",
     createdAt: "Date added",
     expiresAt: "Expires in",
 } as const;
@@ -124,6 +125,20 @@ const formatNames: Record<string, string> = {
     "video/webm": "WebM",
     "audio/webm": "WebM",
 };
+
+const kilobyte = 1_000;
+const megabyte = 1_000_000;
+const sizeFormat = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 1,
+});
+
+function formatSize(bytes: number | null) {
+    if (bytes === null) return "—";
+    if (bytes > 0 && bytes < kilobyte) return "<1 KB";
+    return bytes < megabyte
+        ? `${sizeFormat.format(bytes / kilobyte)} KB`
+        : `${sizeFormat.format(bytes / megabyte)} MB`;
+}
 
 function describeFile(item: MediaLibraryItem) {
     const mime = item.contentType.split(";")[0].trim().toLowerCase();
@@ -186,11 +201,16 @@ function MediaResults() {
         }
         // The API already delivers newest first. Other orders need every page.
         if (!naturalOrder) {
-            files.sort(
-                (a, b) =>
-                    a[sort.key].localeCompare(b[sort.key]) *
-                    (sort.direction === "asc" ? 1 : -1),
-            );
+            const { key, direction } = sort;
+            const order = direction === "asc" ? 1 : -1;
+            files.sort((a, b) => {
+                if (key !== "size") return a[key].localeCompare(b[key]) * order;
+                const left = a.item.size;
+                const right = b.item.size;
+                if (left === null) return right === null ? 0 : 1;
+                if (right === null) return -1;
+                return (left - right) * order;
+            });
         }
         return files;
     }, [catalog, terms, naturalOrder, sort]);
@@ -340,7 +360,9 @@ function MediaResults() {
                     <TableBody>
                         {failure === "load" || loading || !rows.length ? (
                             <TableRow>
-                                <TableCell colSpan={6}>
+                                <TableCell
+                                    colSpan={Object.keys(columns).length + 1}
+                                >
                                     {failure === "load" ? (
                                         <LoadError
                                             paths={mediaPaths}
@@ -440,6 +462,9 @@ function MediaRow({
                 </span>
             </TableCell>
             <TableCell>{file.format}</TableCell>
+            <TableCell className="whitespace-nowrap tabular-nums">
+                {formatSize(item.size)}
+            </TableCell>
             <TableCell>
                 <Tooltip
                     content={dateFormat.format(addedDate)}

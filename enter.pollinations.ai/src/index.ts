@@ -12,6 +12,7 @@ import { HTTPException } from "hono/http-exception";
 import { api } from "./api.ts";
 import type { Env } from "./env.ts";
 import { logger } from "./middleware/logger.ts";
+import { deleteExpiredDeviceCodes } from "./routes/device.ts";
 import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
@@ -153,7 +154,10 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
-                await refreshQuestBoards(env);
+                await Promise.all([
+                    refreshQuestBoards(env),
+                    deleteExpiredDeviceCodes(env.DB),
+                ]);
             },
         ),
 } satisfies ExportedHandler<Env["Bindings"]>;

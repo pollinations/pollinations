@@ -907,6 +907,18 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Nebius and CoreWeave are the two OpenRouter endpoints at or below the
+    // listed $0.30/$1.00 rate; the others charge up to $0.40/$1.20.
+    "reflection/beam-1.0": () =>
+        createOpenRouterModelConfig({
+            model: "reflection/beam-1.0-501b-a23b",
+            defaultOptions: {
+                provider: {
+                    only: ["nebius/fp4", "coreweave/nvfp4"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
     "upstage/solar-mini-4-5": createPinnedOpenRouterConfig(
         "upstage/solar-mini-4-5",
         "upstage/zdr",

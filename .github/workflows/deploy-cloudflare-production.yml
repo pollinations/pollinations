@@ -310,6 +310,19 @@ jobs:
           path: ${{ runner.temp }}/production-d1-migration-tree
           if-no-files-found: error
 
+      - name: Report migration attempt status on GitHub
+        if: always() && steps.attempt.outputs.id != ''
+        # The receipt above authorizes a hotfix. This status is for operators.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.attempt.outputs.id }}
+          STATE: ${{ job.status == 'success' && 'success' || job.status == 'cancelled' && 'error' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state="$STATE" -F auto_inactive=false \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --silent
+
   deploy-enter:
     needs: [changes, migrate, deploy-mcp-apps]
     if: >-

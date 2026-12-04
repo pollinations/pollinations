@@ -1,7 +1,10 @@
 import os
 import runpy
+import shutil
 import unittest
+from contextlib import chdir
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 gate = runpy.run_path(str(Path(__file__).with_name("production-d1-schema.py")))
@@ -81,6 +84,65 @@ class MigrationReceiptTest(unittest.TestCase):
             self.assertRaises(SystemExit),
         ):
             check(read)
+
+    @patch.dict(
+        os.environ,
+        GITHUB_REF="refs/heads/production",
+        CLOUDFLARE_ACCOUNT_ID="local-test",
+    )
+    def test_edited_or_removed_migration_after_an_attempt_requires_forward_sql(self):
+        enter = gate["ENTER"]
+        git = gate["git"]
+        with TemporaryDirectory() as repo:
+            (Path(repo) / enter).mkdir()
+            for name in ("package.json", "wrangler.toml"):
+                shutil.copy(enter / name, Path(repo) / enter / name)
+            with chdir(repo):
+                git("init", "--quiet")
+                sql = enter / "drizzle" / "001.sql"
+                sql.parent.mkdir()
+                sql.write_text("SELECT 1;")
+                git("add", ".")
+
+                def commit():
+                    git(
+                        "-c",
+                        "user.name=Tests",
+                        "-c",
+                        "user.email=tests@example.com",
+                        "commit",
+                        "-qam",
+                        "test migration",
+                        "--no-gpg-sign",
+                    )
+
+                commit()
+                target, _ = gate["migration_target"]()
+                record = {
+                    "sha": git("rev-parse", "HEAD"),
+                    "creator": {"login": "github-actions[bot]"},
+                    "payload": {
+                        "target": target,
+                        "tree": git("rev-parse", f"HEAD:{sql.parent}"),
+                    },
+                }
+                (sql.parent / "002.sql").write_text("SELECT 2;")
+                git("add", ".")
+                commit()
+                read = {
+                    "deployments?environment=production&task=d1-migration&per_page=1": [
+                        record
+                    ]
+                }.__getitem__
+                self.assertEqual(gate["check_schema"](read)["migrate"], "true")
+                sql.write_text("SELECT 3;")
+                commit()
+                with self.assertRaisesRegex(SystemExit, "forward migration"):
+                    gate["check_schema"](read)
+                sql.unlink()
+                commit()
+                with self.assertRaisesRegex(SystemExit, "forward migration"):
+                    gate["check_schema"](read)
 
     def test_receipt_must_be_from_the_recorded_production_run(self):
         for obj, key, wrong in [

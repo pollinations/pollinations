@@ -5754,6 +5754,36 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0,
     },
   },
+  "qwen/qwen4-35b-a3b": {
+    "cost": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+    },
+  },
+  "qwen/qwen4-35b-a3b:vercel": {
+    "cost": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000006,
+    },
+  },
   "qwen/qwen4-max": {
     "cost": {
       "completionTextTokens": 0.0000045,

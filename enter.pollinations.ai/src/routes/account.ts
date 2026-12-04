@@ -1505,7 +1505,7 @@ export const accountRoutes = new Hono<Env>()
         await limitAccountAction(c, "quest-check", user.id);
         if (
             !(await claimActionCooldown(
-                c.env.DB,
+                c,
                 user.id,
                 "quest-check",
                 QUEST_CHECK_THROTTLE_SECONDS,
@@ -2058,7 +2058,7 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "keys");
             if (
                 !(await claimActionCooldown(
-                    c.env.DB,
+                    c,
                     user.id,
                     "key-create",
                     KEY_CREATION_COOLDOWN_SECONDS,

@@ -8,7 +8,11 @@ import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { hashRateLimitKey, limit } from "@shared/rate-limit.ts";
+import {
+    hashRateLimitKey,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
@@ -162,7 +166,7 @@ export const deviceRoutes = new Hono<Env>()
     .post("/code", async (c) => {
         await limit(
             c,
-            c.env.ACTION_RATE_LIMITER,
+            "ACTION_RATE_LIMITER",
             `device-code:ip:${getRealClientIp(c)}`,
             60,
         );
@@ -171,7 +175,7 @@ export const deviceRoutes = new Hono<Env>()
         // each location before D1; index.ts caps the route as a whole.
         await limit(
             c,
-            c.env.DEVICE_CODE_APP_RATE_LIMITER,
+            "DEVICE_CODE_APP_RATE_LIMITER",
             `app:${await hashRateLimitKey(body.client_id ?? "")}`,
             60,
         );
@@ -361,25 +365,30 @@ export async function exchangeDeviceCode(
 
     // Bound lookups for invented codes by IP, and pace both token URLs by
     // device code even if the client switches networks during authorization.
-    const slowDown = () =>
-        c.json({ error: "slow_down" }, 400, {
+    const slowDown = (binding: string) => {
+        recordRateLimitRefusal(c, binding);
+        return c.json({ error: "slow_down" }, 400, {
             "Retry-After": String(POLL_INTERVAL_SECONDS),
         });
+    };
     const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
         key: `ip:${getRealClientIp(c)}`,
     });
-    if (ipBudget?.success === false) return slowDown();
+    if (ipBudget?.success === false)
+        return slowDown("DEVICE_POLL_IP_RATE_LIMITER");
     const codeBudget = await c.env.DEVICE_POLL_RATE_LIMITER?.limit({
         key: await hashRateLimitKey(body.device_code),
     });
-    if (codeBudget?.success === false) return slowDown();
+    if (codeBudget?.success === false)
+        return slowDown("DEVICE_POLL_RATE_LIMITER");
     // All polls together, counted only when one is about to read D1, so a
     // flood of invented codes from many addresses is bounded and a waiting
     // login just polls again.
     const routeBudget = await c.env.PUBLIC_ROUTE_RATE_LIMITER?.limit({
         key: "device-token-lookup",
     });
-    if (routeBudget?.success === false) return slowDown();
+    if (routeBudget?.success === false)
+        return slowDown("PUBLIC_ROUTE_RATE_LIMITER");
 
     const db = drizzle(c.env.DB, { schema });
     const device = await db.query.deviceCode.findFirst({

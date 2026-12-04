@@ -122,6 +122,8 @@ interface CloudflareBindings {
     ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    REFUSAL_METRICS?: AnalyticsEngineDataset;
+    REFUSAL_SERVICE?: string;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;
     UNKNOWN_SANDBOX_RATE_LIMITER?: RateLimit;
 }

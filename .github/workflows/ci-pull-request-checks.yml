@@ -168,6 +168,9 @@ jobs:
             npm test --prefix packages/polli-cli
           fi
 
+      - name: Test production D1 migration gate
+        run: python3 .github/scripts/test_production_d1_schema.py
+
       - name: Test maintenance scripts
         run: >-
           node --test

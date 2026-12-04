@@ -175,6 +175,13 @@ name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1034"
 simple = { limit = 120, period = 60 }
 
+# Key lookups that reach D1, per location. Shadow mode: never refuses, only
+# records would-be refusals; see onKeyLookupOverBudget in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "KEY_LOOKUP_BUDGET"
+namespace_id = "1056"
+simple = { limit = 500, period = 10 }
+
 [[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1018"
@@ -298,6 +305,13 @@ simple = { limit = 120, period = 60 }
 name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1035"
 simple = { limit = 120, period = 60 }
+
+# Key lookups that reach D1, per location. Shadow mode: never refuses, only
+# records would-be refusals; see onKeyLookupOverBudget in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "KEY_LOOKUP_BUDGET"
+namespace_id = "1057"
+simple = { limit = 500, period = 10 }
 
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"

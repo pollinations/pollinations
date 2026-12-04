@@ -63,6 +63,7 @@ export interface ApiKeyAuthBindings {
     STAGING_ALLOWED_EMAILS?: string;
     BETTER_AUTH_SECRET?: string;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
+    KEY_LOOKUP_BUDGET?: RateLimit;
 }
 
 export class BannedAccountError extends Error {
@@ -238,10 +239,17 @@ const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 // working key already remembered at this location is still served.
 const KEY_GUESSING_BLOCK_SECONDS = 60;
 
+export type KeyLookupOutcome = "valid" | "rejected" | "error";
+
 export async function authenticateApiKeyRequest(opts: {
     /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
     rememberValid?: boolean;
     onKeyGuessingBlock?: () => void;
+    /**
+     * Called with the lookup's outcome when KEY_LOOKUP_BUDGET would have
+     * refused it. The budget only measures for now: the lookup still runs.
+     */
+    onKeyLookupOverBudget?: (outcome: KeyLookupOutcome) => void;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -312,11 +320,26 @@ export async function authenticateApiKeyRequest(opts: {
         });
     }
 
-    const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    // Counted per location, just before the D1 lookup nothing above served.
+    const overBudget =
+        opts.env.KEY_LOOKUP_BUDGET &&
+        !(await opts.env.KEY_LOOKUP_BUDGET.limit({ key: "key-lookup" }))
+            .success;
+    const report = (outcome: KeyLookupOutcome) => {
+        if (overBudget) opts.onKeyLookupOverBudget?.(outcome);
+    };
+    let row: Awaited<ReturnType<typeof selectApiKeyRow>>;
+    try {
+        row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    } catch (error) {
+        report("error");
+        throw error;
+    }
     let result: ReturnType<typeof toActiveAuthResult>;
     try {
         result = toActiveAuthResult(row, rawApiKey, opts.env);
     } catch (error) {
+        report("rejected");
         // BYOP users regain access as soon as the app owner's ban is lifted.
         if (
             error instanceof BannedAccountError &&
@@ -346,6 +369,7 @@ export async function authenticateApiKeyRequest(opts: {
         }
         throw error;
     }
+    report(result && row ? "valid" : "rejected");
     if (!result || !row) {
         const remember = invalidKeys.put(
             invalidKeyCacheKey,

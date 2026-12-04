@@ -136,9 +136,75 @@ test("a remembered key repeats without D1, and only where it is asked for", {
         prepare.mockRestore();
     }
 
-    // Account management never reads the memory: a revoked key stops at once.
+    // A lookup that does not ask for the memory sees a revocation at once.
     await updateKey(id, { enabled: false });
     expect(await authenticateKey(key)).toBeNull();
+});
+
+test("account reads share a key lookup, and a revoked key cannot write", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { id, key } = await createApiKeyViaApi(accountToken, {
+        name: "cached-reads",
+    });
+    const call = (method: string, path: string) =>
+        SELF.fetch(`http://localhost:3000/api/account${path}`, {
+            method,
+            headers: { Authorization: `Bearer ${key}` },
+        });
+    const prepare = vi.spyOn(env.DB, "prepare");
+    const keyLookups = () =>
+        prepare.mock.calls.filter(([sql]) => sql.includes("byop_client_key"))
+            .length;
+    try {
+        expect((await call("GET", "/profile")).status).toBe(200);
+        expect((await call("GET", "/profile")).status).toBe(200);
+        expect(keyLookups()).toBe(1);
+    } finally {
+        prepare.mockRestore();
+    }
+
+    // Within the 2 seconds the reads may still pass; nothing else does.
+    await updateKey(id, { enabled: false });
+    expect((await call("POST", "/quests/check")).status).toBe(401);
+    expect((await call("GET", "/key")).status).toBe(401);
+});
+
+test("the key lookup budget only reports what it would refuse", async ({
+    accountToken,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, { name: "budget" });
+    const outcomes: string[] = [];
+    const lookup = (raw: string, success: boolean) =>
+        authenticateApiKeyRequest({
+            onKeyLookupOverBudget: (outcome) => outcomes.push(outcome),
+            request: new Request("http://localhost", {
+                headers: { Authorization: `Bearer ${raw}` },
+            }),
+            env: {
+                ...env,
+                KEY_LOOKUP_BUDGET: { limit: async () => ({ success }) },
+            },
+        });
+
+    expect(await lookup(key, true)).toBeTruthy();
+    expect(outcomes).toEqual([]);
+    expect(await lookup(key, false)).toBeTruthy();
+    expect(await lookup("sk_budget_made_up", false)).toBeNull();
+    const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
+        throw new Error("D1 unavailable");
+    });
+    try {
+        await expect(lookup("sk_budget_other", false)).rejects.toThrow(
+            "D1 unavailable",
+        );
+    } finally {
+        prepare.mockRestore();
+    }
+    expect(outcomes).toEqual(["valid", "rejected", "error"]);
 });
 
 test("API key auth remembers a ban without caching beyond its expiry", async ({

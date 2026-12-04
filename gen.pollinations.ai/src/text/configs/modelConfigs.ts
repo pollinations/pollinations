@@ -1269,6 +1269,10 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "accounts/fireworks/models/kimi-k3",
             serviceTier: "default",
         }),
+    "subquadratic/subq-savant-1.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "subquadratic/subq-savant-1.4",
+        }),
     "minimax/minimax-m4": () =>
         createVercelAIGatewayModelConfig({
             model: "minimax/minimax-m4",

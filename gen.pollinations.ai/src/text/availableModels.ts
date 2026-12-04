@@ -1437,6 +1437,11 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "subquadratic/subq-savant-1.4",
+        config: portkeyConfig["subquadratic/subq-savant-1.4"],
+        transform: mandatoryReasoning,
+    },
+    {
         name: "subquadratic/subq-snap-1.2",
         config: portkeyConfig["subquadratic/subq-snap-1.2"],
         useSystemOneApi: true,

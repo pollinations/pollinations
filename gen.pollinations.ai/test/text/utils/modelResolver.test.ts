@@ -711,6 +711,18 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Savant 1.4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-savant-1.4",
+        });
+
+        expect(result.options.model).toBe("subquadratic/subq-savant-1.4");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "subquadratic/subq-savant-1.4",
+        });
+    });
+
     it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
         const result = resolveModelConfig(messages, {
             model: "subquadratic/subq-snap-1.2",

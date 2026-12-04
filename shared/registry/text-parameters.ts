@@ -159,7 +159,7 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "stop",
     ],
-    azureOpenModels: [...CHAT, ...SAMPLING, ...PENALTIES, "seed", "stop"],
+    azureOpenModels: [...CHAT, ...TOOLS, ...SAMPLING, ...PENALTIES, "seed", "stop"],
     openRouterCohere: [
         ...SAMPLED_CHAT,
         ...PENALTIES,

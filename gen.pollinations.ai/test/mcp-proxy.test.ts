@@ -1020,3 +1020,122 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
         packBalance: 0.75,
     });
 });
+
+test("refuses Exa search below the minimum tool cost", async () => {
+    const lowForSearch = await createTestApiKey({
+        user: { tierBalance: 0.001, packBalance: 0 },
+    });
+    const searchRefusal = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/exa",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${lowForSearch.key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/call",
+                params: {
+                    name: "web_search_exa",
+                    arguments: { query: "test" },
+                },
+            }),
+        },
+    );
+    expect(searchRefusal.status).toBe(402);
+    expect(await getUserBalance(drizzle(env.DB), lowForSearch.userId)).toEqual({
+        tierBalance: 0.001,
+        packBalance: 0,
+    });
+});
+
+test.each([
+    { count: 9, balance: 0.009, status: 200 },
+    { count: 9, balance: 0.00899999, status: 402 },
+    { count: 20, balance: 0.02, status: 200 },
+])(
+    "Exa fetch with $count URLs and $balance Pollen returns $status",
+    async ({ count, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const urls = Array.from(
+            { length: count },
+            (_, i) => `https://example.com/${i}`,
+        );
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: { name: "web_fetch_exa", arguments: { urls } },
+                }),
+            },
+        );
+        expect(response.status).toBe(status);
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);
+
+test.each([
+    { balance: 0, id: "empty-wallet" },
+    { balance: 1, id: 42 },
+])(
+    "returns an MCP tool error for 21 Exa URLs with $balance Pollen",
+    async ({ balance, id }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const urls = Array.from(
+            { length: 21 },
+            (_, i) => `https://example.com/${i}`,
+        );
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                    Accept: "application/json, text/event-stream",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id,
+                    method: "tools/call",
+                    params: { name: "web_fetch_exa", arguments: { urls } },
+                }),
+            },
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            jsonrpc: "2.0",
+            id,
+            result: {
+                isError: true,
+                content: [
+                    {
+                        type: "text",
+                        text: "web_fetch_exa accepts at most 20 URLs.",
+                    },
+                ],
+            },
+        });
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: balance,
+            packBalance: 0,
+        });
+    },
+);

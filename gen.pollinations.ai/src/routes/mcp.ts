@@ -1,6 +1,7 @@
 import type { AgentRunClaims } from "@shared/auth/agent-run-token.ts";
 import { type AuthUser, extractApiKey } from "@shared/auth/api-key.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { sendToTinybird } from "@shared/events.ts";
@@ -12,6 +13,9 @@ import {
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
+    EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_MAX_FETCH_URLS,
+    EXA_SEARCH_PRICE_PER_REQUEST,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -37,7 +41,7 @@ import {
     requireAccountFunds,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
-import type { WalletHold } from "@/utils/wallet-hold.ts";
+import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 function requestForMcp(
     request: Request,
@@ -201,6 +205,62 @@ async function settleUsage(
     );
 }
 
+type McpCall = {
+    jsonrpc?: unknown;
+    id?: unknown;
+    method?: unknown;
+    params?: { name?: unknown; arguments?: unknown };
+};
+
+function preflightMcpCall(
+    server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
+    { jsonrpc, id, params }: McpCall,
+): AttemptCost | Response {
+    const multiplier = server.priceMultiplier;
+    if (multiplier === 0) return 0;
+    const tool = params?.name;
+    if (typeof tool !== "string") return undefined;
+    const costs = server.toolCallCosts ?? {};
+    if (Object.hasOwn(costs, tool)) return costs[tool] * multiplier;
+    if (server.id === "exa") {
+        if (tool === "web_search_exa") {
+            return { atLeast: EXA_SEARCH_PRICE_PER_REQUEST * multiplier };
+        }
+        if (tool === "web_fetch_exa") {
+            const args = params?.arguments;
+            const urls =
+                args && typeof args === "object" && "urls" in args
+                    ? args.urls
+                    : undefined;
+            if (Array.isArray(urls) && urls.length > 0) {
+                if (urls.length > EXA_MAX_FETCH_URLS) {
+                    const text = `web_fetch_exa accepts at most ${EXA_MAX_FETCH_URLS} URLs.`;
+                    if (
+                        jsonrpc !== "2.0" ||
+                        (typeof id !== "string" && typeof id !== "number")
+                    ) {
+                        throw new HTTPException(400, { message: text });
+                    }
+                    return Response.json({
+                        jsonrpc,
+                        id,
+                        result: {
+                            isError: true,
+                            content: [{ type: "text", text }],
+                        },
+                    });
+                }
+                return {
+                    atLeast: roundPollenLedgerAmount(
+                        urls.length * EXA_CONTENTS_PRICE_PER_PAGE * multiplier,
+                    ),
+                };
+            }
+        }
+    }
+    return undefined;
+}
+
 const bodyLimitedMcpServers = new Set([
     "ask-jev",
     "computer",
@@ -238,10 +298,7 @@ export const mcpRoutes = new Hono<Env>()
             c.req.method === "POST"
                 ? await c.req.raw
                       .clone()
-                      .json<{
-                          method?: unknown;
-                          params?: { name?: unknown };
-                      } | null>()
+                      .json<McpCall | null>()
                       .catch(() => null)
                 : null;
         if (Array.isArray(message)) {
@@ -268,18 +325,8 @@ export const mcpRoutes = new Hono<Env>()
             message?.method === "tools/call"
         ) {
             const tool = message.params?.name;
-            const multiplier = server.priceMultiplier;
-            const costs = server.toolCallCosts ?? {};
-            const cost =
-                typeof tool === "string" && Object.hasOwn(costs, tool)
-                    ? costs[tool]
-                    : undefined;
-            const price =
-                multiplier === 0
-                    ? 0
-                    : cost === undefined
-                      ? undefined
-                      : cost * multiplier;
+            const price = preflightMcpCall(server, message);
+            if (price instanceof Response) return price;
             // Repo searches are free; this caps what one account can cost us.
             if (server.id === "repo" && tool === "search_code") {
                 await limit(

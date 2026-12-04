@@ -118,6 +118,7 @@ export const auth = () =>
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
         try {
             authResult = await authenticateApiKeyRequest({
+                rememberValid: true,
                 request: c.req.raw,
                 env: c.env,
                 ctx: c.executionCtx,

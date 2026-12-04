@@ -5,16 +5,17 @@ import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const endpoint = "/api/account/key";
 
 /** Authenticates a raw key and waits for the background writes it starts. */
-async function authenticateKey(key: string) {
+async function authenticateKey(key: string, rememberValid = false) {
     const pending: Promise<unknown>[] = [];
     try {
         return await authenticateApiKeyRequest({
+            rememberValid,
             request: new Request("http://localhost", {
                 headers: { Authorization: `Bearer ${key}` },
             }),
@@ -84,6 +85,30 @@ test("API key auth keeps rejecting a refused key from the cache", {
 
     // The refusal is remembered for 5 minutes instead of asking D1 again.
     await updateKey(id, { enabled: true });
+    expect(await authenticateKey(key)).toBeNull();
+});
+
+test("a remembered key repeats without D1, and only where it is asked for", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { id, key } = await createApiKeyViaApi(accountToken, {
+        name: "remembered",
+    });
+    await updateKey(id, { lastRequest: null });
+    const live = await authenticateKey(key, true);
+    expect(live?.user?.createdAt).toBeInstanceOf(Date);
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect(await authenticateKey(key, true)).toEqual(live);
+        expect(prepare).not.toHaveBeenCalled();
+    } finally {
+        prepare.mockRestore();
+    }
+
+    // Account management never reads the memory: a revoked key stops at once.
+    await updateKey(id, { enabled: false });
     expect(await authenticateKey(key)).toBeNull();
 });
 

@@ -320,6 +320,12 @@
         "autoDurationWithReferenceVideo": true,
         "soundToggleDefault": true
     },
+    "prunaai/p-video-upscale": {
+        "reason": "The input clip sets duration and aspect ratio. The resolution picker sets the minimum target.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [],
+        "autoDurationWithReferenceVideo": true
+    },
     "quiverai/arrow-2": {
         "reason": "Preview native SVG with optional image input until the catalog publishes the format.",
         "source": "gen.pollinations.ai/src/image/models/quiverSvgModel.ts",

@@ -1,0 +1,180 @@
+{
+  "date": "2026-12-03",
+  "period_start": "2026-12-03",
+  "period_end": "2026-12-03",
+  "title": "Five community-contributed models for decisions and chat",
+  "summary": "Five new decision and text models, FLUX 3.1 Fast image options, community MCP tools, and six catalog additions made for a busy day.\n\nGroundhog 1 and SubQ Snap 1.2 added decision scoring for text and images. Ling 3.2 Air, Amazon Ergo 1.0, and MiniMax M4 added paid text-model options with tools and large context windows. The decision models also work through Chat Completions.\n\nFLUX 3.1 Fast added 1K, 2K, and 4K output and reference-image editing. Its final routing uses OpenRouter first and fal as a fallback for generation and editing. The fallback does not support 9:21 requests.\n\nContributors added eight Research MCP tools for books, compounds, species, proteins, clinical studies, and DOIs. Three Network MCP tools cover reverse DNS, email-domain DNS records, and local subnet operations. CatGPT's comic configuration was updated to match its Azure image model.",
+  "pr_count": 23,
+  "prs": [
+    {
+      "number": 20438,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 20930,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21032,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21091,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21093,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21104,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21132,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21150,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21155,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21156,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21158,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21160,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21162,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21163,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21165,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21166,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21169,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21185,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21205,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21212,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21219,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21230,
+      "date": "2026-12-03"
+    },
+    {
+      "number": 21231,
+      "date": "2026-12-03"
+    }
+  ],
+  "generated_at": "2026-12-04T06:08:42.315093+00:00",
+  "daily": [
+    {
+      "emoji": "🎯",
+      "title": "Groundhog 1 decisions",
+      "text": "Score yes/no, multiple-choice, and ordered questions over text, JSON, or images with `baseten/groundhog-1`. It is available to paid users through `/alpha/decisions` and Chat Completions. [View the model](https://enter.pollinations.ai/models?q=baseten/groundhog-1).",
+      "prs": [
+        20438
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Ling 3.2 Air",
+      "text": "Use `inclusionai/ling-3.2-air` with text or image input, tools, and optional reasoning. The paid model has a 262,144-token context window. [View the model](https://enter.pollinations.ai/models?q=inclusionai/ling-3.2-air).",
+      "prs": [
+        20930
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Amazon Ergo 1.0",
+      "text": "Use `amazon/ergo-1.0` for text tasks with tools and a 1,048,576-token context window. Reasoning is required, and the model is available to paid users. [View the model](https://enter.pollinations.ai/models?q=amazon/ergo-1.0).",
+      "prs": [
+        21032
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎯",
+      "title": "SubQ Snap 1.2 decisions",
+      "text": "Ask yes/no, choice, or scale questions about text and images with `subquadratic/subq-snap-1.2`. The paid model works through `/alpha/decisions` and Chat Completions. [View the model](https://enter.pollinations.ai/models?q=subquadratic/subq-snap-1.2).",
+      "prs": [
+        21132
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "MiniMax M4",
+      "text": "Use `minimax/minimax-m4` with text and image input, tools, structured outputs, and adjustable reasoning effort. The paid model has a 1 million-token context window. [View the model](https://enter.pollinations.ai/models?q=minimax/minimax-m4).",
+      "prs": [
+        21205
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "FLUX 3.1 Fast images",
+      "text": "Generate or edit images with `black-forest-labs/flux-3-1-image` at 1K, 2K, or 4K. The paid model uses OpenRouter with a fal fallback, except for 9:21 requests. [View the model](https://enter.pollinations.ai/models?q=black-forest-labs/flux-3-1-image).",
+      "prs": [
+        21212,
+        21219,
+        21230
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "More Research MCP sources",
+      "text": "Research agents can now look up books, compounds, species, proteins, clinical studies, and DOIs through eight new community-contributed tools. [Explore the MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21091
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Network MCP gains tools",
+      "text": "Check reverse DNS and email-domain records, or work with IPv4 and IPv6 subnets locally. The new subnet tool does not scan hosts. [Explore the MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21093
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

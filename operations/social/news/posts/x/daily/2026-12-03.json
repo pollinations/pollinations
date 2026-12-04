@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-03",
+  "period_start": "2026-12-03",
+  "period_end": "2026-12-03",
+  "generated_at": "2026-12-04T06:08:42.315093+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/985eab5d4d17b4e958f63fe59b86f4c8e6c1e3269ddaee6fb1ba43a98770970a"
+    }
+  ],
+  "text": "Added FLUX 3.1 Fast for 1K, 2K, and 4K images plus reference-image editing. OpenRouter runs first; fal is the fallback, except for 9:21 requests. Aspect ratios keep us humble."
+}

@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "../env.ts";
@@ -50,6 +51,31 @@ const ApproveDeviceSchema = z.object({
     expiresIn: apiKeyExpiresInSchema.nullish(),
     scope: z.string().optional(),
 });
+
+// A code request carries a client id and a few space-separated scope words.
+// Anyone can send one, and each is stored until it expires, so a large body
+// would make a large row.
+const DEVICE_CODE_MAX_BODY_BYTES = 1024;
+// Clients stop polling when a code expires. Keep expired rows an hour longer
+// so a late poll still reads expired_token, then delete them in batches small
+// enough not to hold D1 for long.
+const EXPIRED_CODE_GRACE_SECONDS = 3600;
+const EXPIRED_CODE_BATCH = 500;
+const EXPIRED_CODE_MAX_BATCHES = 10;
+
+/** Delete device codes that expired over an hour ago. Runs from the cron. */
+export async function deleteExpiredDeviceCodes(db: D1Database) {
+    const cutoff = Math.floor(Date.now() / 1000) - EXPIRED_CODE_GRACE_SECONDS;
+    for (let batch = 0; batch < EXPIRED_CODE_MAX_BATCHES; batch++) {
+        const { meta } = await db
+            .prepare(
+                "DELETE FROM device_code WHERE id IN (SELECT id FROM device_code WHERE expires_at < ? LIMIT ?)",
+            )
+            .bind(cutoff, EXPIRED_CODE_BATCH)
+            .run();
+        if (meta.changes < EXPIRED_CODE_BATCH) return;
+    }
+}
 
 function isExpired(device: { expiresAt: Date }) {
     return device.expiresAt < new Date();
@@ -163,6 +189,20 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  * POST /token    — polled by the CLI to receive the minted API key
  */
 export const deviceRoutes = new Hono<Env>()
+    .use(
+        "/code",
+        bodyLimit({
+            maxSize: DEVICE_CODE_MAX_BODY_BYTES,
+            onError: (c) =>
+                c.json(
+                    {
+                        error: "invalid_request",
+                        error_description: `Request body must be at most ${DEVICE_CODE_MAX_BODY_BYTES} bytes`,
+                    },
+                    413,
+                ),
+        }),
+    )
     .post("/code", async (c) => {
         await limit(
             c,

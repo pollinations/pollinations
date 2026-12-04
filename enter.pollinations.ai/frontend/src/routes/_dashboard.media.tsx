@@ -51,6 +51,17 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
 });
+const shortDateFormat = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+});
+
+function formatAddedDate(date: Date) {
+    return date.getFullYear() === new Date().getFullYear()
+        ? shortDateFormat.format(date)
+        : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
 const mediaPaths = ["/api/account/media"];
 
 function MediaPage() {
@@ -163,6 +174,7 @@ function MediaResults() {
                         item.contentType,
                         item.id,
                         ...item.tags,
+                        formatAddedDate(new Date(createdAt)),
                         dateFormat.format(new Date(createdAt)),
                         dateFormat.format(new Date(expiresAt)),
                     ]
@@ -403,6 +415,7 @@ function MediaRow({
     extend: (item: MediaLibraryItem) => void;
 }) {
     const { item, icon: TypeIcon } = file;
+    const addedDate = new Date(item.createdAt);
     const SourceIcon =
         item.source === "uploaded" ? CloudUploadIcon : SparklesIcon;
     const remaining = Date.parse(item.expiresAt) - Date.now();
@@ -428,9 +441,16 @@ function MediaRow({
             </TableCell>
             <TableCell>{file.format}</TableCell>
             <TableCell>
-                <time dateTime={item.createdAt}>
-                    {dateFormat.format(new Date(item.createdAt))}
-                </time>
+                <Tooltip
+                    content={dateFormat.format(addedDate)}
+                    triggerAs="span"
+                    tapEnabled
+                    className="whitespace-nowrap"
+                >
+                    <time dateTime={item.createdAt}>
+                        {formatAddedDate(addedDate)}
+                    </time>
+                </Tooltip>
             </TableCell>
             <TableCell>
                 <time

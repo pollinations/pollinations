@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T00:05:59.072603+00:00",
+  "generated_at": "2026-12-04T06:09:42.143642+00:00",
   "models": [
     {
       "id": "2026-11-04:typesafe/jev-1.14",
@@ -3484,6 +3484,592 @@
           "after": null
         }
       }
+    },
+    {
+      "id": "2026-12-03:amazon/ergo-1.0",
+      "model_id": "amazon/ergo-1.0",
+      "title": "Ergo",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000001",
+            "promptCachedTokens": "0.00000003",
+            "promptCacheWriteTokens": "0.00000125",
+            "completionTextTokens": "0.000003"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:black-forest-labs/flux-3-1-image",
+      "model_id": "black-forest-labs/flux-3-1-image",
+      "title": "FLUX.3.1 Image",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "image",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 10
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.0079125"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:z-ai/glm-5.4",
+      "model_id": "z-ai/glm-5.4",
+      "title": "GLM-5.4",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000014",
+            "promptCachedTokens": "0.00000026",
+            "completionTextTokens": "0.0000044"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:stealth/glyph-cluster",
+      "model_id": "stealth/glyph-cluster",
+      "title": "Glyph Cluster (Stealth)",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 256000,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": false,
+          "after": null
+        },
+        "per_user_rpm": {
+          "before": 8,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:baseten/groundhog-1",
+      "model_id": "baseten/groundhog-1",
+      "title": "Groundhog 1",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "decision",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "context_length": {
+          "before": null,
+          "after": 16384
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000035"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:inclusionai/ling-3.0-flash-vl",
+      "model_id": "inclusionai/ling-3.0-flash-vl",
+      "title": "Ling 3.0 Flash VL",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000000633",
+            "promptCachedTokens": "0.00000001266",
+            "promptImageTokens": "0.0000000633",
+            "promptVideoTokens": "0.0000000633",
+            "completionTextTokens": "0.0000001899"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000006",
+            "promptCachedTokens": "0.000000012",
+            "promptImageTokens": "0.00000006",
+            "promptVideoTokens": "0.00000006",
+            "completionTextTokens": "0.00000018"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:inclusionai/ling-3.2-air",
+      "model_id": "inclusionai/ling-3.2-air",
+      "title": "Ling 3.2 Air",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 262144
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000005275",
+            "promptCachedTokens": "0.00000005275",
+            "completionTextTokens": "0.000001055"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:liquid/d1.3-ultra",
+      "model_id": "liquid/d1.3-ultra",
+      "title": "Liquid d1.3 Ultra",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "decision",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "context_length": {
+          "before": null,
+          "after": 65536
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000042",
+            "promptCachedTokens": "0.000000042"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:minimax/minimax-m4",
+      "model_id": "minimax/minimax-m4",
+      "title": "MiniMax M4",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1000000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000008",
+            "promptCachedTokens": "0.00000005",
+            "completionTextTokens": "0.0000031"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:stepfun/step-5",
+      "model_id": "stepfun/step-5",
+      "title": "Step 5",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1000000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000001",
+            "promptCachedTokens": "0.0000001",
+            "completionTextTokens": "0.0000027"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:subquadratic/subq-savant-1.4",
+      "model_id": "subquadratic/subq-savant-1.4",
+      "title": "SubQ Savant 1.4",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 4194304
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.00000001",
+            "completionTextTokens": "0.0000005"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-03:subquadratic/subq-snap-1.2",
+      "model_id": "subquadratic/subq-snap-1.2",
+      "title": "SubQ Snap 1.2",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "decision",
+      "date": "2026-12-03",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "context_length": {
+          "before": null,
+          "after": 393216
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000004"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -3748,6 +4334,88 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-03",
+      "emoji": "🎯",
+      "title": "Groundhog 1 decisions",
+      "text": "Score yes/no, multiple-choice, and ordered questions over text, JSON, or images with `baseten/groundhog-1`. It is available to paid users through `/alpha/decisions` and Chat Completions. [View the model](https://enter.pollinations.ai/models?q=baseten/groundhog-1).",
+      "prs": [
+        20438
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🤖",
+      "title": "Ling 3.2 Air",
+      "text": "Use `inclusionai/ling-3.2-air` with text or image input, tools, and optional reasoning. The paid model has a 262,144-token context window. [View the model](https://enter.pollinations.ai/models?q=inclusionai/ling-3.2-air).",
+      "prs": [
+        20930
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🤖",
+      "title": "Amazon Ergo 1.0",
+      "text": "Use `amazon/ergo-1.0` for text tasks with tools and a 1,048,576-token context window. Reasoning is required, and the model is available to paid users. [View the model](https://enter.pollinations.ai/models?q=amazon/ergo-1.0).",
+      "prs": [
+        21032
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🎯",
+      "title": "SubQ Snap 1.2 decisions",
+      "text": "Ask yes/no, choice, or scale questions about text and images with `subquadratic/subq-snap-1.2`. The paid model works through `/alpha/decisions` and Chat Completions. [View the model](https://enter.pollinations.ai/models?q=subquadratic/subq-snap-1.2).",
+      "prs": [
+        21132
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🤖",
+      "title": "MiniMax M4",
+      "text": "Use `minimax/minimax-m4` with text and image input, tools, structured outputs, and adjustable reasoning effort. The paid model has a 1 million-token context window. [View the model](https://enter.pollinations.ai/models?q=minimax/minimax-m4).",
+      "prs": [
+        21205
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🎨",
+      "title": "FLUX 3.1 Fast images",
+      "text": "Generate or edit images with `black-forest-labs/flux-3-1-image` at 1K, 2K, or 4K. The paid model uses OpenRouter with a fal fallback, except for 9:21 requests. [View the model](https://enter.pollinations.ai/models?q=black-forest-labs/flux-3-1-image).",
+      "prs": [
+        21212,
+        21219,
+        21230
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🔗",
+      "title": "More Research MCP sources",
+      "text": "Research agents can now look up books, compounds, species, proteins, clinical studies, and DOIs through eight new community-contributed tools. [Explore the MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21091
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-03",
+      "emoji": "🔗",
+      "title": "Network MCP gains tools",
+      "text": "Check reverse DNS and email-domain records, or work with IPv4 and IPv6 subnets locally. The new subnet tool does not scan hosts. [Explore the MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21093
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-02",
       "emoji": "🤖",

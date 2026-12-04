@@ -197,8 +197,13 @@
         "deploy-cloudflare-production.yml:deploy-infra_watch",
         "deploy-cloudflare-production.yml:deploy-media"
       ]
+    },
+    "21299": {
+      "merge_sha": "77ca55253be5b7f9eb95175d1a1c894564fef8fe",
+      "merged_at": "2026-12-04T20:33:03Z",
+      "required": []
     }
   },
-  "production": "9fd607507ad5b6a924a0767358714a3876cc8155",
+  "production": "387047d6422ca507cc3e3cb60a8d0640fc5dc617",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

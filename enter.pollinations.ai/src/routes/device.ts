@@ -124,7 +124,8 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  * Device Authorization Grant (RFC 8628).
  * All endpoints live under /api/device/*.
  *
- * POST /code     — request a device + user code (called by CLI)
+ * POST /code     — request a device + user code (called by CLI). A full
+ *                  per-IP or global budget returns 429 with Retry-After.
  * GET  /info     — device code metadata for the authorize page
  * POST /approve  — called by the browser after user sets key permissions
  * POST /deny     — called by the browser to deny access
@@ -138,6 +139,15 @@ export const deviceRoutes = new Hono<Env>()
             `device-code:ip:${getRealClientIp(c)}`,
             60,
         );
+        const retryAfter =
+            await c.env.DEVICE_CODE_BUDGET.getByName("global").reserve();
+        if (retryAfter > 0) {
+            c.header("Retry-After", String(retryAfter));
+            throw new HTTPException(429, {
+                message:
+                    "Too many device sign-in requests. Please try again later.",
+            });
+        }
         const body = await parseFormOrJsonBody(c);
         if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
             return c.json(

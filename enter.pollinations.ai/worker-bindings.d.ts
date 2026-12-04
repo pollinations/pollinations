@@ -3,11 +3,13 @@
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/index");
+		durableNamespaces: "DeviceCodeBudget";
 	}
 	interface LocalEnv {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "local";
 		CLOUDFLARE_ACCOUNT_ID: "b6ec751c0862027ba269faf7029b2501";
@@ -49,6 +51,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "production";
 		CLOUDFLARE_ACCOUNT_ID: "b6ec751c0862027ba269faf7029b2501";
@@ -92,6 +95,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "staging";
 		CLOUDFLARE_ACCOUNT_ID: "b6ec751c0862027ba269faf7029b2501";
@@ -137,6 +141,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "dev";
 		USAGE_DEBUG_USER_ID: "ds1EIz1ELXSNZzzRKJ0jrCsGgLeiVfRh";
@@ -179,6 +184,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "test";
 		CLOUDFLARE_ACCOUNT_ID: "b6ec751c0862027ba269faf7029b2501";
@@ -226,6 +232,7 @@ declare namespace Cloudflare {
 		KV: KVNamespace;
 		SETUP_HOLDS: KVNamespace;
 		DB: D1Database;
+		DEVICE_CODE_BUDGET: DurableObjectNamespace<import("./src/index").DeviceCodeBudget>;
 		EMAIL: SendEmail;
 		ENVIRONMENT: "local" | "production" | "staging" | "dev" | "test" | "development";
 		CLOUDFLARE_ACCOUNT_ID: "b6ec751c0862027ba269faf7029b2501";

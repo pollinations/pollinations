@@ -15,6 +15,14 @@ service = "pollinations-composio-mcp"
 [dev]
 port = 3000
 
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceCodeBudget"]
+
+[[durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
+
 # Never add a `binding` here. Production Gen uses Enter as its outbound Worker:
 # with an assets binding Cloudflare rejects POST /deployments (10013) and live
 # /api/* returns 503 (1105). See #18189 and #18552; checked by
@@ -74,6 +82,10 @@ service = "pollinations-composio-mcp"
 # To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
+
+[[env.local.durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
 
 [[env.local.d1_databases]]
 binding = "DB"
@@ -136,6 +148,10 @@ custom_domain = true
 pattern = "enter.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
+
+[[env.production.durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
 
 [[env.production.d1_databases]]
 remote = true
@@ -230,6 +246,10 @@ pattern = "staging.enter.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
 
+[[env.staging.durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
+
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "staging-pollinations-enter-db"
@@ -317,6 +337,10 @@ pattern = "dev.enter.myceli.ai"
 zone_name = "myceli.ai"
 custom_domain = true
 
+[[env.dev.durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
+
 [[env.dev.d1_databases]]
 binding = "DB"
 database_name = "development-pollinations-enter-db"
@@ -362,6 +386,10 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 [[env.test.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
+
+[[env.test.durable_objects.bindings]]
+name = "DEVICE_CODE_BUDGET"
+class_name = "DeviceCodeBudget"
 
 [[env.test.d1_databases]]
 binding = "DB"

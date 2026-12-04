@@ -6,7 +6,7 @@ const sourcePath = resolve(root, "worker-bindings.d.ts");
 const outputPath = resolve(root, "frontend/src/worker-bindings.d.ts");
 
 const mainModulePattern =
-    /\n\s+interface GlobalProps \{\n\s+mainModule: typeof import\("\.\/src\/index"\);\n\s+\}/;
+    /\n\s+interface GlobalProps \{\n\s+mainModule: typeof import\("\.\/src\/index"\);[^}]*\}/;
 
 let source = readFileSync(sourcePath, "utf8");
 
@@ -17,6 +17,11 @@ if (!mainModulePattern.test(source)) {
 }
 
 source = source.replace(mainModulePattern, "");
+// The frontend has no RPC access to the Worker's Durable Objects.
+source = source.replace(
+    /^\s*\w+: DurableObjectNamespace<import\("\.\/src\/index"\)\.\w+>;\n/gm,
+    "",
+);
 source = source.replace(/^\/\* eslint-disable \*\/\n?/, "");
 
 writeFileSync(

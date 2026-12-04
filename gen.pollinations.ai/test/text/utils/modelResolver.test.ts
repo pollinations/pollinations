@@ -769,6 +769,17 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Flint 1.1 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "flint-v1.1",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "recursive/flint-v1.1",
+        });
+    });
+
     it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
         const result = resolveModelConfig(messages, {
             model: "minimax/minimax-m4",

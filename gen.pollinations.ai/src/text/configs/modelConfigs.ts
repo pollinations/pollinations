@@ -1292,6 +1292,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    "recursive/flint-v1.1": () =>
+        createVercelAIGatewayModelConfig({
+            model: "recursive/flint-v1.1",
+        }),
     "subquadratic/subq-snap-1.2": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",

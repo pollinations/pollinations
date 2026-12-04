@@ -644,6 +644,16 @@ const models: ModelDefinition[] = [
         transform: createReasoningEffortTransform("toggle"),
     },
     {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen4-35b-a3b-alibaba"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:vercel",
+        config: portkeyConfig["qwen4-35b-a3b-vercel"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
         name: "qwen/qwen4-max",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,

@@ -82,6 +82,27 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Qwen 4 35B A3B to Alibaba with a Vercel fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "qwen/qwen4-35b-a3b",
+        });
+        expect(primary.options.model).toBe("qwen4-35b-a3b");
+        expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            directEndpoint:
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "qwen/qwen4-35b-a3b:vercel",
+        });
+        expect(fallback.options.model).toBe("alibaba/qwen4-35b-a3b");
+        expect(fallback.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://ai-gateway.vercel.sh/v1",
+        });
+    });
+
     it("routes Qwen 4 Max to Alibaba with a Vercel fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "qwen/qwen4-max",

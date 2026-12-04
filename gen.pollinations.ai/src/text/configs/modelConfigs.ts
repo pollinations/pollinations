@@ -1002,7 +1002,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
         }),
     "zai-org/GLM-5.2": () =>
-        createDeepInfraModelConfig({ model: "zai-org/GLM-5.2" }),
+        createDeepInfraModelConfig({
+            model: "zai-org/GLM-5.2",
+            authKey: textEnvironmentValue("DEEPINFRA_TEAM_API_KEY"),
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
+        }),
     "zai-org/GLM-5.3": () =>
         createDeepInfraModelConfig({
             model: "zai-org/GLM-5.3",

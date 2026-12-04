@@ -159,6 +159,7 @@ Bloom is key-only and keeps its own model selection.
 ```bash
 polli harness --help              # supported harnesses
 polli harness bloom on            # creates a dedicated key for Bloom CLI
+polli harness cursor on           # Polli skill + Cursor rule under ~/.cursor (MCP: polli mcp install cursor)
 polli harness dsh on              # DeepSeek Harness → Pollinations
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration

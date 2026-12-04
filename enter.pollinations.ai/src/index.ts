@@ -3,6 +3,7 @@ import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
+import { parseCookies } from "better-auth/cookies";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -42,8 +43,6 @@ function redirectLegacyDocs(c: Context<Env>): Response {
  */
 const PUBLIC_D1_ROUTES = [
     "/api/device/code",
-    "/api/device/token",
-    "/api/oauth/token",
     "/api/device/info",
     "/api/app-lookup",
     "/api/x402/keys/",
@@ -52,6 +51,11 @@ const PUBLIC_D1_ROUTES = [
     "/api/auth/sign-in/social",
     "/api/auth/sign-out",
     "/api/auth/oauth2/",
+];
+
+const SESSION_COOKIE_NAMES = [
+    "__Secure-better-auth.session_token",
+    "better-auth.session_token",
 ];
 
 const app = new Hono<Env>()
@@ -83,16 +87,19 @@ const app = new Hono<Env>()
         if (route) await limit(c, c.env.PUBLIC_ROUTE_RATE_LIMITER, route, 60);
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
-        // without D1, so counting per cookie bounds what one session can
-        // cost from any number of addresses.
-        const session = c.req
-            .header("cookie")
-            ?.match(/session_token=([^;]+)/)?.[1];
-        if (session) {
+        // without D1, so counting per session token bounds what one session
+        // can cost from any number of addresses. The token is read the way
+        // Better Auth reads it (parsed, decoded, signature dropped), under
+        // either name it may use, so one session has one allowance.
+        const cookies = parseCookies(c.req.header("cookie") ?? "");
+        for (const name of SESSION_COOKIE_NAMES) {
+            const signed = cookies.get(name);
+            if (!signed) continue;
+            const token = signed.slice(0, signed.lastIndexOf("."));
             await limit(
                 c,
                 c.env.SESSION_COOKIE_RATE_LIMITER,
-                await hashRateLimitKey(session),
+                await hashRateLimitKey(token),
                 60,
             );
         }

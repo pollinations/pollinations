@@ -373,6 +373,13 @@ export async function exchangeDeviceCode(
         key: await hashRateLimitKey(body.device_code),
     });
     if (codeBudget?.success === false) return slowDown();
+    // All polls together, counted only when one is about to read D1, so a
+    // flood of invented codes from many addresses is bounded and a waiting
+    // login just polls again.
+    const routeBudget = await c.env.PUBLIC_ROUTE_RATE_LIMITER?.limit({
+        key: "device-token-lookup",
+    });
+    if (routeBudget?.success === false) return slowDown();
 
     const db = drizzle(c.env.DB, { schema });
     const device = await db.query.deviceCode.findFirst({

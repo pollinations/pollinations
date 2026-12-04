@@ -149,8 +149,6 @@ describe("Device Authorization Flow", () => {
     );
 
     test.each([
-        ["POST", "/api/device/token", "/api/device/token"],
-        ["POST", "/api/oauth/token", "/api/oauth/token"],
         ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
         ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
         ["GET", "/api/x402/keys/5", "/api/x402/keys/"],
@@ -179,26 +177,58 @@ describe("Device Authorization Flow", () => {
         },
     );
 
-    test("a session cookie over its allowance is refused before D1", async () => {
+    test("one session has one allowance however its cookie is written", async () => {
         const prepare = vi.fn();
         const limit = vi.fn(async () => ({ success: false }));
-        const response = await worker.fetch(
-            new Request(`${BASE}/api/auth/get-session`, {
-                headers: {
-                    Cookie: "__Secure-better-auth.session_token=abc.def",
+        const cookies = [
+            "__Secure-better-auth.session_token=abc.def",
+            "__Secure-better-auth.session_token=abc%2Edef",
+            'other=1;  __Secure-better-auth.session_token="abc.def"',
+            "__Secure-better-auth.session_token=abc.other-signature",
+            "better-auth.session_token=abc.def",
+        ];
+        for (const Cookie of cookies) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/auth/get-session`, {
+                    headers: { Cookie },
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    SESSION_COOKIE_RATE_LIMITER: { limit },
                 },
-            }),
-            {
-                ...env,
-                DB: { prepare } as unknown as D1Database,
-                SESSION_COOKIE_RATE_LIMITER: { limit },
-            },
-            createExecutionContext(),
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(429);
+        }
+        expect(limit).toHaveBeenCalledTimes(cookies.length);
+        expect(new Set(limit.mock.calls.map(([call]) => call.key)).size).toBe(
+            1,
         );
-
-        expect(response.status).toBe(429);
-        expect(limit).toHaveBeenCalledTimes(1);
         expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("a device poll over the shared allowance is told to slow down, then completes", async () => {
+        const limit = vi.fn(async () => ({ success: false }));
+        const bindings = { ...env, PUBLIC_ROUTE_RATE_LIMITER: { limit } };
+        const poll = () =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    body: JSON.stringify({ device_code: "unknown-code" }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+        const refused = await poll();
+        expect(refused.status).toBe(400);
+        expect(refused.headers.get("Retry-After")).toBe("10");
+        expect(await refused.json()).toEqual({ error: "slow_down" });
+        expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+
+        limit.mockResolvedValue({ success: true });
+        const later = await poll();
+        expect(await later.json()).toMatchObject({ error: "invalid_grant" });
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {

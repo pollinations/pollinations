@@ -78,7 +78,7 @@ function RequestsLastHour() {
 
     return (
         <div className="min-h-[3.875rem]">
-            {requests ? (
+            {requests !== null ? (
                 <StatCard
                     variant="display"
                     value={
@@ -93,7 +93,7 @@ function RequestsLastHour() {
                     }
                     label={
                         <>
-                            requests in the last hour
+                            successful API requests in the last hour
                             <LiveDot />
                         </>
                     }

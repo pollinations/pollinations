@@ -1,7 +1,11 @@
 import {
     Button,
+    ClockIcon,
+    ExternalLinkButton,
+    EyeIcon,
     InlineLink,
     Section,
+    Surface,
     Table,
     TableBody,
     TableCell,
@@ -24,6 +28,8 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
+
+import { Footnotes } from "../components/pollen/pollen-balance.tsx";
 
 export const Route = createFileRoute("/_dashboard/media")({
     beforeLoad: ({ context, location }) => {
@@ -50,13 +56,37 @@ function MediaLibrary() {
     const [cursors, setCursors] = useState<string[]>([]);
     const cursor = cursors.at(-1);
     return (
-        <Section title="Media" intro="Anyone with the link can view this file.">
+        <Section title="Media">
             <MediaResults
                 key={cursor ?? ""}
                 cursor={cursor}
                 previous={() => setCursors((pages) => pages.slice(0, -1))}
                 next={(token) => setCursors((pages) => [...pages, token])}
             />
+            <Footnotes>
+                <p className="flex items-start gap-1.5">
+                    <ClockIcon
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>
+                        Files are stored for 30 days. A cached file may have
+                        less time left. When 15 days or less remain, choose
+                        Extend to keep the file for up to 30 days from that
+                        point.
+                    </span>
+                </p>
+                <p className="flex items-start gap-1.5">
+                    <EyeIcon
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>
+                        Your list is private. Anyone with a file’s link can view
+                        it.
+                    </span>
+                </p>
+            </Footnotes>
         </Section>
     );
 }
@@ -171,7 +201,7 @@ function MediaResults({
                         : "No media yet."}
                 </p>
             ) : (
-                <div className="overflow-x-auto">
+                <Surface className="max-w-full overflow-x-auto">
                     <Table aria-label="Your media">
                         <TableHead>
                             <TableRow>
@@ -199,7 +229,7 @@ function MediaResults({
                             ))}
                         </TableBody>
                     </Table>
-                </div>
+                </Surface>
             )}
             {message && <output aria-live="polite">{message}</output>}
             {(cursor || nextCursor) && (
@@ -263,13 +293,14 @@ function MediaRow({
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-3">
-                    <InlineLink
+                    <ExternalLinkButton
                         href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        size="sm"
+                        intent="neutral"
+                        external
                     >
                         Open
-                    </InlineLink>
+                    </ExternalLinkButton>
                     {canExtend && (
                         <Button
                             size="sm"

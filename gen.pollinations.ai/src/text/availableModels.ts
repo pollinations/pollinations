@@ -1413,8 +1413,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "moonshotai/kimi-k2.7-code:openrouter:streamlake",
-        config: portkeyConfig["kimi-code-openrouter-streamlake"],
+        name: "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4",
+        config: portkeyConfig["kimi-code-openrouter-coreweave"],
         transform: mandatoryReasoning,
     },
     {

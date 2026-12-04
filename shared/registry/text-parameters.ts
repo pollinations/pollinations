@@ -360,13 +360,10 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
-    openRouterKimiStreamLake: [
-        ...TOOL_CHAT,
-        ...LOGPROBS,
+    openRouterKimiCoreWeave: [
+        ...EXTENDED_CHAT,
         ...OPENROUTER_REASONING,
-        "stop",
         "structured_outputs",
-        "top_p",
     ],
     museSpark: [...CHAT, "temperature", "tools"],
     // Probed on Fireworks (2026-11-03); it rejects OpenRouter's `reasoning`.

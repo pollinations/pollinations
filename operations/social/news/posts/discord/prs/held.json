@@ -133,11 +133,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-media"
       ]
-    },
-    "21260": {
-      "merge_sha": "2678ea2a068ceba52028f768c90dc20bb8b59322",
-      "merged_at": "2026-12-04T12:13:59Z",
-      "required": []
     }
   },
   "production": "ab464ff6ee26aec30453f2c88d2adb77abf15b42",

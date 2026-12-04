@@ -14,6 +14,8 @@ const EXISTING_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
 const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
+const utf8ByteLength = (value: string): number =>
+    new TextEncoder().encode(value).length;
 const PARSE_CHUNK_SIZE = 64 * 1024;
 
 type InlineMedia = {
@@ -33,7 +35,7 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
         const audio = record.input_audio as Record<string, unknown> | undefined;
         if (
             typeof audio?.data === "string" &&
-            audio.data.length > MAX_REWRITTEN_BODY &&
+            utf8ByteLength(audio.data) > MAX_REWRITTEN_BODY &&
             typeof audio.format === "string"
         ) {
             // Like file.file_data, accept either a bare base64 payload or an
@@ -59,7 +61,7 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
         const data = file.file_data;
         if (
             typeof data === "string" &&
-            data.length > MAX_REWRITTEN_BODY &&
+            utf8ByteLength(data) > MAX_REWRITTEN_BODY &&
             file.file_url === undefined
         ) {
             const dataUrl = data.startsWith("data:")
@@ -114,7 +116,7 @@ export async function readLargeChatBody(
         }
         const media = inlineMedia(value);
         if (!media) return;
-        if (media.dataUrl.length > MAX_MEDIA_DATA_URL) {
+        if (utf8ByteLength(media.dataUrl) > MAX_MEDIA_DATA_URL) {
             throw new HTTPException(413, {
                 message: "An inline media item exceeds the 20 MiB limit",
             });
@@ -161,11 +163,11 @@ export async function readLargeChatBody(
                     dataUrl,
                 } of pending.splice(0)) {
                     container[field] = await uploadMedia(dataUrl, type);
-                    offloadedBytes += dataUrl.length;
+                    offloadedBytes += utf8ByteLength(dataUrl);
                 }
                 if (parsedBytes - offloadedBytes > MAX_UNOFFLOADED_BYTES) {
                     throw new HTTPException(413, {
-                        message: "Request body exceeds the 32 MiB limit",
+                        message: "Request body exceeds the 36 MiB limit",
                     });
                 }
             }
@@ -206,12 +208,12 @@ export async function readLargeChatBody(
         }
     }
     const body = JSON.stringify(parsed);
-    if (body.length > MAX_REWRITTEN_BODY) {
+    if (utf8ByteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
             message:
                 offloadedBytes > 0
                     ? "Chat content exceeds the 16 MiB limit after media offload"
-                    : "Request body exceeds the 32 MiB limit",
+                    : "Request body exceeds the 16 MiB limit",
         });
     }
     return body;

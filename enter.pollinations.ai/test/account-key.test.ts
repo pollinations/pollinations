@@ -99,7 +99,7 @@ test("an address that keeps sending made-up keys is refused before D1", async ()
             }),
             env: {
                 ...env,
-                ACTION_RATE_LIMITER: {
+                INVALID_KEY_RATE_LIMITER: {
                     limit: async () => ({ success: false }),
                 },
             },

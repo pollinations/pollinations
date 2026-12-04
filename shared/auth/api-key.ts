@@ -62,7 +62,7 @@ export interface ApiKeyAuthBindings {
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
     BETTER_AUTH_SECRET?: string;
-    ACTION_RATE_LIMITER?: RateLimit;
+    INVALID_KEY_RATE_LIMITER?: RateLimit;
 }
 
 export class BannedAccountError extends Error {
@@ -234,7 +234,7 @@ const VALID_KEY_CACHE_SECONDS = 2;
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 // Each made-up key costs D1 one lookup. An address that sent more of them than
-// ACTION_RATE_LIMITER allows (10 a minute) is refused this long before D1; a
+// INVALID_KEY_RATE_LIMITER allows (120 a minute) is refused this long before D1; a
 // working key already remembered at this location is still served.
 const KEY_GUESSING_BLOCK_SECONDS = 60;
 
@@ -355,7 +355,7 @@ export async function authenticateApiKeyRequest(opts: {
         );
         runInBackground(remember, opts.ctx);
         const guesses = ip
-            ? await opts.env.ACTION_RATE_LIMITER?.limit({
+            ? await opts.env.INVALID_KEY_RATE_LIMITER?.limit({
                   key: `invalid-key:ip:${ip}`,
               })
             : undefined;

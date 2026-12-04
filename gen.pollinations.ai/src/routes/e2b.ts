@@ -1159,7 +1159,18 @@ export const e2bRoutes = new Hono<Env>()
     // Rate-limited like the port hosts, which serve the same envd.
     .use("/sandbox/*", edgeRateLimit)
     .all("/sandbox/*", (c) =>
-        proxyEnvd(c, `${E2B_PATH}/sandbox`, (id) => madeByGen(c.env, id)),
+        proxyEnvd(c, `${E2B_PATH}/sandbox`, async (id) => {
+            const gate = await unknownSandboxGate(c.env, c.executionCtx, id);
+            if (gate.refused) {
+                throw new HTTPException(429, {
+                    message: tooManyUnknownSandboxes,
+                });
+            }
+            const ours = await madeByGen(c.env, id);
+            if (ours) gate.served();
+            else await gate.unknown();
+            return ours;
+        }),
     )
     .on(
         "POST",
@@ -1305,10 +1316,47 @@ const portRefusal = (status: number, message: string) =>
 const notShared = () => portRefusal(404, "No sandbox port is shared here.");
 
 const PORT_MEMO_ORIGIN = "https://sandbox-ports.internal";
-const portMemo = (seconds: number) =>
-    new Response(null, {
+const SERVED_MEMO_REFRESH_MS = 10 * 60_000;
+const portMemo = (seconds: number, body: string | null = null) =>
+    new Response(body, {
         headers: { "Cache-Control": `max-age=${seconds}` },
     });
+
+const tooManyUnknownSandboxes =
+    "Too many requests for unknown sandboxes. Try again in a minute.";
+
+// Anyone can name a sandbox ID, and asking whose it is can cost D1 a lookup.
+// Once unknown IDs pass UNKNOWN_SANDBOX_RATE_LIMITER at a location, only
+// sandboxes served there within the hour are looked up for a minute; the
+// rest are `refused` before D1. A sandbox in use keeps its hour renewed.
+async function unknownSandboxGate(
+    env: CloudflareBindings,
+    ctx: Pick<ExecutionContext, "waitUntil">,
+    sandboxID: string,
+) {
+    const cache = await caches.open("sandbox-ports");
+    const served = new Request(`${PORT_MEMO_ORIGIN}/served/${sandboxID}`);
+    const flood = new Request(`${PORT_MEMO_ORIGIN}/unknown-flood`);
+    const memo = await cache.match(served);
+    const servedAt = memo ? Number(await memo.text()) : 0;
+    return {
+        refused: !memo && Boolean(await cache.match(flood)),
+        async unknown() {
+            const count = await env.UNKNOWN_SANDBOX_RATE_LIMITER?.limit({
+                key: "all",
+            });
+            if (count && !count.success) {
+                ctx.waitUntil(cache.put(flood, portMemo(60)));
+            }
+        },
+        served() {
+            if (Date.now() - servedAt < SERVED_MEMO_REFRESH_MS) return;
+            ctx.waitUntil(
+                cache.put(served, portMemo(3600, String(Date.now()))),
+            );
+        },
+    };
+}
 
 // ponytail: per isolate, whether gen made a sandbox, so its hosts serve only
 // gen's sandboxes and only an isolate's first request reads the provider. An
@@ -1507,8 +1555,14 @@ async function forwardPort(
     }
     // envd checks its own token, so its port is never shared. A call it
     // accepts is the owner's work in the sandbox: activity.
+    const gate = await unknownSandboxGate(env, ctx, sandboxID);
+    if (gate.refused) return portRefusal(429, tooManyUnknownSandboxes);
     if (port === ENVD_PORT) {
-        if (!(await madeByGen(env, sandboxID))) return notGens();
+        if (!(await madeByGen(env, sandboxID))) {
+            await gate.unknown();
+            return notGens();
+        }
+        gate.served();
         const response = await send(
             request,
             providerOrigin(env, sandboxID, port),
@@ -1518,30 +1572,12 @@ async function forwardPort(
         }
         return response;
     }
-    // Any made-up ID costs D1 this lookup, from any address. Once unknown IDs
-    // pass UNKNOWN_SANDBOX_RATE_LIMITER at a location, only sandboxes already
-    // served there are looked up for a minute; the rest are refused before D1.
-    const cache = await caches.open("sandbox-ports");
-    const served = new Request(`${PORT_MEMO_ORIGIN}/served/${sandboxID}`);
-    const flooded = new Request(`${PORT_MEMO_ORIGIN}/unknown-flood`);
-    const known = Boolean(await cache.match(served));
-    if (!known && (await cache.match(flooded))) {
-        return portRefusal(
-            429,
-            "Too many requests for unknown sandboxes. Try again in a minute.",
-        );
-    }
     const shared = await findSharedPort(env, sandboxID, port);
     if (!shared && !(await madeByGen(env, sandboxID))) {
-        const unknown = await env.UNKNOWN_SANDBOX_RATE_LIMITER?.limit({
-            key: "all",
-        });
-        if (unknown && !unknown.success) {
-            ctx.waitUntil(cache.put(flooded, portMemo(60)));
-        }
+        await gate.unknown();
         return notGens();
     }
-    if (!known) ctx.waitUntil(cache.put(served, portMemo(3600)));
+    gate.served();
     if (!shared) return send(request, providerOrigin(env, sandboxID, port));
     if (shared.discordPublicKey) {
         return receiveDiscordInteraction(

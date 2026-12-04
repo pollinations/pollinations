@@ -168,6 +168,13 @@ name = "ACCOUNT_RATE_LIMITER"
 namespace_id = "1026"
 simple = { limit = 120, period = 60 }
 
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1034"
+simple = { limit = 120, period = 60 }
+
 [[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1018"
@@ -271,6 +278,13 @@ simple = { limit = 600, period = 10 }
 [[env.staging.ratelimits]]
 name = "ACCOUNT_RATE_LIMITER"
 namespace_id = "1027"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1035"
 simple = { limit = 120, period = 60 }
 
 [[env.staging.ratelimits]]

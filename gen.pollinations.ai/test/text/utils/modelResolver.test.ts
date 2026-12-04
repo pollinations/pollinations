@@ -780,6 +780,18 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes LingSante 3.1 Air VL directly to OpenRouter", () => {
+        const result = resolveModelConfig(messages, {
+            model: "lingsante-3.1-air-vl",
+        });
+
+        expect(result.options.model).toBe("inclusionai/lingsante-3.1-air-vl");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            model: "inclusionai/lingsante-3.1-air-vl",
+        });
+    });
+
     it("routes Ling 3.0 Flash VL directly with a pinned OpenRouter fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

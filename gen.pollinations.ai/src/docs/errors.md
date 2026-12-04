@@ -25,7 +25,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `500` | Internal server error |
 | `502` / `503` | Upstream provider failed or is unavailable; safe to retry |
 
-When generation returns `429` with `Retry-After`, wait that many seconds before retrying. Repeated `QUEST_POLLEN_RESTRICTED` refusals briefly pause generation for the credential. Account and top-up routes remain available during this cooldown.
+Generation authentication allows approximately 120 lookups per credential per 10 seconds at each Cloudflare location. When generation returns `429` with `Retry-After`, wait that many seconds before retrying. Repeated `QUEST_POLLEN_RESTRICTED` refusals briefly pause generation for the credential. Account reads and top-ups use separate limits.
 
 ### Budget and balance errors
 

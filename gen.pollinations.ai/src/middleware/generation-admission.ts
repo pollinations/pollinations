@@ -31,7 +31,13 @@ export function generationAdmission(c: Context<AuthEnv>) {
             }
             let result: Admission;
             try {
-                result = await gate().admit(id);
+                const { success } =
+                    await c.env.GENERATION_CREDENTIAL_RATE_LIMITER.limit({
+                        key: id,
+                    });
+                result = success
+                    ? await gate().admit(id)
+                    : { allowed: false, retryAfter: 10 };
             } catch {
                 c.header("Retry-After", "1");
                 throw new HTTPException(503, {

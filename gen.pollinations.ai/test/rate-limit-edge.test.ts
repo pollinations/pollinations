@@ -113,7 +113,7 @@ describe("generation authentication admission", () => {
         await runInDurableObject(stub, (gate) => {
             const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
             try {
-                for (let i = 0; i < 100; i++)
+                for (let i = 0; i < 300; i++)
                     expect(gate.admit(String(i)).allowed).toBe(true);
                 expect(gate.admit("another")).toEqual({
                     allowed: false,
@@ -169,6 +169,35 @@ describe("generation authentication admission", () => {
         });
     });
 
+    it("returns a retryable 503 before D1 when the global object is unavailable", async () => {
+        const ctx = createExecutionContext();
+        const object = vi
+            .spyOn(env.GENERATION_AUTH_ADMISSION, "getByName")
+            .mockImplementation(() => {
+                throw new Error("admission unavailable");
+            });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            const response = await worker.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        authorization: "Bearer sk_local_admission_test",
+                    },
+                }),
+                env,
+                ctx,
+            );
+            expect(response.status).toBe(503);
+            expect(response.headers.get("Retry-After")).toBe("1");
+            expect(prepare).not.toHaveBeenCalled();
+            await waitOnExecutionContext(ctx);
+        } finally {
+            prepare.mockRestore();
+            object.mockRestore();
+        }
+    });
+
     it("rejects generation before D1 at capacity and still forwards account reads to Enter", async () => {
         const stub = env.GENERATION_AUTH_ADMISSION.getByName("global");
         await runInDurableObject(stub, (gate) => {
@@ -177,7 +206,7 @@ describe("generation authentication admission", () => {
                 .spyOn(Date, "now")
                 .mockReturnValue(Date.now() + 5000);
             try {
-                for (let i = 0; i < 100; i++) gate.admit(String(i));
+                for (let i = 0; i < 300; i++) gate.admit(String(i));
             } finally {
                 clock.mockRestore();
             }

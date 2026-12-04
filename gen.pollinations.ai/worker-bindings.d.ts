@@ -122,6 +122,7 @@ interface CloudflareBindings {
     XAI_API_KEY: string;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     ACTION_RATE_LIMITER?: RateLimit;
+    GENERATION_CREDENTIAL_RATE_LIMITER: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;

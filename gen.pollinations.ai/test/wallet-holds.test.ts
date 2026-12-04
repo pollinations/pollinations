@@ -6,6 +6,7 @@ import {
     runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
@@ -506,6 +507,71 @@ describe("text requests through the gateway", () => {
                 ),
             ),
         ).toBe(false);
+    });
+
+    it("rejects a busy funded key before global admission while another generates and reads its balance", async () => {
+        const busy = await account({ pack: 5 });
+        const other = await createTestApiKey({
+            user: { packBalance: 5 },
+            accountPermissions: ["usage"],
+        });
+        const bindings = holdEnv();
+        const dispatched = mockProvider(async () => completion(1));
+        const digest = await defaultKeyHasher(busy.key);
+        // Consume the actual binding's allowance without running 120 generations.
+        for (let i = 0; i < 120; i++) {
+            await bindings.GENERATION_CREDENTIAL_RATE_LIMITER.limit({
+                key: digest,
+            });
+        }
+        const globalObject = vi.spyOn(
+            bindings.GENERATION_AUTH_ADMISSION,
+            "getByName",
+        );
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const blocked = await chat(busy.key, request(), bindings);
+        expect(blocked.status).toBe(429);
+        expect(blocked.headers.get("Retry-After")).toBe("10");
+        expect(globalObject).not.toHaveBeenCalled();
+        expect(prepare).not.toHaveBeenCalled();
+        expect(dispatched).toHaveLength(0);
+
+        const generated = await chat(other.key, request(), bindings);
+        expect(generated.status).toBe(200);
+        expect(JSON.parse(generated.text).choices[0].message.content).toBe(
+            "ok",
+        );
+        expect(dispatched).toHaveLength(1);
+        // Route the actual Gen service binding to Enter against the same local D1.
+        const { default: enter } = await vi.importActual<{
+            default: {
+                fetch(
+                    request: Request,
+                    bindings: CloudflareBindings,
+                    ctx: ExecutionContext,
+                ): Promise<Response>;
+            };
+        }>("../../enter.pollinations.ai/src/index.ts");
+        const ctx = createExecutionContext();
+        vi.spyOn(bindings.ENTER, "fetch").mockImplementation((input, init) =>
+            enter.fetch(new Request(input, init), bindings, ctx),
+        );
+        const expected = await getUserBalance(db, other.userId);
+        const accountResponse = await worker.fetch(
+            new Request("https://gen.pollinations.ai/account/balance", {
+                headers: { authorization: `Bearer ${other.key}` },
+            }),
+            bindings,
+            ctx,
+        );
+        expect(
+            accountResponse.status,
+            await accountResponse.clone().text(),
+        ).toBe(200);
+        expect(await accountResponse.json()).toMatchObject({
+            accountBalance: { paid: expected.packBalance },
+        });
+        await waitOnExecutionContext(ctx);
     });
 
     it("stops repeated Quest refusals before D1 while another credential can generate", async () => {

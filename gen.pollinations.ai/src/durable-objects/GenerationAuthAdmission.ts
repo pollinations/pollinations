@@ -1,10 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
-// Production Gen auth averaged 19–25 lookups/s in the quiet hours sampled on
-// Dec 3–4. A one-second burst also bounds the initial load after an idle spell.
+// Two locations can each admit a 120-request burst for one credential.
 const LOOKUPS_PER_SECOND = 100;
+const BURST_LOOKUPS = 300;
 const SLOT_MS = 1000 / LOOKUPS_PER_SECOND;
-const BURST_MS = 1000;
 const REFUSAL_LIMIT = 3;
 const WINDOW_MS = 5000;
 
@@ -58,7 +57,8 @@ export class GenerationAuthAdmission extends DurableObject<CloudflareBindings> {
         // Each read spends one slot. Independent credentials and colos share
         // the same clock. A rejected request never advances it.
         const next = Math.max(now, kv.get<number>("next") ?? now);
-        if (next - now >= BURST_MS) return { allowed: false, retryAfter: 1 };
+        if (next - now >= BURST_LOOKUPS * SLOT_MS)
+            return { allowed: false, retryAfter: 1 };
         kv.put("next", next + SLOT_MS);
         if (!cooling) return { allowed: true, probe: null };
 

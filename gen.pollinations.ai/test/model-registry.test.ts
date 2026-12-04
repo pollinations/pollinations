@@ -10,8 +10,8 @@ import {
     calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
+    getVisibleTextModels,
     isFreeModel,
-    UPSTREAM_RETIRED_MODELS,
 } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -27,6 +27,19 @@ import {
     availableModels,
     supportsDirectResponses,
 } from "../src/text/availableModels.ts";
+
+// Routes whose configured upstream stopped serving them: still callable for
+// pinned clients, but hidden from every discovery listing (#21180).
+const RETIRED_ROUTES = [
+    "liquid/d1",
+    "inclusionai/ling-3.2-flash",
+    "meituan/longcat-2.0",
+    "poolside/laguna-s-2.1",
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "stepfun/step-3.5-flash",
+    "thinkingmachines/inkling",
+    "xiaomi/mimo-v2.5",
+] as const;
 
 afterEach(async () => {
     await resetGenerationModelRegistryCache(env);
@@ -90,8 +103,13 @@ describe("getGenerationModelRegistry", () => {
     it("keeps retired upstream routes out of discovery while still resolving them", async () => {
         const registry = await getGenerationModelRegistry(env);
         const listed = new Set(registry.visibleEntries().map((e) => e.id));
-        for (const id of UPSTREAM_RETIRED_MODELS) {
+        const text = new Set<string>(getVisibleTextModels());
+        for (const id of RETIRED_ROUTES) {
             expect(listed.has(id), `${id} should not be listed`).toBe(false);
+            expect(
+                text.has(id),
+                `${id} should not be a visible text model`,
+            ).toBe(false);
             expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
                 id,
             );

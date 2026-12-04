@@ -1846,7 +1846,12 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "google/gemini-2.5-flash-lite:search": {
-        supportedParameters: [...CHAT_PARAMETERS.gemini25.filter((p) => p !== "tools" && p !== "tool_choice"), "reasoning_effort"],
+        supportedParameters: [
+            ...CHAT_PARAMETERS.gemini25.filter(
+                (p) => p !== "tools" && p !== "tool_choice",
+            ),
+            "reasoning_effort",
+        ],
         aliases: [
             "gemini-2.5-flash-search",
             "gemini-2.5-flash-lite-search",

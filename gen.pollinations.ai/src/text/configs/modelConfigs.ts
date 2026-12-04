@@ -800,6 +800,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "qwen4-35b-a3b-alibaba": () =>
+        createAlibabaModelConfig({
+            model: "qwen4-35b-a3b",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "qwen4-35b-a3b-vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "alibaba/qwen4-35b-a3b",
+        }),
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",

@@ -349,6 +349,20 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "qwen/qwen4-35b-a3b": {
+        // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
+        "qwen/qwen4-35b-a3b:vercel": {
+            supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
+            provider: "vercel",
+            addedDate: new Date("2026-12-04").getTime(),
+            cost: {
+                promptTextTokens: perMillion(0.06),
+                promptCachedTokens: perMillion(0.003),
+                promptCacheWriteTokens: perMillion(0.075),
+                completionTextTokens: perMillion(0.36),
+            },
+        },
+    },
     "qwen/qwen4-max": {
         // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
         "qwen/qwen4-max:vercel": {

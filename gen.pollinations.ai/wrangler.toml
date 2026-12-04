@@ -561,6 +561,7 @@ binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals_staging"
 
 [env.staging.vars]
+MEDIA_TINYBIRD_DEPLOYMENT = "241"
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"

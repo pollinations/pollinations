@@ -227,6 +227,13 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
 # Made-up API keys from one address, counted after the lookup refuses one;
 # see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
 [[env.production.ratelimits]]
@@ -420,6 +427,13 @@ entrypoint = "MediaUpload"
 [[env.staging.r2_buckets]]
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
+
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
 
 # Made-up API keys from one address, counted after the lookup refuses one;
 # see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.

@@ -2496,6 +2496,37 @@ describe("media.pollinations.ai", () => {
             expect(otherIp.status).toBe(401);
         });
 
+        it("refuses an address that keeps sending made-up keys before asking Enter", async () => {
+            const mediaEnv = {
+                ...createMediaEnv(),
+                INVALID_KEY_RATE_LIMITER: limiter(2),
+            };
+            const ip = "203.0.113.99";
+            try {
+                const statuses = [];
+                for (let i = 0; i < 4; i++) {
+                    const res = await send(mediaEnv, "POST", "/upload", {
+                        key: `sk_fake${i}`,
+                        ip,
+                    });
+                    statuses.push(res.status);
+                }
+                expect(statuses).toEqual([401, 401, 401, 429]);
+                expect(env.ENTER.fetch).toHaveBeenCalledTimes(3);
+                const elsewhere = await send(mediaEnv, "POST", "/upload", {
+                    key: "sk_fake9",
+                    ip: "198.51.100.9",
+                });
+                expect(elsewhere.status).toBe(401);
+            } finally {
+                // The cache outlives a test.
+                const cache = await caches.open("key-guessing");
+                await cache.delete(
+                    `https://media.pollinations.ai/__key-guessing/${ip}`,
+                );
+            }
+        });
+
         it("stops one key across IPs before the delete key check", async () => {
             const mediaEnv = limitedEnv();
             const statuses = [];

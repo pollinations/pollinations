@@ -6,7 +6,10 @@ description: Call the Pollinations API directly via REST without installing anyt
 # pollinations-api — Pollinations REST API
 
 Direct REST access to `https://gen.pollinations.ai` without installing the CLI.
-The image URL works keyless; authenticated calls use `POLLINATIONS_API_KEY`.
+Authenticated calls use `POLLINATIONS_API_KEY`. A **fresh** prompt on
+`GET https://gen.pollinations.ai/image/{prompt}` returns **401** unless a key
+is sent — cached example URLs may still return 200 (`x-cache: HIT`) and look
+keyless. For a true no-account first image, use Free API Classic below.
 If no key is available, the user can approve a device authorization in their own browser.
 With no user to approve, an agent can buy a prepaid key over x402 (below).
 
@@ -16,10 +19,12 @@ or when you only need one quick call.
 
 ## Auth
 
-- Keyless (no header): `GET /image/{prompt}`.
-- Authenticated: header `Authorization: Bearer $POLLINATIONS_API_KEY`
+- Keyless first image (no account): Free API Classic
+  `GET https://image.pollinations.ai/prompt/{prompt}`
+  (~1 image / 45s / IP, wordmark; model defaults to `sana`).
+- Authenticated gen image/text/audio: header `Authorization: Bearer $POLLINATIONS_API_KEY`
   (an existing key, or a user-approved device authorization below).
-- Same key permissions, billing and caching as the CLI path.
+- Same key permissions, billing and caching as the CLI path on `gen.pollinations.ai`.
 
 ## Get a key without copying one into the agent
 
@@ -98,14 +103,16 @@ only with the user's permission.
 
 Each payment creates a new key; store it like the device authorization key above.
 
-## First call (keyless image, no code)
+## First call (keyless image, no account)
 
 ```plaintext
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=flux
+https://image.pollinations.ai/prompt/a%20cat%20in%20space
 ```
 
-Open the URL or `curl -o out.png "<url>"`. If it returns an image,
-discovery works.
+Open the URL or `curl -o out.jpg "<url>"`. A **200** with
+`x-auth-status: unauthenticated` means discovery works. Do **not** use a
+fresh `https://gen.pollinations.ai/image/...` URL as the first call — it
+needs a key (`401` on cache miss).
 
 ## Text (OpenAI-compatible)
 

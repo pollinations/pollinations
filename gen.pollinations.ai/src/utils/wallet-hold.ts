@@ -10,6 +10,7 @@ import {
 } from "@shared/billing/wallet-holds.ts";
 import {
     getPriceDefinitionForModel,
+    hasAdditionalBilling,
     isFreeModel,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -143,7 +144,7 @@ export function textAttemptCost(
     const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
-    let extras = billsExtras(request) || Boolean(definition.billing);
+    let extras = billsExtras(request) || hasAdditionalBilling(definition);
     for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;

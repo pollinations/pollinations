@@ -1542,16 +1542,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.2": {
-        "z-ai/glm-5.2:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            addedDate: new Date("2026-09-23").getTime(),
+        "z-ai/glm-5.2:openrouter:z-ai-fp8": {
+            provider: "openrouter",
             cost: {
-                // DeepInfra FP4 rates (2026-09-23): list $0.75/$2.40 with an
-                // open-ended 25% discount.
-                promptTextTokens: perMillion(0.5625),
-                promptCachedTokens: perMillion(0.105),
-                completionTextTokens: perMillion(1.8),
+                promptTextTokens: perMillion(1.4) * 1.055,
+                promptCachedTokens: perMillion(0.26) * 1.055,
+                completionTextTokens: perMillion(4.4) * 1.055,
+            },
+            billing: {
+                resolveTotalCost: reportedTextCost(1.055),
+                priceFromUsage: true,
             },
         },
     },

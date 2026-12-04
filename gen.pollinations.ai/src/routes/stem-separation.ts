@@ -24,7 +24,7 @@ import {
 
 export const stemSeparationRoutes = new Hono<Env>()
     .use("/alpha/audio/stem-separation", edgeRateLimit)
-    .use("/alpha/audio/stem-separation", auth(), balance)
+    .use("/alpha/audio/stem-separation", auth("generation"), balance)
     .post(
         "/alpha/audio/stem-separation",
         describeRoute({

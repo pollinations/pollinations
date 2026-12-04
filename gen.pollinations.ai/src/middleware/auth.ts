@@ -7,6 +7,7 @@ import {
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
+import type { ErrorVariables } from "@shared/error.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
 import {
@@ -18,6 +19,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { appOrigin } from "../utils/refusals.ts";
+import { generationAdmission } from "./generation-admission.ts";
 import type { LoggerVariables } from "./logger.ts";
 
 type ModelVariables = {
@@ -50,7 +52,10 @@ export type GenerationAuthSnapshot = {
 
 export type AuthEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & AuthVariables & Partial<ModelVariables>;
+    Variables: LoggerVariables &
+        AuthVariables &
+        Partial<ModelVariables> &
+        ErrorVariables;
 };
 
 function installAuth(
@@ -113,14 +118,17 @@ function installAuth(
     });
 }
 
-export const auth = () =>
+export const auth = (scope?: "generation") =>
     createMiddleware<AuthEnv>(async (c, next) => {
+        const admission =
+            scope === "generation" ? generationAdmission(c) : undefined;
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
         try {
             authResult = await authenticateApiKeyRequest({
                 request: c.req.raw,
                 env: c.env,
                 ctx: c.executionCtx,
+                beforeLookup: admission?.beforeLookup,
             });
         } catch (error) {
             if (
@@ -135,6 +143,7 @@ export const auth = () =>
         }
         installAuth(c, authResult || {});
         await next();
+        admission?.finish();
     });
 
 export const authFromSnapshot = (snapshot: GenerationAuthSnapshot) =>

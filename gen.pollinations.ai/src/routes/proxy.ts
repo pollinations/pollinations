@@ -752,7 +752,7 @@ export const proxyRoutes = new Hono<Env>()
     .post("/register", handleRegisterServer)
     .get("/register", handleRegisterServer)
     // Auth required for all endpoints below (API key only - no session cookies)
-    .use(auth())
+    .use(auth("generation"))
     .use(balance)
     .get(
         "/realtime",

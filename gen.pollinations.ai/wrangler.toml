@@ -59,6 +59,10 @@ name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
+name = "GENERATION_AUTH_ADMISSION"
+class_name = "GenerationAuthAdmission"
+
+[[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
 
@@ -89,6 +93,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -261,6 +269,10 @@ name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
+name = "GENERATION_AUTH_ADMISSION"
+class_name = "GenerationAuthAdmission"
+
+[[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
 
@@ -291,6 +303,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.production.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
 
 [env.production.vars]
 ENVIRONMENT = "production"
@@ -447,6 +463,10 @@ name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
+name = "GENERATION_AUTH_ADMISSION"
+class_name = "GenerationAuthAdmission"
+
+[[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
 
@@ -477,6 +497,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.staging.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -595,6 +619,10 @@ name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
+name = "GENERATION_AUTH_ADMISSION"
+class_name = "GenerationAuthAdmission"
+
+[[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
 
@@ -625,6 +653,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.test.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

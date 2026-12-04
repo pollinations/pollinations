@@ -4555,7 +4555,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
-    .use("*", auth(), balance)
+    .use("*", auth("generation"), balance)
     .post(
         "/voice-changer",
         describeRoute({

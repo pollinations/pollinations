@@ -64,6 +64,7 @@ import { serveSite } from "./sites.ts";
 
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
+export { GenerationAuthAdmission } from "./durable-objects/GenerationAuthAdmission.ts";
 export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 

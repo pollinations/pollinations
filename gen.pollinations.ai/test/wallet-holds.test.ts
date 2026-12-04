@@ -508,6 +508,40 @@ describe("text requests through the gateway", () => {
         ).toBe(false);
     });
 
+    it("stops repeated Quest refusals before D1 while another credential can generate", async () => {
+        const refused = await account({ tier: 5 });
+        const funded = await account({ pack: 5 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, refused.userId));
+        const dispatched = mockProvider(async () => completion(1));
+        for (let i = 0; i < 3; i++) {
+            // The chat reply may format the underlying 402 as a zero-usage answer.
+            expect((await chat(refused.key, request())).text).toMatch(/Quest/);
+        }
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const blocked = await chat(refused.key, request());
+        expect(blocked.status).toBe(429);
+        expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThan(0);
+        expect(prepare).not.toHaveBeenCalled();
+        expect(dispatched).toHaveLength(0);
+        expect((await chat(funded.key, request())).status).toBe(200);
+        expect(dispatched).toHaveLength(1);
+
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: false, packBalance: 5 })
+            .where(eq(userTable.id, refused.userId));
+        await scheduler.wait(Number(blocked.headers.get("Retry-After")) * 1000);
+        const recovered = await chat(refused.key, request());
+        expect(recovered.status).toBe(200);
+        expect(JSON.parse(recovered.text).choices[0].message.content).toBe(
+            "ok",
+        );
+        expect(dispatched).toHaveLength(2);
+    }, 15_000);
+
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>
             request({

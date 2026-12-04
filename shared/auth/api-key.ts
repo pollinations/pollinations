@@ -228,7 +228,11 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 
+/** Called only when authentication needs a live D1 lookup. */
+type BeforeAuthLookup = (credentialId: string) => Promise<void>;
+
 export async function authenticateApiKeyRequest(opts: {
+    beforeLookup?: BeforeAuthLookup;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -242,10 +246,14 @@ export async function authenticateApiKeyRequest(opts: {
     }
 
     if (rawApiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
-        return authenticateAgentRunToken(rawApiKey, opts.env);
+        return authenticateAgentRunToken(
+            rawApiKey,
+            opts.env,
+            opts.beforeLookup,
+        );
     }
     if (rawApiKey.startsWith(SESSION_TOKEN_PREFIX)) {
-        return authenticateSessionToken(rawApiKey, opts.env);
+        return authenticateSessionToken(rawApiKey, opts.env, opts.beforeLookup);
     }
 
     // Better Auth's verifyApiKey does this lookup plus two awaited writes per
@@ -264,6 +272,7 @@ export async function authenticateApiKeyRequest(opts: {
         return null;
     }
 
+    await opts.beforeLookup?.(keyHash);
     const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
     let result: ReturnType<typeof toActiveAuthResult>;
     try {
@@ -367,6 +376,7 @@ function isUsable(key: {
 async function authenticateAgentRunToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
+    beforeLookup?: BeforeAuthLookup,
 ): Promise<ApiKeyAuthResult | null> {
     if (!env.BETTER_AUTH_SECRET) return null;
 
@@ -377,6 +387,7 @@ async function authenticateAgentRunToken(
         return null;
     }
 
+    await beforeLookup?.(`agent-parent:${claims.parentApiKeyId}`);
     const parent = await loadActiveApiKeyAuthResult({
         apiKeyId: claims.parentApiKeyId,
         rawApiKey: rawToken,
@@ -400,6 +411,7 @@ async function authenticateAgentRunToken(
 async function authenticateSessionToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
+    beforeLookup?: BeforeAuthLookup,
 ): Promise<ApiKeyAuthResult | null> {
     if (!env.BETTER_AUTH_SECRET) return null;
 
@@ -410,6 +422,7 @@ async function authenticateSessionToken(
         return null;
     }
 
+    await beforeLookup?.(`session-user:${userId}`);
     const user = await drizzle(env.DB)
         .select()
         .from(schema.user)

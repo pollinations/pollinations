@@ -1,6 +1,7 @@
 import {
     createExecutionContext,
     env,
+    runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { rateLimit } from "@shared/rate-limit.ts";
@@ -103,6 +104,118 @@ describe("edge rate limit", () => {
         }
         expect(statuses).toEqual([200, 200, 200, 429]);
         expect((await send(env, { ip: "198.51.100.1" })).status).toBe(200);
+    });
+});
+
+describe("generation authentication admission", () => {
+    it("shares the short burst across credentials and refills one lookup at a time", async () => {
+        const stub = env.GENERATION_AUTH_ADMISSION.getByName("global");
+        await runInDurableObject(stub, (gate) => {
+            const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+            try {
+                for (let i = 0; i < 100; i++)
+                    expect(gate.admit(String(i)).allowed).toBe(true);
+                expect(gate.admit("another")).toEqual({
+                    allowed: false,
+                    retryAfter: 1,
+                });
+                clock.mockReturnValue(10_010);
+                expect(gate.admit("another").allowed).toBe(true);
+                expect(gate.admit("later").allowed).toBe(false);
+            } finally {
+                clock.mockRestore();
+            }
+        });
+    });
+
+    it("leases one eligibility check, recovers a lost reply and ignores a stale result", async () => {
+        const stub = env.GENERATION_AUTH_ADMISSION.getByName("global");
+        await runInDurableObject(stub, (gate) => {
+            const clock = vi.spyOn(Date, "now").mockReturnValue(20_000);
+            try {
+                for (let i = 0; i < 3; i++)
+                    gate.finish("restricted", null, true);
+                expect(gate.admit("restricted")).toMatchObject({
+                    allowed: false,
+                    retryAfter: 5,
+                });
+                clock.mockReturnValue(24_999);
+                gate.finish("restricted", null, true);
+                expect(gate.admit("restricted")).toMatchObject({
+                    allowed: false,
+                    retryAfter: 1,
+                });
+                clock.mockReturnValue(25_000);
+                expect(gate.admit("restricted")).toEqual({
+                    allowed: true,
+                    probe: 25_000,
+                });
+                expect(gate.admit("restricted").allowed).toBe(false);
+                clock.mockReturnValue(30_000);
+                expect(gate.admit("restricted")).toEqual({
+                    allowed: true,
+                    probe: 30_000,
+                });
+                gate.finish("restricted", 25_000, false);
+                expect(gate.admit("restricted").allowed).toBe(false);
+                gate.finish("restricted", 30_000, false);
+                expect(gate.admit("restricted")).toEqual({
+                    allowed: true,
+                    probe: null,
+                });
+            } finally {
+                clock.mockRestore();
+            }
+        });
+    });
+
+    it("rejects generation before D1 at capacity and still forwards account reads to Enter", async () => {
+        const stub = env.GENERATION_AUTH_ADMISSION.getByName("global");
+        await runInDurableObject(stub, (gate) => {
+            // Keep the budget exhausted while the test changes Worker contexts.
+            const clock = vi
+                .spyOn(Date, "now")
+                .mockReturnValue(Date.now() + 5000);
+            try {
+                for (let i = 0; i < 100; i++) gate.admit(String(i));
+            } finally {
+                clock.mockRestore();
+            }
+        });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const ctx = createExecutionContext();
+        const headers = { authorization: "Bearer sk_local_admission_test" };
+        try {
+            for (const route of [
+                "/v1/chat/completions",
+                "/v1/audio/speech",
+                "/alpha/audio/stem-separation",
+            ]) {
+                const response = await worker.fetch(
+                    new Request(`https://gen.pollinations.ai${route}`, {
+                        method: "POST",
+                        headers,
+                    }),
+                    env,
+                    ctx,
+                );
+                expect(response.status, route).toBe(429);
+                expect(response.headers.get("Retry-After")).toBe("1");
+            }
+            expect(prepare).not.toHaveBeenCalled();
+            const account = await worker.fetch(
+                new Request("https://gen.pollinations.ai/account/balance", {
+                    headers,
+                }),
+                env,
+                ctx,
+            );
+            expect(account.status).toBe(200);
+            expect(await account.text()).toBe("enter test stub");
+            await waitOnExecutionContext(ctx);
+        } finally {
+            prepare.mockRestore();
+        }
     });
 });
 

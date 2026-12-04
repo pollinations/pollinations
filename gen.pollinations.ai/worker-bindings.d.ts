@@ -48,6 +48,9 @@ interface CloudflareBindings {
     AZURE_PORT_WAKE: DurableObjectNamespace<
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
+    GENERATION_AUTH_ADMISSION: DurableObjectNamespace<
+        import("./src/durable-objects/GenerationAuthAdmission.ts").GenerationAuthAdmission
+    >;
     GENERATION_COORDINATOR: DurableObjectNamespace<
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;

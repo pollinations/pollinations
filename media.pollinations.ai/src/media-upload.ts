@@ -330,6 +330,25 @@ async function refreshAgedMedia(
     ]);
 }
 
+function generationMediaOptions(id: string, headers: Headers) {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid generation ID");
+    const customMetadata: Record<string, string> = {
+        uploadedAt: new Date().toISOString(),
+        keyType: "generation",
+    };
+    for (const [name, value] of headers) {
+        if (name !== "content-type") customMetadata[`header_${name}`] = value;
+    }
+    return {
+        httpMetadata: {
+            contentType:
+                headers.get("content-type") || "application/octet-stream",
+            cacheControl: IMMUTABLE_CACHE_CONTROL,
+        },
+        customMetadata,
+    };
+}
+
 export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
     upload(
         body: ReadableStream<Uint8Array>,
@@ -356,35 +375,46 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
         response: Response,
         requestId?: string,
     ): Promise<void> {
-        if (!/^[a-f0-9]{64}$/.test(id))
-            throw new Error("Invalid generation ID");
+        const options = generationMediaOptions(id, response.headers);
         const body = await response.arrayBuffer();
         if (!body.byteLength)
             throw new Error("Refusing to store empty generated media");
-        const metadata: Record<string, string> = {
-            uploadedAt: new Date().toISOString(),
-            keyType: "generation",
-        };
-        for (const [name, value] of response.headers) {
-            if (name !== "content-type") {
-                metadata[`header_${name}`] = value;
-            }
-        }
         await putGenerationResult(
             this.env.MEDIA_BUCKET,
             id,
             body,
-            {
-                httpMetadata: {
-                    contentType:
-                        response.headers.get("content-type") ||
-                        "application/octet-stream",
-                    cacheControl: IMMUTABLE_CACHE_CONTROL,
-                },
-                customMetadata: metadata,
-            },
+            options,
             "MEDIA_BUCKET",
             requestId,
         );
+    }
+
+    /** Consume a known-length generation exactly once without buffering it. */
+    async putStream(
+        id: string,
+        body: ReadableStream<Uint8Array>,
+        length: number,
+        headers: Headers,
+    ): Promise<void> {
+        const options = generationMediaOptions(id, headers);
+        if (!Number.isSafeInteger(length) || length <= 0) {
+            throw new Error("Invalid generated media length");
+        }
+        options.customMetadata["header_content-length"] = String(length);
+        const stream = new FixedLengthStream(length);
+        const controller = new AbortController();
+        const pipe = body.pipeTo(stream.writable, {
+            signal: controller.signal,
+        });
+        try {
+            await Promise.all([
+                this.env.MEDIA_BUCKET.put(id, stream.readable, options),
+                pipe,
+            ]);
+        } catch (error) {
+            controller.abort();
+            await pipe.catch(() => undefined);
+            throw error;
+        }
     }
 }

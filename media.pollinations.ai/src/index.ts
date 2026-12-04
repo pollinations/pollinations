@@ -2,7 +2,7 @@ import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { limit, rateLimit } from "@shared/rate-limit.ts";
+import { limit as limitRequests, rateLimit } from "@shared/rate-limit.ts";
 import {
     invalidSafeTokens,
     parseSafeFeatures,
@@ -82,6 +82,7 @@ interface Env {
     DB: D1Database;
     ENTER: Fetcher;
     UPLOAD_RATE_LIMITER?: RateLimit;
+    LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
 }
 
@@ -531,7 +532,7 @@ api.post(
         }
         // One account can hold many keys, so uploads are also capped per
         // account; wrangler.toml sets the limit.
-        await limit(
+        await limitRequests(
             c,
             c.env.UPLOAD_RATE_LIMITER,
             authResult.userId ?? authResult.keyId ?? "unattributed",
@@ -1003,6 +1004,9 @@ api.get(
             );
         }
 
+        // Anyone may list a gallery, so addresses cannot bound a flood:
+        // cap all listings together before D1.
+        await limitRequests(c, c.env.LIST_RATE_LIMITER, "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });
         return c.json(await toPageResponse(db, page));

@@ -3104,11 +3104,24 @@ const IMAGE_BASE_SERVICES = {
                 "4k": { label: "4K", description: "4K output." },
             },
             "768p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "768p",
+                        "480p": "480p",
+                        "1080p": "1080p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
         ),
-        resolutions: ["480p", "768p", "1080p", "2k", "4k"],
+        resolutions: ["768p", "480p", "1080p", "2k", "4k"],
         title: "P-Video-2-Pro-Replace",
         description:
-            "Replace up to two people in a source video using reference photos while retaining the scene, motion, and soundtrack.",
+            "Use reference photos to replace up to two people in a clip of 10 seconds or less while preserving the scene, motion, and soundtrack.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
         videoCapabilities: [
@@ -3119,7 +3132,8 @@ const IMAGE_BASE_SERVICES = {
         maxReferenceImages: 2,
         maxReferenceVideos: 1,
         minDuration: 1,
-        maxDuration: 120,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        maxDuration: 10,
         billedSecondsFollowReference: true,
     },
     "kandinskylab/kandinsky-6.0-lite": {

@@ -54,9 +54,10 @@ const VIDEO_FRAME_LIMITS = [
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
+    ["prunaai/p-video-2-pro-replace", 0, 2],
     ["kandinskylab/kandinsky-6.0-lite", 1],
     ["mirelo/sfx-2.0", 0],
-] as const satisfies readonly (readonly [ImageModelName, number])[];
+] as const satisfies readonly (readonly [ImageModelName, number, number?])[];
 
 describe("video frame capabilities", () => {
     it.each(["reference_images", "reference_videos", "reference_audios"])(
@@ -80,11 +81,15 @@ describe("video frame capabilities", () => {
             VIDEO_FRAME_LIMITS.map(([model]) => model).sort(),
         );
 
-        for (const [model, maxFrames] of VIDEO_FRAME_LIMITS) {
+        for (const [
+            model,
+            maxFrames,
+            maxImages = maxFrames,
+        ] of VIDEO_FRAME_LIMITS) {
             const definition = IMAGE_SERVICES[model] as ModelDefinition;
             const capabilities = definition.videoCapabilities ?? [];
 
-            expect(definition.maxReferenceImages ?? 0, model).toBe(maxFrames);
+            expect(definition.maxReferenceImages ?? 0, model).toBe(maxImages);
             expect(capabilities.includes("start_frame"), model).toBe(
                 maxFrames >= 1,
             );

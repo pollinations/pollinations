@@ -164,9 +164,40 @@ namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
 [[env.production.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1026"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1034"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1018"
 simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.production.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1028"
+simple = { limit = 30, period = 60 }
+
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.production.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1039"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1030"
+simple = { limit = 300, period = 60 }
 
 [[env.production.ratelimits]]
 name = "DEVICE_POLL_RATE_LIMITER"
@@ -178,7 +209,12 @@ name = "DEVICE_POLL_IP_RATE_LIMITER"
 namespace_id = "1022"
 simple = { limit = 60, period = 10 }
 
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "enter"
 KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
@@ -248,13 +284,44 @@ id = "ba22195551794751b9792e4e67eb074a"
 # from gen's 1001 so a request passing through both isn't counted twice.
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1002"
+namespace_id = "1045"
 simple = { limit = 600, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1027"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1035"
+simple = { limit = 120, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1019"
 simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.staging.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1029"
+simple = { limit = 30, period = 60 }
+
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.staging.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1040"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1031"
+simple = { limit = 300, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "DEVICE_POLL_RATE_LIMITER"
@@ -266,7 +333,12 @@ name = "DEVICE_POLL_IP_RATE_LIMITER"
 namespace_id = "1023"
 simple = { limit = 60, period = 10 }
 
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "enter"
 KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"

@@ -8,7 +8,7 @@ import {
 } from "cloudflare:test";
 import { Buffer } from "node:buffer";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { Logger } from "@logtape/logtape";
+import { getLogger } from "@logtape/logtape";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
     signAgentRunToken,
@@ -408,7 +408,7 @@ function insertCommunityEndpoints(
     });
     return db.insert(communityEndpointTable).values(rows);
 }
-const testLog = { getChild: () => testLog } as unknown as Logger;
+const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
 // user.github_id is unique, so every test owner needs its own id. Rotate
 // through the allowlist to keep each one both distinct and allowed.

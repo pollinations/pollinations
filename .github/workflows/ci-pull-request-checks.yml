@@ -168,6 +168,9 @@ jobs:
             npm test --prefix packages/polli-cli
           fi
 
+      - name: Test production D1 migration gate
+        run: python3 .github/scripts/test_production_d1_schema.py
+
       - name: Test maintenance scripts
         run: >-
           node --test
@@ -488,7 +491,7 @@ jobs:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, enter, gen, media-docs, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website]
     if: always()
 
     steps:

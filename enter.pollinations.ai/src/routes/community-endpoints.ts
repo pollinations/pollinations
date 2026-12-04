@@ -353,14 +353,14 @@ async function enforcePublishingAccess(
     await requireCommunityEndpointPublishAccess(db, userId);
 }
 
-async function enforceEndpointProbeThrottle(
-    c: Pick<Context<Env>, "env" | "json">,
+async function enforceEndpointProbeThrottle<E extends Env>(
+    c: Context<E>,
     userId: string,
     kind: EndpointProbeKind,
 ): Promise<Response | undefined> {
     if (
         !(await claimActionCooldown(
-            c.env.DB,
+            c,
             userId,
             `community-${kind}`,
             ENDPOINT_PROBE_THROTTLE_SECONDS,

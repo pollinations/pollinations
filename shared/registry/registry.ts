@@ -596,6 +596,26 @@ const MODEL_REGISTRY = {
 } as Record<ModelName, ModelDefinition>;
 
 /**
+ * Routes whose configured upstream no longer serves them. They stay callable
+ * for pinned clients, but leave /models and /v1/models so discovery no longer
+ * sends callers to a route that already fails upstream (see #21180).
+ */
+const UPSTREAM_RETIRED_MODELS = [
+    "liquid/d1",
+    "inclusionai/ling-3.2-flash",
+    "meituan/longcat-2.0",
+    "poolside/laguna-s-2.1",
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "stepfun/step-3.5-flash",
+    "thinkingmachines/inkling",
+    "xiaomi/mimo-v2.5",
+] as const;
+
+for (const id of UPSTREAM_RETIRED_MODELS) {
+    MODEL_REGISTRY[id].hidden = true;
+}
+
+/**
  * Resolve a model name from a canonical name or alias
  * @param model - Model name or alias
  * @returns Resolved canonical model name

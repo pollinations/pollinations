@@ -454,11 +454,19 @@ async function createEnterCommunityApi(): Promise<Hono<Env>> {
     const { communityEndpointsRoutes } = (await import(routePath)) as {
         communityEndpointsRoutes: Hono;
     };
+    // In Enter the account router authenticates before this router runs.
+    const { auth } = (await import(
+        new URL(
+            "../../enter.pollinations.ai/src/middleware/auth.ts",
+            import.meta.url,
+        ).href
+    )) as typeof import("../../enter.pollinations.ai/src/middleware/auth.ts");
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             await next();
         })
+        .use("*", auth({ allowSessionCookie: false, allowApiKey: true }))
         .route("/api/community-endpoints", communityEndpointsRoutes)
         .onError(handleError);
 }

@@ -175,7 +175,7 @@ function MediaResults() {
         key: SortKey;
         direction: "asc" | "desc";
     }>({ key: "createdAt", direction: "desc" });
-    const [pageIndex, setPageIndex] = useState(0);
+    const [visibleCount, setVisibleCount] = useState(pageSize);
     const naturalOrder = sort.key === "createdAt" && sort.direction === "desc";
     const terms = search.trim().toLowerCase();
     const rows = useMemo(() => {
@@ -221,8 +221,7 @@ function MediaResults() {
     const cursor = catalog?.nextCursor ?? undefined;
     const needPage =
         !catalog ||
-        (catalog.hasMore &&
-            (!naturalOrder || rows.length < (pageIndex + 1) * pageSize));
+        (catalog.hasMore && (!naturalOrder || rows.length < visibleCount));
     const limit = terms || !naturalOrder ? "100" : String(pageSize);
     const [failure, setFailure] = useState<"signed-out" | "load" | null>(null);
     const [attempt, setAttempt] = useState(0);
@@ -314,22 +313,15 @@ function MediaResults() {
         );
     }
 
-    const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
-    const currentPage = catalog?.hasMore
-        ? pageIndex
-        : Math.min(pageIndex, lastPage);
-    const start = currentPage * pageSize;
-    const loading =
-        !catalog ||
-        (!naturalOrder && catalog.hasMore) ||
-        (needPage && rows.length <= start);
+    const showMore =
+        !!catalog && (catalog.hasMore || rows.length > visibleCount);
     function changeSort(key: SortKey) {
         setSort({
             key,
             direction:
                 sort.key === key && sort.direction === "asc" ? "desc" : "asc",
         });
-        setPageIndex(0);
+        setVisibleCount(pageSize);
     }
     return (
         <>
@@ -338,7 +330,7 @@ function MediaResults() {
                 value={search}
                 onChange={(value) => {
                     setSearch(value);
-                    setPageIndex(0);
+                    setVisibleCount(pageSize);
                 }}
             />
             <Surface className="max-w-full overflow-x-auto">
@@ -362,7 +354,7 @@ function MediaResults() {
                         </TableRow>
                     </TableHead>
                     <TableBody>
-                        {failure === "load" || loading || !rows.length ? (
+                        {!rows.length ? (
                             <TableRow className="hover:bg-transparent">
                                 <TableCell
                                     colSpan={Object.keys(columns).length + 1}
@@ -376,7 +368,7 @@ function MediaResults() {
                                         >
                                             Couldn’t load your media.
                                         </LoadError>
-                                    ) : loading ? (
+                                    ) : needPage ? (
                                         <CardLoading />
                                     ) : terms ? (
                                         "No matching files."
@@ -387,7 +379,7 @@ function MediaResults() {
                             </TableRow>
                         ) : (
                             rows
-                                .slice(start, start + pageSize)
+                                .slice(0, visibleCount)
                                 .map((file) => (
                                     <MediaRow
                                         key={file.item.id}
@@ -401,32 +393,28 @@ function MediaResults() {
                 </Table>
             </Surface>
             {message && <output aria-live="polite">{message}</output>}
-            {!loading &&
-                !failure &&
-                (currentPage > 0 ||
-                    currentPage < lastPage ||
-                    catalog?.hasMore) && (
-                    <nav aria-label="Media pages" className="flex gap-2">
-                        {currentPage > 0 && (
-                            <Button
-                                size="sm"
-                                intent="neutral"
-                                onClick={() => setPageIndex(currentPage - 1)}
-                            >
-                                Previous
-                            </Button>
-                        )}
-                        {(currentPage < lastPage || catalog?.hasMore) && (
-                            <Button
-                                size="sm"
-                                intent="neutral"
-                                onClick={() => setPageIndex(currentPage + 1)}
-                            >
-                                Next
-                            </Button>
-                        )}
-                    </nav>
-                )}
+            {rows.length > 0 && failure === "load" && (
+                <LoadError
+                    paths={mediaPaths}
+                    onRetry={() => setAttempt((n) => n + 1)}
+                >
+                    Couldn’t load more files.
+                </LoadError>
+            )}
+            {rows.length > 0 && showMore && !failure && (
+                <div data-theme="neutral" className="flex justify-center">
+                    <Button
+                        size="sm"
+                        disabled={needPage}
+                        aria-busy={needPage}
+                        onClick={() =>
+                            setVisibleCount((count) => count + pageSize)
+                        }
+                    >
+                        {needPage ? "Loading…" : "Show more"}
+                    </Button>
+                </div>
+            )}
         </>
     );
 }

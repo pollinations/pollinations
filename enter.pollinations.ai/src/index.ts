@@ -52,6 +52,7 @@ const PUBLIC_D1_ROUTES = [
     "/api/auth/sign-in/social",
     "/api/auth/sign-out",
     "/api/auth/oauth2/",
+    "/api/auth/two-factor/",
 ];
 
 const app = new Hono<Env>()

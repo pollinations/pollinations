@@ -524,7 +524,7 @@ export function createAuth(
             }),
         },
         plugins: [
-            accountTwoFactor(env.BETTER_AUTH_URL),
+            accountTwoFactor(env.BETTER_AUTH_URL, env.DB),
             adminPlugin,
             oauthProviderPlugin,
             apiKeyPlugin,

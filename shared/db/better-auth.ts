@@ -80,6 +80,7 @@ export const twoFactor = sqliteTable("two_factor", {
     .references(() => user.id, { onDelete: "cascade" }),
   secret: text("secret").notNull(),
   backupCodes: text("backup_codes").notNull(),
+  lastTotpStep: integer("last_totp_step").default(-1).notNull(),
   verified: integer("verified", { mode: "boolean" }).default(false).notNull(),
   failedVerificationCount: integer("failed_verification_count").default(0).notNull(),
   lockedUntil: integer("locked_until", { mode: "timestamp" }),

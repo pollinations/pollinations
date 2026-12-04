@@ -282,7 +282,7 @@ function SetupStep({
                     />
                     <Text size="sm">
                         In your authenticator app, choose Add account and point
-                        the camera here. A Pollinations.ai entry with a changing
+                        the camera here. A Pollinations entry with a changing
                         6-digit code will appear.
                     </Text>
                 </div>

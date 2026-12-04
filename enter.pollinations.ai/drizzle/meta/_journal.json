@@ -484,6 +484,13 @@
       "when": 1796301024128,
       "tag": "0089_optional_account_2fa",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796409140580,
+      "tag": "0090_two_factor_last_totp_step",
+      "breakpoints": true
     }
   ]
 }

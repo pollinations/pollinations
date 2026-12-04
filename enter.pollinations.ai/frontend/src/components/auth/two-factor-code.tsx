@@ -91,6 +91,8 @@ export function TwoFactorCode({
                 try {
                     await onSubmit(code.trim(), recovery);
                 } catch (cause) {
+                    setCode("");
+                    inputRef.current?.focus();
                     setError(
                         cause instanceof Error
                             ? cause.message
@@ -110,6 +112,7 @@ export function TwoFactorCode({
             >
                 <Input
                     ref={inputRef}
+                    autoFocus
                     required
                     autoComplete="one-time-code"
                     autoCapitalize="none"
@@ -117,7 +120,7 @@ export function TwoFactorCode({
                     inputMode={recovery ? "text" : "numeric"}
                     pattern={recovery ? undefined : "[0-9]{6}"}
                     maxLength={recovery ? undefined : 6}
-                    disabled={pending}
+                    readOnly={pending}
                     value={code}
                     onChange={(event) => setCode(event.target.value)}
                 />

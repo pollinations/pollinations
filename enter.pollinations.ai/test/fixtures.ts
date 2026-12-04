@@ -257,12 +257,14 @@ export async function enrollAuthenticator(sessionToken: string) {
     expect(await session.json()).toMatchObject({
         user: { twoFactorEnabled: false },
     });
+    const enrollmentStep = Math.floor(Date.now() / 30_000);
+    const enrollmentCode = await otp.hotp(enrollmentStep);
     const verify = await SELF.fetch(
         "http://localhost:3000/api/auth/two-factor/verify-totp",
         {
             method: "POST",
             headers,
-            body: JSON.stringify({ code: await otp.totp() }),
+            body: JSON.stringify({ code: enrollmentCode }),
         },
     );
     expect(verify.status).toBe(200);
@@ -271,7 +273,13 @@ export async function enrollAuthenticator(sessionToken: string) {
         .get("Set-Cookie")
         ?.match(/better-auth\.session_token=[^;]+/)?.[0];
     if (!sessionCookie) throw new Error("Expected session cookie");
-    return { otp, backupCodes, sessionCookie };
+    // Use the following step for immediate sign-in without reusing enrollment.
+    return {
+        enrollmentCode,
+        nextCode: await otp.hotp(enrollmentStep + 1),
+        backupCodes,
+        sessionCookie,
+    };
 }
 
 export const test = base.extend<Fixtures>({

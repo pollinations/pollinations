@@ -1,16 +1,56 @@
+import { createOTP } from "@better-auth/utils/otp";
+import type { GenericEndpointContext } from "better-auth";
 import {
     APIError,
     createAuthMiddleware,
     freshSessionMiddleware,
     getAuthoritativeSessionFromCtx,
 } from "better-auth/api";
+import { constantTimeEqual, symmetricDecrypt } from "better-auth/crypto";
 import { twoFactor } from "better-auth/plugins";
 
 // Better Auth's own sign-in lockout defaults.
 const MAX_FAILED_CODES = 10;
 const LOCK_MS = 15 * 60 * 1000;
 
-export function accountTwoFactor(baseURL: string) {
+// Better Auth verifies the code and manages sessions, challenge attempts and lockouts.
+// Only forward a code it can accept after atomically claiming its step for this factor.
+async function claimTotp(
+    db: D1Database,
+    ctx: GenericEndpointContext,
+    userId: string | undefined,
+    code: unknown,
+) {
+    if (!userId || typeof code !== "string" || !/^\d{6}$/.test(code)) return "";
+    const factor = await db
+        .prepare(
+            "SELECT id, secret FROM two_factor WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= unixepoch())",
+        )
+        .bind(userId)
+        .first<{ id: string; secret: string }>();
+    if (!factor) return "";
+
+    const secret = await symmetricDecrypt({
+        key: ctx.context.secretConfig,
+        data: factor.secret,
+    });
+    const otp = createOTP(secret);
+    const current = Math.floor(Date.now() / 30_000);
+    let matched = -1;
+    for (const step of [current - 1, current, current + 1]) {
+        if (constantTimeEqual(code, await otp.hotp(step))) matched = step;
+    }
+    if (matched < 0) return "";
+    const result = await db
+        .prepare(
+            "UPDATE two_factor SET last_totp_step = ? WHERE id = ? AND last_totp_step < ?",
+        )
+        .bind(matched, factor.id, matched)
+        .run();
+    return result.meta.changes === 1 ? code : "";
+}
+
+export function accountTwoFactor(baseURL: string, db: D1Database) {
     const plugin = twoFactor({
         issuer: "Pollinations",
         allowPasswordless: true,
@@ -34,6 +74,33 @@ export function accountTwoFactor(baseURL: string) {
                             await freshSessionMiddleware(ctx);
                             return;
                         }
+                        if (ctx.path === "/two-factor/verify-totp") {
+                            const session =
+                                await getAuthoritativeSessionFromCtx(ctx);
+                            let userId = session?.user.id;
+                            if (!userId) {
+                                const cookie =
+                                    ctx.context.createAuthCookie("two_factor");
+                                const challenge = await ctx.getSignedCookie(
+                                    cookie.name,
+                                    ctx.context.secret,
+                                );
+                                const pending =
+                                    challenge &&
+                                    (await ctx.context.internalAdapter.findVerificationValue(
+                                        challenge,
+                                    ));
+                                if (pending && pending.expiresAt > new Date())
+                                    userId = pending.value;
+                            }
+                            const code = await claimTotp(
+                                db,
+                                ctx,
+                                userId,
+                                ctx.body?.code,
+                            );
+                            return { context: { body: { ...ctx.body, code } } };
+                        }
                         if (ctx.path !== "/two-factor/disable") return;
                         // Social accounts have no Pollinations password. Verify the current
                         // factor in this authenticated request before accepting its removal.
@@ -48,11 +115,9 @@ export function accountTwoFactor(baseURL: string) {
                                 message:
                                     "Enter an authenticator or recovery code.",
                             });
-                        const verify =
+                        const recovery =
                             ctx.headers?.get("X-Pollinations-Factor-Method") ===
-                            "backup"
-                                ? plugin.endpoints.verifyBackupCode
-                                : plugin.endpoints.verifyTOTP;
+                            "backup";
                         // Better Auth counts failed codes only during sign-in, so
                         // count them here on the same row and lock at the same
                         // limit: a stolen session must not get unlimited guesses.
@@ -87,11 +152,17 @@ export function accountTwoFactor(baseURL: string) {
                                 },
                             });
                         }
+                        const verify = recovery
+                            ? plugin.endpoints.verifyBackupCode
+                            : plugin.endpoints.verifyTOTP;
+                        const verificationCode = recovery
+                            ? code
+                            : await claimTotp(db, ctx, session.user.id, code);
                         try {
                             await verify({
                                 context: ctx.context,
                                 headers: ctx.headers,
-                                body: { code },
+                                body: { code: verificationCode },
                             });
                         } catch (error) {
                             const failed =
@@ -117,6 +188,7 @@ export function accountTwoFactor(baseURL: string) {
                                 });
                             throw error;
                         }
+                        return;
                     }),
                 },
             ],

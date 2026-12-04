@@ -644,7 +644,7 @@ test("an enrolled account must complete a second factor after either social logi
             (row) => row.event === "sign_in_completed",
         ).length;
     const before = completedSignIns();
-    const { otp, backupCodes } = await enrollAuthenticator(sessionToken);
+    const { nextCode, backupCodes } = await enrollAuthenticator(sessionToken);
     let verifiedCookie = "";
     for (const provider of ["github", "google"] as const) {
         const callback = await signIn(provider);
@@ -670,7 +670,7 @@ test("an enrolled account must complete a second factor after either social logi
         const verified =
             provider === "github"
                 ? await postWithSession(cookie, "/two-factor/verify-totp", {
-                      code: await otp.totp(),
+                      code: nextCode,
                   })
                 : await postWithSession(
                       cookie,
@@ -725,6 +725,35 @@ test("an enrolled account must complete a second factor after either social logi
     expect(completedSignIns() - before).toBe(3);
 });
 
+test("only one of two independent sign-in challenges can accept the same authenticator code", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { nextCode } = await enrollAuthenticator(sessionToken);
+    const first = responseCookies(await signIn("github"));
+    const second = responseCookies(await signIn("github"));
+    expect(first).not.toBe(second);
+
+    const results = await Promise.all(
+        [first, second].map((cookie) =>
+            postWithSession(cookie, "/two-factor/verify-totp", {
+                code: nextCode,
+            }),
+        ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    for (const result of results) {
+        if (result.ok) expect(sessionCookieFrom(result)).toBeTruthy();
+        else {
+            expect(responseCookies(result)).not.toContain(
+                "better-auth.session_token=",
+            );
+            expect(await result.json()).toMatchObject({ code: "INVALID_CODE" });
+        }
+    }
+});
+
 test("2FA setup requires a fresh session before issuing the authenticator secret", async ({
     sessionToken,
     mocks,
@@ -752,7 +781,8 @@ test("2FA setup requires a fresh session before issuing the authenticator secret
 test("turning off 2FA locks after repeated wrong codes", async ({
     sessionToken,
 }) => {
-    const { otp, sessionCookie } = await enrollAuthenticator(sessionToken);
+    const { enrollmentCode, nextCode, sessionCookie } =
+        await enrollAuthenticator(sessionToken);
     const disable = (code: string) =>
         SELF.fetch("http://localhost:3000/api/auth/two-factor/disable", {
             method: "POST",
@@ -764,13 +794,14 @@ test("turning off 2FA locks after repeated wrong codes", async ({
             },
             body: "{}",
         });
-    for (let attempt = 0; attempt < 10; attempt++)
+    expect((await disable(enrollmentCode)).status).toBe(401);
+    for (let attempt = 1; attempt < 10; attempt++)
         expect((await disable("invalid")).status).toBe(401);
     // The right code no longer helps once the limit is reached.
-    expect((await disable(await otp.totp())).status).toBe(429);
+    expect((await disable(nextCode)).status).toBe(429);
     await env.DB.prepare(
         "UPDATE two_factor SET locked_until = unixepoch() - 1",
     ).run();
     expect((await disable("invalid")).status).toBe(401);
-    expect((await disable(await otp.totp())).status).toBe(200);
+    expect((await disable(nextCode)).status).toBe(200);
 });

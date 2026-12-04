@@ -16,6 +16,8 @@ account_id = "b6ec751c0862027ba269faf7029b2501"
 # Service binding to enter worker (zero latency - same V8 isolate)
 services = [
     { binding = "RESEARCH_MCP", service = "pollinations-research-mcp" },
+    { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
+    { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
@@ -49,6 +51,10 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -80,6 +86,10 @@ deleted_classes = ["PollenRateLimiter"]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -88,6 +98,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes: local dev uses staging's login and group (its secret is in
 # secrets/dev.vars.json), so Azure templates can be tried before they ship.
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
@@ -215,6 +227,25 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1032"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1024"
+simple = { limit = 10, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
@@ -223,10 +254,21 @@ simple = { limit = 600, period = 10 }
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts. Oct 20-27 peaks: busiest legitimate IP
 # 472 per 10 s, the shared Workers egress IP 209 per 10 s in one colo.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.production.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1008"
+simple = { limit = 30, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
+
+[[env.production.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -260,8 +302,14 @@ deleted_classes = ["PollenRateLimiter"]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
+[[env.production.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
 [env.production.vars]
 ENVIRONMENT = "production"
+BEDROCK_SHIELD_INLINE = "on"
+BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
 D1_CALL_TELEMETRY = "on"
 SITES_HOST_SUFFIX = ".pollinations.app"
 SANDBOX_DOMAIN = "pollinations.app"
@@ -276,6 +324,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes (src/routes/azure-sandboxes.ts): gen's own login, whose
 # secret is AZURE_SANDBOX_CLIENT_SECRET, its sandbox group, and the image
 # operations/infrastructure/azure-sandboxes/build.mjs imported there (CI opens
@@ -378,6 +428,25 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1033"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1025"
+simple = { limit = 10, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
@@ -385,10 +454,21 @@ simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.staging.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1008"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
+
+[[env.staging.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
 
 [[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -422,8 +502,22 @@ deleted_classes = ["PollenRateLimiter"]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
+[[env.staging.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
+
 [env.staging.vars]
 ENVIRONMENT = "staging"
+BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"
 SITES_HOST_SUFFIX = "--staging.pollinations.app"
 SANDBOX_DOMAIN = "pollinations.app"
@@ -434,6 +528,8 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 # Azure sandboxes: as in production, with staging's own login and group.
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
@@ -504,16 +600,32 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1024"
+simple = { limit = 10, period = 60 }
+
+[[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
 # limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.test.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1008"
+simple = { limit = 3, period = 60 }
+
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 10000, period = 10 }
+
+[[env.test.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
 
 [[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -546,6 +658,10 @@ deleted_classes = ["PollenRateLimiter"]
 [[env.test.migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[env.test.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
 
 [env.test.vars]
 ENVIRONMENT = "test"
@@ -590,6 +706,8 @@ XAI_API_KEY = "not-a-secret-workers-test-only"
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "test-guardrail"
 BEDROCK_GUARDRAIL_VERSION = "1"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "test-sensitive-guardrail"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 
 [[env.production.services]]
 binding = "NETWORK_MCP"
@@ -658,3 +776,27 @@ service = "pollinations-research-mcp-staging"
 [[env.test.services]]
 binding = "RESEARCH_MCP"
 service = "pollinations-research-mcp"
+
+[[env.production.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.production.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"
+
+[[env.staging.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp-staging"
+
+[[env.staging.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp-staging"
+
+[[env.test.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.test.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"

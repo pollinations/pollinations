@@ -84,7 +84,9 @@ export const ActivityEmptyState: FC<{ children: ReactNode }> = ({
  * Saves a fetched attachment under the server's file name. The account API
  * takes a bearer token, which a plain link navigation can't send.
  */
-export async function downloadFile(response: Response): Promise<void> {
+export async function downloadFile(
+    response: Pick<Response, "ok" | "status" | "headers" | "blob">,
+): Promise<void> {
     if (!response.ok) throw new Error(`Download failed (${response.status})`);
     const filename =
         response.headers

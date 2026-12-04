@@ -71,6 +71,7 @@ name = "pollinations-enter"
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
+# To populate local quest boards, run npm run dev:worker -- --test-scheduled and GET http://localhost:3001/__scheduled.
 [env.local.triggers]
 crons = []
 
@@ -118,7 +119,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.production.triggers]
 crons = ["*/15 * * * *"]
 
@@ -162,7 +163,47 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.production.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1026"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1034"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1018"
+simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.production.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1028"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1030"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1020"
+simple = { limit = 1, period = 10 }
+
+[[env.production.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1022"
+simple = { limit = 60, period = 10 }
+
 [env.production.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
@@ -194,7 +235,7 @@ STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS7
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp-staging"
 
-# Rebuilds the quest leaderboard before its 20-minute copy expires.
+# Refreshes both quest board snapshots.
 [env.staging.triggers]
 crons = ["*/15 * * * *"]
 
@@ -234,7 +275,47 @@ name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
+[[env.staging.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1027"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1035"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1019"
+simple = { limit = 10, period = 60 }
+
+# Device sign-in codes per app, and each public route in total (see
+# PUBLIC_D1_ROUTES in src/index.ts), at one location, before D1.
+[[env.staging.ratelimits]]
+name = "DEVICE_CODE_APP_RATE_LIMITER"
+namespace_id = "1029"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "PUBLIC_ROUTE_RATE_LIMITER"
+namespace_id = "1031"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_RATE_LIMITER"
+namespace_id = "1021"
+simple = { limit = 1, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "DEVICE_POLL_IP_RATE_LIMITER"
+namespace_id = "1023"
+simple = { limit = 60, period = 10 }
+
 [env.staging.vars]
+KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"

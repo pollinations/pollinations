@@ -525,7 +525,20 @@ describe("docs routes", () => {
         const realtimeResponses = realtimeGet?.responses as
             | Record<string, unknown>
             | undefined;
-        expect(realtimeResponses?.["426"]).toBeDefined();
+        expect(realtimeResponses?.["400"]).toMatchObject({
+            content: {
+                "application/json": {
+                    schema: {
+                        anyOf: expect.arrayContaining([
+                            expect.objectContaining({ required: ["error"] }),
+                        ]),
+                    },
+                },
+            },
+        });
+        expect(realtimeResponses?.["426"]).toMatchObject({
+            content: { "text/plain": { schema: { type: "string" } } },
+        });
         expect(realtimeResponses?.["503"]).toBeDefined();
         expect(
             renderEndpoint(schema, "get", "/v1/realtime", realtimeGet ?? {}),
@@ -1045,15 +1058,26 @@ describe("docs routes", () => {
         expect(apiBody).not.toContain("/v1/audio/transcriptions/realtime");
         expect(apiBody).not.toContain("## Pollinations Pay");
 
-        const byopRes = await worker.fetch(
+        const payRes = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/llm.txt?section=pollinations-pay",
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        expect(payRes.status).toBe(200);
+        const payBody = await payRes.text();
+        expect(payBody).toContain("## Pollinations Pay");
+
+        const legacyPayRes = await worker.fetch(
             new Request(
                 "https://gen.pollinations.ai/docs/llm.txt?section=byop",
             ),
             envWithEnterSchema({}),
             ctx,
         );
-        expect(byopRes.status).toBe(200);
-        expect(await byopRes.text()).toContain("## Pollinations Pay");
+        expect(legacyPayRes.status).toBe(200);
+        expect(await legacyPayRes.text()).toBe(payBody);
 
         const modelsRes = await worker.fetch(
             new Request(

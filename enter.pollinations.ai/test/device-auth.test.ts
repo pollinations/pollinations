@@ -1,7 +1,8 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -73,7 +74,7 @@ describe("Device Authorization Flow", () => {
             `user_code=${body.user_code}`,
         );
         expect(body.expires_in).toBe(1800);
-        expect(body.interval).toBe(5);
+        expect(body.interval).toBe(10);
 
         // Verify the code was persisted — info endpoint should return it
         const infoRes = await SELF.fetch(
@@ -95,6 +96,134 @@ describe("Device Authorization Flow", () => {
                 flow_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
             }),
         );
+    });
+
+    test("limits device code issuance by IP before client lookup or insertion", async () => {
+        const prepare = vi.fn();
+        const limit = vi.fn(async () => ({ success: false }));
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "CF-Connecting-IP": "192.0.2.1" },
+                body: JSON.stringify({ client_id: "example" }),
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                ACTION_RATE_LIMITER: { limit },
+            },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        expect(limit).toHaveBeenCalledWith({ key: "device-code:ip:192.0.2.1" });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ["DEVICE_CODE_APP_RATE_LIMITER", expect.stringMatching(/^app:/)],
+        ["PUBLIC_ROUTE_RATE_LIMITER", "/api/device/code"],
+    ])(
+        "%s refuses a device code flood over many IPs before D1",
+        async (binding, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/device/code`, {
+                    method: "POST",
+                    body: JSON.stringify({ client_id: "pk_example" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    [binding]: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test.each([
+        ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
+        ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
+        ["GET", "/api/x402/keys/5", "/api/x402/keys/"],
+        ["GET", "/api/auth/callback/github?state=x", "/api/auth/callback/"],
+        ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
+        ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
+        ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+    ])(
+        "%s %s is capped as a whole route before D1",
+        async (method, path, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}${path}`, { method }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test("both token endpoints pace the same code and reject excess polls before D1", async () => {
+        const prepare = vi.fn();
+        const ipLimit = vi.fn(async () => ({ success: true }));
+        const codeLimit = vi.fn(async () => ({ success: false }));
+        const bindings = {
+            ...env,
+            DB: { prepare } as unknown as D1Database,
+            DEVICE_POLL_IP_RATE_LIMITER: { limit: ipLimit },
+            DEVICE_POLL_RATE_LIMITER: { limit: codeLimit },
+        };
+        for (const endpoint of ["device", "oauth"]) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/${endpoint}/token`, {
+                    method: "POST",
+                    headers: { "CF-Connecting-IP": "192.0.2.1" },
+                    body: JSON.stringify({
+                        device_code: "example-code",
+                        grant_type:
+                            "urn:ietf:params:oauth:grant-type:device_code",
+                    }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(400);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(await response.json()).toEqual({ error: "slow_down" });
+        }
+        expect(ipLimit).toHaveBeenCalledWith({ key: "ip:192.0.2.1" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(codeLimit).toHaveBeenCalledWith({
+            key: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        expect(codeLimit.mock.calls[0]).toEqual(codeLimit.mock.calls[1]);
+
+        ipLimit.mockResolvedValueOnce({ success: false });
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/token`, {
+                method: "POST",
+                body: JSON.stringify({ device_code: "another-code" }),
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+        expect(await response.json()).toEqual({ error: "slow_down" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(prepare).not.toHaveBeenCalled();
     });
 
     test("POST /api/device/code accepts form encoding (RFC 8628 §3.1)", async ({
@@ -125,6 +254,27 @@ describe("Device Authorization Flow", () => {
         };
         expect(info.scope).toBe("profile");
         expect(info.clientId).toBe(pubApiKey);
+    });
+
+    test("a repeated device code request for one app costs D1 only its insert", async ({
+        pubApiKey,
+    }) => {
+        const request = () =>
+            SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                body: JSON.stringify({ client_id: pubApiKey }),
+            });
+        expect((await request()).status).toBe(200);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            expect((await request()).status).toBe(200);
+            expect(prepare.mock.calls.map(([sql]) => sql)).toEqual([
+                expect.stringContaining('insert into "device_code"'),
+            ]);
+        } finally {
+            prepare.mockRestore();
+        }
     });
 
     test("POST /api/device/code rejects an unknown client_id", async () => {

@@ -253,6 +253,16 @@ export const CHAT_PARAMETERS = {
         "stop",
         "logit_bias",
     ],
+    // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
+    solarMini45: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...PENALTIES,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "structured_outputs",
+    ],
     inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,
@@ -281,6 +291,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     mimo: [...SAMPLED_CHAT, ...PENALTIES, ...OPENROUTER_REASONING],
+    openRouterGlm54: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...LOGPROBS,
+        ...OPENROUTER_REASONING,
+        "structured_outputs",
+        "reasoning_effort",
+    ],
     openRouterGlm53: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -301,12 +319,13 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
     ],
     openRouterMinimax27: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        ...SAMPLING,
+        "stop",
         "seed",
+        ...OPENROUTER_REASONING,
     ],
     openRouterMuseGlimmer: [
         ...SAMPLED_CHAT,
@@ -370,6 +389,13 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
+    // Accepts sampling; always reasons with adjustable effort.
+    vercelReasoningSampled: [
+        ...SAMPLED_CHAT,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "structured_outputs",
+    ],
     // OpenRouter endpoint parameters (2026-10-12); Meta is its only endpoint.
     openRouterMuseWonder: [
         ...TOOL_CHAT,
@@ -379,6 +405,13 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
         "structured_outputs",
         "top_k",
+    ],
+    vercelGlm54: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
     // repetition_penalty.
@@ -393,27 +426,8 @@ export const CHAT_PARAMETERS = {
     ],
     mistralLarge: [...SAMPLED_CHAT, ...PENALTIES, "seed"],
     mistralLarge4: [...SAMPLED_CHAT, ...PENALTIES, "seed", "reasoning_effort"],
-    // Vercel AI Gateway Hy4 Flash parameters (2026-11-16).
-    vercelHy4Flash: [
-        ...TOOL_CHAT,
-        "temperature",
-        "stop",
-        "structured_outputs",
-        "reasoning",
-        "include_reasoning",
-        "reasoning_effort",
-    ],
     // Vercel AI Gateway Qwen 4 Max parameters (2026-11-16).
     vercelQwen4Max: [
-        ...TOOL_CHAT,
-        "temperature",
-        "stop",
-        "structured_outputs",
-        "reasoning",
-        "include_reasoning",
-        "reasoning_effort",
-    ],
-    vercelMistralLarge4: [
         ...TOOL_CHAT,
         "temperature",
         "stop",
@@ -435,19 +449,11 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
-    // Novita route (2026-09-18).
     openRouterHy3: [
-        "max_tokens",
-        "stream",
-        ...TOOLS,
+        ...TOOL_CHAT,
         "structured_outputs",
         "temperature",
-        "top_p",
-        "top_k",
-        ...PENALTIES,
-        "repetition_penalty",
         "stop",
-        "seed",
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
@@ -468,30 +474,21 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
-    // OpenRouter Nex AGI bf16 tag for Nex-N2.5-Mini (2026-10-03); the endpoint has no tool support.
-    openRouterNexMini: [
-        "max_tokens",
-        "stream",
-        "structured_outputs",
-        "temperature",
-        "top_p",
-        "top_k",
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
-    // OpenRouter Nex AGI fp8 tag for Nex-N2.5-Pro (2026-10-03).
-    openRouterNexPro: [
+    // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
+    // reasoning_effort, unlike Ling 3.1.
+    openRouterLing32: [
         "max_tokens",
         "stream",
         ...TOOLS,
-        "structured_outputs",
         "temperature",
         "top_p",
         "top_k",
-        ...LOGPROBS,
+        ...PENALTIES,
+        "stop",
+        "seed",
+        "response_format",
+        "structured_outputs",
         ...OPENROUTER_REASONING,
-        "reasoning_effort",
     ],
     // OpenRouter DeepInfra fp16 tag for Ling 3.0 Flash VL (2026-09-19).
     openRouterLing: [

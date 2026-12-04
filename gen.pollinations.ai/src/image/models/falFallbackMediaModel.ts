@@ -15,6 +15,7 @@ import {
     downloadUserImage,
     readImageDimensions,
 } from "../utils/imageDownload.ts";
+import { FLUX3_ASPECT_RATIOS } from "./openRouterImageModel.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 import type { VideoGenerationResult } from "./veoVideoModel.ts";
 
@@ -133,6 +134,68 @@ export async function callFalFallbackImage(
         };
     } catch (error) {
         throw toUpstreamError(error, "Seedream 5 Lite");
+    }
+}
+
+const FAL_FLUX31_RATIOS = FLUX3_ASPECT_RATIOS.filter(
+    (ratio) => ratio !== "9:21",
+);
+
+export async function callFalFlux31Image(
+    prompt: string,
+    params: ImageParams,
+): Promise<ImageGenerationResult> {
+    // OpenRouter accepts this ratio, which fal's Fast endpoints do not expose.
+    if (params.aspectRatio === "9:21") {
+        throw UpstreamError.fromProvider(501, {
+            message: "fal FLUX 3.1 Fast does not support the 9:21 aspect ratio",
+        });
+    }
+    const editing = params.image.length > 0;
+    const endpoint = editing
+        ? "blackforestlabs/flux-3.1/fast/edit-image"
+        : "blackforestlabs/flux-3.1/fast/text-to-image";
+    try {
+        const key = requireFalKey();
+        const unitCost = await falUnitPrice(endpoint, key);
+        const images = await Promise.all(
+            params.image.map(async (url) => {
+                const { buffer, mimeType } = await downloadUserImage(url);
+                return `data:${mimeType};base64,${Buffer.from(buffer).toString("base64")}`;
+            }),
+        );
+        const response = await runFalJobResponse(
+            {
+                endpoint,
+                input: {
+                    prompt,
+                    resolution: params.resolution ?? "1k",
+                    aspect_ratio:
+                        params.aspectRatio === "adaptive"
+                            ? "auto"
+                            : (params.aspectRatio ??
+                              closestRatioLogSpace(
+                                  params.width,
+                                  params.height,
+                                  FAL_FLUX31_RATIOS,
+                              )),
+                    ...(editing ? { image_urls: images } : {}),
+                },
+            },
+            key,
+        );
+        const units = falBillableUnits(response);
+        const result = await response.json<{ images?: FalFile[] }>();
+        return {
+            ...(await download(result.images?.[0], "fal FLUX 3.1 Fast")),
+            trackingData: {
+                actualModel: endpoint,
+                providerBilling: { units, unitCost },
+                usage: { completionImageTokens: 1 },
+            },
+        };
+    } catch (error) {
+        throw toUpstreamError(error, "fal FLUX 3.1 Fast");
     }
 }
 

@@ -15,6 +15,7 @@ import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
+import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
 import { callLtxVideo } from "./models/ltxVideoModel.ts";
 import {
     callMinimaxH3API,
@@ -27,7 +28,7 @@ import {
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
-import { callPrunaVideoAPI } from "./models/prunaModel.ts";
+import { callPrunaReplaceAPI, callPrunaVideoAPI } from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
 import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
@@ -116,6 +117,9 @@ export async function createAndReturnVideo(
         case "prunaai/p-video":
             result = await callPrunaVideoAPI(prompt, safeParams);
             break;
+        case "prunaai/p-video-2-pro-replace":
+            result = await callPrunaReplaceAPI(prompt, safeParams);
+            break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
             break;
@@ -135,6 +139,10 @@ export async function createAndReturnVideo(
         case "lightricks/ltx-2.5-pro":
         case "lightricks/ltx-2.5-pro:azure":
             result = await callLtxVideo(prompt, safeParams);
+            break;
+        case "lightricks/ltx-2.5-fast":
+        case "lightricks/ltx-2.5-fast:fal":
+            result = await callLtxFastVideo(prompt, safeParams);
             break;
         case "black-forest-labs/flux-3-max":
             result = await callFluxMaxVideoAPI(prompt, safeParams);

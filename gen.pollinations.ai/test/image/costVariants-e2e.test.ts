@@ -3,16 +3,22 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { test as baseTest } from "@shared/test/fixtures/index.ts";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    test as baseTest,
+    createTestApiKey,
+} from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { afterEach, expect } from "vitest";
+import { drizzle } from "drizzle-orm/d1";
+import { afterEach, expect, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
+import { prunaOverLimit, prunaSource } from "./fixtures/pruna-source-videos.ts";
 
 const INPUT_IMAGE_URL = "https://media.example.test/input.png";
 const OUTPUT_IMAGE_URL = "https://media.example.test/output.png";
@@ -21,34 +27,53 @@ const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 type ReplicateCall = {
     model: string;
+    cancelAfter: string | null;
     input: Record<string, unknown>;
 };
 
 function createBillingVariantMocks() {
     const replicateState: { calls: ReplicateCall[] } = { calls: [] };
-    const openRouterState: { calls: Record<string, unknown>[] } = { calls: [] };
+    const openRouterState: {
+        calls: Record<string, unknown>[];
+        failFlux31: boolean;
+    } = { calls: [], failFlux31: false };
     const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
     const falState = { submissions: 0 };
     return createFetchMock({
         fal: {
             state: falState,
             handlerMap: {
-                "api.fal.ai": async (request: Request) =>
-                    Response.json({
+                "api.fal.ai": async (request: Request) => {
+                    const endpoint = new URL(request.url).searchParams.get(
+                        "endpoint_id",
+                    );
+                    return Response.json({
                         prices: [
                             {
-                                endpoint_id: new URL(
-                                    request.url,
-                                ).searchParams.get("endpoint_id"),
+                                endpoint_id: endpoint,
                                 unit: "seconds",
                                 currency: "USD",
-                                unit_price: 0.05,
+                                unit_price: endpoint?.includes("flux-3.1/fast/")
+                                    ? 0.015
+                                    : 0.05,
                             },
                         ],
-                    }),
+                    });
+                },
                 "queue.fal.run": async (request: Request) => {
                     if (request.method === "POST") {
                         falState.submissions++;
+                        if (request.url.includes("flux-3.1/fast/")) {
+                            expect(await request.json()).toMatchObject({
+                                resolution: "1k",
+                            });
+                            return Response.json({
+                                status_url:
+                                    "https://queue.fal.run/flux-test/status",
+                                response_url:
+                                    "https://queue.fal.run/flux-test/result",
+                            });
+                        }
                         return Response.json({
                             status_url: "https://queue.fal.run/test/status",
                             response_url: "https://queue.fal.run/test/result",
@@ -56,6 +81,12 @@ function createBillingVariantMocks() {
                     }
                     if (request.url.endsWith("/status"))
                         return Response.json({ status: "COMPLETED" });
+                    if (request.url.endsWith("/flux-test/result")) {
+                        return Response.json(
+                            { images: [{ url: OUTPUT_IMAGE_URL }] },
+                            { headers: { "x-fal-billable-units": "1" } },
+                        );
+                    }
                     return Response.json(
                         { video: { url: OUTPUT_VIDEO_URL } },
                         { headers: { "x-fal-billable-units": "21.28" } },
@@ -74,6 +105,15 @@ function createBillingVariantMocks() {
                     openRouterState.calls.push(
                         (await request.json()) as Record<string, unknown>,
                     );
+                    const flux31 =
+                        openRouterState.calls.at(-1)?.model ===
+                        "black-forest-labs/flux-3-1-image";
+                    if (flux31 && openRouterState.failFlux31) {
+                        return Response.json(
+                            { error: { message: "Unavailable" } },
+                            { status: 503 },
+                        );
+                    }
                     return Response.json({
                         data: [
                             {
@@ -82,12 +122,19 @@ function createBillingVariantMocks() {
                                 media_type: "image/png",
                             },
                         ],
-                        usage: { cost: 0.06 },
+                        usage: {
+                            cost:
+                                openRouterState.calls.at(-1)?.model ===
+                                "black-forest-labs/flux-3-1-image"
+                                    ? 0.0075
+                                    : 0.06,
+                        },
                     });
                 },
             },
             reset: () => {
                 openRouterState.calls = [];
+                openRouterState.failFlux31 = false;
             },
         },
         xai: {
@@ -121,9 +168,12 @@ function createBillingVariantMocks() {
                     };
                     replicateState.calls.push({
                         model: match[1],
+                        cancelAfter: request.headers.get("cancel-after"),
                         input: body.input,
                     });
-                    const isVideo = match[1] === "prunaai/p-video";
+                    const isVideo =
+                        match[1] === "prunaai/p-video" ||
+                        match[1] === "prunaai/p-video-2-pro-replace";
                     return Response.json({
                         id: `prediction-${replicateState.calls.length}`,
                         status: "succeeded",
@@ -131,7 +181,11 @@ function createBillingVariantMocks() {
                         metrics: isVideo
                             ? {
                                   predict_time: 1,
-                                  video_output_duration_seconds: 5,
+                                  video_output_duration_seconds:
+                                      match[1] ===
+                                      "prunaai/p-video-2-pro-replace"
+                                          ? 10
+                                          : 5,
                               }
                             : { predict_time: 1 },
                     });
@@ -149,6 +203,25 @@ function createBillingVariantMocks() {
                     if (pathname.endsWith(".png")) {
                         return new Response(PNG_BYTES, {
                             headers: { "content-type": "image/png" },
+                        });
+                    }
+                    if (
+                        pathname === "/source.mp4" ||
+                        pathname === "/over-limit.mp4"
+                    ) {
+                        const fixture =
+                            pathname === "/source.mp4"
+                                ? prunaSource
+                                : prunaOverLimit;
+                        const data = Uint8Array.from(atob(fixture), (byte) =>
+                            byte.charCodeAt(0),
+                        );
+                        return new Response(data, {
+                            status: 206,
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-range": `bytes 0-${data.byteLength - 1}/${data.byteLength}`,
+                            },
                         });
                     }
                     if (pathname.endsWith(".mp4")) {
@@ -196,7 +269,11 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
                 authorization: `Bearer ${apiKey}`,
             },
         }),
-        withInlineGenerationCoordinator(env),
+        withInlineGenerationCoordinator({
+            ...env,
+            FAL_KEY: "fal-test-key",
+            OPENROUTER_API_KEY: "openrouter-test-key",
+        }),
         ctx,
     );
     const failureBody =
@@ -274,6 +351,72 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
         totalCost: 0.2,
         totalPrice: 0.2,
     });
+});
+
+test("Pro Replace bills the 4K boundary clip once from the provider receipt", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const model = "prunaai/p-video-2-pro-replace";
+    const video = "https://media.example.test/source.mp4";
+    const url = `/video/replace-the-rider?model=${model}&resolution=4k&seed=105&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`;
+
+    const first = await generate(url, key);
+    const replay = await generate(url, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(replay.headers.get("content-type")).toContain("video/mp4");
+    expect(mocks.replicate.state.calls).toHaveLength(1);
+    expect(mocks.replicate.state.calls[0]).toMatchObject({
+        model,
+        cancelAfter: "285s",
+        input: {
+            video,
+            images: [expect.stringMatching(/^data:image\/png;base64,/)],
+            resolution: "4k",
+            save_audio: true,
+            enable_safety_filter: true,
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "replicate",
+        costVariant: "4k",
+        tokenCountCompletionVideoSeconds: 10,
+        totalCost: expect.closeTo(1.8, 8),
+        totalPrice: 1.8,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(98.2, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Pro Replace rejects an oversized source before submitting to Replicate", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("replicate", "media");
+    const video = "https://media.example.test/over-limit.mp4";
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/video/replace-the-rider?model=prunaai/p-video-2-pro-replace&resolution=4k&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        ),
+        withInlineGenerationCoordinator(env),
+        context,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("seconds or shorter");
+    expect(mocks.replicate.state.calls).toHaveLength(0);
+    await waitOnExecutionContext(context);
 });
 
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({
@@ -394,3 +537,57 @@ test("FLUX 3 Max bills fal's units at the default resolution", async ({
         isBilledUsage: true,
     });
 });
+
+test.for(["primary", "unavailable", "9:21"] as const)(
+    "FLUX 3.1 bills the primary quote and serving receipt (%s)",
+    // The real fal queue client waits five seconds before the first status poll.
+    { timeout: 12_000 },
+    async (scenario, { mocks }) => {
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.parse("2026-12-04T00:00:00Z"));
+        try {
+            await mocks.enable("fal", "openrouter", "tinybird", "media");
+            const fallback = scenario === "unavailable";
+            mocks.openrouter.state.failFlux31 = fallback;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const model = "black-forest-labs/flux-3-1-image";
+            const aspectQuery =
+                scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
+            const response = await generate(
+                `/image/openrouter-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
+                key,
+            );
+            expect(
+                response.headers.get("x-usage-provider-billable-units"),
+            ).toBe(fallback ? "1" : "0.0075");
+            expect(mocks.fal.state.submissions).toBe(fallback ? 1 : 0);
+            expect(mocks.openrouter.state.calls).toHaveLength(1);
+            if (scenario === "9:21") {
+                expect(mocks.openrouter.state.calls[0]).toMatchObject({
+                    aspect_ratio: "9:21",
+                });
+            }
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0]).toMatchObject({
+                modelRequested: model,
+                modelProviderUsed: fallback ? "fal" : "openrouter",
+                modelUsed: fallback ? `${model}:fal` : model,
+                totalPrice: 0.0079125,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(
+                fallback ? 0.015 : 0.0079125,
+                9,
+            );
+            const balance = await getUserBalance(drizzle(env.DB), userId);
+            expect(balance.packBalance).toBeCloseTo(100 - 0.0079125, 9);
+        } finally {
+            clock.mockRestore();
+        }
+    },
+);

@@ -304,10 +304,22 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4"],
         "defaultRatio": "16:9"
     },
+    "prunaai/p-video-2-pro-replace": {
+        "reason": "The source video sets duration and aspect ratio. Its soundtrack is kept by default.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [""],
+        "autoDurationWithReferenceVideo": true,
+        "soundToggleDefault": true
+    },
     "quiverai/arrow-2": {
         "reason": "Preview native SVG with optional image input until the catalog publishes the format.",
         "source": "gen.pollinations.ai/src/image/models/quiverSvgModel.ts",
         "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text", "image"] } }
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        "reason": "Preview native SVG for text prompts until the catalog publishes the format.",
+        "source": "gen.pollinations.ai/src/image/models/recraftFalModel.ts",
+        "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text"] } }
     },
     "recraft/recraft-v4.1-vector": {
         "reason": "Preview native SVG with optional image input until the catalog publishes the format.",

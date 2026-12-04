@@ -211,11 +211,6 @@
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
-    "21229": {
-      "merge_sha": "4d7beb6e6ec72a3c3b78df0203f55eef680d07e1",
-      "merged_at": "2026-12-04T00:09:33Z",
-      "required": []
-    },
     "21230": {
       "merge_sha": "aca99eb9ed26ee46bbe4f038ff6ee5122588bb9f",
       "merged_at": "2026-12-03T23:46:16Z",
@@ -223,11 +218,6 @@
         "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
-    },
-    "21231": {
-      "merge_sha": "2561f564cf29a51f946c3a60e97b6861c96ae1fc",
-      "merged_at": "2026-12-03T23:42:34Z",
-      "required": []
     }
   },
   "production": "d02e305877ba28cebd94916bd0d1d868001e2f9b",

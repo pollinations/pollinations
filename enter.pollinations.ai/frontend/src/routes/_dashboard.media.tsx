@@ -3,10 +3,13 @@ import {
     Button,
     ClockIcon,
     CloudUploadIcon,
+    CopyButton,
+    CopyStateIcon,
     ExternalLinkButton,
     EyeIcon,
     ImageIcon,
     InlineLink,
+    LinkIcon,
     Section,
     SparklesIcon,
     Surface,
@@ -492,14 +495,36 @@ function MediaRow({
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-3">
-                    <ExternalLinkButton
-                        href={item.url}
-                        size="sm"
-                        intent="neutral"
-                        external
-                    >
-                        Open
-                    </ExternalLinkButton>
+                    <span className="inline-flex shrink-0">
+                        <ExternalLinkButton
+                            href={item.url}
+                            size="sm"
+                            intent="neutral"
+                            external
+                            className="h-7 rounded-r-none py-0"
+                        >
+                            Open
+                        </ExternalLinkButton>
+                        <CopyButton
+                            value={item.url}
+                            aria-label="Copy link"
+                            tooltip="Copy link"
+                            variant="button"
+                            intent="neutral"
+                            className="h-7 min-h-7 rounded-l-none border-l-theme-text-muted/25 px-2 py-0"
+                        >
+                            {(copied) =>
+                                copied ? (
+                                    <CopyStateIcon
+                                        copied
+                                        className="h-3.5 w-3.5"
+                                    />
+                                ) : (
+                                    <LinkIcon className="h-3.5 w-3.5" />
+                                )
+                            }
+                        </CopyButton>
+                    </span>
                     {file.canExtend && (
                         <Button
                             size="sm"

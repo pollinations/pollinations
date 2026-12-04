@@ -224,11 +224,18 @@ export function assertNotBanned(user: {
 const INVALID_KEY_CACHE_SECONDS = 300;
 // Let manual unbans take effect quickly, and never cache past a temporary ban.
 const BANNED_KEY_CACHE_SECONDS = 30;
+// A key that just passed is trusted this long at one location, so a client
+// repeating requests, refused or served, reaches D1 once per window instead of
+// hundreds of times a second. A top-up, budget change, revocation or ban is
+// seen this much later; money is still set aside against the live balance.
+const VALID_KEY_CACHE_SECONDS = 2;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
 
 export async function authenticateApiKeyRequest(opts: {
+    /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
+    rememberValid?: boolean;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -262,6 +269,25 @@ export async function authenticateApiKeyRequest(opts: {
         const message = await cached.text();
         if (message) throw new BannedAccountError(message);
         return null;
+    }
+
+    const validKeyCacheKey = new Request(
+        new URL(`/__valid-api-key/${keyHash}`, opts.request.url),
+    );
+    const validKeys = opts.rememberValid
+        ? await caches.open("valid-api-keys")
+        : undefined;
+    const remembered = await validKeys?.match(validKeyCacheKey);
+    if (remembered) {
+        // Dates were stored as { $date }. A key that expired meanwhile falls
+        // through to the live lookup, which remembers the refusal.
+        const row: ApiKeyRow = JSON.parse(
+            await remembered.text(),
+            (_, value) =>
+                value?.$date === undefined ? value : new Date(value.$date),
+        );
+        const result = toActiveAuthResult(row, rawApiKey, opts.env);
+        if (result) return result;
     }
 
     const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
@@ -309,6 +335,31 @@ export async function authenticateApiKeyRequest(opts: {
         );
         runInBackground(remember, opts.ctx);
         return null;
+    }
+
+    if (validKeys) {
+        const body = JSON.stringify(
+            row,
+            function (
+                this: Record<string, unknown>,
+                key: string,
+                value: unknown,
+            ) {
+                const date = this[key];
+                return date instanceof Date ? { $date: date.getTime() } : value;
+            },
+        );
+        runInBackground(
+            validKeys.put(
+                validKeyCacheKey,
+                new Response(body, {
+                    headers: {
+                        "Cache-Control": `max-age=${VALID_KEY_CACHE_SECONDS}`,
+                    },
+                }),
+            ),
+            opts.ctx,
+        );
     }
 
     const lastRequest = row.apiKey.lastRequest;

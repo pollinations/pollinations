@@ -179,6 +179,28 @@ describe("Device Authorization Flow", () => {
         },
     );
 
+    test("a session cookie over its allowance is refused before D1", async () => {
+        const prepare = vi.fn();
+        const limit = vi.fn(async () => ({ success: false }));
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/auth/get-session`, {
+                headers: {
+                    Cookie: "__Secure-better-auth.session_token=abc.def",
+                },
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                SESSION_COOKIE_RATE_LIMITER: { limit },
+            },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(429);
+        expect(limit).toHaveBeenCalledTimes(1);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
         const ipLimit = vi.fn(async () => ({ success: true }));

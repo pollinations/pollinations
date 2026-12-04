@@ -2,7 +2,7 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { limit, rateLimit } from "@shared/rate-limit.ts";
+import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -81,6 +81,21 @@ const app = new Hono<Env>()
             c.req.path.startsWith(prefix),
         );
         if (route) await limit(c, c.env.PUBLIC_ROUTE_RATE_LIMITER, route, 60);
+        // A signed-in session costs D1 two reads before its account is
+        // known. Better Auth refuses a made-up cookie by its signature
+        // without D1, so counting per cookie bounds what one session can
+        // cost from any number of addresses.
+        const session = c.req
+            .header("cookie")
+            ?.match(/session_token=([^;]+)/)?.[1];
+        if (session) {
+            await limit(
+                c,
+                c.env.SESSION_COOKIE_RATE_LIMITER,
+                await hashRateLimitKey(session),
+                60,
+            );
+        }
         await next();
     })
     .route("/api/docs", createDocsRoutes(api))

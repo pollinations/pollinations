@@ -187,6 +187,13 @@ name = "DEVICE_CODE_APP_RATE_LIMITER"
 namespace_id = "1028"
 simple = { limit = 30, period = 60 }
 
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.production.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1039"
+simple = { limit = 300, period = 60 }
+
 [[env.production.ratelimits]]
 name = "PUBLIC_ROUTE_RATE_LIMITER"
 namespace_id = "1030"
@@ -298,6 +305,13 @@ simple = { limit = 10, period = 60 }
 name = "DEVICE_CODE_APP_RATE_LIMITER"
 namespace_id = "1029"
 simple = { limit = 30, period = 60 }
+
+# Requests per signed-in session cookie, before D1; see src/index.ts. The
+# dashboard's own bursts stay far below it.
+[[env.staging.ratelimits]]
+name = "SESSION_COOKIE_RATE_LIMITER"
+namespace_id = "1040"
+simple = { limit = 300, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "PUBLIC_ROUTE_RATE_LIMITER"

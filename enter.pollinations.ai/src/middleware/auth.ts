@@ -51,6 +51,11 @@ export type AuthEnv = {
 export type AuthOptions = {
     allowSessionCookie: boolean;
     allowApiKey: boolean;
+    /**
+     * Requests that may reuse a key lookup from the last 2 seconds. Only
+     * reads qualify: a revoked key must fail anything that writes at once.
+     */
+    rememberValidKey?: (c: Context) => boolean;
 };
 
 interface AuthResult {
@@ -95,8 +100,15 @@ export const auth = (options: AuthOptions) =>
             if (!options.allowApiKey) return null;
             try {
                 const result = await authenticateApiKeyRequest({
+                    rememberValid: options.rememberValidKey?.(c),
                     onKeyGuessingBlock: () =>
                         recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER"),
+                    // Shadow labels stay out of the refusal totals.
+                    onKeyLookupOverBudget: (outcome) =>
+                        recordRateLimitRefusal(
+                            c,
+                            `shadow:KEY_LOOKUP_BUDGET:${outcome}`,
+                        ),
                     request: c.req.raw,
                     env: c.env,
                     ctx: c.executionCtx,

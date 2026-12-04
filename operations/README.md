@@ -42,12 +42,15 @@ limiter refused requests in each location over the past ten minutes. Use
 estimates. Each Worker isolate records the first eight refusals per limiter
 each second, then samples one in 100 on average for that limiter. Field
 `double1` holds the application sampling weight. Each dataset appears after its first recorded refusal.
+Limiters named `shadow:…` never refused anything: they record what a limiter
+in measurement mode would have refused. Use `blob3 LIKE 'shadow:%'` to read them.
 
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
        SUM(_sample_interval * double1) AS refusals
 FROM rate_limit_refusals
 WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
+  AND blob3 NOT LIKE 'shadow:%'
 GROUP BY blob1, blob2, blob3, blob4
 ORDER BY refusals DESC
 LIMIT 50

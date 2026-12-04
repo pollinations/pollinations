@@ -723,6 +723,63 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes SubQ Snap 1.2 to the Vercel decisions endpoint", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-snap-1.2",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            model: "subquadratic/subq-snap-1.2",
+        });
+    });
+
+    it("routes Ergo directly to Bedrock global cross-region inference", () => {
+        const result = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0",
+        });
+
+        expect(result.options.model).toBe("global.amazon.ergo-1.0");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "bedrock",
+            model: "global.amazon.ergo-1.0",
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "amazon/ergo-1.0:vercel",
+        });
+        expect(fallback.options.model).toBe("amazon/ergo-1.0");
+        expect(fallback.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["bedrock"] },
+        });
+    });
+
+    it("routes Ling 3.2 Air directly to OpenRouter", () => {
+        const result = resolveModelConfig(messages, {
+            model: "inclusionai/ling-3.2-air",
+        });
+
+        expect(result.options.model).toBe("inclusionai/ling-3.2-air");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            model: "inclusionai/ling-3.2-air",
+        });
+    });
+
+    it("routes MiniMax M4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "minimax/minimax-m4",
+        });
+
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "minimax/minimax-m4",
+        });
+    });
+
     it("pins Ling 3.0 Flash VL to DeepInfra fp16 on OpenRouter without fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

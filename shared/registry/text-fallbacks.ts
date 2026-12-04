@@ -189,6 +189,18 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "minimax/minimax-m4": {
+        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.8) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(3.1) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5": {
         // Separate gateway to StepFun. Fallback cost includes the credit fee.
         "stepfun/step-5:openrouter": {
@@ -287,6 +299,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
+    "baseten/groundhog-1": {
+        // Both gateways use Baseten. This covers gateway failures.
+        "baseten/groundhog-1:openrouter:baseten": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.035) * 1.055,
                 completionTextTokens: perMillion(0),
             },
         },
@@ -683,6 +706,19 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.15),
                 promptImageTokens: perMillion(0.75),
                 completionTextTokens: perMillion(3.5),
+            },
+        },
+    },
+    "amazon/ergo-1.0": {
+        // Vercel routes to Bedrock at the same global rates.
+        "amazon/ergo-1.0:vercel": {
+            provider: "vercel",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.03),
+                promptCacheWriteTokens: perMillion(1.25),
+                completionTextTokens: perMillion(3),
             },
         },
     },

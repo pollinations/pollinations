@@ -164,6 +164,11 @@ namespace_id = "1002"
 simple = { limit = 600, period = 10 }
 
 [[env.production.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1026"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1018"
 simple = { limit = 10, period = 60 }
@@ -250,6 +255,11 @@ id = "ba22195551794751b9792e4e67eb074a"
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 600, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "ACCOUNT_RATE_LIMITER"
+namespace_id = "1027"
+simple = { limit = 120, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"

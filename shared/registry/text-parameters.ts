@@ -371,8 +371,8 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
-    // Accepts sampling; always reasons (low/high/max).
-    vercelSubqSavant: [
+    // Accepts sampling; always reasons with adjustable effort.
+    vercelReasoningSampled: [
         ...SAMPLED_CHAT,
         ...OPENROUTER_REASONING,
         "reasoning_effort",

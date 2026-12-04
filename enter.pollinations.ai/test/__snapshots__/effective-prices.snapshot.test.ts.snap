@@ -134,6 +134,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptVideoSeconds": 0.068,
     },
   },
+  "amazon/ergo-1.0": {
+    "cost": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+    "price": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+  },
+  "amazon/ergo-1.0:vercel": {
+    "cost": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+    "price": {
+      "completionTextTokens": 0.000003,
+      "promptCacheWriteTokens": 0.00000125,
+      "promptCachedTokens": 0.00000003,
+      "promptTextTokens": 0.000001,
+    },
+  },
   "amazon/nova-2-lite-v1": {
     "cost": {
       "completionTextTokens": 0.00000275,
@@ -578,6 +606,58 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "price": {
       "completionTextTokens": 0,
       "promptTextTokens": 0.0000001055,
+    },
+  },
+  "baseten/groundhog-1": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000035,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000035,
+    },
+  },
+  "baseten/groundhog-1:openrouter:baseten": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000036925,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000036925,
+    },
+  },
+  "black-forest-labs/flux-3-1-image": {
+    "cost": {
+      "completionImageTokens": 0.0079125,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.0211,
+      },
+      "4k": {
+        "completionImageTokens": 0.058025,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.0079125,
+    },
+  },
+  "black-forest-labs/flux-3-1-image:fal": {
+    "cost": {
+      "completionImageTokens": 0.015,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.04,
+      },
+      "4k": {
+        "completionImageTokens": 0.11,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.015,
     },
   },
   "black-forest-labs/flux-3-image": {
@@ -2389,6 +2469,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003,
     },
   },
+  "inclusionai/ling-3.2-air": {
+    "cost": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.0000005275,
+    },
+    "price": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.0000005275,
+    },
+  },
   "inclusionai/ling-3.2-flash": {
     "cost": {
       "completionTextTokens": 0.0000009495,
@@ -3198,6 +3290,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000011,
       "promptCachedTokens": 0.000000056,
       "promptTextTokens": 0.00000028,
+    },
+  },
+  "minimax/minimax-m4": {
+    "cost": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+    "price": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+  },
+  "minimax/minimax-m4:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+    "price": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
     },
   },
   "mirelo/sfx-2.0": {
@@ -5798,6 +5914,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000005,
       "promptCachedTokens": 0.00000001,
       "promptTextTokens": 0.0000001,
+    },
+  },
+  "subquadratic/subq-snap-1.2": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.00000004,
     },
   },
   "tencent/hy3": {

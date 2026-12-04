@@ -1352,7 +1352,15 @@ async function unknownSandboxGate(
         served() {
             if (Date.now() - servedAt < SERVED_MEMO_REFRESH_MS) return;
             ctx.waitUntil(
-                cache.put(served, portMemo(3600, String(Date.now()))),
+                cache.put(
+                    served,
+                    // Outlives the refresh interval, so a sandbox stays
+                    // known for a full hour after its last visit.
+                    portMemo(
+                        3600 + SERVED_MEMO_REFRESH_MS / 1000,
+                        String(Date.now()),
+                    ),
+                ),
             );
         },
     };

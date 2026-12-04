@@ -272,6 +272,20 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "inclusionai/ling-3.0-flash-vl": {
+        "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing,
+            // Covers a direct API outage. Both routes use DeepInfra.
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.012) * 1.055,
+                promptImageTokens: perMillion(0.06) * 1.055,
+                promptVideoTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: perMillion(0.18) * 1.055,
+            },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",
@@ -1413,6 +1427,19 @@ export const TEXT_FALLBACKS = {
                 completionTextTokens: perMillion(3.95) * 1.055,
                 completionReasoningTokens: perMillion(3.95) * 1.055,
             },
+        },
+    },
+    "z-ai/glm-5.4": {
+        "z-ai/glm-5.4:openrouter:primeintellect": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
+            provider: "openrouter",
+            maxCompletionTokens: 131072,
+            cost: {
+                promptTextTokens: perMillion(1.2) * 1.055,
+                promptCachedTokens: perMillion(0.22) * 1.055,
+                completionTextTokens: perMillion(4) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "z-ai/glm-5.3": {

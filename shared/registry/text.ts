@@ -3218,24 +3218,22 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "inclusionai/ling-3.0-flash-vl": {
-        supportedParameters: CHAT_PARAMETERS.openRouterLing,
+        supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: [],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "inclusionAI",
         category: "text",
         addedDate: new Date("2026-09-19").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra fp16 route rates (2026-09-19), including
-            // the mandatory 5.5% OpenRouter credit fee. OpenRouter publishes
-            // one prompt rate and no separate image/video rates: images and
-            // video parts are tokenized into the prompt total.
-            promptTextTokens: perMillion(0.06) * 1.055,
-            promptCachedTokens: perMillion(0.012) * 1.055,
-            promptImageTokens: perMillion(0.06) * 1.055,
-            promptVideoTokens: perMillion(0.06) * 1.055,
-            completionTextTokens: perMillion(0.18) * 1.055,
+            // DeepInfra's direct token rates. Image and video input are
+            // tokenized into the same provider prompt total.
+            promptTextTokens: perMillion(0.06),
+            promptCachedTokens: perMillion(0.012),
+            promptImageTokens: perMillion(0.06),
+            promptVideoTokens: perMillion(0.06),
+            completionTextTokens: perMillion(0.18),
         },
         title: "Ling 3.0 Flash VL",
         description:
@@ -3586,6 +3584,31 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "subquadratic/subq-savant-1.4": {
+        supportedParameters: CHAT_PARAMETERS.vercelReasoningSampled,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Subquadratic",
+        category: "text",
+        addedDate: new Date("2026-12-02").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Vercel AI Gateway list rates (2026-12-02), with no added fee.
+            promptTextTokens: perMillion(0.1),
+            promptCachedTokens: perMillion(0.01),
+            completionTextTokens: perMillion(0.5),
+        },
+        title: "SubQ Savant 1.4",
+        description:
+            "Long-context reasoning over documents, code, and images, with tool calling.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 4194304,
+        isSpecialized: false,
+    },
     "subquadratic/subq-snap-1.2": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -3716,6 +3739,36 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "z-ai/glm-5.4": {
+        supportedParameters: CHAT_PARAMETERS.vercelGlm54,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Z.ai",
+        category: "text",
+        addedDate: new Date("2026-12-02").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Public rates. The Baseten receipt records its lower cache-read cost.
+        cost: {
+            promptTextTokens: perMillion(1.4),
+            promptCachedTokens: perMillion(0.26),
+            completionTextTokens: perMillion(4.4),
+        },
+        billing: {
+            resolveTotalCost: reportedTextCost(1, "vercel"),
+            priceFromUsage: true,
+        },
+        title: "GLM-5.4",
+        description:
+            "Multimodal reasoning model for coding, visual understanding and agent workflows.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        maxCompletionTokens: 262144,
         isSpecialized: false,
     },
     "z-ai/glm-5.3": {

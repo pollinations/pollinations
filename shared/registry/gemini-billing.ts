@@ -21,6 +21,8 @@ type GeminiBillingOutput = {
         delta?: { provider_metadata?: GatewaySearchMetadata };
     }[];
     streamEvents?: GeminiBillingOutput[];
+    response?: GeminiBillingOutput;
+    provider_metadata?: { gateway?: { cost?: unknown } };
 };
 
 type GatewaySearchMetadata = {
@@ -136,10 +138,19 @@ export const VERCEL_EXA_SEARCH_BILLING: BillingRules = {
 /** Server-tool loops report aggregate dollars more accurately than modality counters. */
 export function reportedTextCost(
     fee = 1,
+    metadataSource?: "vercel",
 ): (output: unknown) => number | undefined {
     return (output) => {
         for (const event of [...outputEvents(output)].reverse()) {
-            const cost = event.usage?.cost;
+            const response = event.response ?? event;
+            const gatewayCost = response.provider_metadata?.gateway?.cost;
+            const cost =
+                response.usage?.cost ??
+                (metadataSource === "vercel" &&
+                typeof gatewayCost === "string" &&
+                gatewayCost.trim()
+                    ? Number(gatewayCost)
+                    : undefined);
             if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0)
                 return cost * fee;
         }

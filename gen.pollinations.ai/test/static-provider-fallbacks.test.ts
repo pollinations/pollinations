@@ -143,6 +143,61 @@ describe("HeyGen Decision 1 routes", () => {
     });
 });
 
+describe("Solar Mini 4.5 OpenRouter route", () => {
+    it("registers the canonical model with no aliases, tools, and receipt billing", () => {
+        const model = TEXT_SERVICES["upstage/solar-mini-4-5"];
+        expect(model).toMatchObject({
+            provider: "openrouter",
+            category: "text",
+            publisher: "Upstage",
+            paidOnly: true,
+            aliases: [],
+            inputModalities: ["text"],
+            outputModalities: ["text"],
+            contextLength: 524288,
+            maxCompletionTokens: 131072,
+            tools: true,
+            reasoning: true,
+        });
+        expect(model.supportedParameters).toEqual(
+            expect.arrayContaining([
+                "tools",
+                "tool_choice",
+                "response_format",
+                "reasoning_effort",
+            ]),
+        );
+        expect(typeof model.billing?.resolveTotalCost).toBe("function");
+        expect(
+            findModelByName("upstage/solar-mini-4-5")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "upstage/solar-mini-4-5",
+            defaultOptions: {
+                provider: {
+                    only: ["upstage/zdr"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+    it.each([0.00003999, 0.0003999])(
+        "settles the provider receipt at %s plus the credit fee",
+        (providerCost) => {
+            const model = "upstage/solar-mini-4-5";
+            const result = calculateUsageBilling({
+                model,
+                servedBy: TEXT_SERVICES[model],
+                usage: { promptTextTokens: 3991, completionTextTokens: 2 },
+                output: { usage: { cost: providerCost } },
+            });
+            const expected = providerCost * 1.055;
+            expect(result.cost.totalCost).toBeCloseTo(expected, 12);
+            expect(result.price.totalPrice).toBeCloseTo(expected, 8);
+        },
+    );
+});
+
 describe("Inkling 2 Mini OpenRouter route", () => {
     it("registers image inputs, tools and reasoning with canonical no-alias routing", () => {
         const model = TEXT_SERVICES["thinkingmachines/inkling-2-mini"];

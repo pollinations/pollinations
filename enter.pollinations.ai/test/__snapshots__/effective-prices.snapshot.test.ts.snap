@@ -628,6 +628,38 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000000036925,
     },
   },
+  "black-forest-labs/flux-3-1-image": {
+    "cost": {
+      "completionImageTokens": 0.0079125,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.0211,
+      },
+      "4k": {
+        "completionImageTokens": 0.058025,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.0079125,
+    },
+  },
+  "black-forest-labs/flux-3-1-image:fal": {
+    "cost": {
+      "completionImageTokens": 0.015,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.04,
+      },
+      "4k": {
+        "completionImageTokens": 0.11,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.015,
+    },
+  },
   "black-forest-labs/flux-3-image": {
     "cost": {
       "completionImageTokens": 0.02532,
@@ -2399,6 +2431,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "inclusionai/ling-3.0-flash-vl": {
     "cost": {
+      "completionTextTokens": 0.00000018,
+      "promptCachedTokens": 0.000000012,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+      "promptVideoTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000018,
+      "promptCachedTokens": 0.000000012,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+      "promptVideoTokens": 0.00000006,
+    },
+  },
+  "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4": {
+    "cost": {
       "completionTextTokens": 0.0000001899,
       "promptCachedTokens": 0.00000001266,
       "promptImageTokens": 0.0000000633,
@@ -3258,6 +3306,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000011,
       "promptCachedTokens": 0.000000056,
       "promptTextTokens": 0.00000028,
+    },
+  },
+  "minimax/minimax-m4": {
+    "cost": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+    "price": {
+      "completionTextTokens": 0.0000031,
+      "promptCachedTokens": 0.00000005,
+      "promptTextTokens": 0.0000008,
+    },
+  },
+  "minimax/minimax-m4:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
+    },
+    "price": {
+      "completionTextTokens": 0.0000032705,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.000000844,
     },
   },
   "mirelo/sfx-2.0": {
@@ -5848,6 +5920,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000001055,
     },
   },
+  "subquadratic/subq-savant-1.4": {
+    "cost": {
+      "completionTextTokens": 0.0000005,
+      "promptCachedTokens": 0.00000001,
+      "promptTextTokens": 0.0000001,
+    },
+    "price": {
+      "completionTextTokens": 0.0000005,
+      "promptCachedTokens": 0.00000001,
+      "promptTextTokens": 0.0000001,
+    },
+  },
   "subquadratic/subq-snap-1.2": {
     "cost": {
       "completionTextTokens": 0,
@@ -5988,6 +6072,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "price": {
       "completionTextTokens": 0,
       "promptTextTokens": 0.00000004431,
+    },
+  },
+  "upstage/solar-mini-4-5": {
+    "cost": {
+      "completionTextTokens": 0.0000000422,
+      "promptCachedTokens": 0.000000001055,
+      "promptTextTokens": 0.00000001055,
+    },
+    "price": {
+      "completionTextTokens": 0.0000000422,
+      "promptCachedTokens": 0.000000001055,
+      "promptTextTokens": 0.00000001055,
     },
   },
   "vllm-sr/d3": {
@@ -6470,6 +6566,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.0000041778,
       "promptCachedTokens": 0.00000024687,
       "promptTextTokens": 0.0000013293,
+    },
+  },
+  "z-ai/glm-5.4": {
+    "cost": {
+      "completionTextTokens": 0.0000044,
+      "promptCachedTokens": 0.00000026,
+      "promptTextTokens": 0.0000014,
+    },
+    "price": {
+      "completionTextTokens": 0.0000044,
+      "promptCachedTokens": 0.00000026,
+      "promptTextTokens": 0.0000014,
+    },
+  },
+  "z-ai/glm-5.4:openrouter:primeintellect": {
+    "cost": {
+      "completionTextTokens": 0.00000422,
+      "promptCachedTokens": 0.0000002321,
+      "promptTextTokens": 0.000001266,
+    },
+    "price": {
+      "completionTextTokens": 0.00000422,
+      "promptCachedTokens": 0.0000002321,
+      "promptTextTokens": 0.000001266,
     },
   },
   "zyphra/zonos3-mini": {

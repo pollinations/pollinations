@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-03**
+**Last updated: 2026-12-04**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 

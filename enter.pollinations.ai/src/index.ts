@@ -3,7 +3,7 @@ import { handleError } from "@shared/error.ts";
 import { generationRunning } from "@shared/middleware/generation-running.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { rateLimit } from "@shared/rate-limit.ts";
+import { limit, rateLimit } from "@shared/rate-limit.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -35,6 +35,24 @@ function redirectLegacyDocs(c: Context<Env>): Response {
     return c.redirect(url.toString(), 301);
 }
 
+/**
+ * Routes anyone can call that reach D1 on every request. A per-IP limit does
+ * not stop a flood spread over many addresses, so each is also capped in
+ * total at one location, far above its real traffic (a few requests a minute
+ * across the platform), before any D1 call.
+ */
+const PUBLIC_D1_ROUTES = [
+    "/api/device/code",
+    "/api/device/info",
+    "/api/app-lookup",
+    "/api/x402/keys/",
+    "/api/auth/callback/",
+    "/api/auth/reset-password",
+    "/api/auth/sign-in/social",
+    "/api/auth/sign-out",
+    "/api/auth/oauth2/",
+];
+
 const app = new Hono<Env>()
     .use(
         "*",
@@ -57,6 +75,13 @@ const app = new Hono<Env>()
         }
     })
     .use("/api/*", rateLimit({ byIp: false }))
+    .use("/api/*", async (c, next) => {
+        const route = PUBLIC_D1_ROUTES.find((prefix) =>
+            c.req.path.startsWith(prefix),
+        );
+        if (route) await limit(c, c.env.PUBLIC_ROUTE_RATE_LIMITER, route, 60);
+        await next();
+    })
     .use("/api/account/*", generationRunning)
     .use("/api/session-token", generationRunning)
     .route("/api/docs", createDocsRoutes(api))

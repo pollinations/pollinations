@@ -113,6 +113,7 @@ interface CloudflareBindings {
     NOVITA_API_KEY?: string;
     NOVA_REEL_S3_BUCKET: string;
     OPENAI_API_KEY: string;
+    BFL_API_KEY?: string;
     OPENROUTER_API_KEY: string;
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
@@ -122,6 +123,7 @@ interface CloudflareBindings {
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;
+    UNKNOWN_SANDBOX_RATE_LIMITER?: RateLimit;
 }
 
 declare namespace Cloudflare {

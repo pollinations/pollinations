@@ -121,6 +121,62 @@ describe("Device Authorization Flow", () => {
         expect(prepare).not.toHaveBeenCalled();
     });
 
+    test.each([
+        ["DEVICE_CODE_APP_RATE_LIMITER", expect.stringMatching(/^app:/)],
+        ["PUBLIC_ROUTE_RATE_LIMITER", "/api/device/code"],
+    ])(
+        "%s refuses a device code flood over many IPs before D1",
+        async (binding, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/device/code`, {
+                    method: "POST",
+                    body: JSON.stringify({ client_id: "pk_example" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    [binding]: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test.each([
+        ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
+        ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
+        ["GET", "/api/x402/keys/5", "/api/x402/keys/"],
+        ["GET", "/api/auth/callback/github?state=x", "/api/auth/callback/"],
+        ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
+        ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
+        ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+    ])(
+        "%s %s is capped as a whole route before D1",
+        async (method, path, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}${path}`, { method }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
         const ipLimit = vi.fn(async () => ({ success: true }));
@@ -198,6 +254,27 @@ describe("Device Authorization Flow", () => {
         };
         expect(info.scope).toBe("profile");
         expect(info.clientId).toBe(pubApiKey);
+    });
+
+    test("a repeated device code request for one app costs D1 only its insert", async ({
+        pubApiKey,
+    }) => {
+        const request = () =>
+            SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                body: JSON.stringify({ client_id: pubApiKey }),
+            });
+        expect((await request()).status).toBe(200);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            expect((await request()).status).toBe(200);
+            expect(prepare.mock.calls.map(([sql]) => sql)).toEqual([
+                expect.stringContaining('insert into "device_code"'),
+            ]);
+        } finally {
+            prepare.mockRestore();
+        }
     });
 
     test("POST /api/device/code rejects an unknown client_id", async () => {

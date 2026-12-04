@@ -189,6 +189,18 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "minimax/minimax-m4": {
+        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.8) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(3.1) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5": {
         // Separate gateway to StepFun. Fallback cost includes the credit fee.
         "stepfun/step-5:openrouter": {
@@ -258,6 +270,20 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.4-nano:openai": {
             provider: "openai",
             priceMultiplier: 1,
+        },
+    },
+    "inclusionai/ling-3.0-flash-vl": {
+        "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing,
+            // Covers a direct API outage. Both routes use DeepInfra.
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.012) * 1.055,
+                promptImageTokens: perMillion(0.06) * 1.055,
+                promptVideoTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: perMillion(0.18) * 1.055,
+            },
         },
     },
     "inclusionai/ling-3.1-flash": {
@@ -1401,6 +1427,19 @@ export const TEXT_FALLBACKS = {
                 completionTextTokens: perMillion(3.95) * 1.055,
                 completionReasoningTokens: perMillion(3.95) * 1.055,
             },
+        },
+    },
+    "z-ai/glm-5.4": {
+        "z-ai/glm-5.4:openrouter:primeintellect": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
+            provider: "openrouter",
+            maxCompletionTokens: 131072,
+            cost: {
+                promptTextTokens: perMillion(1.2) * 1.055,
+                promptCachedTokens: perMillion(0.22) * 1.055,
+                completionTextTokens: perMillion(4) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "z-ai/glm-5.3": {

@@ -478,6 +478,15 @@ new_sqlite_classes = ["AzurePortWake"]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
 
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
+
 [env.staging.vars]
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"

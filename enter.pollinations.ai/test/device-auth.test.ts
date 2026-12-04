@@ -200,6 +200,27 @@ describe("Device Authorization Flow", () => {
         expect(info.clientId).toBe(pubApiKey);
     });
 
+    test("a repeated device code request for one app costs D1 only its insert", async ({
+        pubApiKey,
+    }) => {
+        const request = () =>
+            SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                body: JSON.stringify({ client_id: pubApiKey }),
+            });
+        expect((await request()).status).toBe(200);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            expect((await request()).status).toBe(200);
+            expect(prepare.mock.calls.map(([sql]) => sql)).toEqual([
+                expect.stringContaining('insert into "device_code"'),
+            ]);
+        } finally {
+            prepare.mockRestore();
+        }
+    });
+
     test("POST /api/device/code rejects an unknown client_id", async () => {
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
             method: "POST",

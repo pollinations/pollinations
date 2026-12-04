@@ -344,7 +344,7 @@ function MediaResults() {
             <Surface className="max-w-full overflow-x-auto">
                 <Table aria-label="Your media">
                     <TableHead>
-                        <TableRow>
+                        <TableRow className="hover:bg-transparent">
                             {(Object.keys(columns) as SortKey[]).map((key) => (
                                 <TableHeaderCell
                                     key={key}
@@ -363,7 +363,7 @@ function MediaResults() {
                     </TableHead>
                     <TableBody>
                         {failure === "load" || loading || !rows.length ? (
-                            <TableRow>
+                            <TableRow className="hover:bg-transparent">
                                 <TableCell
                                     colSpan={Object.keys(columns).length + 1}
                                 >
@@ -447,7 +447,7 @@ function MediaRow({
     const remaining = Date.parse(item.expiresAt) - Date.now();
     const days = Math.ceil(remaining / DAY_MS);
     return (
-        <TableRow>
+        <TableRow className="hover:bg-transparent">
             <TableCell>
                 <Tooltip
                     content={file.source}

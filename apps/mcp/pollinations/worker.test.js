@@ -88,7 +88,10 @@ test("serves health and requires bearer auth", async () => {
 test("caps each client IP before the bearer check", async () => {
     // Counts per key like the Cloudflare binding, with a limit of 2.
     const counts = new Map();
+    const refusals = [];
     const env = {
+        REFUSAL_METRICS: { writeDataPoint: (point) => refusals.push(point) },
+        REFUSAL_SERVICE: "mcp",
         IP_RATE_LIMITER: {
             async limit({ key }) {
                 counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -112,6 +115,13 @@ test("caps each client IP before the bearer check", async () => {
     assert.deepEqual(statuses, [401, 401, 429]);
     assert.equal((await send("203.0.113.7")).headers.get("retry-after"), "10");
     assert.equal((await send("198.51.100.1")).status, 401);
+    assert.deepEqual(
+        refusals,
+        Array(2).fill({
+            indexes: ["mcp:IP_RATE_LIMITER"],
+            blobs: ["mcp", "/", "IP_RATE_LIMITER", "unknown"],
+        }),
+    );
 });
 
 test("serves current and 2025 Streamable HTTP without sessions", async () => {

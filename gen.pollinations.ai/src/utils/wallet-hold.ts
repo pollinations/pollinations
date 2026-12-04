@@ -8,6 +8,7 @@ import {
     releaseWalletHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     getPriceDefinitionForModel,
     isFreeModel,
@@ -256,8 +257,10 @@ export async function reserveFunds(
             return { id, ...hold };
     }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
-    if (tried && (await atRequestLimit(db, userId)))
+    if (tried && (await atRequestLimit(db, userId))) {
+        recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
         throw requestLimitReached(c);
+    }
     throw walletHoldRefused(c, {
         needed: amount,
         paidOnly,

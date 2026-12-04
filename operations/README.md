@@ -25,6 +25,29 @@ support. The catalog lists each job’s cadence, scope and runbook.
 | [`monitoring/community-leaderboards`](monitoring/community-leaderboards/) | Daily community model leaderboards posted to Discord |
 | [`monitoring/model-evals`](monitoring/model-evals/) | Weekly model quality tests whose scores feed the Trust tab |
 
+Infra-watch checks the Enter and Gen D1 telemetry in Tinybird every minute.
+Release the `infra_watch_d1` endpoint before the monitoring Worker. One
+recorded overload or two consecutive minutes with mean latency of at least
+250 ms opens a D1 alert. Three consecutive throttled Enter probes open a
+degraded alert.
+
+### Rate-limit refusals
+
+In Cloudflare Workers Analytics Engine, run this query to see which route and
+limiter refused requests in each location over the past ten minutes. Use
+`rate_limit_refusals_staging` for staging. Counts are sampling-adjusted
+estimates. Each dataset appears after its first refusal.
+
+```sql
+SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,
+       SUM(_sample_interval) AS refusals
+FROM rate_limit_refusals
+WHERE timestamp >= NOW() - INTERVAL '10' MINUTE
+GROUP BY blob1, blob2, blob3, blob4
+ORDER BY refusals DESC
+LIMIT 50
+```
+
 ## Data sync
 
 | Folder | What it is |

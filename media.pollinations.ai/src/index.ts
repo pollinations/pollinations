@@ -2,7 +2,11 @@ import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { limit as limitRequests, rateLimit } from "@shared/rate-limit.ts";
+import {
+    limit as limitRequests,
+    rateLimit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import {
     invalidSafeTokens,
     parseSafeFeatures,
@@ -81,6 +85,8 @@ interface Env {
     MAX_FILE_SIZE: string;
     DB: D1Database;
     ENTER: Fetcher;
+    REFUSAL_METRICS?: AnalyticsEngineDataset;
+    REFUSAL_SERVICE?: string;
     UPLOAD_RATE_LIMITER?: RateLimit;
     LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
@@ -161,6 +167,7 @@ async function checkCallerKey(
     const cache = await caches.open("key-guessing");
     const address = `https://${DOMAIN}/__key-guessing/${encodeURIComponent(ip)}`;
     if (await cache.match(address)) {
+        recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER");
         c.header("Retry-After", String(KEY_GUESSING_BLOCK_SECONDS));
         throw new HTTPException(429, {
             message:
@@ -534,7 +541,7 @@ api.post(
         // account; wrangler.toml sets the limit.
         await limitRequests(
             c,
-            c.env.UPLOAD_RATE_LIMITER,
+            "UPLOAD_RATE_LIMITER",
             authResult.userId ?? authResult.keyId ?? "unattributed",
             60,
         );
@@ -1006,7 +1013,7 @@ api.get(
 
         // Anyone may list a gallery, so addresses cannot bound a flood:
         // cap all listings together before D1.
-        await limitRequests(c, c.env.LIST_RATE_LIMITER, "list", 60);
+        await limitRequests(c, "LIST_RATE_LIMITER", "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });
         return c.json(await toPageResponse(db, page));

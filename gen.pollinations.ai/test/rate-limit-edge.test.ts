@@ -69,6 +69,32 @@ describe("edge rate limit", () => {
         }
     });
 
+    it("records the matched endpoint and colo without caller data, even before auth", async () => {
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            EDGE_RATE_LIMITER: limiter(0),
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "gen",
+        };
+        const app = new Hono()
+            .use(edgeRateLimit)
+            .get("/text/:prompt", (c) => c.text("ok"));
+        const request = new Request(
+            "https://gen.example/text/private-prompt?key=sk_private",
+            { cf: { colo: "BER" } },
+        );
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            indexes: ["gen:EDGE_RATE_LIMITER"],
+            blobs: ["gen", "/text/:prompt", "EDGE_RATE_LIMITER", "BER"],
+        });
+
+        writeDataPoint.mockImplementationOnce(() => {
+            throw new Error("metrics unavailable");
+        });
+        expect((await app.fetch(request, bindings)).status).toBe(429);
+    });
+
     it("caps rotating keys from one IP at the IP limit", async () => {
         const env = bindings();
         const statuses = [];

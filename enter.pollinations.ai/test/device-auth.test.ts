@@ -235,7 +235,13 @@ describe("Device Authorization Flow", () => {
 
     test("a device poll over the shared allowance is told to slow down, then completes", async () => {
         const limit = vi.fn(async () => ({ success: false }));
-        const bindings = { ...env, PUBLIC_ROUTE_RATE_LIMITER: { limit } };
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            ...env,
+            PUBLIC_ROUTE_RATE_LIMITER: { limit },
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        };
         const poll = () =>
             worker.fetch(
                 new Request(`${BASE}/api/device/token`, {
@@ -250,10 +256,20 @@ describe("Device Authorization Flow", () => {
         expect(refused.headers.get("Retry-After")).toBe("10");
         expect(await refused.json()).toEqual({ error: "slow_down" });
         expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
+            blobs: [
+                "enter",
+                "/api/device/token",
+                "PUBLIC_ROUTE_RATE_LIMITER",
+                expect.any(String),
+            ],
+        });
 
         limit.mockResolvedValue({ success: true });
         const later = await poll();
         expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+        expect(writeDataPoint).toHaveBeenCalledTimes(1);
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {

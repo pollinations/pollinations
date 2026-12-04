@@ -241,6 +241,7 @@ const KEY_GUESSING_BLOCK_SECONDS = 60;
 export async function authenticateApiKeyRequest(opts: {
     /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
     rememberValid?: boolean;
+    onKeyGuessingBlock?: () => void;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -304,6 +305,7 @@ export async function authenticateApiKeyRequest(opts: {
         ),
     );
     if (ip && (await invalidKeys.match(guessingKey))) {
+        opts.onKeyGuessingBlock?.();
         throw new HTTPException(429, {
             message:
                 "Too many invalid API keys from this address. Retry in a minute.",

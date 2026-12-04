@@ -167,6 +167,16 @@ export const deviceRoutes = new Hono<Env>()
             60,
         );
         const body = await parseFormOrJsonBody(c);
+        // Sign-ins arrive a few a minute. One app, then the route as a whole,
+        // is capped far above that at each location before D1, so a flood
+        // over many IPs cannot turn every request into a lookup or an insert.
+        await limit(
+            c,
+            c.env.DEVICE_CODE_APP_RATE_LIMITER,
+            `app:${await hashRateLimitKey(body.client_id ?? "")}`,
+            60,
+        );
+        await limit(c, c.env.DEVICE_CODE_RATE_LIMITER, "all", 60);
         if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
             return c.json(
                 {

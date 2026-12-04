@@ -25,6 +25,11 @@ const OUTPUT_IMAGE_URL = "https://media.example.test/output.png";
 const OUTPUT_VIDEO_URL = "https://media.example.test/output.mp4";
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const LIPSYNC_MODEL = "prunaai/p-video-2-pro-lipsync";
+const LIPSYNC_VIDEO = "https://media.example.test/source.mp4";
+const LIPSYNC_AUDIO = "https://media.example.test/speech.wav";
+const LIPSYNC_PATH = `/video/lip-sync?model=${LIPSYNC_MODEL}&seed=196&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}&reference_audios=${encodeURIComponent(LIPSYNC_AUDIO)}`;
+
 type ReplicateCall = {
     model: string;
     cancelAfter: string | null;
@@ -32,7 +37,10 @@ type ReplicateCall = {
 };
 
 function createBillingVariantMocks() {
-    const replicateState: { calls: ReplicateCall[] } = { calls: [] };
+    const replicateState: {
+        calls: ReplicateCall[];
+        omitLipsyncUsage: boolean;
+    } = { calls: [], omitLipsyncUsage: false };
     const openRouterState: {
         calls: Record<string, unknown>[];
         failFlux31: boolean;
@@ -171,9 +179,18 @@ function createBillingVariantMocks() {
                         cancelAfter: request.headers.get("cancel-after"),
                         input: body.input,
                     });
+                    const isLipsync = match[1] === LIPSYNC_MODEL;
                     const isVideo =
+                        isLipsync ||
                         match[1] === "prunaai/p-video" ||
                         match[1] === "prunaai/p-video-2-pro-replace";
+                    const billableSeconds = isLipsync
+                        ? replicateState.omitLipsyncUsage
+                            ? undefined
+                            : 6
+                        : match[1] === "prunaai/p-video-2-pro-replace"
+                          ? 10
+                          : 5;
                     return Response.json({
                         id: `prediction-${replicateState.calls.length}`,
                         status: "succeeded",
@@ -182,10 +199,7 @@ function createBillingVariantMocks() {
                             ? {
                                   predict_time: 1,
                                   video_output_duration_seconds:
-                                      match[1] ===
-                                      "prunaai/p-video-2-pro-replace"
-                                          ? 10
-                                          : 5,
+                                      billableSeconds,
                               }
                             : { predict_time: 1 },
                     });
@@ -193,6 +207,7 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 replicateState.calls = [];
+                replicateState.omitLipsyncUsage = false;
             },
         },
         media: {
@@ -417,6 +432,89 @@ test("Pro Replace rejects an oversized source before submitting to Replicate", a
     expect(await response.text()).toContain("seconds or shorter");
     expect(mocks.replicate.state.calls).toHaveLength(0);
     await waitOnExecutionContext(context);
+});
+
+test("Lipsync bills reported seconds once and preserves Quest Pollen", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const first = await generate(LIPSYNC_PATH, key);
+    const replay = await generate(LIPSYNC_PATH, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(first.headers.get("x-usage-completion-video-seconds")).toBe("6");
+    expect(replay.headers.get("x-cache")).toBe("HIT");
+    expect(mocks.replicate.state.calls).toEqual([
+        {
+            model: LIPSYNC_MODEL,
+            cancelAfter: "285s",
+            input: {
+                video: LIPSYNC_VIDEO,
+                audio: LIPSYNC_AUDIO,
+                enable_safety_filter: true,
+                seed: 196,
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: LIPSYNC_MODEL,
+        modelProviderUsed: "replicate",
+        tokenCountCompletionVideoSeconds: 6,
+        totalCost: expect.closeTo(0.15, 8),
+        totalPrice: 0.15,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(99.85, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Lipsync rejects missing audio and fails closed on missing billing usage", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const missingAudio = new URL(`https://gen.pollinations.ai${LIPSYNC_PATH}`);
+    missingAudio.searchParams.delete("reference_audios");
+    const missingAudioContext = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(missingAudio, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        missingAudioContext,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("one replacement audio track");
+    expect(mocks.replicate.state.calls).toHaveLength(0);
+    await waitOnExecutionContext(missingAudioContext);
+
+    mocks.replicate.state.omitLipsyncUsage = true;
+    const missingUsageContext = createExecutionContext();
+    const noUsage = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${LIPSYNC_PATH}`, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        missingUsageContext,
+    );
+    expect(noUsage.status).toBe(502);
+    expect(await noUsage.text()).toContain("no valid billable video duration");
+    await waitOnExecutionContext(missingUsageContext);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
+    expect((await getUserBalance(drizzle(env.DB), userId)).packBalance).toBe(
+        100,
+    );
 });
 
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({

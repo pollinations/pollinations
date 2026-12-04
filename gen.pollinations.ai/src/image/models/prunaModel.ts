@@ -482,22 +482,60 @@ export async function callPrunaReplaceAPI(
             return `data:${mimeType};base64,${base64}`;
         }),
     );
+    return generatePrunaVideoFromMedia(
+        model,
+        {
+            video,
+            images: photos,
+            instruction_prompt: prompt,
+            resolution: params.resolution ?? "768p",
+            save_audio: params.audio ?? true,
+            enable_safety_filter: true,
+            seed: params.seed,
+        },
+        "Pruna person replacement",
+        deadline,
+    );
+}
+
+export async function callPrunaLipsyncAPI(
+    params: ImageParams,
+): Promise<VideoGenerationResult> {
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    const [audio, ...otherAudios] = params.reference_audios ?? [];
+    if (!video || !audio || otherVideos.length || otherAudios.length) {
+        throw new UpstreamError(400, {
+            message:
+                "Provide exactly one source video and one replacement audio track.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false ||
+        (params.fps !== undefined && params.fps !== 24)
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The inputs set the duration, aspect ratio, and soundtrack. Output is 24 fps.",
+        });
+    }
+    return generatePrunaVideoFromMedia(
+        "prunaai/p-video-2-pro-lipsync",
+        { video, audio, enable_safety_filter: true, seed: params.seed },
+        "Pruna lip sync",
+        AbortSignal.timeout(300_000),
+    );
+}
+
+async function generatePrunaVideoFromMedia<TInput>(
+    model: string,
+    input: TInput,
+    displayName: string,
+    deadline: AbortSignal,
+): Promise<VideoGenerationResult> {
     const { output, videoOutputDurationSeconds: seconds } =
-        await runPrunaPrediction(
-            model,
-            {
-                video,
-                images: photos,
-                instruction_prompt: prompt,
-                resolution: params.resolution ?? "768p",
-                save_audio: params.audio ?? true,
-                enable_safety_filter: true,
-                seed: params.seed,
-            },
-            "Pruna person replacement",
-            4.75,
-            deadline,
-        );
+        await runPrunaPrediction(model, input, displayName, 4.75, deadline);
 
     if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
         throw UpstreamError.fromProvider(502, {
@@ -505,11 +543,7 @@ export async function callPrunaReplaceAPI(
         });
     }
     return {
-        buffer: await downloadOutput(
-            output,
-            "Pruna person replacement",
-            deadline,
-        ),
+        buffer: await downloadOutput(output, displayName, deadline),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

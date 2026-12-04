@@ -3406,20 +3406,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000066465,
     },
   },
-  "moonshotai/kimi-k2.7-code:openrouter:streamlake": {
+  "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4": {
     "cost": {
       "completionTextTokens": 0.000003165,
-      "promptCacheWriteTokens": 0.0000007516875,
-      "promptCachedTokens": 0.0000001503375,
-      "promptImageTokens": 0.0000007516875,
-      "promptTextTokens": 0.0000007516875,
+      "promptCacheWriteTokens": 0.000000633,
+      "promptCachedTokens": 0.0000001266,
+      "promptImageTokens": 0.000000633,
+      "promptTextTokens": 0.000000633,
     },
     "price": {
       "completionTextTokens": 0.000003165,
-      "promptCacheWriteTokens": 0.0000007516875,
-      "promptCachedTokens": 0.0000001503375,
-      "promptImageTokens": 0.0000007516875,
-      "promptTextTokens": 0.0000007516875,
+      "promptCacheWriteTokens": 0.000000633,
+      "promptCachedTokens": 0.0000001266,
+      "promptImageTokens": 0.000000633,
+      "promptTextTokens": 0.000000633,
     },
   },
   "moonshotai/kimi-k3": {

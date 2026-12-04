@@ -1187,14 +1187,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         "moonshotai/kimi-k2.7-code",
         "inceptron/int4",
     ),
-    // StreamLake cannot fetch remote image URLs.
-    "kimi-code-openrouter-streamlake": () => ({
-        ...createPinnedOpenRouterConfig(
-            "moonshotai/kimi-k2.7-code",
-            "streamlake",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
+    "kimi-code-openrouter-coreweave": createPinnedOpenRouterConfig(
+        "moonshotai/kimi-k2.7-code",
+        "coreweave/int4",
+    ),
     "glm-5.2-openrouter-zai": createPinnedOpenRouterConfig(
         "z-ai/glm-5.2",
         "z-ai/fp8",

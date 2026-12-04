@@ -1447,18 +1447,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k2.7-code": {
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterKimiStreamLake,
+        "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4": {
+            supportedParameters: CHAT_PARAMETERS.openRouterKimiCoreWeave,
             provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
+            addedDate: new Date("2026-12-04").getTime(),
             cost: {
-                // OpenRouter StreamLake promo rates (2026-09-23; list
-                // $0.95/$4.00), including the account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.7125) * 1.055,
-                promptCachedTokens: perMillion(0.1425) * 1.055,
-                promptCacheWriteTokens: perMillion(0.7125) * 1.055,
-                promptImageTokens: perMillion(0.7125) * 1.055,
-                completionTextTokens: perMillion(3.0) * 1.055,
+                // OpenRouter CoreWeave int4 rates, including the 5.5% credit fee.
+                promptTextTokens: perMillion(0.6) * 1.055,
+                promptCachedTokens: perMillion(0.12) * 1.055,
+                promptCacheWriteTokens: perMillion(0.6) * 1.055,
+                promptImageTokens: perMillion(0.6) * 1.055,
+                completionTextTokens: perMillion(3) * 1.055,
             },
         },
     },

@@ -1,12 +1,8 @@
-// Media catalog: D1-backed metadata for uploads made with a user-owned key.
-// Blobs stay in R2 — this module only indexes them. Every such upload gets a
-// row so its owner can list and delete it; tags additionally publish it to
-// public galleries. Writes are awaited inline on the upload path (no
-// waitUntil): a D1 failure surfaces as a 500 rather than silently dropping
-// catalog data.
+// Upload catalog and public gallery lookups. File bytes stay in R2.
 
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
 import { encodeCursor } from "@shared/media-library.ts";
+import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
 
 export {
     decodeCursor,
@@ -77,7 +73,7 @@ export interface InsertUploadParams {
     appKeyId: string | null;
     contentType: string;
     size: number;
-    storedAt?: string;
+    storedAt: string;
     // May be empty: tags only decide which public galleries list the upload.
     tags: string[];
 }
@@ -92,33 +88,56 @@ export async function insertUploadCatalogItem(
     db: CatalogDb,
     params: InsertUploadParams,
 ): Promise<void> {
+    const createdAt = new Date(params.storedAt);
     const item = {
         ownerUserId: params.ownerUserId,
         appKeyId: params.appKeyId,
         contentType: params.contentType,
         size: params.size,
-        storedAt: params.storedAt ?? null,
-        createdAt: new Date(),
+        storedAt: params.storedAt,
+        createdAt,
+        checkAfter: params.tags.length
+            ? null
+            : new Date(createdAt.getTime() + R2_LIFECYCLE_TTL_MS),
     };
     const insertItem = db
         .insert(mediaItem)
         .values({ id: params.id, ...item })
-        .onConflictDoUpdate({ target: mediaItem.id, set: item });
-    if (params.tags.length === 0) {
+        .onConflictDoUpdate({
+            target: mediaItem.id,
+            set: item,
+            setWhere: sql`${mediaItem.storedAt} IS NULL OR ${mediaItem.storedAt} < ${params.storedAt}`,
+        });
+    if (!params.id.startsWith("u_") && !params.tags.length) {
         await insertItem;
         return;
     }
-    // One atomic batch: the item row and its tags land together or not at
-    // all, so a requested publish is never silently dropped.
-    await db.batch([
-        insertItem,
-        db.insert(mediaTag).values(
-            params.tags.map((tag) => ({
-                itemId: params.id,
-                tag,
-            })),
-        ),
-    ]);
+    // A replacement may race a deferred publish of an older custom ID.
+    // Replace the previous version's tags in the same transaction.
+    const clearOldTags = db
+        .delete(mediaTag)
+        .where(
+            and(
+                eq(mediaTag.itemId, params.id),
+                sql`EXISTS (SELECT 1 FROM ${mediaItem} WHERE ${mediaItem.id} = ${params.id} AND ${mediaItem.storedAt} < ${params.storedAt})`,
+            ),
+        );
+    const publishTags = db
+        .insert(mediaTag)
+        .select(
+            sql`SELECT ${mediaItem.id}, requested.value FROM ${mediaItem}, json_each(${JSON.stringify(params.tags)}) AS requested
+            WHERE ${mediaItem.id} = ${params.id} AND ${mediaItem.storedAt} = ${params.storedAt}`,
+        )
+        .onConflictDoNothing();
+    if (params.id.startsWith("u_")) {
+        await db.batch(
+            params.tags.length
+                ? [clearOldTags, insertItem, publishTags]
+                : [clearOldTags, insertItem],
+        );
+    } else {
+        await db.batch([insertItem, publishTags]);
+    }
 }
 
 /**

@@ -1,12 +1,15 @@
 import {
     AudioIcon,
     Button,
+    Chip,
     ClockIcon,
     CloudUploadIcon,
+    ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
     ExternalLinkButton,
     EyeIcon,
+    IconButton,
     ImageIcon,
     InlineLink,
     LinkIcon,
@@ -20,11 +23,14 @@ import {
     TableHeaderCell,
     TableRow,
     Tooltip,
+    TrashIcon,
     VideoIcon,
 } from "@pollinations/ui";
-import type {
-    MediaLibraryItem,
-    MediaLibraryPage,
+import {
+    MEDIA_LIBRARY_RATE_LIMIT_MESSAGE,
+    type MediaLibraryItem,
+    type MediaLibraryPage,
+    MEDIA_LIBRARY_PAGE_SIZE as pageSize,
 } from "@shared/media-library.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
@@ -97,7 +103,7 @@ function MediaLibrary() {
                     />
                     <span>
                         Your list is private. Anyone with a file’s link can view
-                        it.
+                        it. Tags publish uploads to public galleries.
                     </span>
                 </p>
             </Footnotes>
@@ -106,15 +112,13 @@ function MediaLibrary() {
 }
 
 const columns = {
-    source: "Source",
-    type: "File type",
+    createdAt: "Date",
     format: "Format",
+    tags: "Tags",
     size: "Size",
-    createdAt: "Date added",
-    expiresAt: "Expires in",
+    expiresAt: "Expires",
 } as const;
 type SortKey = keyof typeof columns;
-const pageSize = 25;
 const mediaTypes = {
     image: { label: "Image", icon: ImageIcon },
     audio: { label: "Audio", icon: AudioIcon },
@@ -165,6 +169,7 @@ function describeFile(item: MediaLibraryItem) {
         createdAt: item.createdAt,
         expiresAt: item.expiresAt,
         canExtend,
+        tags: item.tags.join(", "),
     };
 }
 
@@ -222,8 +227,9 @@ function MediaResults() {
     const needPage =
         !catalog ||
         (catalog.hasMore && (!naturalOrder || rows.length < visibleCount));
-    const limit = terms || !naturalOrder ? "100" : String(pageSize);
-    const [failure, setFailure] = useState<"signed-out" | "load" | null>(null);
+    const [failure, setFailure] = useState<
+        "signed-out" | "load" | "limited" | null
+    >(null);
     const [attempt, setAttempt] = useState(0);
     const [extending, setExtending] = useState<string | null>(null);
     const [message, setMessage] = useState("");
@@ -233,12 +239,16 @@ function MediaResults() {
         const controller = new AbortController();
         async function load() {
             const response = await apiClient.account.media.$get(
-                { query: { cursor, limit } },
+                { query: { cursor, limit: String(pageSize) } },
                 { init: { signal: controller.signal } },
             );
             if (controller.signal.aborted) return;
             if (response.status === 401) {
                 setFailure("signed-out");
+                return;
+            }
+            if (response.status === 429) {
+                setFailure("limited");
                 return;
             }
             if (!response.ok) throw new Error();
@@ -257,7 +267,49 @@ function MediaResults() {
             if (!controller.signal.aborted) setFailure("load");
         });
         return () => controller.abort();
-    }, [cursor, needPage, limit, attempt]);
+    }, [cursor, needPage, attempt]);
+
+    const [deleteTarget, setDeleteTarget] = useState<MediaLibraryItem | null>(
+        null,
+    );
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
+
+    async function confirmDelete() {
+        if (!deleteTarget || deleting) return;
+        setDeleting(true);
+        setDeleteError("");
+        try {
+            const response = await apiClient.account.media[":id"].$delete({
+                param: { id: deleteTarget.id },
+                json: { storedAt: deleteTarget.storedAt },
+            });
+            if (response.status === 401) {
+                setFailure("signed-out");
+                return;
+            }
+            if (!response.ok && response.status !== 404) throw new Error();
+            setCatalog(
+                (previous) =>
+                    previous && {
+                        ...previous,
+                        items: previous.items.filter(
+                            (row) => row.id !== deleteTarget.id,
+                        ),
+                    },
+            );
+            setDeleteTarget(null);
+            setMessage(
+                response.ok
+                    ? "Upload deleted."
+                    : "This upload is no longer available.",
+            );
+        } catch {
+            setDeleteError("Couldn’t delete this upload. Please try again.");
+        } finally {
+            setDeleting(false);
+        }
+    }
 
     async function extend(item: MediaLibraryItem) {
         setExtending(item.id);
@@ -269,6 +321,10 @@ function MediaResults() {
             });
             if (response.status === 401) {
                 setFailure("signed-out");
+                return;
+            }
+            if (response.status === 429) {
+                setMessage(MEDIA_LIBRARY_RATE_LIMIT_MESSAGE);
                 return;
             }
             if (response.status === 404) {
@@ -313,6 +369,14 @@ function MediaResults() {
         );
     }
 
+    const loadError =
+        failure === "limited"
+            ? MEDIA_LIBRARY_RATE_LIMIT_MESSAGE
+            : failure === "load"
+              ? rows.length
+                  ? "Couldn’t load more files."
+                  : "Couldn’t load your media."
+              : null;
     const showMore =
         !!catalog && (catalog.hasMore || rows.length > visibleCount);
     function changeSort(key: SortKey) {
@@ -340,6 +404,7 @@ function MediaResults() {
                             {(Object.keys(columns) as SortKey[]).map((key) => (
                                 <TableHeaderCell
                                     key={key}
+                                    className="whitespace-nowrap"
                                     scope="col"
                                     active={sort.key === key}
                                     sortDirection={sort.direction}
@@ -359,14 +424,14 @@ function MediaResults() {
                                 <TableCell
                                     colSpan={Object.keys(columns).length + 1}
                                 >
-                                    {failure === "load" ? (
+                                    {loadError ? (
                                         <LoadError
                                             paths={mediaPaths}
                                             onRetry={() =>
                                                 setAttempt((n) => n + 1)
                                             }
                                         >
-                                            Couldn’t load your media.
+                                            {loadError}
                                         </LoadError>
                                     ) : needPage ? (
                                         <CardLoading />
@@ -378,27 +443,43 @@ function MediaResults() {
                                 </TableCell>
                             </TableRow>
                         ) : (
-                            rows
-                                .slice(0, visibleCount)
-                                .map((file) => (
-                                    <MediaRow
-                                        key={file.item.id}
-                                        file={file}
-                                        extending={extending}
-                                        extend={extend}
-                                    />
-                                ))
+                            rows.slice(0, visibleCount).map((file) => (
+                                <MediaRow
+                                    key={file.item.id}
+                                    file={file}
+                                    extending={extending}
+                                    extend={extend}
+                                    onDelete={(item) => {
+                                        setDeleteError("");
+                                        setDeleteTarget(item);
+                                    }}
+                                />
+                            ))
                         )}
                     </TableBody>
                 </Table>
             </Surface>
+            {deleteTarget && (
+                <ConfirmationDialog
+                    open
+                    title="Delete upload?"
+                    description="Its link will stop working and it will be removed from all public galleries."
+                    confirmLabel={deleting ? "Deleting…" : "Delete upload"}
+                    confirmDisabled={deleting}
+                    cancelDisabled={deleting}
+                    onCancel={() => setDeleteTarget(null)}
+                    onConfirm={confirmDelete}
+                >
+                    {deleteError && <p role="alert">{deleteError}</p>}
+                </ConfirmationDialog>
+            )}
             {message && <output aria-live="polite">{message}</output>}
-            {rows.length > 0 && failure === "load" && (
+            {rows.length > 0 && loadError && (
                 <LoadError
                     paths={mediaPaths}
                     onRetry={() => setAttempt((n) => n + 1)}
                 >
-                    Couldn’t load more files.
+                    {loadError}
                 </LoadError>
             )}
             {rows.length > 0 && showMore && !failure && (
@@ -423,9 +504,11 @@ function MediaRow({
     file,
     extending,
     extend,
+    onDelete,
 }: {
     file: ReturnType<typeof describeFile>;
     extending: string | null;
+    onDelete: (item: MediaLibraryItem) => void;
     extend: (item: MediaLibraryItem) => void;
 }) {
     const { item, icon: TypeIcon } = file;
@@ -438,36 +521,68 @@ function MediaRow({
         <TableRow className="hover:bg-transparent">
             <TableCell>
                 <Tooltip
-                    content={file.source}
-                    ariaLabel={file.source}
-                    tapEnabled
-                >
-                    <SourceIcon aria-hidden="true" className="h-4 w-4" />
-                </Tooltip>
-            </TableCell>
-            <TableCell>
-                <span className="inline-flex items-center gap-1.5">
-                    {TypeIcon && (
-                        <TypeIcon aria-hidden="true" className="h-4 w-4" />
-                    )}
-                    {file.type}
-                </span>
-            </TableCell>
-            <TableCell>{file.format}</TableCell>
-            <TableCell className="whitespace-nowrap tabular-nums">
-                {formatSize(item.size)}
-            </TableCell>
-            <TableCell>
-                <Tooltip
-                    content={dateFormat.format(addedDate)}
-                    triggerAs="span"
+                    content={`${file.source} · ${dateFormat.format(addedDate)}`}
+                    ariaLabel={`${file.source} ${formatAddedDate(addedDate)}`}
                     tapEnabled
                     className="whitespace-nowrap"
                 >
-                    <time dateTime={item.createdAt}>
-                        {formatAddedDate(addedDate)}
-                    </time>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <SourceIcon
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0"
+                        />
+                        <time dateTime={item.createdAt}>
+                            {formatAddedDate(addedDate)}
+                        </time>
+                    </span>
                 </Tooltip>
+            </TableCell>
+            <TableCell>
+                <Tooltip
+                    content={file.type}
+                    ariaLabel={`${file.type}, ${file.format}`}
+                    tapEnabled
+                >
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        {TypeIcon && (
+                            <TypeIcon
+                                aria-hidden="true"
+                                className="h-4 w-4 shrink-0"
+                            />
+                        )}
+                        {file.format}
+                    </span>
+                </Tooltip>
+            </TableCell>
+            <TableCell>
+                {item.tags.length > 1 ? (
+                    <Tooltip
+                        content={file.tags}
+                        tapEnabled
+                        ariaLabel={file.tags}
+                    >
+                        <Chip
+                            size="sm"
+                            intent="neutral"
+                            className="whitespace-nowrap"
+                        >
+                            {item.tags[0]} +{item.tags.length - 1}
+                        </Chip>
+                    </Tooltip>
+                ) : item.tags.length ? (
+                    <Chip
+                        size="sm"
+                        intent="neutral"
+                        className="whitespace-nowrap"
+                    >
+                        {item.tags[0]}
+                    </Chip>
+                ) : (
+                    "—"
+                )}
+            </TableCell>
+            <TableCell className="whitespace-nowrap tabular-nums">
+                {formatSize(item.size)}
             </TableCell>
             <TableCell>
                 <time
@@ -499,7 +614,7 @@ function MediaRow({
                             tooltip="Copy link"
                             variant="button"
                             intent="neutral"
-                            className="h-7 min-h-7 rounded-l-none border-l-theme-text-muted/25 px-2 py-0"
+                            className="h-7 min-h-7 rounded-none border-l-theme-text-muted/25 px-2 py-0"
                         >
                             {(copied) =>
                                 copied ? (
@@ -509,6 +624,25 @@ function MediaRow({
                                     />
                                 ) : (
                                     <LinkIcon className="h-3.5 w-3.5" />
+                                )
+                            }
+                        </CopyButton>
+                        <CopyButton
+                            value={item.id}
+                            aria-label="Copy ID"
+                            tooltip="Copy ID"
+                            variant="button"
+                            intent="neutral"
+                            className="h-7 min-h-7 rounded-l-none border-l-theme-text-muted/25 px-2 py-0"
+                        >
+                            {(copied) =>
+                                copied ? (
+                                    <CopyStateIcon
+                                        copied
+                                        className="h-3.5 w-3.5"
+                                    />
+                                ) : (
+                                    "ID"
                                 )
                             }
                         </CopyButton>
@@ -525,6 +659,19 @@ function MediaRow({
                             {extending === item.id ? "Extending…" : "Extend"}
                         </Button>
                     )}
+                    {item.source === "uploaded" &&
+                        (item.id.startsWith("u_") || item.tags.length > 0) && (
+                            <IconButton
+                                title="Delete upload"
+                                variant="ghost"
+                                onClick={() => onDelete(item)}
+                            >
+                                <TrashIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            </IconButton>
+                        )}
                 </div>
             </TableCell>
         </TableRow>

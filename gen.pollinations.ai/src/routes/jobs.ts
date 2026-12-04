@@ -119,13 +119,7 @@ export const jobRoutes = new Hono<Env>()
                 throw new HTTPException(404, {
                     message: "Job result is no longer available",
                 });
-            await recordMediaDelivery(
-                c.env,
-                c.var.auth,
-                job.cache.key,
-                result,
-                c.req.method,
-            );
+            recordMediaDelivery(c, job.cache.key, result);
             // The R2 object may be public-cacheable; its authenticated job URL is not.
             result.headers.set("Cache-Control", "private, no-store");
             result.headers.set("Vary", "Authorization");

@@ -76,6 +76,7 @@ export async function uploadUnlistedMedia(
     env: MediaStorageEnv,
     body: ReadableStream<Uint8Array>,
     input: UnlistedMediaUpload,
+    storedAt = new Date().toISOString(),
 ): Promise<UnlistedMediaUploadResult> {
     const maxSize = parseInt(env.MAX_FILE_SIZE, 10) || DEFAULT_MAX_SIZE;
     if (!Number.isSafeInteger(input.size) || input.size <= 0) {
@@ -108,7 +109,7 @@ export async function uploadUnlistedMedia(
                     cacheControl: IMMUTABLE_CACHE_CONTROL,
                 },
                 customMetadata: {
-                    uploadedAt: new Date().toISOString(),
+                    uploadedAt: storedAt,
                     originalName: storedFileName(input.fileName),
                     uploadedBy: input.uploadedBy || "pollinations-service",
                     keyType: input.keyType || "service",
@@ -153,6 +154,8 @@ export async function readMedia(
     method = "GET",
     rangeHeader?: string,
 ): Promise<Response | null> {
+    // Only public file IDs are addressable. Slash-separated keys are internal storage.
+    if (id.includes("/")) return null;
     const isHead = method === "HEAD";
 
     // Range requests need the full size before fetching bytes, so read the
@@ -381,7 +384,9 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
     }
 
     async has(id: string): Promise<boolean> {
-        return (await this.env.MEDIA_BUCKET.head(id)) !== null;
+        return (
+            !id.includes("/") && (await this.env.MEDIA_BUCKET.head(id)) !== null
+        );
     }
 
     /** Trusted generation write; the caller selects headers safe for public replay. */

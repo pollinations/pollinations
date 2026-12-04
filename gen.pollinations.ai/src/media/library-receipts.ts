@@ -1,5 +1,6 @@
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
-import type { AuthVariables } from "../middleware/auth.ts";
+import type { Context } from "hono";
+import type { GenerationCacheEnv } from "../middleware/generation-cache.ts";
 
 export type MediaLibraryReceipt = {
     user_id: string;
@@ -10,18 +11,20 @@ export type MediaLibraryReceipt = {
 };
 
 /** Called on the outer caller's read of the actual stored result, including after a shared run. */
-export async function recordMediaDelivery(
-    env: CloudflareBindings,
-    auth: AuthVariables["auth"] | undefined,
+export function recordMediaDelivery(
+    c: Pick<
+        Context<GenerationCacheEnv>,
+        "env" | "var" | "req" | "executionCtx"
+    >,
     id: string,
     result: Response,
-    method: string,
-): Promise<void> {
+): void {
+    const { auth, log } = c.var;
     const storedAt = result.headers.get("X-Media-Stored-At");
     if (
         !auth?.user ||
         !storedAt ||
-        method === "HEAD" ||
+        c.req.method === "HEAD" ||
         !result.ok ||
         !/^(?:image|video|audio)\//i.test(
             result.headers.get("Content-Type") ?? "",
@@ -29,13 +32,22 @@ export async function recordMediaDelivery(
     )
         return;
 
-    await env.MEDIA_LIBRARY_RECEIPTS.send({
+    const receipt: MediaLibraryReceipt = {
         user_id: auth.user.id,
         app_id: auth.apiKey?.byopClientKeyId ?? "",
         id,
         stored_at: storedAt,
         received_at: Math.floor(Date.now() / 1000),
-    });
+    };
+    c.executionCtx.waitUntil(
+        Promise.resolve()
+            .then(() => c.env.MEDIA_LIBRARY_RECEIPTS.send(receipt))
+            .catch((error) => {
+                log.warn("Failed to enqueue a media library receipt: {error}", {
+                    error,
+                });
+            }),
+    );
 }
 
 export async function ingestMediaReceipts(
@@ -62,15 +74,22 @@ export async function ingestMediaReceipts(
         },
         body: batch.messages.map(({ body }) => JSON.stringify(body)).join("\n"),
     });
-    if (!result.ok)
+    if (result.status !== 200)
         throw new Error(`Media receipt ingestion returned ${result.status}`);
     const { successful_rows, quarantined_rows } = await result.json<{
         successful_rows: number;
         quarantined_rows: number;
     }>();
-    if (successful_rows !== batch.messages.length || quarantined_rows !== 0) {
+    if (successful_rows + quarantined_rows !== batch.messages.length) {
         throw new Error(
-            "Tinybird did not persist the complete media receipt batch",
+            "Tinybird did not account for the complete media receipt batch",
         );
+    }
+    if (quarantined_rows > 0) {
+        // Tinybird retains invalid rows in quarantine. Replaying a confirmed
+        // batch only duplicates the valid rows.
+        console.warn("Tinybird quarantined media library receipts", {
+            quarantined_rows,
+        });
     }
 }

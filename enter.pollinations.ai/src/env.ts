@@ -14,13 +14,21 @@ export type Env = {
                     cursor?: string;
                     mediaOnly?: boolean;
                 },
-            ): Promise<MediaLibraryPage>;
+            ): Promise<MediaLibraryPage | 429>;
+            deleteUpload(
+                userId: string,
+                id: string,
+                storedAt: string,
+            ): Promise<
+                | { deleted: true; id: string }
+                | { error: string; status: 403 | 404 | 409 }
+            >;
             extendLibrary(
                 userId: string,
                 appId: string | null,
                 id: string,
                 storedAt: string,
-            ): Promise<{ expiresAt: string } | null>;
+            ): Promise<{ expiresAt: string } | null | 429>;
         };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;

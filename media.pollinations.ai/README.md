@@ -54,7 +54,7 @@ curl -X POST https://media.pollinations.ai/upload \
 
 Tags are the publish action: add a `tags` field and the upload becomes publicly
 listed in each tag's gallery. Untagged uploads stay unlisted — reachable only
-by their unguessable id URL.
+by their unguessable id URL. If storage succeeds while gallery indexing is unavailable, the upload returns `202` with the file URL. Publication retries automatically.
 
 ```bash
 # Upload + publish
@@ -171,7 +171,9 @@ authenticated generation request adds its result to the end user's library,
 including on a cache hit. Requires a user-owned secret API key. A connected
 app sees only its own results. Anyone with a file URL can view it.
 
-**Query params:** `limit` (1–100, default 20), `cursor` (from a prior page).
+**Query params:** `limit` (1–25, default 20), `cursor` (from a prior page).
+
+Listing and Extend share a limit of 60 requests per minute per account at each Cloudflare location. A throttled request returns `429` with `Retry-After: 60`.
 
 **Response:** `{ items, nextCursor, hasMore }`. Each item has `source`
 (`uploaded` or `generated`), its original `storedAt`, and `expiresAt`.

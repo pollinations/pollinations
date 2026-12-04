@@ -5,6 +5,7 @@
 // blobs behind their UUID. The row id is the R2 storage key and the public
 // retrieval id. Normal generation receipts live in Tinybird.
 
+import { sql } from "drizzle-orm";
 import {
     index,
     integer,
@@ -28,9 +29,13 @@ export const mediaItem = sqliteTable(
         contentType: text("content_type").notNull(),
         size: integer("size"),
         storedAt: text("stored_at"),
+        checkAfter: integer("check_after", { mode: "timestamp" }),
         createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     },
     (table) => [
+        index("idx_media_item_check_after")
+            .on(table.checkAfter)
+            .where(sql`${table.checkAfter} IS NOT NULL`),
         index("idx_media_item_owner_created").on(
             table.ownerUserId,
             table.createdAt,

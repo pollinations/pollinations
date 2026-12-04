@@ -1,0 +1,107 @@
+import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
+import {
+    getDb,
+    type InsertUploadParams,
+    insertUploadCatalogItem,
+} from "./catalog.ts";
+
+type CatalogEnv = { DB: D1Database; MEDIA_BUCKET: R2Bucket };
+export const PENDING_CATALOG_PREFIX = "_pending_catalog/";
+
+// Persist repair metadata in a non-public namespace only when synchronous indexing fails.
+export async function recordUpload(
+    env: CatalogEnv,
+    params: InsertUploadParams,
+) {
+    try {
+        await insertUploadCatalogItem(getDb(env.DB), params);
+        return true;
+    } catch (error) {
+        console.error("Deferring upload catalog write", error);
+        await env.MEDIA_BUCKET.put(
+            `${PENDING_CATALOG_PREFIX}${params.storedAt}/${crypto.randomUUID()}`,
+            JSON.stringify(params),
+        );
+        return false;
+    }
+}
+
+async function retryUploadRecord(env: CatalogEnv, key: string) {
+    const marker = await env.MEDIA_BUCKET.get(key);
+    if (!marker) return;
+    const params = await marker.json<InsertUploadParams>();
+    const object = await env.MEDIA_BUCKET.head(params.id);
+    // Look up the account and committed version together. D1 may have
+    // committed the original request before its response was lost.
+    if (object?.customMetadata?.uploadedAt === params.storedAt) {
+        const owner = await env.DB.prepare(
+            "SELECT media_item.stored_at FROM user LEFT JOIN media_item ON media_item.id = ? WHERE user.id = ?",
+        )
+            .bind(params.id, params.ownerUserId)
+            .first<{ stored_at: string | null }>();
+        if (owner && owner.stored_at !== params.storedAt) {
+            await insertUploadCatalogItem(getDb(env.DB), params);
+            // Deletion or replacement may have won while the repair was in
+            // flight. Remove only the repaired version; its tags cascade.
+            const current = await env.MEDIA_BUCKET.head(params.id);
+            if (current?.customMetadata?.uploadedAt !== params.storedAt) {
+                await env.DB.prepare(
+                    "DELETE FROM media_item WHERE id = ? AND stored_at = ?",
+                )
+                    .bind(params.id, params.storedAt)
+                    .run();
+            }
+        }
+    }
+    await env.MEDIA_BUCKET.delete(key);
+}
+
+export async function retryUploadRecords(env: CatalogEnv) {
+    const pending = await env.MEDIA_BUCKET.list({
+        prefix: PENDING_CATALOG_PREFIX,
+        limit: 50,
+    });
+    let failures = 0;
+    for (const { key } of pending.objects) {
+        try {
+            await retryUploadRecord(env, key);
+        } catch {
+            // Leave this marker in R2; the other records can still recover.
+            failures++;
+        }
+    }
+    if (failures)
+        throw new Error(`Could not repair ${failures} media catalog records`);
+}
+
+export async function pruneExpiredUploads(env: CatalogEnv, now = Date.now()) {
+    const candidates = await env.DB.prepare(
+        "SELECT id, check_after FROM media_item WHERE check_after <= ? ORDER BY check_after LIMIT 200",
+    )
+        .bind(Math.floor(now / 1000))
+        .all<{ id: string; check_after: number }>();
+    // Expiration is controlled by R2. Both GET and Extend may have renewed the blob.
+    for (let start = 0; start < candidates.results.length; start += 25) {
+        const batch = candidates.results.slice(start, start + 25);
+        const statements = await Promise.all(
+            batch.map(async ({ id, check_after }) => {
+                const object = await env.MEDIA_BUCKET.head(id);
+                if (!object) {
+                    return env.DB.prepare(
+                        "DELETE FROM media_item WHERE id = ? AND check_after = ?",
+                    ).bind(id, check_after);
+                } else {
+                    // Lifecycle deletion can lag. Wait at least another day before checking again.
+                    const nextCheck = Math.max(
+                        object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS,
+                        now + 86_400_000,
+                    );
+                    return env.DB.prepare(
+                        "UPDATE media_item SET check_after = ? WHERE id = ? AND check_after = ?",
+                    ).bind(Math.floor(nextCheck / 1000), id, check_after);
+                }
+            }),
+        );
+        await env.DB.batch(statements);
+    }
+}

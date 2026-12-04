@@ -136,7 +136,7 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     await provider.drain();
 }, 30_000);
 
-it("retries receipt batches until Tinybird confirms every row", async () => {
+it("retries unconfirmed receipt batches and accepts rows held in Tinybird quarantine", async () => {
     const body = {
         user_id: "account",
         app_id: "app",
@@ -146,6 +146,7 @@ it("retries receipt batches until Tinybird confirms every row", async () => {
     };
     const batch = createMessageBatch("test-receipts", [
         { id: "receipt-1", timestamp: Date.now(), attempts: 1, body },
+        { id: "receipt-2", timestamp: Date.now(), attempts: 1, body },
     ]);
     const post = vi
         .spyOn(globalThis, "fetch")
@@ -153,7 +154,7 @@ it("retries receipt batches until Tinybird confirms every row", async () => {
             Response.json({ successful_rows: 0, quarantined_rows: 1 }),
         )
         .mockResolvedValueOnce(
-            Response.json({ successful_rows: 1, quarantined_rows: 0 }),
+            Response.json({ successful_rows: 1, quarantined_rows: 1 }),
         );
     await expect(worker.queue(batch, env)).rejects.toThrow(
         "complete media receipt batch",
@@ -162,6 +163,8 @@ it("retries receipt batches until Tinybird confirms every row", async () => {
     for (const [url, init] of post.mock.calls) {
         expect(String(url)).toContain("name=media_library_receipts");
         expect(String(url)).toContain("wait=true");
-        expect(JSON.parse(String(init?.body))).toEqual(body);
+        expect(String(init?.body)).toBe(
+            [body, body].map((row) => JSON.stringify(row)).join("\n"),
+        );
     }
 });

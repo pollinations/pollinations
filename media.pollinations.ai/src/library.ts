@@ -1,6 +1,9 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { mediaExtension } from "@shared/db/media-catalog.ts";
-import type { MediaLibraryPage } from "@shared/media-library.ts";
+import {
+    MEDIA_LIBRARY_PAGE_SIZE,
+    type MediaLibraryPage,
+} from "@shared/media-library.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
@@ -10,10 +13,10 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import {
     catalogItemOwner,
     decodeCursor,
+    deleteCatalogItem,
     encodeCursor,
     getDb,
     listOwnerMedia,
-    MAX_LIMIT,
     matchesCatalogUpload,
     tagsForItems,
 } from "./catalog.ts";
@@ -28,6 +31,7 @@ export type ListOptions = {
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
     MEDIA_ORIGIN?: string;
+    PRIVATE_LIBRARY_RATE_LIMITER: RateLimit;
     DB: D1Database;
     MEDIA_BUCKET: R2Bucket;
     LIBRARY_RECEIPTS: {
@@ -68,8 +72,12 @@ export async function listLibrary(
     userId: string,
     appId: string | null,
     options: ListOptions,
-): Promise<MediaLibraryPage> {
-    const limit = Math.min(MAX_LIMIT, Math.max(1, options.limit));
+): Promise<MediaLibraryPage | 429> {
+    if (
+        !(await env.PRIVATE_LIBRARY_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return 429;
+    const limit = Math.min(MEDIA_LIBRARY_PAGE_SIZE, Math.max(1, options.limit));
     const cursor = options.cursor ? decodeCursor(options.cursor) : undefined;
     const before = cursor && cursor.createdAt.getTime() / 1000;
     const db = getDb(env.DB);
@@ -165,9 +173,7 @@ export async function listLibrary(
     for (const row of [...recent, ...extraReceipts])
         remember(row, row.received_at * 1000 + R2_LIFECYCLE_TTL_MS);
     for (const row of extended) remember(row, row.expires);
-    // D1 permits 100 bindings per statement. A full page can have 100 IDs
-    // in addition to the account, app and expiry filters.
-    for (let i = 0; i < generatedIds.length; i += 50) {
+    if (generatedIds.length) {
         const saved = await db
             .select({
                 id: mediaExtension.id,
@@ -179,7 +185,7 @@ export async function listLibrary(
             .where(
                 and(
                     extensionScope(userId, appId),
-                    inArray(mediaExtension.id, generatedIds.slice(i, i + 50)),
+                    inArray(mediaExtension.id, generatedIds),
                 ),
             );
         for (const row of saved) remember(row, row.expires);
@@ -246,6 +252,10 @@ export async function extendLibrary(
     id: string,
     storedAt: string,
 ) {
+    if (
+        !(await env.PRIVATE_LIBRARY_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return 429 as const;
     const db = getDb(env.DB);
     const generated = /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
@@ -357,9 +367,80 @@ export async function extendLibrary(
     return { expiresAt: new Date(expires).toISOString() };
 }
 
+export async function deleteUpload(
+    env: LibraryEnv,
+    userId: string,
+    appId: string | null,
+    id: string,
+    storedAt?: string,
+) {
+    const db = getDb(env.DB);
+    // Only cataloged items (user uploads) are deletable: an uncataloged
+    // id has no owner record to authorize against, so it answers 404
+    // just like an unknown id.
+    const item = await catalogItemOwner(db, id);
+    if (item === undefined) {
+        return { error: "Media item not found", status: 404 } as const;
+    }
+    if (item.ownerUserId !== userId) {
+        return {
+            error: "You do not own this media item",
+            status: 403,
+        } as const;
+    }
+    // A key an app received through sign-in (BYOP) deletes only what
+    // that app uploaded.
+    if (appId !== null && item.appKeyId !== appId) {
+        return {
+            error: "This media item was uploaded by another app",
+            status: 403,
+        } as const;
+    }
+
+    // Untagged random-ID uploads are served as immutable and may sit in
+    // CDN caches, so deleting them would not take effect. They are listed
+    // but not deletable yet.
+    if (!id.startsWith("u_") && !(await tagsForItems(db, [id])).has(id)) {
+        return {
+            error: "Untagged uploads can't be deleted yet",
+            status: 409,
+        } as const;
+    }
+
+    if (id.startsWith("u_") || storedAt) {
+        const object = await env.MEDIA_BUCKET.head(id);
+        if (
+            (storedAt &&
+                object &&
+                object.customMetadata?.uploadedAt !== storedAt) ||
+            (object &&
+                !matchesCatalogUpload(
+                    object.customMetadata?.uploadedAt ?? "",
+                    item.storedAt,
+                    item.createdAt,
+                ))
+        )
+            return { error: "Media item not found", status: 404 } as const;
+    }
+
+    // Blob first, then catalog rows: if either step fails the item is
+    // still cataloged (owner still resolvable), so the DELETE can simply
+    // be retried — R2 delete is idempotent. The reverse order would
+    // strand an undeletable public blob behind a 404ing retry. In the
+    // brief gap a gallery may list an item whose URL already 404s.
+    await env.MEDIA_BUCKET.delete(id);
+    await deleteCatalogItem(db, id);
+
+    return { deleted: true, id } as const;
+}
+
 export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
         return listLibrary(this.env, userId, appId, options);
+    }
+
+    deleteUpload(userId: string, id: string, storedAt: string) {
+        return deleteUpload(this.env, userId, null, id, storedAt);
     }
 
     extendLibrary(

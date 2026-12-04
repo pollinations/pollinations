@@ -88,13 +88,7 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
             if (!c.var.generationExecution) {
-                await recordMediaDelivery(
-                    c.env,
-                    c.var.auth,
-                    cacheKey,
-                    response,
-                    c.req.method,
-                );
+                recordMediaDelivery(c, cacheKey, response);
             }
             response.headers.set(
                 "Cache-Control",

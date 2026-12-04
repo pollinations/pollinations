@@ -1,3 +1,17 @@
+import type { Context } from "hono";
+
+export const MEDIA_LIBRARY_PAGE_SIZE = 25;
+
+export const MEDIA_LIBRARY_RATE_LIMIT_MESSAGE =
+    "Too many media library requests. Try again in a minute.";
+
+export function mediaLibraryRateLimited(c: Context) {
+    return c.json({ error: MEDIA_LIBRARY_RATE_LIMIT_MESSAGE }, 429, {
+        "Retry-After": "60",
+        "Cache-Control": "private, no-store",
+    });
+}
+
 export interface MediaLibraryItem {
     id: string;
     url: string;

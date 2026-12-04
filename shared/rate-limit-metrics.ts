@@ -2,7 +2,7 @@
 const EXACT_PER_SECOND = 8;
 const BURST_WEIGHT = 100;
 let second = -1;
-let refusals = 0;
+const refusalsByLimiter = new Map<string, number>();
 
 /** Labels are registered routes, deployment constants and Cloudflare metadata. */
 export function writeRateLimitRefusal(
@@ -18,9 +18,11 @@ export function writeRateLimitRefusal(
     const now = Math.floor(Date.now() / 1000);
     if (now !== second) {
         second = now;
-        refusals = 0;
+        refusalsByLimiter.clear();
     }
-    const weight = ++refusals <= EXACT_PER_SECOND ? 1 : BURST_WEIGHT;
+    const refusals = refusalsByLimiter.get(limiter) ?? 0;
+    const weight = refusals < EXACT_PER_SECOND ? 1 : BURST_WEIGHT;
+    if (weight === 1) refusalsByLimiter.set(limiter, refusals + 1);
     if (weight > 1 && Math.random() >= 1 / weight) return;
     try {
         const colo = request.cf?.colo;

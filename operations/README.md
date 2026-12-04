@@ -39,9 +39,9 @@ status and refusal counts together help interpret the alert.
 In Cloudflare Workers Analytics Engine, run this query to see which route and
 limiter refused requests in each location over the past ten minutes. Use
 `rate_limit_refusals_staging` for staging. Counts are sampling-adjusted
-estimates. Each isolate records its first eight refusals per second, then
-samples one in 100 on average. Field `double1` holds the application sampling
-weight. Each dataset appears after its first recorded refusal.
+estimates. Each Worker isolate records the first eight refusals per limiter
+each second, then samples one in 100 on average for that limiter. Field
+`double1` holds the application sampling weight. Each dataset appears after its first recorded refusal.
 
 ```sql
 SELECT blob1 AS service, blob2 AS route, blob3 AS limiter, blob4 AS colo,

@@ -130,6 +130,8 @@ class MigrationReceiptTest(unittest.TestCase):
                     path = sql.parent / nested
                     path.parent.mkdir()
                     path.write_text("deferred")
+                (sql.parent / ".hidden.sql").write_text("SELECT 2;")
+                (sql.parent / "link.sql").symlink_to(sql.name)
                 git("add", ".")
                 commit()
                 self.assertEqual(gate["migration_target"]()[2], tree)

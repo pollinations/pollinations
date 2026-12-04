@@ -332,7 +332,7 @@ test("catalog returns quest definitions without ledger stats", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -416,7 +416,7 @@ test("catalog returns quest definitions without ledger stats", async ({
         balanceBucket: "tier",
     });
     expectStableCatalogFields("discord_boost", {
-        state: "available",
+        state: "completed",
         rewardAmount: 20,
         balanceBucket: "tier",
     });
@@ -477,7 +477,7 @@ test("catalog lists the pull request and issue rewards", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -521,7 +521,7 @@ test("catalog hides assigned and closed GitHub quest issues", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     seedQuestIssue(mocks.github.state, {
         issueNumber: 801,
@@ -589,7 +589,7 @@ test("catalog keeps the last GitHub quest issues while GitHub is rate limited", 
         reward: 10,
     });
     const catalogIds = async () => {
-        await env.KV.delete("quests:catalog:v32");
+        await env.KV.delete("quests:catalog:v33");
         const response = await SELF.fetch(
             "http://localhost:3000/api/quests/catalog",
         );
@@ -626,7 +626,7 @@ test("quest checks reuse the GitHub quest issues the catalog just fetched", asyn
         completedByGithubId: user.githubId,
         completedByLogin: user.githubUsername,
     });
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -650,7 +650,7 @@ test("catalog keeps a reopened multi-winner quest available", async ({
     mocks,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     // Multi-winner quests are reopened after each winner, but GitHub keeps the
     // merged PRs that closed them before the reopen.
@@ -683,7 +683,7 @@ test("account quests merge earned rewards into completed status", async ({
 }) => {
     const db = drizzle(env.DB, { schema });
     await mocks.enable("github", "tinybird");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     const user = await getOnlyUser();
 
     const createKeyResponse = await SELF.fetch(
@@ -2376,7 +2376,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
         }
     }
 
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     mocks.github.state.requests = [];
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",

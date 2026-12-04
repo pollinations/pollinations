@@ -1,0 +1,184 @@
+import { z } from "zod";
+import { fetchJson as defaultFetchJson } from "../fetch.js";
+
+const API_ROOT = "https://api.datacite.org/dois";
+const DESCRIPTION_LIMIT = 8_000;
+const DOI_PREFIX = /^https?:\/\/(?:dx\.)?doi\.org\//i;
+const DOI_PATTERN = /^10\.\d{4,}(?:\.\d+)*\/[^\s\\?#%]+$/;
+const RESOURCE_TYPES = [
+    "dataset",
+    "software",
+    "text",
+    "preprint",
+    "collection",
+    "model",
+];
+
+function cleanText(val) {
+    if (!val) return "";
+    return String(val)
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function normalizeDoi(input) {
+    const doi = input.trim().replace(DOI_PREFIX, "");
+    if (!DOI_PATTERN.test(doi) || doi.includes("..")) {
+        throw new Error(
+            "Invalid DOI. Use a DataCite DOI such as 10.5281/zenodo.1234567 or https://doi.org/10.5281/zenodo.1234567.",
+        );
+    }
+    return doi;
+}
+
+function formatCreators(creators) {
+    if (!Array.isArray(creators)) return [];
+    return creators
+        .map((c) => {
+            if (!c) return null;
+            const fullName = [c.givenName, c.familyName]
+                .filter(Boolean)
+                .join(" ")
+                .trim();
+            return fullName || cleanText(c.name) || null;
+        })
+        .filter(Boolean);
+}
+
+function formatPublisher(publisher) {
+    if (typeof publisher === "string") return cleanText(publisher) || null;
+    if (publisher && typeof publisher === "object") {
+        return cleanText(publisher.name) || null;
+    }
+    return null;
+}
+
+function formatSummary(item) {
+    const attrs = item?.attributes ?? {};
+    const doi = attrs.doi ?? item?.id ?? null;
+    return {
+        doi,
+        title: cleanText(attrs.titles?.[0]?.title) || null,
+        creators: formatCreators(attrs.creators),
+        publisher: formatPublisher(attrs.publisher),
+        year: attrs.publicationYear ?? null,
+        resourceType:
+            attrs.types?.resourceTypeGeneral ??
+            attrs.types?.resourceType ??
+            null,
+        url: attrs.url || (doi ? `https://doi.org/${doi}` : null),
+        citationCount: attrs.citationCount ?? null,
+    };
+}
+
+function formatLicense(rightsList) {
+    if (!Array.isArray(rightsList) || rightsList.length === 0) return null;
+    const first = rightsList[0];
+    return (
+        cleanText(first?.rightsIdentifier) ||
+        cleanText(first?.rights) ||
+        cleanText(first?.rightsUri) ||
+        null
+    );
+}
+
+function formatDescription(descriptions) {
+    if (!Array.isArray(descriptions) || descriptions.length === 0) return null;
+    const preferred =
+        descriptions.find(
+            (d) =>
+                typeof d?.descriptionType === "string" &&
+                d.descriptionType.toLowerCase() === "abstract",
+        ) ?? descriptions[0];
+    const text = cleanText(preferred?.description);
+    return text ? text.slice(0, DESCRIPTION_LIMIT) : null;
+}
+
+function formatSubjects(subjects) {
+    if (!Array.isArray(subjects)) return [];
+    return subjects
+        .map((s) => cleanText(typeof s === "string" ? s : s?.subject))
+        .filter(Boolean);
+}
+
+function formatDetail(item) {
+    const attrs = item?.attributes ?? {};
+    return {
+        ...formatSummary(item),
+        license: formatLicense(attrs.rightsList),
+        version: attrs.version ?? null,
+        description: formatDescription(attrs.descriptions),
+        subjects: formatSubjects(attrs.subjects),
+    };
+}
+
+export const dataciteTools = [
+    [
+        "datacite_search",
+        "Search DataCite for research datasets, software, preprints, collections, models, and texts by keyword.",
+        {
+            query: z
+                .string()
+                .trim()
+                .min(1)
+                .max(300)
+                .describe("Search query (keywords, title, creator, or topic)"),
+            resource_type: z
+                .enum(RESOURCE_TYPES)
+                .optional()
+                .describe(
+                    "Optional DataCite resource type filter (dataset, software, text, preprint, collection, model)",
+                ),
+            limit: z
+                .number()
+                .int()
+                .min(1)
+                .max(20)
+                .default(5)
+                .describe(
+                    "Maximum number of results to return (1-20, default 5)",
+                ),
+        },
+        async (
+            { query, resource_type, limit },
+            fetchJson = defaultFetchJson,
+        ) => {
+            const params = new URLSearchParams({
+                query,
+                "page[size]": String(limit),
+            });
+            if (resource_type) {
+                params.set("resource-type-id", resource_type);
+            }
+            const data = await fetchJson(`${API_ROOT}?${params}`);
+            const items = Array.isArray(data?.data) ? data.data : [];
+            return {
+                query,
+                total: data?.meta?.total ?? 0,
+                results: items.map(formatSummary),
+            };
+        },
+    ],
+    [
+        "datacite_doi",
+        "Retrieve full DataCite metadata for a dataset, software package, or research object by DOI.",
+        {
+            doi: z
+                .string()
+                .trim()
+                .min(1)
+                .max(200)
+                .describe(
+                    "DataCite DOI (e.g. '10.5281/zenodo.1234567' or 'https://doi.org/10.5281/zenodo.1234567')",
+                ),
+        },
+        async ({ doi }, fetchJson = defaultFetchJson) => {
+            const normalized = normalizeDoi(doi);
+            const data = await fetchJson(
+                `${API_ROOT}/${encodeURIComponent(normalized)}`,
+            );
+            return formatDetail(data?.data);
+        },
+    ],
+];

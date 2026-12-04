@@ -7,6 +7,7 @@ import {
 import { exports } from "cloudflare:workers";
 import type { Fetcher as ScheduledFetcher } from "@cloudflare/workers-types/experimental";
 import {
+    calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
     isFreeModel,
@@ -72,8 +73,6 @@ describe("getGenerationModelRegistry", () => {
             "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
-            // Costs $0 while Vercel offers it as a stealth model.
-            "stealth/glyph-cluster",
         ]);
         const questModels = [];
         for (const id of getModels()) {
@@ -181,11 +180,48 @@ describe("getGenerationModelRegistry", () => {
         expect(model?.definition.provider).toBe("vercel");
         expect(model?.definition.paidOnly).toBe(true);
         expect(model?.definition.fallbacks).toEqual([
-            "z-ai/glm-5.4:openrouter",
+            "z-ai/glm-5.4:openrouter:primeintellect",
         ]);
         expect(
-            registry.resolve("z-ai/glm-5.4:openrouter")?.definition.provider,
+            registry.resolve("z-ai/glm-5.4:openrouter:primeintellect")
+                ?.definition.provider,
         ).toBe("openrouter");
+    });
+
+    it("keeps GLM-5.4 wallet pricing at the listed rate for both provider receipts", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const model = "z-ai/glm-5.4";
+        const primary = registry.resolve(model)!.definition;
+        const fallback = registry.resolve(
+            "z-ai/glm-5.4:openrouter:primeintellect",
+        )!.definition;
+        const usage = { promptCachedTokens: 1_000 };
+        const primaryBilling = calculateUsageBilling({
+            model,
+            usage,
+            servedBy: primary,
+            output: {
+                streamEvents: [
+                    {
+                        type: "response.completed",
+                        response: {
+                            provider_metadata: { gateway: { cost: "0.00014" } },
+                        },
+                    },
+                ],
+            },
+        });
+        const fallbackBilling = calculateUsageBilling({
+            model,
+            usage,
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.00022 } },
+        });
+        expect(primaryBilling.cost.totalCost).toBeCloseTo(0.00014, 12);
+        expect(fallbackBilling.cost.totalCost).toBeCloseTo(0.0002321, 12);
+        expect(primaryBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
+        expect(fallbackBilling.price.totalPrice).toBeCloseTo(0.00026, 12);
     });
 
     it("keeps the coder's catalog aligned with its serving route", async () => {

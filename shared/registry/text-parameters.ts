@@ -281,6 +281,14 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     mimo: [...SAMPLED_CHAT, ...PENALTIES, ...OPENROUTER_REASONING],
+    openRouterGlm54: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...LOGPROBS,
+        ...OPENROUTER_REASONING,
+        "structured_outputs",
+        "reasoning_effort",
+    ],
     openRouterGlm53: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -371,6 +379,13 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
+    // Accepts sampling; always reasons with adjustable effort.
+    vercelReasoningSampled: [
+        ...SAMPLED_CHAT,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "structured_outputs",
+    ],
     // OpenRouter endpoint parameters (2026-10-12); Meta is its only endpoint.
     openRouterMuseWonder: [
         ...TOOL_CHAT,
@@ -380,6 +395,13 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
         "structured_outputs",
         "top_k",
+    ],
+    vercelGlm54: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
     // repetition_penalty.

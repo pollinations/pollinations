@@ -25,7 +25,10 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    getFundedUserBalance,
+} from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
 import {
     hasBoughtPack,
@@ -50,7 +53,7 @@ import {
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
+import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -58,7 +61,7 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import { accountRateLimit, auth } from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -1096,6 +1099,17 @@ const accountQuestRewardsResponseSchema = z.object({
     ),
 });
 
+// Per Worker isolate. Only confirmed purchases are remembered, so a first
+// purchase is visible immediately. Eviction just causes a fresh D1 lookup.
+const knownPackBuyers = new Set<string>();
+async function boughtPackForBalance(db: DrizzleD1Database, userId: string) {
+    if (knownPackBuyers.has(userId)) return true;
+    if (!(await hasBoughtPack(db, userId))) return false;
+    if (knownPackBuyers.size >= 4096) knownPackBuyers.clear();
+    knownPackBuyers.add(userId);
+    return true;
+}
+
 const KEY_CREATION_COOLDOWN_SECONDS = 10;
 const QUEST_CHECK_THROTTLE_SECONDS = 60;
 
@@ -1229,6 +1243,10 @@ export const accountRoutes = new Hono<Env>()
             return next();
         }),
     )
+    .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
+    .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
         "POST",
@@ -1248,6 +1266,7 @@ export const accountRoutes = new Hono<Env>()
         actionRateLimit("deployment-delete"),
     )
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(accountRateLimit)
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
     // my-models, keys, ...) inherit it without repeating it per handler.
@@ -1285,33 +1304,15 @@ export const accountRoutes = new Hono<Env>()
             const apiKey = c.var.auth.apiKey;
             const includeProfilePII = hasAccountPermission(apiKey, "profile");
 
-            const db = drizzle(c.env.DB);
-            const users = await db
-                .select({
-                    githubId: userTable.githubId,
-                    githubUsername: userTable.githubUsername,
-                    image: userTable.image,
-                    name: userTable.name,
-                    email: userTable.email,
-                })
-                .from(userTable)
-                .where(eq(userTable.id, user.id))
-                .limit(1);
-
-            const profile = users[0];
-            if (!profile) {
-                throw new HTTPException(404, { message: "User not found" });
-            }
-
             return c.json({
-                githubUsername: profile.githubUsername ?? null,
-                image: profile.image ?? null,
+                githubUsername: user.githubUsername ?? null,
+                image: user.image ?? null,
                 communityEndpointsAllowed:
-                    isCommunityEndpointOwnerAllowed(profile),
+                    isCommunityEndpointOwnerAllowed(user),
                 discordAvailable: Boolean(discordConfigFromEnv(c.env)),
                 ...(includeProfilePII && {
-                    name: profile.name ?? null,
-                    email: profile.email ?? null,
+                    name: user.name ?? null,
+                    email: user.email ?? null,
                 }),
             });
         },
@@ -1587,15 +1588,11 @@ export const accountRoutes = new Hono<Env>()
                 | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // Same helper the billing path uses, so a bucket that has gone
-                // negative is clamped here exactly as it is when spending is
-                // authorized — a raw tier + pack sum would under-report the
-                // Balance the account can actually spend.
                 const db = drizzle(c.env.DB);
-                const [balances, boughtPack] = await Promise.all([
-                    getFundedUserBalance(db, c.env.DB, user.id),
-                    hasBoughtPack(db, user.id),
-                ]);
+                const balances =
+                    balanceFromAuthenticatedUser(user) ??
+                    (await getFundedUserBalance(db, c.env.DB, user.id));
+                const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),
                     tier: balances.questPollenRestricted
@@ -2198,6 +2195,10 @@ export const accountRoutes = new Hono<Env>()
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
                 409: { description: "Key changed during the update" },
+                429: {
+                    description:
+                        "Too many key update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateKeySchema),
@@ -2457,6 +2458,10 @@ export const accountRoutes = new Hono<Env>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
+                429: {
+                    description:
+                        "Too many key revocation requests. Retry after the indicated delay.",
+                },
             },
         }),
         async (c) => {
@@ -2630,35 +2635,14 @@ export const accountRoutes = new Hono<Env>()
             const keyType: ApiKeyType =
                 (apiKey.metadata?.keyType as ApiKeyType) || "secret";
 
-            // Fetch additional key details from DB
-            const db = drizzle(c.env.DB);
-            const keyDetails = await db
-                .select({
-                    expiresAt: apikeyTable.expiresAt,
-                })
-                .from(apikeyTable)
-                .where(eq(apikeyTable.id, apiKey.id))
-                .get();
-
-            let expiresAt: string | null = null;
-            let expiresIn: number | null = null;
-
-            if (keyDetails?.expiresAt) {
-                // Convert timestamp to ISO string
-                const expiryDate = new Date(keyDetails.expiresAt);
-                expiresAt = expiryDate.toISOString();
-
-                // Calculate seconds until expiry
-                const now = Date.now();
-                const msUntilExpiry = expiryDate.getTime() - now;
-
-                if (msUntilExpiry > 0) {
-                    expiresIn = Math.floor(msUntilExpiry / 1000);
-                } else {
-                    // Key is already expired
-                    expiresIn = 0;
-                }
-            }
+            const expiry = apiKey.expiresAt;
+            const expiresAt = expiry?.toISOString() ?? null;
+            const expiresIn = expiry
+                ? Math.max(
+                      0,
+                      Math.floor((expiry.getTime() - Date.now()) / 1000),
+                  )
+                : null;
 
             const permissions = {
                 models: apiKey.permissions?.models ?? null,

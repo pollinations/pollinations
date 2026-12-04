@@ -25,7 +25,7 @@ then choose a server:
 | Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
 | Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems/Packagist/Go/NuGet/pub.dev/Homebrew/Clojars/CRAN/Hex versions and npm download counts, OSV vulnerabilities, end-of-life dates, SPDX license checks and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/packages) |
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
-| Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref and World Bank indicators. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
+| Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
@@ -35,10 +35,10 @@ Currency tools return ECB reference rates and their publication date; weekends
 and holidays resolve to the previous working day.
 
 Network (`https://gen.pollinations.ai/mcp/network`) provides free `dns_lookup`,
-`http_probe`, `inspect_cidr`, `inspect_mac`, `domain_whois` and `ip_whois` tools. A key is still required. HTTP probes accept
+`reverse_dns`, `email_domain_check` (MX, SPF and DMARC DNS snapshot), `http_probe`, `inspect_cidr`, `subnet_ops`, `inspect_mac`, `domain_whois`, `ip_whois` and `asn_whois` tools. A key is still required. HTTP probes accept
 public hostnames on standard HTTP(S) ports, follow at most five redirects, and
 return at most 4 KiB of text. DNS results are one resolver's cached view, not a
-propagation or safety check. CIDR and MAC inspection are local and do not scan hosts.
+propagation or safety check. CIDR, subnet and MAC tools are local and do not scan hosts.
 RDAP uses authoritative registries; cached results last ten minutes and missing
 country or ownership fields remain null.
 

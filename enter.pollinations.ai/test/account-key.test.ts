@@ -88,6 +88,35 @@ test("API key auth keeps rejecting a refused key from the cache", {
     expect(await authenticateKey(key)).toBeNull();
 });
 
+test("an address that keeps sending made-up keys is refused before D1", async () => {
+    const guess = (key: string) =>
+        authenticateApiKeyRequest({
+            request: new Request("https://enter.test/", {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "CF-Connecting-IP": "192.0.2.77",
+                },
+            }),
+            env: {
+                ...env,
+                ACTION_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+        });
+    expect(await guess("sk_made_up_one")).toBeNull();
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        await expect(guess("sk_made_up_two")).rejects.toMatchObject({
+            status: 429,
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    } finally {
+        prepare.mockRestore();
+    }
+});
+
 test("a remembered key repeats without D1, and only where it is asked for", {
     timeout: 30000,
 }, async ({ accountToken, mocks }) => {

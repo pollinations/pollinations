@@ -62,6 +62,7 @@ export interface ApiKeyAuthBindings {
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
     BETTER_AUTH_SECRET?: string;
+    ACTION_RATE_LIMITER?: RateLimit;
 }
 
 export class BannedAccountError extends Error {
@@ -232,6 +233,10 @@ const VALID_KEY_CACHE_SECONDS = 2;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
+// Each made-up key costs D1 one lookup. An address that sent more of them than
+// ACTION_RATE_LIMITER allows (10 a minute) is refused this long before D1; a
+// working key already remembered at this location is still served.
+const KEY_GUESSING_BLOCK_SECONDS = 60;
 
 export async function authenticateApiKeyRequest(opts: {
     /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
@@ -290,6 +295,21 @@ export async function authenticateApiKeyRequest(opts: {
         if (result) return result;
     }
 
+    // Internal calls between Workers carry no client address and are not counted.
+    const ip = opts.request.headers.get("cf-connecting-ip");
+    const guessingKey = new Request(
+        new URL(
+            `/__key-guessing/${encodeURIComponent(ip ?? "")}`,
+            opts.request.url,
+        ),
+    );
+    if (ip && (await invalidKeys.match(guessingKey))) {
+        throw new HTTPException(429, {
+            message:
+                "Too many invalid API keys from this address. Retry in a minute.",
+        });
+    }
+
     const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
     let result: ReturnType<typeof toActiveAuthResult>;
     try {
@@ -334,6 +354,24 @@ export async function authenticateApiKeyRequest(opts: {
             }),
         );
         runInBackground(remember, opts.ctx);
+        const guesses = ip
+            ? await opts.env.ACTION_RATE_LIMITER?.limit({
+                  key: `invalid-key:ip:${ip}`,
+              })
+            : undefined;
+        if (guesses && !guesses.success) {
+            runInBackground(
+                invalidKeys.put(
+                    guessingKey,
+                    new Response(null, {
+                        headers: {
+                            "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
+                        },
+                    }),
+                ),
+                opts.ctx,
+            );
+        }
         return null;
     }
 

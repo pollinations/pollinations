@@ -188,8 +188,48 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
+    },
+    "21115": {
+      "merge_sha": "54ee37fabb0e861152f740ad4a14706242dcf969",
+      "merged_at": "2026-12-04T00:47:01Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
+      ]
+    },
+    "21131": {
+      "merge_sha": "047cbd883cfd90e855127305fc80f3db4cd3c996",
+      "merged_at": "2026-12-04T00:21:33Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
+      ]
+    },
+    "21179": {
+      "merge_sha": "78ca3ed2e31ae76d6f4947cee5a3b030661c6182",
+      "merged_at": "2026-12-04T00:07:19Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
+      ]
+    },
+    "21229": {
+      "merge_sha": "4d7beb6e6ec72a3c3b78df0203f55eef680d07e1",
+      "merged_at": "2026-12-04T00:09:33Z",
+      "required": []
+    },
+    "21230": {
+      "merge_sha": "aca99eb9ed26ee46bbe4f038ff6ee5122588bb9f",
+      "merged_at": "2026-12-03T23:46:16Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
+      ]
+    },
+    "21231": {
+      "merge_sha": "2561f564cf29a51f946c3a60e97b6861c96ae1fc",
+      "merged_at": "2026-12-03T23:42:34Z",
+      "required": []
     }
   },
-  "production": "86c3d08b90968bd9ee150faf16039fbf731dc739",
+  "production": "d02e305877ba28cebd94916bd0d1d868001e2f9b",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

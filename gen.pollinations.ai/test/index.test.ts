@@ -495,6 +495,20 @@ describe("gen worker routing", () => {
             expect(skill.digest).toBe(`sha256:${hex}`);
         }
 
+        // Keyless first call must name Free API Classic — gen /image is 401 on miss.
+        const apiSkillBody = await (
+            await fetchWorker(
+                "/.well-known/agent-skills/pollinations-api/SKILL.md",
+            )
+        ).text();
+        expect(apiSkillBody).toContain(
+            "https://image.pollinations.ai/prompt/",
+        );
+        expect(apiSkillBody).toMatch(/401/);
+        expect(apiSkillBody).not.toMatch(
+            /First call[\s\S]*https:\/\/gen\.pollinations\.ai\/image\/a%20cat/,
+        );
+
         const missing = await fetchWorker(
             "/.well-known/agent-skills/no-such-skill/SKILL.md",
         );

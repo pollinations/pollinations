@@ -2,6 +2,7 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
+    SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -117,6 +118,21 @@ describe("getGenerationModelRegistry", () => {
                 getRegistryModelDefinition(id).hidden,
                 `${id} should stay hidden`,
             ).toBe(true);
+        }
+    });
+
+    it("keeps retired routes off the /v1/models listing", async () => {
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/v1/models?source=official",
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            data?: { id: string }[];
+        };
+        const ids = new Set((body.data ?? []).map((entry) => entry.id));
+        expect(ids.size).toBeGreaterThan(0);
+        for (const id of RETIRED_ROUTES) {
+            expect(ids.has(id), `${id} should not be listed`).toBe(false);
         }
     });
 

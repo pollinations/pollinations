@@ -51,7 +51,11 @@ export const Dialog: FC<DialogProps> = ({
     return (
         <ArkDialog.Root
             open={open}
-            initialFocusEl={() => contentRef.current}
+            initialFocusEl={() =>
+                contentRef.current?.querySelector<HTMLElement>(
+                    "[data-autofocus]",
+                ) ?? contentRef.current
+            }
             onOpenChange={(details) => onOpenChange?.(details.open)}
         >
             {trigger && (

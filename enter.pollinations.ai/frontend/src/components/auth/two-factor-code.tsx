@@ -113,6 +113,7 @@ export function TwoFactorCode({
                 <Input
                     ref={inputRef}
                     autoFocus
+                    data-autofocus=""
                     required
                     autoComplete="one-time-code"
                     autoCapitalize="none"

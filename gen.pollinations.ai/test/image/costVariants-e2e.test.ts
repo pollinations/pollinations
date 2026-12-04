@@ -168,7 +168,9 @@ function createBillingVariantMocks() {
                         model: match[1],
                         input: body.input,
                     });
-                    const isVideo = match[1] === "prunaai/p-video";
+                    const isVideo =
+                        match[1] === "prunaai/p-video" ||
+                        match[1] === "prunaai/p-video-2-pro-replace";
                     return Response.json({
                         id: `prediction-${replicateState.calls.length}`,
                         status: "succeeded",
@@ -323,6 +325,50 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
         totalCost: 0.2,
         totalPrice: 0.2,
     });
+});
+
+test("Pro Replace bills the reported seconds once at the selected resolution", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const model = "prunaai/p-video-2-pro-replace";
+    const video = "https://media.example.test/source.mp4";
+    const url = `/video/replace-the-rider?model=${model}&resolution=480p&seed=105&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`;
+
+    const first = await generate(url, key);
+    const replay = await generate(url, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(replay.headers.get("content-type")).toContain("video/mp4");
+    expect(mocks.replicate.state.calls).toHaveLength(1);
+    expect(mocks.replicate.state.calls[0]).toMatchObject({
+        model,
+        input: {
+            video,
+            images: [expect.stringMatching(/^data:image\/png;base64,/)],
+            resolution: "480p",
+            save_audio: true,
+            enable_safety_filter: true,
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "replicate",
+        costVariant: "480p",
+        tokenCountCompletionVideoSeconds: 5,
+        totalCost: 0.25,
+        totalPrice: 0.25,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBe(99.75);
+    expect(balance.tierBalance).toBe(100);
 });
 
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({

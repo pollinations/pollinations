@@ -380,3 +380,61 @@ export const callPrunaVideoAPI = (
         prompt,
         safeParams,
     );
+
+export async function callPrunaReplaceAPI(
+    prompt: string,
+    params: ImageParams,
+): Promise<VideoGenerationResult> {
+    const model = "prunaai/p-video-2-pro-replace";
+    const [video, ...extraVideos] = params.reference_videos ?? [];
+    const images = [...(params.reference_images ?? []), ...params.image];
+
+    if (!video || extraVideos.length || !images.length || images.length > 2) {
+        throw new UpstreamError(400, {
+            message:
+                "Provide exactly one source video and one or two replacement photos.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        (params.fps !== undefined && params.fps !== 24)
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The source video sets duration and aspect ratio. Output is 24 fps.",
+        });
+    }
+
+    const { output, videoOutputDurationSeconds: seconds } =
+        await runPrunaPrediction(
+            model,
+            {
+                video,
+                images: await Promise.all(
+                    images.map((image) => toDataUri(image)),
+                ),
+                instruction_prompt: prompt,
+                resolution: params.resolution ?? "768p",
+                save_audio: params.audio ?? true,
+                enable_safety_filter: true,
+                seed: params.seed,
+            },
+            "Pruna person replacement",
+        );
+
+    if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
+        throw UpstreamError.fromProvider(502, {
+            message: "Replicate returned no valid billable video duration.",
+        });
+    }
+    return {
+        buffer: await downloadOutput(output, "Pruna person replacement"),
+        mimeType: "video/mp4",
+        durationSeconds: seconds,
+        trackingData: {
+            actualModel: model,
+            usage: { completionVideoSeconds: seconds },
+        },
+    };
+}

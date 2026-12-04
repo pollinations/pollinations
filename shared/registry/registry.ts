@@ -96,7 +96,7 @@ export type UsagePrice = Usage & {
 // Provider cost rates in USD-equivalent per usage unit.
 export type CostDefinition = { [K in UsageType]?: number };
 
-// User-facing charge rates in USD per usage unit, derived from cost × multiplier.
+// User-facing charge rates in USD per usage unit, derived from cost Ã— multiplier.
 export type PriceDefinition = CostDefinition;
 
 export type CostVariantMetadata = {
@@ -128,7 +128,7 @@ export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.
     // Provider-specific parsing lives with the rule's provider module
-    // (gemini-billing.ts, perplexity-billing.ts) — not in the registry.
+    // (gemini-billing.ts, perplexity-billing.ts) â€” not in the registry.
     countUnits: (output: unknown, input?: PricingInput) => number;
     // Optional provider-reported unit cost (e.g. Perplexity usage.cost)
     // resolved via the provider module's clamp-and-alert policy. Must never
@@ -154,7 +154,7 @@ export type BillingRules = {
 // Per-rule billing breakdown, returned in parallel to the numeric usage maps.
 // The model's effective priceMultiplier applies uniformly to tokens and
 // adjustments alike (there is no per-rule multiplier), so adjustment prices
-// are always derivable from costs: price = cost × effective multiplier.
+// are always derivable from costs: price = cost Ã— effective multiplier.
 export type BillingAdjustment = {
     ruleId: string;
     kind: string;
@@ -185,7 +185,7 @@ export type ModelDefinition = {
     cost: CostDefinition;
     // Named alternate rate sheets, merged over `cost` when selectCostVariant
     // picks one (keys not listed in a variant inherit the base rate). Rates
-    // are always data — selectors return a NAME, never a number. Provider
+    // are always data â€” selectors return a NAME, never a number. Provider
     // tiers (long-context, resolution) each map to one named sheet here.
     costVariants?: Record<string, CostDefinition>;
     // Public explanation for every named rate sheet. Kept alongside the
@@ -193,15 +193,15 @@ export type ModelDefinition = {
     // apply without attempting to serialize selector code.
     costVariantMetadata?: Record<string, CostVariantMetadata>;
     // Public label for the base rate sheet selected when no named variant
-    // applies, such as "720p" or "≤272K context".
+    // applies, such as "720p" or "â‰¤272K context".
     defaultCostVariantLabel?: string;
     pricingDimensions?: PricingDimension[];
     // Picks the rate sheet for one request, evaluated once at billing time
     // inside calculateUsageBilling. Must be pure and never throw. Returning
-    // undefined (or an unknown name — warned) bills at base rates. Selection
+    // undefined (or an unknown name â€” warned) bills at base rates. Selection
     // is code; money is data.
     selectCostVariant?: (context: CostVariantContext) => string | undefined;
-    // Provider cost to customer price multiplier. Required on every model — there is
+    // Provider cost to customer price multiplier. Required on every model â€” there is
     // no implicit default. Typical values: 1 (sold at cost) or 1.5 (paid markup).
     priceMultiplier: number;
     // Override the multiplier for a named cost variant when customer tiers
@@ -229,7 +229,7 @@ export type ModelDefinition = {
     voices?: string[];
     isSpecialized?: boolean;
     // True when callers may only spend paid balance; false when Quest balance
-    // also works. Required on every model — there is no implicit default.
+    // also works. Required on every model â€” there is no implicit default.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
     // Flat per-generation pricing (one fee per request, independent of output
@@ -296,7 +296,7 @@ function convertUsage(
                 rateDefinition[usageTypeWithFallback as UsageType];
             if (conversionRate === undefined) {
                 console.warn(
-                    `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} — billing 0 for this line`,
+                    `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} â€” billing 0 for this line`,
                 );
                 return [usageType, 0];
             }
@@ -320,7 +320,7 @@ export function derivePrice(
 }
 
 // Resolve the variant name for one request. Never throws: a throwing or
-// misconfigured selector logs and falls back to base rates — a selector bug
+// misconfigured selector logs and falls back to base rates â€” a selector bug
 // must never drop the tracking event or bill zero.
 export type CostVariantSelectionStatus =
     | "base"
@@ -345,7 +345,7 @@ function selectCostVariant(
         name = svc.selectCostVariant({ usage, input });
     } catch (error) {
         console.warn(
-            `[registry] selectCostVariant threw for model=${model} — billing base rates`,
+            `[registry] selectCostVariant threw for model=${model} â€” billing base rates`,
             error,
         );
         return { status: "selector_error" };
@@ -353,7 +353,7 @@ function selectCostVariant(
     if (name === undefined) return { status: "base" };
     if (!svc.costVariants?.[name]) {
         console.warn(
-            `[registry] Unknown cost variant "${name}" for model=${model} — billing base rates`,
+            `[registry] Unknown cost variant "${name}" for model=${model} â€” billing base rates`,
         );
         return { status: "unknown" };
     }
@@ -412,12 +412,12 @@ export type UsageBilling = {
     cost: UsageCost;
     price: UsagePrice;
     adjustments: BillingAdjustment[];
-    // Effective per-unit USD price sheet (cost variant × multiplier), not
+    // Effective per-unit USD price sheet (cost variant Ã— multiplier), not
     // the request-time base sheet. Provider-reported billing units can differ
     // from public usage units, so this sheet alone may not reproduce totals
     // overridden by providerBilling; those use its units and unitCost.
     priceDefinition: PriceDefinition;
-    // Name of the applied cost variant, if any (financial identity — distinct
+    // Name of the applied cost variant, if any (financial identity â€” distinct
     // from modelUsed, which stays observational).
     costVariant?: string;
     // Distinguishes a normal base-rate request from selector failures that
@@ -426,7 +426,7 @@ export type UsageBilling = {
     /**
      * What the model that actually ran would have been charged for this usage.
      * Equal to `price.totalPrice` unless a fallback served, where it is what
-     * bounds the serving owner's reward — they are paid on their own listing,
+     * bounds the serving owner's reward â€” they are paid on their own listing,
      * not on the (higher) one the caller bought.
      */
     servedPrice: number;
@@ -435,10 +435,10 @@ export type UsageBilling = {
 export type UsageBillingInput = {
     model: string;
     usage: Usage;
-    /** Whose upstream ran — decides what the generation cost us. */
+    /** Whose upstream ran â€” decides what the generation cost us. */
     servedBy: ModelDefinition;
     /**
-     * Whose listing the caller bought — decides what they are charged. Defaults
+     * Whose listing the caller bought â€” decides what they are charged. Defaults
      * to the model that served, which is every case except a fallback.
      */
     quotedBy?: ModelDefinition;
@@ -600,7 +600,7 @@ const MODEL_REGISTRY = {
  * for pinned clients, but leave /models and /v1/models so discovery no longer
  * sends callers to a route that already fails upstream (see #21180).
  */
-const UPSTREAM_RETIRED_MODELS = [
+export const UPSTREAM_RETIRED_MODELS = [
     "liquid/d1",
     "inclusionai/ling-3.2-flash",
     "meituan/longcat-2.0",
@@ -786,7 +786,7 @@ export function getCostDefinition(model: ModelName): CostDefinition | null {
 }
 
 /**
- * Get the USD price definition for a public model name (cost × multiplier)
+ * Get the USD price definition for a public model name (cost Ã— multiplier)
  */
 export function getPriceDefinition(model: ModelName): PriceDefinition | null {
     const svc = MODEL_REGISTRY[model];

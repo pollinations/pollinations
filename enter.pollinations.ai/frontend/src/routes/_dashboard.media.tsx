@@ -96,7 +96,6 @@ const columns = {
     format: "Format",
     createdAt: "Date added",
     expiresAt: "Expires in",
-    action: "Actions",
 } as const;
 type SortKey = keyof typeof columns;
 const pageSize = 25;
@@ -135,7 +134,7 @@ function describeFile(item: MediaLibraryItem) {
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
         createdAt: item.createdAt,
         expiresAt: item.expiresAt,
-        action: canExtend ? "Extend" : "Open",
+        canExtend,
     };
 }
 
@@ -317,15 +316,13 @@ function MediaResults() {
                                     active={sort.key === key}
                                     sortDirection={sort.direction}
                                     onSort={() => changeSort(key)}
-                                    title={
-                                        key === "action"
-                                            ? "Sort by Extend availability"
-                                            : undefined
-                                    }
                                 >
                                     {columns[key]}
                                 </TableHeaderCell>
                             ))}
+                            <TableHeaderCell scope="col">
+                                Actions
+                            </TableHeaderCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
@@ -457,7 +454,7 @@ function MediaRow({
                     >
                         Open
                     </ExternalLinkButton>
-                    {file.action === "Extend" && (
+                    {file.canExtend && (
                         <Button
                             size="sm"
                             intent="neutral"

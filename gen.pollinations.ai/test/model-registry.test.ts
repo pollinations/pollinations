@@ -163,6 +163,9 @@ describe("getGenerationModelRegistry", () => {
             ["openai/gpt-5.4-mini", "parallel_tool_calls", false],
             ["openai/gpt-6-astra", "verbosity", false],
             ["openai/gpt-oss-20b", "top_p", true],
+            ["meta/llama-3.3-70b-instruct", "tools", true],
+            ["meta/llama-4-maverick", "tool_choice", true],
+            ["mistralai/mistral-large-3", "tools", true],
             ["openai/gpt-audio-mini", "stream", true],
             ["openai/gpt-audio-1.5", "max_completion_tokens", true],
             ["x-ai/grok-4.3", "max_tokens", true],
@@ -197,14 +200,19 @@ describe("getGenerationModelRegistry", () => {
             ["z-ai/glm-5.3", "n", false],
             ["minimax/minimax-m3", "n", false],
             ["nvidia/nemotron-3.5-lightning", "n", false],
-            // DeepInfra and OVH do honor n.
+            // DeepInfra does honor n.
             ["deepseek/deepseek-v4.1-flash", "n", true],
             ["openai/gpt-oss-20b", "n", true],
-            // OVH answers stop and parallel_tool_calls: false with a 400.
+            // Not verified since gpt-oss-20b moved from OVH to DeepInfra.
             ["openai/gpt-oss-20b", "stop", false],
             ["openai/gpt-oss-20b", "parallel_tool_calls", false],
             ["openai/gpt-oss-20b", "temperature", true],
-            ["openai/gpt-oss-20b", "logprobs", true],
+            // DeepInfra returns no logprobs for gpt-oss-20b.
+            ["openai/gpt-oss-20b", "logprobs", false],
+            ["openai/gpt-oss-20b", "top_logprobs", false],
+            // OVH answers top_logprobs above 1 with a 400.
+            ["qwen/qwen3guard-gen-8b", "logprobs", true],
+            ["qwen/qwen3guard-gen-8b", "top_logprobs", false],
             // Azure's Fireworks deployments and GLM-5.3-Flash reject prediction;
             // GLM-5.3 and MiniMax M3.1 Flash on Fireworks honor it.
             ["nvidia/nemotron-3-ultra", "prediction", false],
@@ -217,6 +225,17 @@ describe("getGenerationModelRegistry", () => {
             expect(parameters?.includes(parameter), `${id}: ${parameter}`).toBe(
                 supported,
             );
+        }
+    });
+
+    it("adapts Responses to Chat for the Azure Llama deployments", async () => {
+        // Azure's Responses API ignores their instructions and answers in
+        // Llama's tool format, so Responses must go through Chat.
+        for (const id of [
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-4-maverick",
+        ]) {
+            expect(supportsDirectResponses(id), id).toBe(false);
         }
     });
 

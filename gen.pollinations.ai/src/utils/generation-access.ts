@@ -6,6 +6,7 @@ import {
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -110,6 +111,7 @@ export async function checkBalance(
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
+            overdraft: mayOverdraw(user.id, auth.apiKey?.id, model.resolved),
         },
     );
 

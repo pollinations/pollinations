@@ -30,7 +30,8 @@ export interface PolliProviderProps {
     /**
      * Publishable key (`pk_...`): the app identifier, not a user's API key.
      * Optional: without one, the consent screen shows the page's hostname
-     * and usage isn't attributed to an app.
+     * and usage isn't attributed to an app. Changing it resets auth and
+     * remounts children.
      */
     appKey?: string;
     children: ReactNode;
@@ -197,7 +198,11 @@ function warnAuthSetup(appKey: string, redirectUrl: string | null): void {
 /**
  * Wrap your app to share login state. Account hooks fetch data separately.
  */
-export function PolliProvider({
+export function PolliProvider(props: PolliProviderProps) {
+    return <AppPolliProvider key={props.appKey} {...props} />;
+}
+
+function AppPolliProvider({
     appKey = "",
     children,
     storage: storageOption,

@@ -9,6 +9,11 @@ compatibility_flags = [
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
 [[services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media"
+entrypoint = "MediaLibrary"
+
+[[services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
@@ -68,6 +73,11 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 name = "pollinations-enter"
 
 [[env.local.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media"
+entrypoint = "MediaLibrary"
+
+[[env.local.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
@@ -114,6 +124,11 @@ STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 
 [env.production]
+
+[[env.production.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-prod"
+entrypoint = "MediaLibrary"
 
 [[env.production.services]]
 binding = "COMPOSIO_MCP"
@@ -251,6 +266,11 @@ STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS7
 [env.staging]
 
 [[env.staging.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-staging"
+entrypoint = "MediaLibrary"
+
+[[env.staging.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp-staging"
 
@@ -385,6 +405,11 @@ STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@p
 [env.dev]
 
 [[env.dev.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-dev"
+entrypoint = "MediaLibrary"
+
+[[env.dev.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
@@ -434,6 +459,11 @@ STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TUpob6O03AauPe8EgmA4mvg"
 STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 [env.test]
+
+[[env.test.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-dev"
+entrypoint = "MediaLibrary"
 
 [[env.test.services]]
 binding = "COMPOSIO_MCP"

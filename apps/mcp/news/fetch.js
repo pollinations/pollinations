@@ -94,8 +94,9 @@ export async function getJson(url, signal) {
     try {
         return JSON.parse(text);
     } catch {
+        const preview = [...text.replace(/\s+/g, " ")].slice(0, 200).join("");
         throw new Error(
-            `${new URL(url).hostname} returned non-JSON: ${text.replace(/\s+/g, " ").slice(0, 200)}`,
+            `${new URL(url).hostname} returned non-JSON: ${preview}`,
         );
     }
 }

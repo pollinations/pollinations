@@ -67,8 +67,7 @@ async function isPilotRequest(c: Context<AuthEnv>): Promise<boolean> {
     }
     // A pilot body is a few hundred bytes; a clone of anything larger would
     // buffer it twice before auth. The clone leaves the body for the route.
-    if (Number(c.req.header("content-length") ?? 0) > 64 * 1024)
-        return false;
+    if (Number(c.req.header("content-length") ?? 0) > 64 * 1024) return false;
     const body = await c.req.raw
         .clone()
         .json<{ model?: string }>()

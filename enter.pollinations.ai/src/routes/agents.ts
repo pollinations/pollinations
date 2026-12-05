@@ -14,6 +14,11 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import {
+    actionRateLimit,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -22,7 +27,8 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
+import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteCodeAgent,
     deployCodeAgent,
@@ -42,7 +48,10 @@ import {
     CodeAgentUpdateSchema,
     RequiredSafetyFeaturesSchema,
 } from "./community-endpoints/schemas.ts";
-import { ensureModelLimit } from "./community-endpoints.ts";
+import {
+    ensureModelLimit,
+    insertCommunityModel,
+} from "./community-endpoints.ts";
 
 const ListingFieldsSchema = z.object({
     name: z
@@ -275,6 +284,7 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 )
         ).meta.changes === 1;
     if (!claimed) {
+        recordRateLimitRefusal(c, "AGENT_SYNC_COOLDOWN");
         throw new HTTPException(429, {
             message: "Agent sync is limited to once every 30 seconds",
         });
@@ -348,15 +358,16 @@ async function requireAgentWriteAccess(
         ),
     });
     if (existing && existing.id !== currentId) {
-        throw new HTTPException(400, {
-            message: "Community model name is already registered",
+        // 409 with the existing id, so a client can PATCH it instead of
+        // listing every agent to find the one that holds the name.
+        throw new HTTPException(409, {
+            message: `Community model name is already registered (id: ${existing.id})`,
         });
     }
     return owner?.githubUsername ?? null;
 }
 
-export const agentsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const agentsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -441,6 +452,10 @@ export const agentsRoutes = new Hono<Env>()
             description:
                 "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository, and public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Created agent",
                     content: {
@@ -450,6 +465,7 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -459,8 +475,8 @@ export const agentsRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "community-create", user.id);
             const db = drizzle(c.env.DB, { schema });
-            await ensureModelLimit(db, user.id);
             const id = crypto.randomUUID();
             let payload: string;
             let listing: {
@@ -470,6 +486,7 @@ export const agentsRoutes = new Hono<Env>()
             };
             let ownerGithubUsername: string | null;
             if (input.type === "code_agent") {
+                await ensureModelLimit(db, user.id);
                 const repository = await resolveCodeAgentRepository(
                     c.env,
                     input.repository,
@@ -508,27 +525,24 @@ export const agentsRoutes = new Hono<Env>()
             }
             let row: AgentRow;
             try {
-                [row] = await db
-                    .insert(schema.communityEndpoint)
-                    .values({
-                        id,
-                        ownerUserId: user.id,
-                        name: listing.name,
-                        title: listing.title,
-                        description: listing.description,
-                        type: input.type,
-                        baseUrl:
-                            input.type === "code_agent"
-                                ? CODE_AGENT_BASE_URL_PLACEHOLDER
-                                : PROMPT_AGENT_BASE_URL_PLACEHOLDER,
-                        upstreamModel: id,
-                        requiredSafetyFeatures: input.requiredSafetyFeatures,
-                        payload,
-                        visibility: input.visibility,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .returning();
+                row = await insertCommunityModel(db, {
+                    id,
+                    ownerUserId: user.id,
+                    name: listing.name,
+                    title: listing.title,
+                    description: listing.description,
+                    type: input.type,
+                    baseUrl:
+                        input.type === "code_agent"
+                            ? CODE_AGENT_BASE_URL_PLACEHOLDER
+                            : PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                    upstreamModel: id,
+                    requiredSafetyFeatures: input.requiredSafetyFeatures,
+                    payload,
+                    visibility: input.visibility,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                });
             } catch (error) {
                 if (input.type === "code_agent") {
                     await deleteCodeAgent(c.env, id).catch(() => undefined);
@@ -555,9 +569,14 @@ export const agentsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Agent not found" },
+                429: {
+                    description:
+                        "Too many agent update requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", UpdateAgentEnvelopeSchema),
@@ -590,7 +609,14 @@ export const agentsRoutes = new Hono<Env>()
             }
             const data = parsed.data;
             // Only a changed baseModel is checked, so other edits still save.
-            if ("baseModel" in data && input.baseModel !== undefined) {
+            if (
+                "baseModel" in data &&
+                input.baseModel !== undefined &&
+                !(
+                    "baseModel" in current &&
+                    current.baseModel === data.baseModel
+                )
+            ) {
                 await requireValidBaseModel(db, user.id, data.baseModel);
             }
             const update: Partial<
@@ -646,6 +672,10 @@ export const agentsRoutes = new Hono<Env>()
             description:
                 "Delete an agent and its model listing. API keys require `account:keys`.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Deleted agent",
                     content: {
@@ -662,6 +692,7 @@ export const agentsRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "keys");
+            await limitAccountAction(c, "deployment-delete", user.id);
             const db = drizzle(c.env.DB, { schema });
             const id = c.req.param("id");
             const stored = await requireOwnedAgent(db, id, user.id);
@@ -685,6 +716,14 @@ export const agentsRoutes = new Hono<Env>()
 
 export const publicAgentSyncRoutes = new Hono<Env>().post(
     "/:id/sync",
+    actionRateLimit("agent-sync"),
+    // Agent IDs are public and each agent may sync every 30 seconds, so many
+    // agents could keep redeploying, each sync spending the shared GitHub
+    // installation's quota. One total for all of them, before D1.
+    async (c, next) => {
+        await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
+        await next();
+    },
     describeRoute({
         tags: ["🤖 Community Agents"],
         summary: "Sync Code Agent",

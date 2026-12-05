@@ -180,12 +180,14 @@ const OVERRIDE_ERROR_CODES = {
         "invalid_image_url",
         "image_too_large",
         "unsupported_image_media_type",
+        "context_length_exceeded",
         "output_token_limit_exceeded",
         "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-    429: ["community_model_rate_limit"],
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
     502: ["empty_response"],
+    503: ["provider_rate_limit"],
 } as const;
 
 export type OverrideErrorCode =
@@ -329,6 +331,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
                 message: err.message || getDefaultErrorMessage(err.status),
             });
         }
+        if (err.errorCode === "provider_rate_limit") {
+            const retryAfter = providerRetryAfter(err);
+            if (retryAfter) c.header("Retry-After", retryAfter);
+        }
         return c.json(
             createUpstreamErrorResponse(err, status, timestamp),
             status,
@@ -343,6 +349,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("HttpException: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
@@ -453,6 +465,28 @@ function createInternalErrorResponse(
     });
 }
 
+/** Providers can supply Retry-After, milliseconds, or a delay in the TPM error. */
+function providerRetryAfter(error: UpstreamError): string | undefined {
+    const standard = error.upstreamHeaders?.["retry-after"];
+    if (
+        standard &&
+        (/^\d+$/.test(standard) || Number.isFinite(Date.parse(standard)))
+    )
+        return standard;
+    const ms = error.upstreamHeaders?.["retry-after-ms"];
+    if (ms && /^\d+$/.test(ms)) return String(Math.ceil(Number(ms) / 1000));
+    const delay = /please try again in (\d+(?:\.\d+)?)(ms|s)\b/i.exec(
+        error.message,
+    );
+    if (delay)
+        return String(
+            Math.ceil(
+                Number(delay[1]) / (delay[2].toLowerCase() === "ms" ? 1000 : 1),
+            ),
+        );
+    return undefined;
+}
+
 function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
@@ -466,12 +500,18 @@ function createUpstreamErrorResponse(
             upstreamBody: error.responseBody,
         },
         code: error.errorCode,
+        message:
+            error.errorCode === "context_length_exceeded"
+                ? "The input exceeds the model’s context window. Shorten it before retrying."
+                : error.errorCode === "provider_rate_limit"
+                  ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
+                  : undefined,
     });
 }
 
 /**
  * Remap upstream statuses that are our operational concern (auth, routing,
- * quota, conflicts, proxy timeouts) to 502 Bad Gateway. Leaves input-content
+ * quota, conflicts, deleted upstreams, proxy timeouts) to 502 Bad Gateway. Leaves input-content
  * errors (400/413/415/422) as-is since those can reflect user input we failed to
  * validate.
  */
@@ -479,7 +519,7 @@ export function remapUpstreamStatus(status: number): ContentfulStatusCode {
     // A timeout waiting on our provider is a gateway failure, not a caller's
     // incomplete request. Keep upstreamStatus separately for retry decisions.
     if (status === 408) return 504;
-    const remapTo502 = new Set([401, 402, 403, 404, 409, 429, 524]);
+    const remapTo502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
     if (remapTo502.has(status)) return 502;
     return status as ContentfulStatusCode;
 }
@@ -519,7 +559,7 @@ export function getDefaultErrorMessage(status: number): string {
     const messages: Record<number, string> = {
         400: "Something was wrong with the input data, check the details for more info.",
         401: "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
-        402: "Insufficient pollen balance or API key budget exhausted.",
+        402: "Check the account balance and key budget.",
         403: "Access denied! You don't have the required permissions for this resource or model.",
         404: "Oh no, there's nothing here.",
         405: "That HTTP method isn't supported here. Please check the API docs.",

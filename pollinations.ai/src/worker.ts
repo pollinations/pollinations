@@ -6,7 +6,7 @@
  * the key a user approves through BYOP sign-in with the app key in src/config.ts.
  */
 
-import { getJsonLd, knownPage, NOT_FOUND_META, ROUTE_META } from "./routeMeta";
+import { getJsonLd, knownPage, ROUTE_META } from "./routeMeta";
 
 /**
  * RFC 8288 Link headers for every page this worker rewrites, so an agent that
@@ -40,7 +40,6 @@ interface CfElement {
     setAttribute(name: string, value: string): void;
     setInnerContent(content: string): void;
     append(content: string, options?: { html: boolean }): void;
-    remove(): void;
 }
 interface CfElementHandler {
     element(el: CfElement): void;
@@ -131,39 +130,39 @@ export default {
             return described;
         }
 
-        // Serve static assets with per-route meta tag rewriting for SEO
-        let response = await env.ASSETS.fetch(request);
-        if (
-            response.status === 404 &&
+        // Known pages share the homepage shell. For everything else the asset
+        // binding serves the file or the prebuilt 404 in one lookup.
+        const assetRequest =
+            page &&
+            page !== "/" &&
             (request.method === "GET" || request.method === "HEAD")
-        ) {
-            // Keep the branded page shell without turning unknown URLs into
-            // successful responses. Only unknown pages drop conditional headers:
-            // a cached homepage must not make a missing page return 304.
-            response = await env.ASSETS.fetch(
-                new Request(
-                    new URL("/", url),
-                    page ? request : { method: request.method },
-                ),
-            );
+                ? new Request(new URL("/", url), request)
+                : request;
+        let response = await env.ASSETS.fetch(assetRequest);
+        const isHtml = response.headers
+            .get("content-type")
+            ?.includes("text/html");
+        if (!isHtml) return response;
+        if (!page) {
+            if (response.status === 404) return response;
+            // Direct visits to the generated 404 asset still represent a miss.
+            // A validator for its body must not turn a missing page into a 304.
+            if (response.status === 304) {
+                response = await env.ASSETS.fetch(
+                    new Request(url, { method: request.method }),
+                );
+            }
+            return new Response(response.body, {
+                status: 404,
+                statusText: "Not Found",
+                headers: response.headers,
+            });
         }
 
-        // Only rewrite HTML responses (SPA pages, not JS/CSS/images)
-        const contentType = response.headers.get("content-type") || "";
-        if (!contentType.includes("text/html")) {
-            return response;
-        }
-
-        const meta = page ? ROUTE_META[page] : NOT_FOUND_META;
+        const meta = ROUTE_META[page];
         const canonical = `https://pollinations.ai${page === "/" ? "" : page}`;
-        const jsonLd = page ? getJsonLd(page) : null;
-
-        // Asset responses have immutable headers; copy before adding page metadata.
-        const htmlResponse = new Response(response.body, {
-            status: page ? response.status : 404,
-            statusText: page ? response.statusText : "Not Found",
-            headers: response.headers,
-        });
+        const jsonLd = getJsonLd(page);
+        const htmlResponse = new Response(response.body, response);
 
         const rewriter = new HTMLRewriter().on("title", {
             element: (el) => el.setInnerContent(meta.title),
@@ -179,14 +178,12 @@ export default {
                 element: (el) => el.setAttribute("content", content),
             });
         }
-        // Unknown routes are 404s, so they must not claim a canonical URL.
         for (const [selector, attribute] of [
             ['link[rel="canonical"]', "href"],
             ['meta[property="og:url"]', "content"],
         ]) {
             rewriter.on(selector, {
-                element: (el) =>
-                    page ? el.setAttribute(attribute, canonical) : el.remove(),
+                element: (el) => el.setAttribute(attribute, canonical),
             });
         }
         if (jsonLd) {
@@ -198,10 +195,8 @@ export default {
                     ),
             });
         }
-        if (page) {
-            htmlResponse.headers.set("Link", AGENT_LINKS);
-            if (page === "/") htmlResponse.headers.append("Vary", "Accept");
-        }
+        htmlResponse.headers.set("Link", AGENT_LINKS);
+        if (page === "/") htmlResponse.headers.append("Vary", "Accept");
         return rewriter.transform(htmlResponse);
     },
 };

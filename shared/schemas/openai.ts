@@ -344,7 +344,7 @@ export const CreateChatCompletionRequestSchema = z
         messages: z.array(ChatCompletionRequestMessageSchema),
         model: z.string().min(1).optional().default(DEFAULT_TEXT_MODEL).meta({
             description:
-                "AI model for text generation. See /v1/models for full list. List up to four comma-separated models of the same category to try in order, including repeated models. This replaces configured fallbacks; the model that serves determines the price and whether paid Pollen is required. Single-model requests keep their configured fallbacks and original pricing rules.",
+                "AI model for text generation. See /v1/models for full list. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged.",
         }),
         system: z
             .string()
@@ -829,18 +829,32 @@ export const OpenAIModelSchema = z
             .string()
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
+        mcp_servers: ModelInfoSchema.shape.mcp_servers,
         paid_only: z
             .boolean()
             .describe(
-                "True when the model needs paid Pollen; Quest Pollen can't pay for it. Same field as on `/models`.",
+                "True when the model needs the paid balance; the Quest balance can't pay for it. Same field as on `/models`.",
             ),
         pricing: z
             .record(z.string(), z.string())
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.pricing),
         pricing_units: ModelInfoSchema.shape.pricing_units,
+        pricing_variants: ModelInfoSchema.shape.pricing_variants.describe(
+            "Conditional pricing that replaces the base `pricing` rates when the variant applies — e.g. higher rates above a context threshold. Each variant names the condition and its own rates; `pricing_dimensions` says when each applies and `pricing_default_label` says what the base `pricing` covers. Omitted for models with a single price.",
+        ),
+        pricing_default_label:
+            ModelInfoSchema.shape.pricing_default_label.describe(
+                "What the base `pricing` rates cover, e.g. the context range they apply to. Present only when `pricing_variants` exists.",
+            ),
+        pricing_dimensions: ModelInfoSchema.shape.pricing_dimensions.describe(
+            "Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price.",
+        ),
         pricing_adjustments: ModelInfoSchema.shape.pricing_adjustments.describe(
             "Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges.",
+        ),
+        is_specialized: ModelInfoSchema.shape.is_specialized.describe(
+            "True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized.",
         ),
         top_provider: z.object({
             max_completion_tokens: ModelInfoSchema.shape.max_completion_tokens
@@ -859,6 +873,9 @@ export const OpenAIModelSchema = z
             ),
         tools: z.boolean().optional(),
         reasoning: z.boolean().optional(),
+        alpha: ModelInfoSchema.shape.alpha.describe(
+            "True for experimental models with potential instability; omitted for stable models.",
+        ),
         supports_streaming: z
             .boolean()
             .optional()
@@ -992,7 +1009,7 @@ const imageResolutionField = z
     });
 const imageOutputFormatField = z.enum(["png", "webp", "gif"]).optional().meta({
     description:
-        "GPT Image 2.6 Flare output format (default png). GIF requires frame_count and frame_duration_ms.",
+        "GIF generation is supported by GPT Image 2.6 Flare and Sunburst and requires frame_count and frame_duration_ms. WebP is supported by Flare.",
 });
 const imageFrameCountField = z.number().int().min(2).max(16).optional();
 const imageFrameDurationField = z.number().int().min(20).max(2000).optional();
@@ -1022,7 +1039,7 @@ export const CreateImageRequestSchema = z
             .optional()
             .meta({
                 description:
-                    "Optional aspect ratio for GPT Image 2.6 Flare; used when size is omitted/default.",
+                    "Optional aspect ratio when size is omitted or defaulted. Supported by GPT Image 2.6 Flare and by Sunburst for GIF generation.",
             }),
         quality: imageQualityField,
         output_format: imageOutputFormatField,
@@ -1060,7 +1077,7 @@ const ImageDataSchema = z.object({
     b64_json: z.string().optional(),
     media_type: z.string().optional().meta({
         description:
-            "MIME type, included for URL responses and non-raster output",
+            "MIME type of the returned media, included in both URL and base64 responses.",
     }),
     revised_prompt: z.string().optional(),
 });

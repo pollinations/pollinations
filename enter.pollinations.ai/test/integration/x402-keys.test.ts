@@ -30,8 +30,14 @@ describe("x402 prepaid API keys", () => {
         );
         expect(response.status).toBe(200);
         const body = (await response.json()) as {
+            docs: string;
+            amountUrl: string;
             packs: { packKey: string; priceUsd: number; method: string }[];
         };
+        expect(body.docs).toContain("section=x402");
+        expect(body.amountUrl).toBe(
+            "http://localhost:3000/api/x402/keys/{amountUsd}",
+        );
         expect(body.packs).toContainEqual(
             expect.objectContaining({
                 packKey: "p2",
@@ -39,6 +45,22 @@ describe("x402 prepaid API keys", () => {
                 method: "POST",
             }),
         );
+    });
+
+    test("lists the payable key URLs for x402 discovery", async () => {
+        const response = await SELF.fetch(
+            "https://enter.pollinations.ai/.well-known/x402",
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            version: number;
+            resources: string[];
+        };
+        expect(body.version).toBe(1);
+        expect(body.resources.slice(0, 2)).toEqual([
+            "https://enter.pollinations.ai/api/x402/keys/1",
+            "https://enter.pollinations.ai/api/x402/keys/p2",
+        ]);
     });
 
     test("documents both purchase methods", async () => {
@@ -157,6 +179,11 @@ describe("x402 prepaid API keys", () => {
                         amount: atomicAmount,
                         payTo: "0x3b0b371ae3cb08f272b87319684f6518b3b313a0",
                     }),
+                );
+                expect(challenge.resource.mimeType).toBe("application/json");
+                // Bazaar's query-style discovery only describes GET.
+                expect(Boolean(challenge.extensions?.bazaar)).toBe(
+                    method === "GET",
                 );
             }
         }
@@ -467,7 +494,9 @@ describe("x402 prepaid API keys", () => {
                 expect(response.status).toBe(409);
                 const body = await response.text();
                 expect(body).not.toContain("sk_");
-                expect(body).toContain("hello@pollinations.ai");
+                expect(body).toContain(
+                    "billing@pollinations.ai with the transaction hash",
+                );
             }
             expect(calls).not.toContain("/verify");
             expect(calls).not.toContain("/settle");
@@ -641,7 +670,11 @@ describe("x402 prepaid API keys", () => {
                 const first = await send(owner, "p2", headers);
                 expect(failed).toBe(true);
                 expect(first.status).toBe(503);
-                expect(await first.text()).not.toContain("sk_");
+                const body = await first.text();
+                expect(body).not.toContain("sk_");
+                expect(body).toContain(
+                    "billing@pollinations.ai with the transaction hash",
+                );
                 expect(
                     (await getPurchase(env.DB, buyer.id))?.credited_at,
                 ).toBeNull();

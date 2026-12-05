@@ -153,7 +153,6 @@ describe("Convenience helpers", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json,
-                private: true,
             };
 
             await expect(generateText("hello", options)).resolves.toBe(
@@ -181,7 +180,6 @@ describe("Convenience helpers", () => {
                 frequency_penalty: 0.25,
                 presence_penalty: -0.25,
                 seed: -1,
-                private: true,
                 stream: false,
                 ...(json ? { response_format: { type: "json_object" } } : {}),
             };
@@ -476,6 +474,22 @@ describe("Pollinations media upload", () => {
 });
 
 describe("audio inputs", () => {
+    it("sends a reference video in the speech body", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse(null, { contentType: "audio/mpeg" }),
+        );
+        const referenceVideo = "https://media.pollinations.ai/clip.mp4";
+        await newClient().audioSpeech("footsteps", {
+            model: "sfx-model",
+            referenceVideo,
+        });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+            input: "footsteps",
+            model: "sfx-model",
+            reference_video: referenceVideo,
+        });
+    });
+
     it("sends reference audio, duration and seed in the speech body", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(null, { contentType: "audio/mpeg" }),
@@ -494,6 +508,23 @@ describe("audio inputs", () => {
             duration: 3,
             seed: 42,
         });
+    });
+
+    it("sends the selected stem variation as multipart and returns a ZIP", async () => {
+        fetchMock.mockResolvedValue(
+            new Response(new Blob(["archive"], { type: "application/zip" })),
+        );
+        const zip = await newClient().separateStems(
+            new File(["music"], "music.wav"),
+            { model: "catalog-model", stemVariationId: "two_stems_v1" },
+        );
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("https://example.test/alpha/audio/stem-separation");
+        expect(init.body.get("file").name).toBe("music.wav");
+        expect(init.body.get("stem_variation_id")).toBe("two_stems_v1");
+        expect(init.body.get("model")).toBe("catalog-model");
+        expect(zip.type).toBe("application/zip");
+        expect(await zip.text()).toBe("archive");
     });
 
     it.each(["voice-changer", "voice-isolator"] as const)(
@@ -798,6 +829,29 @@ describe("Pollinations video reference media", () => {
             }
         },
     );
+
+    it("sends animation parameters only when requested", async () => {
+        fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
+        const client = newClient();
+        await client.image("a loop", {
+            outputFormat: "gif",
+            frameCount: 8,
+            frameDurationMs: 120,
+        });
+        await client.image("a loop");
+
+        const queries = fetchMock.mock.calls.map(
+            ([url]) => new URL(url as string).searchParams,
+        );
+        for (const [key, value] of Object.entries({
+            output_format: "gif",
+            frame_count: "8",
+            frame_duration_ms: "120",
+        })) {
+            expect(queries[0].get(key)).toBe(value);
+            expect(queries[1].has(key)).toBe(false);
+        }
+    });
 
     it("serializes multiple reference images using pipe delimiter for image generation", async () => {
         fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
@@ -1460,7 +1514,6 @@ describe("Pollinations simple text facade", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json: true,
-                private: true,
             }),
         ).resolves.toBe("ok");
 
@@ -1476,7 +1529,6 @@ describe("Pollinations simple text facade", () => {
             frequency_penalty: 0.25,
             presence_penalty: -0.25,
             seed: -1,
-            private: true,
             stream: false,
             response_format: { type: "json_object" },
         });
@@ -1501,7 +1553,6 @@ describe("Pollinations simple text facade", () => {
         const chunks: string[] = [];
         for await (const chunk of client.textStream("hello", {
             json: true,
-            private: true,
         })) {
             chunks.push(chunk);
         }
@@ -1511,7 +1562,6 @@ describe("Pollinations simple text facade", () => {
         expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            private: true,
             response_format: { type: "json_object" },
         });
     });

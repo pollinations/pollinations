@@ -82,6 +82,17 @@ function unavailable(message: string): GenerationOutcome {
     };
 }
 
+/** The API error's own message, so a refused job reads like a refused request. */
+function errorMessage(body: Uint8Array): string {
+    const text = new TextDecoder().decode(body);
+    try {
+        const message = (JSON.parse(text) as { error?: { message?: unknown } })
+            .error?.message;
+        if (typeof message === "string") return message;
+    } catch {}
+    return text.slice(0, 500);
+}
+
 export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private handoff?: { nonce: string; job: GenerationJobHead };
@@ -97,8 +108,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         let immediate: GenerationOutcome | undefined;
         let wait: Promise<GenerationOutcome> | undefined;
 
+        // External cache I/O must not hold the 30-second concurrency gate.
+        // The alarm rechecks a stale miss before executing the admitted job.
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
             if (cachePresent) {
@@ -137,8 +150,8 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
@@ -353,6 +366,11 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
+            // Waiters learn whose request a failure ran for, so one who only
+            // joined it can tell another account's refusal from its own.
+            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
+                ?.requestId;
+            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -364,9 +382,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: new TextDecoder()
-                                .decode(outcome.error.body)
-                                .slice(0, 500),
+                            message: errorMessage(outcome.error.body),
                         },
                     }),
                 });

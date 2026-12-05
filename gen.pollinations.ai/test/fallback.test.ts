@@ -21,6 +21,7 @@ import {
     isNetworkFailure,
     isRetryableFallbackError,
     linkFallbackEntries,
+    skipsModel,
     withModelFallback,
     withModelFallbackResponse,
 } from "../src/fallback.ts";
@@ -862,6 +863,47 @@ describe("withModelFallback", () => {
                 : attempt.candidate.id,
         );
 
+    it.each([429, 503])(
+        "routes Sound Effects v2 to fal only for an upstream 429 (got %s)",
+        async (status) => {
+            const id = "elevenlabs/eleven-text-to-sound-v2";
+            const primary = await resolveModelDefinition(
+                id,
+                "generate.audio",
+                env,
+            );
+            expect(primary.definition.provider).toBe("elevenlabs");
+            const candidates = fallbackCandidates(primary);
+            const error = Object.assign(
+                new Error("upstream rejected request"),
+                {
+                    status: status === 429 ? 502 : status,
+                    upstreamStatus: status,
+                },
+            );
+            const attempts: FallbackAttempt[] = [];
+            const result = withModelFallback(
+                candidates,
+                async (candidate) => {
+                    if (candidate.id === id) throw error;
+                    return candidate.definition?.provider;
+                },
+                attempts,
+            );
+
+            if (status === 429) {
+                await expect(result).resolves.toMatchObject({
+                    result: "fal",
+                    index: 1,
+                });
+                expect(seen(attempts)).toEqual([id, `${id}:fal`]);
+            } else {
+                await expect(result).rejects.toBe(error);
+                expect(seen(attempts)).toEqual([`${id}!`]);
+            }
+        },
+    );
+
     it("reports every failure, marking the one that ended the request", async () => {
         const attempts: FallbackAttempt[] = [];
         const attempt = vi.fn(async () => {
@@ -1047,6 +1089,41 @@ describe("withModelFallback", () => {
         ).rejects.toThrow("second costs too much");
         expect(attempt).toHaveBeenCalledTimes(1);
     });
+
+    it("skips a model whose own limit refused it and answers with the first refusal when none ran", async () => {
+        const answeredBy: string[] = [];
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "third" || current.id === "broken") return;
+            throw skipsModel(
+                new UpstreamError(429, {
+                    message: `Per-user limit exceeded for ${current.id}`,
+                    errorCode: "community_model_rate_limit",
+                }),
+                () => answeredBy.push(current.id),
+            );
+        });
+        const attempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "broken") throw rateLimited();
+            return current.id;
+        });
+        const run = (...ids: string[]) =>
+            withModelFallback(ids.map(candidate), attempt, [], beforeAttempt);
+
+        await expect(run("primary", "second", "third")).resolves.toMatchObject({
+            result: "third",
+            index: 2,
+        });
+        expect(answeredBy).toEqual([]);
+
+        // A model that ran answers with its own failure, not a skipped limit.
+        await expect(run("primary", "broken")).rejects.toThrow("429 upstream");
+        expect(answeredBy).toEqual([]);
+
+        await expect(run("primary", "second")).rejects.toThrow(
+            "Per-user limit exceeded for primary",
+        );
+        expect(answeredBy).toEqual(["primary"]);
+    });
 });
 
 describe("withModelFallbackResponse", () => {
@@ -1186,6 +1263,56 @@ describe("caller-listed model chains", () => {
             "openai/gpt-5-nano",
         ]);
         expect(index).toBe(2);
+    });
+
+    it("treats a trailing comma as one model with its configured fallbacks", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const entry = registry
+            .visibleEntries()
+            .find(
+                (entry) =>
+                    entry.eventType === "generate.text" &&
+                    !entry.definition.supportedEndpoints &&
+                    entry.fallbackEntries?.length,
+            );
+        if (!entry) throw new Error("Missing model with configured fallbacks");
+
+        const model = await resolveModelDefinition(
+            `${entry.id},`,
+            "generate.text",
+            env,
+        );
+        expect(model.requested).toBe(entry.id);
+        expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
+    });
+
+    it("skips listed models the key may not use, the first one too", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast,openai",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => entry.id !== "perplexity/sonar",
+        );
+        expect(model.requested).toBe("perplexity/sonar,openai-fast,openai");
+        expect(fallbackCandidates(model).map(({ id }) => id)).toEqual([
+            "openai/gpt-5-nano",
+            "openai/gpt-5.4-nano",
+        ]);
+
+        // With no model allowed, the first stays to answer with the 403.
+        const refused = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            () => false,
+        );
+        expect(fallbackCandidates(refused).map(({ id }) => id)).toEqual([
+            "perplexity/sonar",
+        ]);
     });
 
     it("keeps the string the caller sent so a chain gets its own cache key", async () => {

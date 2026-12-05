@@ -29,6 +29,7 @@ import { Route as DashboardNewsRouteImport } from './routes/_dashboard.news'
 import { Route as DashboardMyModelsRouteImport } from './routes/_dashboard.my-models'
 import { Route as DashboardMyAppsRouteImport } from './routes/_dashboard.my-apps'
 import { Route as DashboardModelsRouteImport } from './routes/_dashboard.models'
+import { Route as DashboardMediaRouteImport } from './routes/_dashboard.media'
 import { Route as DashboardKeysRouteImport } from './routes/_dashboard.keys'
 import { Route as DashboardAgentsRouteImport } from './routes/_dashboard.agents'
 import { Route as DashboardActivityRouteImport } from './routes/_dashboard.activity'
@@ -133,6 +134,11 @@ const DashboardModelsRoute = DashboardModelsRouteImport.update({
   path: '/models',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardMediaRoute = DashboardMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardKeysRoute = DashboardKeysRouteImport.update({
   id: '/keys',
   path: '/keys',
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/activity': typeof DashboardActivityRoute
   '/agents': typeof DashboardAgentsRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
   '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/activity': typeof DashboardActivityRoute
   '/agents': typeof DashboardAgentsRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
   '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
@@ -221,6 +229,7 @@ export interface FileRoutesById {
   '/_dashboard/activity': typeof DashboardActivityRoute
   '/_dashboard/agents': typeof DashboardAgentsRoute
   '/_dashboard/keys': typeof DashboardKeysRoute
+  '/_dashboard/media': typeof DashboardMediaRoute
   '/_dashboard/models': typeof DashboardModelsRoute
   '/_dashboard/my-apps': typeof DashboardMyAppsRoute
   '/_dashboard/my-models': typeof DashboardMyModelsRoute
@@ -248,6 +257,7 @@ export interface FileRouteTypes {
     | '/activity'
     | '/agents'
     | '/keys'
+    | '/media'
     | '/models'
     | '/my-apps'
     | '/my-models'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/activity'
     | '/agents'
     | '/keys'
+    | '/media'
     | '/models'
     | '/my-apps'
     | '/my-models'
@@ -299,6 +310,7 @@ export interface FileRouteTypes {
     | '/_dashboard/activity'
     | '/_dashboard/agents'
     | '/_dashboard/keys'
+    | '/_dashboard/media'
     | '/_dashboard/models'
     | '/_dashboard/my-apps'
     | '/_dashboard/my-models'
@@ -467,6 +479,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardModelsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/media': {
+      id: '/_dashboard/media'
+      path: '/media'
+      fullPath: '/media'
+      preLoaderRoute: typeof DashboardMediaRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/keys': {
       id: '/_dashboard/keys'
       path: '/keys'
@@ -503,6 +522,7 @@ interface DashboardRouteChildren {
   DashboardActivityRoute: typeof DashboardActivityRoute
   DashboardAgentsRoute: typeof DashboardAgentsRoute
   DashboardKeysRoute: typeof DashboardKeysRoute
+  DashboardMediaRoute: typeof DashboardMediaRoute
   DashboardModelsRoute: typeof DashboardModelsRoute
   DashboardMyAppsRoute: typeof DashboardMyAppsRoute
   DashboardMyModelsRoute: typeof DashboardMyModelsRoute
@@ -518,6 +538,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardActivityRoute: DashboardActivityRoute,
   DashboardAgentsRoute: DashboardAgentsRoute,
   DashboardKeysRoute: DashboardKeysRoute,
+  DashboardMediaRoute: DashboardMediaRoute,
   DashboardModelsRoute: DashboardModelsRoute,
   DashboardMyAppsRoute: DashboardMyAppsRoute,
   DashboardMyModelsRoute: DashboardMyModelsRoute,

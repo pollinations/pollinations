@@ -139,6 +139,29 @@ const htmlAsset = () =>
     });
 
 describe("page shell fallback", () => {
+    test.each(["GET", "HEAD"])(
+        "passes through the prebuilt 404 in one asset lookup for %s",
+        async (method) => {
+            const missing = new Response(
+                method === "HEAD" ? null : "branded missing page",
+                {
+                    status: 404,
+                    headers: { "content-type": "text/html" },
+                },
+            );
+            const fetchAsset = vi.fn().mockResolvedValue(missing);
+            const request = new Request(
+                "https://pollinations.ai/no-such-page",
+                { method },
+            );
+            const response = await worker.fetch(request, {
+                ASSETS: { fetch: fetchAsset },
+            });
+            expect(response).toBe(missing);
+            expect(fetchAsset).toHaveBeenCalledExactlyOnceWith(request);
+        },
+    );
+
     test.each([
         ["/apps", 200, false],
         ["/Play/", 200, false],
@@ -161,7 +184,15 @@ describe("page shell fallback", () => {
                     ASSETS: {
                         fetch: async (request) => {
                             if (new URL(request.url).pathname !== "/")
-                                return new Response(null, { status: 404 });
+                                return new Response(
+                                    "<!doctype html><title>Page not found</title>",
+                                    {
+                                        status: 404,
+                                        headers: {
+                                            "content-type": "text/html",
+                                        },
+                                    },
+                                );
                             if (request.headers.has("If-None-Match"))
                                 return new Response(null, { status: 304 });
                             return htmlAsset();

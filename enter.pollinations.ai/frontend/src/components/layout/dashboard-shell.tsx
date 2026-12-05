@@ -107,6 +107,10 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         (location.search as { view?: unknown }).view,
     );
     const activePage = activeNavItem?.id;
+    const sectionHash =
+        activePage === "pollen" || activePage === "account"
+            ? location.hash
+            : "";
     const questStatus = useQuestNavStatus(showQuestStatus);
 
     useDashboardShellBodyClass();
@@ -145,8 +149,8 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (activePage === "pollen" && location.hash === "buy-pollen") {
-            const target = scrollElement.querySelector("#buy-pollen");
+        if (sectionHash === "buy-pollen" || sectionHash === "connectors") {
+            const target = scrollElement.querySelector(`#${sectionHash}`);
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
                 const targetRect = target.getBoundingClientRect();
@@ -162,7 +166,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         }
 
         scrollElement.scrollTo({ top: 0, behavior: "auto" });
-    }, [activePage, location.hash]);
+    }, [activePage, sectionHash]);
 
     const rail = (
         <DashboardRail
@@ -457,14 +461,32 @@ const NavRow: FC<{
     >
         {item.label}
         {/* Quests waiting to be claimed: their count in the "New!" badge
-            style, right by the label. */}
+            green, right by the label, on the card colour so it reads on the
+            selected row too. */}
         {item.id === "quests" && claimableCount(questStatus) && (
-            <Chip intent="news" size="sm" title={questStatus ?? undefined}>
+            <Chip
+                intent="news"
+                size="sm"
+                title={questStatus ?? undefined}
+                className="!bg-surface-opaque"
+            >
                 {claimableCount(questStatus)}
                 <span className="sr-only"> claimable</span>
             </Chip>
         )}
-        {rowStatus?.[item.id]}
+        {/* A row's balance keeps its paid/Quest colours on the desk; on the
+            honey of the current row everything in it takes the row's dark
+            text, still told apart by its icon. */}
+        {rowStatus?.[item.id] && (
+            <span
+                className={cn(
+                    "ml-auto inline-flex items-center",
+                    active && "[&_*]:text-current!",
+                )}
+            >
+                {rowStatus[item.id]}
+            </span>
+        )}
     </NavItem>
 );
 
@@ -484,7 +506,7 @@ const DocsRow: FC = () => (
             }}
             data-theme="accent"
             aria-label="Copy all docs as text"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-theme-text-muted transition-colors hover:bg-theme-bg-active/40 hover:text-theme-text-strong"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-theme-text-muted transition-colors hover:bg-theme-fill-wash hover:text-theme-text-strong"
         >
             {(copied) => <CopyStateIcon copied={copied} className="h-4 w-4" />}
         </CopyButton>

@@ -9,6 +9,7 @@ import {
     type Category,
     derivePrice,
     getCostSheetsForModel,
+    hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
@@ -558,7 +559,7 @@ export function staticFallbackRejection(
         return `cannot serve this model's ${primary.modality} requests`;
     }
     if (
-        target.billing ||
+        hasAdditionalBilling(target) ||
         target.priceUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
@@ -566,13 +567,19 @@ export function staticFallbackRejection(
         return "counts usage in units this model's prices do not cover";
     }
     if (!isCommunityFallbackBalanceAllowed(primary, target)) {
-        return "accepts only Paid Pollen, which this model does not require";
+        return "accepts only the paid balance, which this model does not require";
     }
     const quoted = communityPriceDefinition(
         primary.prices,
         primary.modality,
         primary.imagePricing,
     );
+    const fixedPrices = target.billing?.priceFromUsage;
+    if (
+        typeof fixedPrices === "object" &&
+        !isFallbackPricingAllowed(quoted, fixedPrices)
+    )
+        return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
     const multiplier = Math.max(
         target.priceMultiplier,
@@ -677,7 +684,7 @@ export const ProxyListingPayloadSchema = z
         bearerTokenCiphertext: z.string().min(1),
         // Media listings have no text API and do not need a data migration.
         api: CommunityEndpointApiSchema.nullable().default(null),
-        // Owner-set: callers may only spend Paid Pollen on this model.
+        // Owner-set: callers may only spend paid balance on this model.
         paidOnly: z.boolean(),
         modality: z.enum(COMMUNITY_ENDPOINT_MODALITIES),
         imagePricing: z.enum(COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES),

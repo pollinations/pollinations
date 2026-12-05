@@ -6,9 +6,11 @@ account_id = "b6ec751c0862027ba269faf7029b2501"
 [assets]
 directory = "dist"
 binding = "ASSETS"
+not_found_handling = "404-page"
 # Run HTML routes through the SEO worker while serving asset directories
 # directly from Cloudflare's static asset layer with native 404s for misses.
-# The Worker supplies the shell and HTTP status for page URLs.
+# Cloudflare serves the nearest 404.html: the branded page at the root and
+# an empty file in each asset directory.
 run_worker_first = ["/*", "!/assets/*", "!/art/*", "!/supporters/*", "!/data/*", "!/legal/*"]
 
 [env.website-v2]

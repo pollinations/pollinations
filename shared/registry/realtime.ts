@@ -75,23 +75,6 @@ const REALTIME_BASE_SERVICES = {
         outputModalities: ["text"],
         supportedEndpoints: ["/realtime", "/v1/realtime"],
     },
-    "microsoft/mai-transcribe-2-streaming": {
-        aliases: [],
-        provider: "azure",
-        publisher: "Microsoft",
-        category: "realtime",
-        addedDate: new Date("2026-10-08").getTime(),
-        paidOnly: false,
-        priceMultiplier: 0.75,
-        // Introductory rate through 2026-12-31; subsequent rate is unpublished.
-        cost: { promptAudioSeconds: 0.54 / 3600 },
-        title: "MAI Transcribe 2 Streaming",
-        description:
-            "Transcribe multilingual speech live from 16 or 24 kHz mono PCM audio. Manually commit each segment to finalize its text.",
-        inputModalities: ["audio"],
-        outputModalities: ["text"],
-        supportedEndpoints: ["/realtime", "/v1/realtime"],
-    },
     [DEFAULT_REALTIME_MODEL]: {
         ...OPENAI_REALTIME_BASE,
         aliases: ["gpt-realtime-2.1", "gpt-realtime-2"],

@@ -254,9 +254,9 @@ const OPENROUTER_ROUTES = [
         "together",
     ],
     [
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake",
+        "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4",
         "moonshotai/kimi-k2.7-code",
-        "streamlake",
+        "coreweave/int4",
     ],
     [
         "deepseek/deepseek-v4-pro:openrouter:streamlake",
@@ -991,6 +991,22 @@ describe("static provider fallbacks", () => {
             }
         },
     );
+
+    it("skips Inkling's Vercel fallback for schema requests it would not enforce", () => {
+        const fallback =
+            TEXT_SERVICES["thinkingmachines/inkling:vercel:togetherai"];
+        const messages = [{ role: "user", content: "hi" }];
+        expect(
+            supportsTextFallbackRequest(fallback, {
+                messages,
+                response_format: {
+                    type: "json_schema",
+                    json_schema: { name: "answer", schema: { type: "object" } },
+                },
+            }),
+        ).toBe(false);
+        expect(supportsTextFallbackRequest(fallback, { messages })).toBe(true);
+    });
 
     it("uses Replicate's 720p rate for Grok Video Pro with independent Fal backup", () => {
         const primary = IMAGE_SERVICES["x-ai/grok-imagine-video"];
@@ -2135,10 +2151,10 @@ describe("static provider fallbacks", () => {
             promptCacheWriteTokens: (0.3 / 1_000_000) * 1.055,
         });
         expect(
-            TEXT_SERVICES["moonshotai/kimi-k2.7-code:openrouter:streamlake"]
+            TEXT_SERVICES["moonshotai/kimi-k2.7-code:openrouter:coreweave-int4"]
                 .cost,
         ).toMatchObject({
-            promptCacheWriteTokens: (0.7125 / 1_000_000) * 1.055,
+            promptCacheWriteTokens: (0.6 / 1_000_000) * 1.055,
         });
         expect(MODEL3D_SERVICES["microsoft/trellis-2:fal"].cost).toEqual({
             completionImageTokens: 0.25,

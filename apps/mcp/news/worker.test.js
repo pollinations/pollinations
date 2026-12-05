@@ -25,13 +25,14 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes thirteen tools using the MCP transport", async () => {
+test("private worker exposes fourteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
         "earthquake_search",
         "feed_discover",
         "feed_read",
+        "github_trending",
         "history_on_this_day",
         "hn_item",
         "hn_search",
@@ -64,7 +65,7 @@ test("private worker exposes thirteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 13);
+    assert.equal((await c.listTools()).tools.length, 14);
     await c.close();
 });
 
@@ -533,6 +534,17 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
         ).entries,
         [],
     );
+});
+
+test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
+    const summary = `${"a".repeat(1999)}😀`;
+    const parsed = parseFeed(
+        `<rss><channel><title>t</title><item><description><![CDATA[${summary}]]></description></item></channel></rss>`,
+        "https://example.com",
+        10,
+    );
+    assert.equal(parsed.entries[0].summary, summary);
+    assert.equal(parsed.entries[0].summary.isWellFormed(), true);
 });
 
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
@@ -1026,4 +1038,55 @@ test("wikipedia_most_read rejects invalid date, language, and limit before fetch
         assert.equal(result.isError, true, JSON.stringify(args));
     }
     assert.equal(stub.mock.callCount(), 0);
+});
+
+test("github_trending quotes the language and sends no credentials", async (t) => {
+    let seen;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        seen = { url: new URL(input), headers: new Headers(init.headers) };
+        return Response.json({
+            items: [
+                {
+                    full_name: "octo/notebooks",
+                    description: "Demo",
+                    html_url: "https://github.com/octo/notebooks",
+                    stargazers_count: 42,
+                    forks_count: 3,
+                    language: "Jupyter Notebook",
+                    created_at: "2026-12-01T00:00:00Z",
+                },
+            ],
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "github_trending",
+        arguments: { language: "Jupyter Notebook", days: 3, sort: "forks" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(seen.url.pathname, "/search/repositories");
+    assert.match(
+        seen.url.searchParams.get("q"),
+        /^created:>\d{4}-\d{2}-\d{2} language:"Jupyter Notebook"$/,
+    );
+    assert.equal(seen.url.searchParams.get("sort"), "forks");
+    assert.equal(seen.headers.get("authorization"), null);
+    const data = JSON.parse(result.content[0].text);
+    assert.equal(data.count, 1);
+    assert.equal(data.repositories[0].full_name, "octo/notebooks");
+    assert.equal(data.repositories[0].stars, 42);
+});
+
+test("github_trending explains GitHub's keyless rate limit", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("rate limited", { status: 403 }),
+    );
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({ name: "github_trending", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /10 searches a minute/);
 });

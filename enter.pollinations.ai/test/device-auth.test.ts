@@ -1,8 +1,10 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import worker from "../src/index.ts";
+import { deleteExpiredDeviceCodes } from "../src/routes/device.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -156,6 +158,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -176,6 +179,102 @@ describe("Device Authorization Flow", () => {
             expect(prepare).not.toHaveBeenCalled();
         },
     );
+
+    test("one session has one allowance however its cookie is written", async ({
+        sessionToken,
+    }) => {
+        const limit = vi.fn(async () => ({ success: true }));
+        const name = "better-auth.session_token";
+        const [token, signature] = decodeURIComponent(sessionToken).split(".");
+        const cookies = [
+            `${name}=${sessionToken}`,
+            `${name}=${token}.${encodeURIComponent(signature)}`,
+            `other=1;  ${name}="${token}.${signature}"`,
+            // Authentication reads the first of two cookies with one name.
+            `${name}=${sessionToken}; ${name}=made-up.signature`,
+            // The name this environment does not use is not a session.
+            `${name}=${sessionToken}; __Secure-${name}=made-up.signature`,
+        ];
+        for (const Cookie of cookies) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/auth/get-session`, {
+                    headers: { Cookie },
+                }),
+                { ...env, SESSION_COOKIE_RATE_LIMITER: { limit } },
+                createExecutionContext(),
+            );
+            expect(await response.json()).toMatchObject({
+                user: { id: expect.any(String) },
+            });
+        }
+        expect(limit).toHaveBeenCalledTimes(cookies.length);
+        expect(new Set(limit.mock.calls.map(([call]) => call.key)).size).toBe(
+            1,
+        );
+    });
+
+    test("a session over its allowance is refused before D1", async ({
+        sessionToken,
+    }) => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/auth/get-session`, {
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                SESSION_COOKIE_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(429);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("a device poll over the shared allowance is told to slow down, then completes", async () => {
+        const limit = vi.fn(async () => ({ success: false }));
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            ...env,
+            PUBLIC_ROUTE_RATE_LIMITER: { limit },
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        };
+        const poll = () =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    body: JSON.stringify({ device_code: "unknown-code" }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+        const refused = await poll();
+        expect(refused.status).toBe(400);
+        expect(refused.headers.get("Retry-After")).toBe("10");
+        expect(await refused.json()).toEqual({ error: "slow_down" });
+        expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
+            blobs: [
+                "enter",
+                "/api/device/token",
+                "PUBLIC_ROUTE_RATE_LIMITER",
+                expect.any(String),
+            ],
+        });
+
+        limit.mockResolvedValue({ success: true });
+        const later = await poll();
+        expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+        expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
         const prepare = vi.fn();
@@ -373,6 +472,46 @@ describe("Device Authorization Flow", () => {
         expect(tokenBody.error).toBe("expired_token");
     });
 
+    test("an oversized device code request is refused before D1", async () => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ scope: "generate ".repeat(200) }),
+            }),
+            { ...env, DB: { prepare } as unknown as D1Database },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: "invalid_request",
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("the cron deletes codes only an hour after they expire", async () => {
+        const hour = 3_600_000;
+        const old = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 2 * hour),
+        });
+        const recent = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 60_000),
+        });
+        const live = await insertDeviceCode();
+
+        await deleteExpiredDeviceCodes(env.DB);
+
+        const db = drizzle(env.DB, { schema });
+        const left = await db.query.deviceCode.findMany({
+            where: inArray(schema.deviceCode.id, [old.id, recent.id, live.id]),
+        });
+        expect(left.map((row) => row.id).sort()).toEqual(
+            [recent.id, live.id].sort(),
+        );
+    });
+
     test("client_id mismatch returns invalid_client on token", async () => {
         const device = await insertDeviceCode({ clientId: "app-a" });
         const res = await SELF.fetch(`${BASE}/api/device/token`, {
@@ -516,12 +655,28 @@ describe("Device Authorization Flow", () => {
         });
         expect(approveRes.status).toBe(200);
 
-        // Poll for the token
-        const tokenRes = await SELF.fetch(`${BASE}/api/device/token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ device_code: device.deviceCode }),
-        });
+        // A poll while all polls together are over their allowance is told
+        // to slow down, and the login still completes on the next poll.
+        const poll = (allowed: boolean) =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ device_code: device.deviceCode }),
+                }),
+                {
+                    ...env,
+                    DEVICE_POLL_RATE_LIMITER: undefined,
+                    PUBLIC_ROUTE_RATE_LIMITER: {
+                        limit: async () => ({ success: allowed }),
+                    },
+                },
+                createExecutionContext(),
+            );
+        const slowed = await poll(false);
+        expect(await slowed.json()).toEqual({ error: "slow_down" });
+
+        const tokenRes = await poll(true);
         const tokenBody = (await tokenRes.json()) as {
             access_token: string;
             token_type: string;

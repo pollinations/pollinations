@@ -1406,6 +1406,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s.
+        billedSecondsFollowReference: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],
@@ -1692,6 +1694,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        // Alibaba and fal accept up to 15 s of reference video in total.
+        maxReferenceVideoSeconds: 15,
     },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],
@@ -2429,6 +2433,8 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 4,
         defaultDuration: 4,
         billedSecondsFollowReference: true,
+        // Edits follow the reference video, up to Replicate's 30 s output cap.
+        maxPickedSeconds: 30,
     },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],

@@ -11,10 +11,10 @@ import { type ImageParams, pricingInputFromParams } from "./params.ts";
 /**
  * Listed price of one image or video request with these options, or undefined
  * when it is known only after generation (token-priced, provider-metered or
- * set by the reference media). A quote, never the charge: billing rates the
- * usage the provider reports. Rates, rate-sheet selection, fees and rounding
- * all come from `calculateUsageBilling`; this only states the usage the
- * options ask for.
+ * set by reference media without a registry ceiling). A quote, never the
+ * charge: billing rates the usage the provider reports. Rates, rate-sheet
+ * selection, fees and rounding all come from `calculateUsageBilling`; this
+ * only states the usage the options ask for.
  */
 export function quoteMediaRequest(
     model: string,
@@ -22,13 +22,16 @@ export function quoteMediaRequest(
     params: Omit<ImageParams, "model">,
 ): number | undefined {
     const input = pricingInputFromParams(params);
-    if (definition.billedSecondsFollowReference && input.hasReferenceVideo) {
-        return undefined;
-    }
-
     const bill = (usage: Usage) =>
         calculateUsageBilling({ model, usage, servedBy: definition, input });
-    const requested = params.duration ?? definition.defaultDuration;
+    // With a reference video some providers pick the billed length: quote
+    // the longest they can pick.
+    const requested =
+        input.hasReferenceVideo && definition.billedSecondsFollowReference
+            ? (definition.maxPickedSeconds ??
+              params.duration ??
+              definition.maxDuration)
+            : (params.duration ?? definition.defaultDuration);
     const duration =
         requested && Math.max(requested, definition.minBilledSeconds ?? 0);
     const usage: Usage = {};
@@ -58,7 +61,9 @@ export function quoteMediaRequest(
                 }
                 break;
             case "promptVideoSeconds":
-                if (input.hasReferenceVideo) return undefined;
+                if (!input.hasReferenceVideo) break;
+                if (!definition.maxReferenceVideoSeconds) return undefined;
+                usage.promptVideoSeconds = definition.maxReferenceVideoSeconds;
                 break;
             default:
                 return undefined;

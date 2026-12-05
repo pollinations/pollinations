@@ -296,6 +296,21 @@ describe("polli gen chat session lifecycle", () => {
         }
     });
 
+    it("stops sending turns once the output pipe closes", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const line = await startSession();
+        const epipe = Object.assign(new Error("write EPIPE"), {
+            code: "EPIPE",
+        });
+        process.stdout.emit("error", epipe);
+
+        await line("nobody reads this");
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(h.state.closed).toBe(true);
+        expect(process.exitCode).toBe(0);
+    });
+
     it("does not prompt a closed interface when stdin ends mid-turn", async () => {
         let release: (() => void) | undefined;
         const gate = new Promise<void>((resolve) => {

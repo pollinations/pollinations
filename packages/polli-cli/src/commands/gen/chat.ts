@@ -177,6 +177,16 @@ export function createChatCommand() {
             let stopped = false;
             let pending: Promise<void> | undefined;
 
+            // A closed output pipe (`polli gen chat --json | head -1`) ends the
+            // session: stop sending turns whose replies nobody can read.
+            const outputs = [process.stdout, process.stderr];
+            const stopOnClosedPipe = (err: NodeJS.ErrnoException) => {
+                if (err.code !== "EPIPE") return;
+                stopped = true;
+                rl.close();
+            };
+            for (const out of outputs) out.on("error", stopOnClosedPipe);
+
             rl.prompt();
 
             const handleLine = async (line: string) => {
@@ -243,6 +253,7 @@ export function createChatCommand() {
 
             rl.on("close", () => {
                 closed = true;
+                for (const out of outputs) out.off("error", stopOnClosedPipe);
                 const finish = () => {
                     if (opts.save) saveTranscript(opts.save);
                     process.exitCode ??= 0;

@@ -64,6 +64,7 @@ export function abstractToText(html) {
                     .trim()
                     .replace(/^\//, "")
                     .split(/\s+/)[0]
+                    .replace(/\/$/, "")
                     .toLowerCase();
                 if (BREAK_TAGS.has(name)) text += "\n\n";
                 continue;

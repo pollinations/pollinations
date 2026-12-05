@@ -72,6 +72,14 @@ async function optionsWorker(
 }
 
 describe("gen worker routing", () => {
+    it("redirects the old Connect script URL to the pinned CDN bundle", async () => {
+        const response = await fetchWorker("/connect.js");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+        );
+    });
+
     it("returns 401 for unauthenticated generation cache misses", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(

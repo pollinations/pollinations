@@ -447,6 +447,20 @@ test("summary and full article preserve source citation and report truncation", 
     assert.equal(result.url, "https://en.wikipedia.org/wiki/A");
 });
 
+test("full article truncation counts characters, not surrogate halves", async (t) => {
+    const extract = `${"a".repeat(19_999)}😀`;
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A", extract }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, extract);
+    assert.equal(result.text.isWellFormed(), true);
+    assert.equal(result.truncated, false);
+});
+
 test("dictionary matches name or language code and preserves definitions/examples", async (t) => {
     const entries = [
         {

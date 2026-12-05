@@ -66,6 +66,7 @@ import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import {
     type FallbackCandidate,
+    isRetryableFallbackError,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
@@ -215,6 +216,11 @@ async function withAudioFallback(
         attempt,
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
+        // Only the attempt that ends the request is billed, so an attempt the
+        // provider already charged for (a paid music reference upload) ends it.
+        (error) =>
+            !(error instanceof UpstreamError && error.billedUsage) &&
+            isRetryableFallbackError(error),
     );
 }
 type AudioRefChunk = {
@@ -1858,7 +1864,15 @@ export async function generateMusic(
         },
         body: JSON.stringify(elevenLabsBody),
     });
-    const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
+    // The reference upload is already paid, so a failed compose still bills
+    // the reference seconds ElevenLabs reported.
+    const response = await ensureUpstreamOk(
+        rawResponse,
+        elevenLabsUrl,
+        uploadedReferenceDuration === undefined
+            ? undefined
+            : createAudioSecondsUsage(uploadedReferenceDuration),
+    );
 
     const contentType = response.headers.get("content-type") || "audio/mpeg";
 

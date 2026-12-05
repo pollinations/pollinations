@@ -461,12 +461,14 @@ export async function withModelFallbackResponse(
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
     beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(
         fallbackCandidates(model),
         attempt,
         attempts,
         beforeAttempt,
+        shouldFallback,
     );
     if (index > 0) {
         result.headers.set(FALLBACK_TARGET_HEADER, formatFallbackTarget(index));

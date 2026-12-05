@@ -461,6 +461,18 @@ test("full article truncation counts characters, not surrogate halves", async (t
     assert.equal(result.truncated, false);
 });
 
+test("full article without an extract returns empty text", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A" }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, "");
+    assert.equal(result.truncated, false);
+});
+
 test("dictionary matches name or language code and preserves definitions/examples", async (t) => {
     const entries = [
         {

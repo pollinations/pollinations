@@ -67,7 +67,8 @@ export const wikipediaTools = [
             const page = data.query.pages[0];
             if (page.missing)
                 throw new Error(`Wikipedia page not found: ${title}`);
-            const characters = [...page.extract];
+            const extract = page.extract ?? "";
+            const characters = [...extract];
             return {
                 title: page.title,
                 text: characters.slice(0, 20_000).join(""),

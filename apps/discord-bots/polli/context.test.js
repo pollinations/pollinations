@@ -118,6 +118,19 @@ test("thread names use the question's first line, shortened", () => {
     assert.equal(threadName("   "), "Question for Polli");
 });
 
+test("splitting and titling never cut a surrogate pair", () => {
+    const text = `a${"😀".repeat(1000)}`;
+    const parts = splitReply(text);
+    assert.ok(parts.length > 1);
+    assert.ok(parts.every((part) => part.isWellFormed()));
+    assert.equal(parts.join(""), text);
+
+    const title = threadName("😀".repeat(100));
+    assert.ok(title.isWellFormed());
+    assert.ok(title.length <= 80);
+    assert.ok(title.endsWith("..."));
+});
+
 test("each person gets at most the hourly limit, and the hour rolls", () => {
     let now = 0;
     const allowed = hourlyLimit(2, () => now);

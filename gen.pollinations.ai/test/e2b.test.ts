@@ -306,6 +306,43 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+test("refuses oversized sandbox API bodies before any E2B call", async () => {
+    const e2b = stubE2b();
+    const owner = await sandboxKey();
+
+    const oversized = await createSandbox(owner.key, {
+        metadata: { pad: "x".repeat(300 * 1024) },
+    });
+    expect(oversized.status).toBe(413);
+
+    // A streamed body without Content-Length is counted as it is read.
+    const created = await createSandbox(owner.key);
+    expect(created.status).toBe(201);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const pause = await call(owner.key, `/sandboxes/${sandboxID}/pause`, {
+        method: "POST",
+        body: new Blob([new Uint8Array(300 * 1024)]).stream(),
+    });
+    expect(pause.status).toBe(413);
+
+    expect(e2b.sandboxes).toHaveLength(1);
+    expect(e2b.sandboxes[0].state).toBe("running");
+
+    // envd's proxy carries file uploads and is not capped.
+    const upload = await SELF.fetch(
+        "https://gen.pollinations.ai/alpha/e2b/sandbox/files",
+        {
+            method: "POST",
+            headers: {
+                "e2b-sandbox-id": sandboxID,
+                "e2b-sandbox-port": "49983",
+            },
+            body: new Uint8Array(300 * 1024),
+        },
+    );
+    expect(upload.status).toBe(200);
+});
+
 test("create pays the lease up front and hides the sandbox from other users", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();

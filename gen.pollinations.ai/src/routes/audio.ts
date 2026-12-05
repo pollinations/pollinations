@@ -32,8 +32,10 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -5097,6 +5099,16 @@ export const audioRoutes = new Hono<Env>()
                     },
                 },
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        // resolveModel parses the multipart body into memory, so the cap
+        // comes first. 50 MB, like the voice changer and isolator uploads.
+        bodyLimit({
+            maxSize: 50 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Transcription audio must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {

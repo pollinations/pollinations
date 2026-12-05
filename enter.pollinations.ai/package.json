@@ -47,6 +47,7 @@
     },
     "dependencies": {
         "@better-auth/api-key": "1.7.29",
+        "@better-auth/core": "1.7.29",
         "@better-auth/oauth-provider": "1.7.29",
         "@better-auth/utils": "0.5.1",
         "@hono/standard-validator": "^0.2.2",

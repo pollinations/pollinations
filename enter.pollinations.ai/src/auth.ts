@@ -34,7 +34,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { accountTwoFactor } from "./account-two-factor.ts";
+import { accountTwoFactor, claimSignInTotp } from "./account-two-factor.ts";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
@@ -185,6 +185,8 @@ export function createAuth(
         // against it are intentionally non-functional.
         baseURL: env.BETTER_AUTH_URL,
         basePath: "/api/auth",
+        // The edge limits 2FA by credential so users behind one IP have independent attempts.
+        rateLimit: { customRules: { "/two-factor/*": false } },
         disabledPaths: [
             "/two-factor/get-totp-uri",
             "/two-factor/generate-backup-codes",
@@ -345,6 +347,12 @@ export function createAuth(
             provider: "sqlite",
         }),
         databaseHooks: {
+            session: {
+                create: {
+                    before: (session, ctx) =>
+                        claimSignInTotp(env.DB, session.userId, ctx),
+                },
+            },
             user: {
                 // Admin removal skips deleteUser.beforeDelete. Sessions and
                 // logins are already gone here, so a failure is logged rather

@@ -91,20 +91,39 @@ const app = new Hono<Env>()
         // can cost from any number of addresses. The token is read exactly
         // as authentication reads it: Better Auth's cookie name for this
         // environment, better-call's parser, signature dropped.
-        const signed = parseCookies(c.req.header("cookie") ?? "").get(
-            createCookieGetter({ baseURL: c.env.BETTER_AUTH_URL })(
-                "session_token",
-            ).name,
-        );
-        if (signed) {
-            await limit(
-                c,
-                "SESSION_COOKIE_RATE_LIMITER",
-                await hashRateLimitKey(
-                    signed.slice(0, signed.lastIndexOf(".")),
-                ),
-                60,
-            );
+        const cookies = parseCookies(c.req.header("cookie") ?? "");
+        const cookieName = createCookieGetter({
+            baseURL: c.env.BETTER_AUTH_URL,
+        });
+        const session = cookies.get(cookieName("session_token").name);
+        const sessionKey =
+            session &&
+            (await hashRateLimitKey(
+                session.slice(0, session.lastIndexOf(".")),
+            ));
+        if (sessionKey)
+            await limit(c, "SESSION_COOKIE_RATE_LIMITER", sessionKey, 60);
+        if (c.req.path.startsWith("/api/auth/two-factor/")) {
+            // Count both if present: an unrelated cookie must not replace the real credential's allowance.
+            if (sessionKey)
+                await limit(
+                    c,
+                    "ACTION_RATE_LIMITER",
+                    `2fa-session:${sessionKey}`,
+                    60,
+                );
+            const challenge = cookies.get(cookieName("two_factor").name);
+            if (challenge) {
+                const key = await hashRateLimitKey(
+                    challenge.slice(0, challenge.lastIndexOf(".")),
+                );
+                await limit(
+                    c,
+                    "ACTION_RATE_LIMITER",
+                    `2fa-challenge:${key}`,
+                    60,
+                );
+            }
         }
         await next();
     })

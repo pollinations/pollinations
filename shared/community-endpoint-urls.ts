@@ -107,7 +107,9 @@ function communityOpenAIEndpointUrl(baseUrl: string, suffix: string): string {
 export function isBlockedHostname(hostname: string): boolean {
     const host = hostname
         .replace(/^\[|\]$/g, "")
-        .replace(/\.$/, "")
+        // FQDN spellings can carry more than one trailing dot; strip them all
+        // before the loopback and private-range checks.
+        .replace(/\.+$/, "")
         .toLowerCase();
     if (host === "localhost" || host.endsWith(".localhost")) return true;
     if (host.endsWith(".local")) return true;

@@ -9,6 +9,10 @@ export default defineConfig({
         },
     },
     test: {
-        include: ["shared/providers.test.ts", "shared/agent-json.test.ts"],
+        include: [
+            "shared/providers.test.ts",
+            "shared/agent-json.test.ts",
+            "shared/community-endpoint-urls.test.ts",
+        ],
     },
 });

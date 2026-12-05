@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { atomicCreditUserBalance } from "@shared/billing/deduction.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import {
     byopClientAllowsMarkup,
     computeDevCredit,
@@ -1173,5 +1174,75 @@ describe("BYOP markup", () => {
         expect(billedPrice).toBe(0);
         expect(communityModelReward).toBeNull();
         expect((await getUserBalance(db, ownerId)).tierBalance).toBe(2);
+    });
+
+    it("bills the internal account like any account without reading or refusing its wallet", async () => {
+        const { payerId, devId, pkId } = await setupPayerAndDev();
+        await db
+            .insert(userTable)
+            .values({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        const accounts = [INTERNAL_AUTOMATION_USER_ID, payerId];
+        const signedIn = { tierBalance: 50, packBalance: 15 };
+        await db
+            .update(userTable)
+            .set(signedIn)
+            .where(sql`${userTable.id} in (${accounts[0]}, ${accounts[1]})`);
+        const admit = async (id: string, price: number) => {
+            const getBalance = vi.fn((userId: string) =>
+                getUserBalance(db, userId),
+            );
+            const vars = {
+                auth: {
+                    user: { id, ...signedIn, questPollenRestricted: false },
+                },
+                balance: { getBalance },
+                attemptCost: () => price,
+                model: testModel(),
+                log: fakeLog(),
+            } as unknown as Parameters<typeof checkBalance>[0];
+            await checkBalance(vars, fakeStatsEnv(price), vars.model, true);
+            expect(getBalance).not.toHaveBeenCalled();
+            return vars.balance.balanceCheckResult;
+        };
+
+        // Admission and settlement match an ordinary account's.
+        const [internal, ordinary] = await Promise.all(
+            accounts.map((id) => admit(id, 1)),
+        );
+        expect(internal).toEqual(ordinary);
+        const settle = async (userId: string) => {
+            const { payerBucket, billedPrice, markup } =
+                await handleBalanceDeduction({
+                    db,
+                    isBilledUsage: true,
+                    totalPrice: 1,
+                    userId,
+                    byopClientKeyId: pkId,
+                });
+            return {
+                payerBucket,
+                billedPrice,
+                devCredit: markup?.devCredit,
+                balance: await getUserBalance(db, userId),
+            };
+        };
+        expect(await settle(accounts[0])).toEqual(await settle(accounts[1]));
+        expect((await getUserBalance(db, devId)).tierBalance).toBeCloseTo(
+            2 * MARKUP_PCT,
+            10,
+        );
+
+        // Only a shortfall differs: the internal account is admitted anyway.
+        await expect(admit(accounts[0], 1000)).resolves.toBeDefined();
+        await expect(admit(accounts[1], 1000)).rejects.toMatchObject({
+            status: 402,
+        });
     });
 });

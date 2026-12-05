@@ -6,6 +6,7 @@ import {
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
+    isInternalAutomationAccount,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -110,6 +111,7 @@ export async function checkBalance(
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
+            internalAccount: isInternalAutomationAccount(user.id),
         },
     );
 

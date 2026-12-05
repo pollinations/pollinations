@@ -403,6 +403,37 @@ describe("billing deduction", () => {
         expect(internal(50, 10)).toBeUndefined();
     });
 
+    it("never refuses the internal account for its wallet, but keeps key limits", async () => {
+        const empty = async () => ({ tierBalance: -5, packBalance: 0 });
+        const internal = (apiKey?: { id: string; [k: string]: unknown }) =>
+            ({ env, var: { auth: { apiKey } } }) as Parameters<
+                typeof requireFunds
+            >[0];
+        const options = { internalAccount: true };
+        await expect(
+            requireFunds(internal(), 1, empty, options),
+        ).resolves.toEqual(await empty());
+        await expect(
+            requireFunds(internal(), 1, empty, { ...options, paidOnly: true }),
+        ).resolves.toEqual(await empty());
+        await expect(
+            requireFunds(
+                internal({ id: "quest-key", questPollenOnly: true }),
+                1,
+                async () => ({ tierBalance: 100, packBalance: 100 }),
+                { ...options, paidOnly: true },
+            ),
+        ).rejects.toMatchObject({ status: 402, paidOnly: true });
+        await expect(
+            requireFunds(
+                internal({ id: "budget-key", pollenBalance: 0.5 }),
+                1,
+                empty,
+                options,
+            ),
+        ).rejects.toMatchObject({ errorCode: "KEY_BUDGET_EXHAUSTED" });
+    });
+
     it("deducts regular generation charges from tier, then positive pack, with empty-pack overage on tier", async () => {
         const userId = await createUser({ tierBalance: 5, packBalance: 10 });
 

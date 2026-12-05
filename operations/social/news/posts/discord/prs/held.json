@@ -202,8 +202,32 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
+    },
+    "21371": {
+      "merge_sha": "62cad1dde28fa62239c75fa94b7036c722d868b7",
+      "merged_at": "2026-12-05T13:05:42Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "21377": {
+      "merge_sha": "eb18da384e940dd582f36c017513cfef30e33881",
+      "merged_at": "2026-12-05T12:55:16Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "21378": {
+      "merge_sha": "42ce99de8516de9d5c8ef6920cb0c92c0b7ca63e",
+      "merged_at": "2026-12-05T13:00:34Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
     }
   },
-  "production": "8092899111e4f05d775a74a8f312ff35c3271676",
+  "production": "e2a9a566df5f441cd4ef898779eee4163812b1e7",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

@@ -21,6 +21,8 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Dream Game](https://scalyxapp-jpg.github.io/dream-game) | Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay from their own Pollen. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
+| [📚 Song Coach](https://scalyxapp-jpg.github.io/song-coach) | Practise speaking or singing in the browser: Pollinations transcribes and coaches your delivery, and your pitch contour is scored locally. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Polli Field Lens](https://oberoiraz-svg.github.io/polli-field-lens) | Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Bring Your Own Pollen. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
 | [📚 Scale Lab](https://scale-lab.jm716111.chatgpt.site) | Compare edges in a photo using a reference of known length. Pollinations vision suggests what to measure and explains how the camera angle can affect the result. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎮 Recess](https://notsointresting.github.io/recess) | Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own Pollen. | [@notsointresting](https://github.com/notsointresting) |
@@ -29,8 +31,6 @@
 | [🛠️ Towers — AI-Run Companies](https://mhmdrizki803-boop.github.io/towers) | A 3D tower where every floor is an AI company. Step into a floor, run its daily shift, and the app books the numbers; then take the result back to the owner for a reinvest / raise / hire decision. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 | [🎮 Minefield Sprint](https://measurerain-hash.github.io/minefield-sprint) | Language models pilot bots across a grid of walls and mines to the flag. Each of the four pilots uses a different free model and a different strategy; the engine decides every rule. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [💼 Skyhive](https://danieljbinns.github.io/skyhive) | A 3D tower of AI-run companies: ride up, step into offices where Pollinations agents research, pitch, build and report for the owner to decide. Lease a floor; you pay from your own balance. | [@danieljbinns](https://github.com/danieljbinns) |
-| [✍️ Branching Zine](https://github.com/knu-acc3/pollinations-branching-zine) | An agent skill creates branching interactive fiction using Pollinations and the reader's authorized balance. | [@knu-acc3](https://github.com/knu-acc3) |
-| [🖼️ Pocket Field Guide](https://danieljbinns.github.io/pocket-field-guide) | An agent skill that writes a pocket field guide: scientific plates, field notes and a spoken tour, packed as an offline HTML booklet. Read a live sample with no sign-in. | [@danieljbinns](https://github.com/danieljbinns) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

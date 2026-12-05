@@ -23,6 +23,7 @@ services = [
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
@@ -163,6 +164,10 @@ service = "pollinations-enter-production"
 [[env.production.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
 
 [[env.production.services]]
 binding = "ASK_JEV_MCP"
@@ -389,6 +394,10 @@ binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
 
 [[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
+
+[[env.staging.services]]
 binding = "ASK_JEV_MCP"
 service = "ask-jev-mcp-staging"
 
@@ -586,6 +595,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"

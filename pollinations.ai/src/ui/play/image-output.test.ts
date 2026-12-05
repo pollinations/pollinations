@@ -1,6 +1,6 @@
+import type { ModelInfo } from "@pollinations/sdk";
 import { describe, expect, it } from "vitest";
 import {
-    type ImageFormats,
     imageActionLabel,
     imageOutput,
     imageResult,
@@ -8,7 +8,7 @@ import {
 } from "./image-output";
 
 describe("image output selection", () => {
-    const catalog: ImageFormats = {
+    const catalog: NonNullable<ModelInfo["output_formats"]> = {
         gif: {
             mode: "selectable",
             input_modalities: ["text"],

@@ -182,6 +182,8 @@ test("Azure models use the approved public-price multipliers", () => {
         ["kwaivgi/kling-v3.0-pro:azure", 1],
         // Azure marks these fal meters ineligible for subscription credits.
         ["lightricks/ltx-2.5-pro:azure", 1],
+        // MiniMax H3 Max's Azure primary bills fal's units at fal's list price.
+        ["minimax/minimax-h3-max", 1],
         // Azure quota covers less than twice Kimi's peak, so overflow reaches
         // the cash-paid DeepInfra fallback.
         ["moonshotai/kimi-k2.6", 1],

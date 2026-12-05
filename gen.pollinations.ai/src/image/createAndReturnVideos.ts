@@ -193,6 +193,7 @@ export async function createAndReturnVideo(
             result = await callMinimaxH3API(prompt, safeParams);
             break;
         case "minimax/minimax-h3-max":
+        case "minimax/minimax-h3-max:fal":
             result = await callMinimaxH3MaxAPI(prompt, safeParams);
             break;
         case "minimax/minimax-h3-max-turbo":

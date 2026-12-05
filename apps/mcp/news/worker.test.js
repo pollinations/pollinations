@@ -1014,6 +1014,25 @@ test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread",
     });
 });
 
+test("wikipedia_most_read accepts the simple Wikipedia edition", async (t) => {
+    let seenUrl;
+    t.mock.method(globalThis, "fetch", async (input) => {
+        seenUrl = new URL(input);
+        return Response.json({});
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "wikipedia_most_read",
+        arguments: { date: "2026-02-28", language: "simple" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        seenUrl.pathname,
+        "/feed/v1/wikipedia/simple/featured/2026/03/01",
+    );
+});
+
 test("wikipedia_most_read rejects invalid date, language, and limit before fetch", async (t) => {
     const stub = t.mock.method(globalThis, "fetch", () =>
         assert.fail("must not fetch"),

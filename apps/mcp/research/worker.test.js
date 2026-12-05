@@ -599,6 +599,33 @@ test("search uses fixed Wikipedia edition, bounded query and no credentials", as
     ]);
 });
 
+test("accepts multi-part and word Wikipedia edition codes", async (t) => {
+    const hosts = [];
+    mock.method(globalThis, "fetch", async (url) => {
+        hosts.push(new URL(url).hostname);
+        return Response.json({ pages: [] });
+    });
+    const c = await client(t);
+    for (const language of [
+        "simple",
+        "zh-min-nan",
+        "be-x-old",
+        "zh-classical",
+    ]) {
+        await call(c, "wikipedia_search", {
+            query: "A",
+            language,
+            limit: 1,
+        });
+    }
+    assert.deepEqual(hosts, [
+        "simple.wikipedia.org",
+        "zh-min-nan.wikipedia.org",
+        "be-x-old.wikipedia.org",
+        "zh-classical.wikipedia.org",
+    ]);
+});
+
 test("summary and full article preserve source citation and report truncation", async (t) => {
     mock.method(globalThis, "fetch", async (url) => {
         const target = new URL(url);

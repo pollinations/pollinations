@@ -20,13 +20,19 @@ function parseInteger(value, operand) {
     return BigInt(text);
 }
 
-// Decimal digits in |base| ** exponent, without building the value. Only the exponent bound
-// needs this, and there an estimate that is never too small is enough.
+// Decimal digits in |base| ** exponent, without building the value. Use the
+// leading digits of |base| so the estimate stays close; a digit-count-only
+// estimate rejects 2**100001 even though it has only 30,103 digits.
 function estimatedDigits(base, exponent) {
     const magnitude = base < 0n ? -base : base;
     if (magnitude <= 1n) return 1;
-    const digitCount = magnitude.toString().length;
-    return Math.ceil(digitCount * Number(exponent));
+    const digits = magnitude.toString();
+    const head =
+        Number(digits.slice(0, 15)) / 10 ** Math.min(digits.length - 1, 14);
+    const log10 = digits.length - 1 + Math.log10(head);
+    const power = Number(exponent);
+    if (!Number.isFinite(power)) return Number.POSITIVE_INFINITY;
+    return Math.ceil(log10 * power) + 1;
 }
 
 function gcd(a, b) {

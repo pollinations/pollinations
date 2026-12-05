@@ -113,18 +113,14 @@ const app = new Hono<Env>()
     .all("/api/docs/", redirectLegacyDocs)
     .all("/api/docs/*", redirectLegacyDocs)
     .all("/api/generate/*", (c) => {
-        const reqUrl = new URL(c.req.url);
-        const publicOrigin = new URL(getPublicOrigin(c));
-        const url = new URL(reqUrl.pathname + reqUrl.search, publicOrigin);
-        url.hostname = url.hostname.replace(/(^|\.)enter\./, "$1gen.");
-        url.protocol = "https:";
-        url.pathname = url.pathname.replace(/^\/api\/generate/, "");
+        const genOrigin = getCurrentGenOrigin(c);
+        const { pathname, search } = new URL(c.req.url);
         c.header("Deprecation", "true");
-        c.header(
-            "Link",
-            `<${getCurrentGenOrigin(c)}>; rel="successor-version"`,
+        c.header("Link", `<${genOrigin}>; rel="successor-version"`);
+        return c.redirect(
+            `${genOrigin}${pathname.replace(/^\/api\/generate/, "")}${search}`,
+            308,
         );
-        return c.redirect(url.toString(), 308);
     })
     .route("/.well-known", wellKnownRoutes)
     .route("/api", api);

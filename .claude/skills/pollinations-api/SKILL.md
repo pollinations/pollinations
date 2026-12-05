@@ -112,16 +112,24 @@ discovery works.
 ```python
 from openai import OpenAI
 client = OpenAI(base_url="https://gen.pollinations.ai/v1", api_key="YOUR_API_KEY")
-response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=[{"role": "user", "content": "Hello!"}])
-print(response.choices[0].message.content)
+response = client.chat.completions.create(
+    model="openai/gpt-5.4-nano",
+    messages=[{"role": "user", "content": "Reply with exactly POLLI_OK"}],
+)
+content = response.choices[0].message.content if response.choices else None
+if not (response.usage and response.usage.total_tokens > 0 and content and content.strip() == "POLLI_OK"):
+    raise RuntimeError("Text generation not verified")
+print(content)
 ```
 
 ```bash
-curl https://gen.pollinations.ai/v1/chat/completions \
+curl -i https://gen.pollinations.ai/v1/chat/completions \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Hello!"}]}'
+  -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"Reply with exactly POLLI_OK"}]}'
 ```
+
+For this non-streaming smoke test, HTTP 200 alone is not success: balance or model-permission notices can have zero usage. With curl, inspect the HTTP status and JSON, not just the exit code. Check positive `usage.total_tokens` and the expected `choices[0].message.content` (no top-level `success` flag is required). A cached reply can also pass; `X-Cache: HIT` identifies a cached response, not fresh inference. See [Errors](https://gen.pollinations.ai/docs/llm.txt).
 
 ## Audio (one-shot TTS)
 

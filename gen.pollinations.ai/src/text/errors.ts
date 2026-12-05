@@ -31,10 +31,17 @@ export function apiErrorStatus(details: unknown, status: number): number {
     return remapUpstreamStatus(status);
 }
 
-export function throwTextError(error: ServiceError): never {
+export function throwTextError(
+    error: ServiceError,
+    providerCharge?: Pick<UpstreamError, "billedUsage" | "billedOutput">,
+): never {
     // Preserve local refusals and already classified upstream errors, including
-    // their status, remedy links, and the type used by text notices.
-    if (error instanceof HTTPException || error instanceof ValidationError)
+    // their status, remedy links, and the type used by text notices, unless a
+    // provider charge must be attached to them.
+    if (
+        error instanceof ValidationError ||
+        (error instanceof HTTPException && !providerCharge)
+    )
         throw error;
     const status =
         typeof error.status === "number"
@@ -54,5 +61,6 @@ export function throwTextError(error: ServiceError): never {
             serializeDetails(error.details || error.response?.data),
         upstreamHeaders: error.upstreamHeaders,
         cause: error,
+        ...providerCharge,
     });
 }

@@ -56,6 +56,11 @@ type UpstreamErrorOptions = {
      * xAI video rejected after generation. Tracking charges it.
      */
     billedUsage?: Usage;
+    /**
+     * The provider response `billedUsage` came from, for billing rules that
+     * read its reported charge (such as Vercel's `usage.cost`).
+     */
+    billedOutput?: unknown;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -68,6 +73,7 @@ export class UpstreamError extends HTTPException {
     public readonly upstreamHeaders?: UpstreamHeaders;
     public readonly errorCode?: OverrideErrorCode;
     public readonly billedUsage?: Usage;
+    public readonly billedOutput?: unknown;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -78,6 +84,7 @@ export class UpstreamError extends HTTPException {
         this.upstreamHeaders = options?.upstreamHeaders;
         this.errorCode = options?.errorCode;
         this.billedUsage = options?.billedUsage;
+        this.billedOutput = options?.billedOutput;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */

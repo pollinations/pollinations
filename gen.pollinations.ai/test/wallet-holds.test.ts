@@ -647,6 +647,76 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
+    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, so the first model is admitted and held.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 50, packBalance: 15 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 1 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const lunaClassic = vi.mocked(globalThis.fetch).getMockImplementation();
+        const failed: string[] = [];
+        vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+            const req = new Request(input, init);
+            const { hostname } = new URL(req.url);
+            // The listed model before Luna Classic, and any route behind it.
+            if (
+                hostname === "myceli-prod-eastus.cognitiveservices.azure.com" ||
+                req.headers.get("x-portkey-azure-resource-name")
+            ) {
+                failed.push(req.url);
+                return Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                );
+            }
+            return lunaClassic?.(input, init) as Promise<Response>;
+        });
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+
+        const served = await chat(
+            legacy.key,
+            request({
+                model: `${TEXT_MODEL},openai/gpt-6-luna:classic`,
+                max_tokens: 100,
+            }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(failed.length).toBeGreaterThan(0);
+        expect(dispatched).toHaveLength(1);
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(1);
+        expect(await heldTotal(id)).toBe(0);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            modelUsed: "openai/gpt-6-luna:classic",
+        });
+    });
+
     it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db

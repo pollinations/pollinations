@@ -74,8 +74,12 @@ export async function checkBalance(
     const user = auth.user;
     // A legacy API request on its own model skips wallet and key-budget
     // admission: no balance read or refill, and no key budget reserved. The
-    // balance loaded at sign-in only labels the usage event's meter.
+    // balance loaded at sign-in only labels the usage event's meter. An
+    // earlier model in a caller's list may have reserved key budget; this
+    // one is never charged against it, so that reservation goes back.
     if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
+        balance.apiKeyBudgetEstimate = undefined;
+        await releaseApiKeyBudgetReservation(vars, env);
         balance.balanceCheckResult = createBalanceCheckResult(
             {
                 tierBalance: user.tierBalance ?? 0,

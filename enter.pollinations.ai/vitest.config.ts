@@ -138,6 +138,9 @@ export default defineConfig(async ({ mode }) => {
             ],
             setupFiles: ["./test/setup/rejection-handler.ts"],
             reporters: ["default"],
+            // Workers tests boot a runtime and make several requests each; the
+            // 5 s default timed out a passing test under merge-queue load.
+            testTimeout: 15000,
             teardownTimeout: 5000,
         },
     };

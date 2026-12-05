@@ -267,7 +267,10 @@ test("Wikidata uses the base language for labels and sitelinks on variants", asy
                             zh: { value: "\u5b87\u5b99" },
                             en: { value: "Universe" },
                         },
-                        aliases: { zh: [{ value: "\u5927\u5b87\u5b99" }] },
+                        aliases: {
+                            "zh-hans": [],
+                            zh: [{ value: "\u5927\u5b87\u5b99" }],
+                        },
                         sitelinks: {
                             zhwiki: {
                                 title: "宇宙",

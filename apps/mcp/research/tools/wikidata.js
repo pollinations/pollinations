@@ -271,7 +271,8 @@ export const wikidataTools = [
                 aliases: (
                     languageChain(language)
                         .map((code) => entity.aliases?.[code])
-                        .find(Boolean) ?? []
+                        // An empty variant list must not hide the base language.
+                        .find((list) => list?.length) ?? []
                 ).map((alias) => alias.value),
                 url: `${API_ROOT}/wiki/${entityId}`,
                 wikipedia: sitelink

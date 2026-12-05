@@ -160,10 +160,12 @@ export async function inspectEmailDomain(input) {
         dmarcRecords.length === 1 ? parseDmarc(dmarcRecords[0]) : null;
     const findings = [];
     const domainMissing = mxDns.code === 3;
-    const nullMx =
-        mxRecords.length === 1 &&
-        mxRecords[0].priority === 0 &&
-        mxRecords[0].exchange === ".";
+    const nullMxRecords = mxRecords.filter(
+        (record) => record.priority === 0 && record.exchange === ".",
+    );
+    const nullMx = mxRecords.length === 1 && nullMxRecords.length === 1;
+    const mixedNullMx =
+        nullMxRecords.length > 0 && mxRecords.length > nullMxRecords.length;
 
     if (mxQuery.error || ![0, 3].includes(mxDns.code)) {
         finding(
@@ -178,6 +180,13 @@ export async function inspectEmailDomain(input) {
             "domain_not_found",
             "error",
             "The domain returned NXDOMAIN for its MX lookup.",
+        );
+    } else if (mixedNullMx) {
+        finding(
+            findings,
+            "mixed_null_mx",
+            "error",
+            "The domain publishes a null MX (0 .) alongside other MX records; RFC 7505 allows a null MX only by itself.",
         );
     } else if (nullMx) {
         finding(

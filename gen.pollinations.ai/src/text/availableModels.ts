@@ -608,11 +608,6 @@ const models: ModelDefinition[] = [
         transform: createSystemPromptTransform(BASE_PROMPTS.coding),
     },
     {
-        name: "qwen/qwen3-coder-next:openrouter:streamlake",
-        config: portkeyConfig["qwen-coder-large-openrouter-streamlake"],
-        transform: createSystemPromptTransform(BASE_PROMPTS.coding),
-    },
-    {
         name: "qwen/qwen3.7-plus",
         config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
@@ -833,11 +828,6 @@ const models: ModelDefinition[] = [
     {
         name: "deepseek/deepseek-v4-pro",
         config: portkeyConfig["deepseek-v4-pro-openrouter-alibaba"],
-        transform: fireworksThinking,
-    },
-    {
-        name: "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-streamlake"],
         transform: fireworksThinking,
     },
     {

@@ -28,11 +28,14 @@ function enterChallenge(env: CloudflareBindings) {
     if (challenge && challenge.expires > Date.now()) return challenge.header;
     const header = env.ENTER.fetch(KEY_URL, {
         headers: { accept: "application/json" },
-    }).then((response) =>
-        response.status === 402
-            ? (response.headers.get("payment-required") ?? undefined)
-            : undefined,
-    );
+    })
+        .then((response) => {
+            response.body?.cancel();
+            return response.status === 402
+                ? (response.headers.get("payment-required") ?? undefined)
+                : undefined;
+        })
+        .catch(() => undefined);
     challenge = { header, expires: Date.now() + CHALLENGE_TTL_MS };
     header.then((value) => {
         if (!value) challenge = undefined;
@@ -62,7 +65,10 @@ async function isPilotRequest(c: Context<AuthEnv>): Promise<boolean> {
     if (c.req.method === "GET") {
         return PILOT_MODELS.has(c.req.query("model") ?? DEFAULT_IMAGE_MODEL);
     }
-    // A clone leaves the body for the route's validator.
+    // A pilot body is a few hundred bytes; a clone of anything larger would
+    // buffer it twice before auth. The clone leaves the body for the route.
+    if (Number(c.req.header("content-length") ?? 0) > 64 * 1024)
+        return false;
     const body = await c.req.raw
         .clone()
         .json<{ model?: string }>()
@@ -112,7 +118,11 @@ export const x402ImagePayment = createMiddleware<AuthEnv>(async (c, next) => {
     // dropped connection after Enter settles loses the cent: retrying the same
     // signature gets 409, since the signature is public once settled and
     // cannot safely hand out the key again.
-    if (!purchase.ok) return purchase;
+    if (!purchase.ok) {
+        const refusal = new Response(purchase.body, purchase);
+        refusal.headers.set("Cache-Control", "private, no-store");
+        return refusal;
+    }
     const { key } = await purchase.json<{ key: string }>();
 
     const headers = new Headers(c.req.raw.headers);

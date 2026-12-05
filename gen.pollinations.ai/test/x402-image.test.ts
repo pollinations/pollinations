@@ -56,6 +56,21 @@ async function fetchGen(
 }
 
 describe("x402 per-image payment", () => {
+    // Runs first: a cached challenge from a later test would skip Enter.
+    it("keeps the 401 when Enter cannot be reached", async () => {
+        const fetch = async () => {
+            throw new Error("Network connection lost");
+        };
+        for (let i = 0; i < 2; i++) {
+            const response = await fetchGen(
+                "/image/a%20red%20fox?model=zimage",
+                { fetch } as unknown as Fetcher,
+            );
+            expect(response.status).toBe(401);
+            await response.body?.cancel();
+        }
+    });
+
     it("asks a keyless default-model image request for Enter's terms on this image", async () => {
         const enter = enterStub();
         const path = "/image/a%20red%20fox?model=zimage";
@@ -117,6 +132,7 @@ describe("x402 per-image payment", () => {
         });
 
         expect(response.status).toBe(409);
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
         await expect(response.json()).resolves.toEqual({
             error: "Payment already used",
         });

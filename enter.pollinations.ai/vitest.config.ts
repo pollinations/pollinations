@@ -22,79 +22,82 @@ export default defineConfig(async ({ mode }) => {
     process.env.TZ = "UTC";
     const env = loadEnv(mode, process.cwd(), "");
 
-    return {
-        plugins: [
-            tsconfigPaths(),
-            codeAgentSdk(),
-            cloudflareTest({
-                wrangler: {
-                    configPath: "./wrangler.toml",
-                    environment: env.TEST_ENV || "test",
-                },
-                miniflare: {
-                    bindings: {
-                        TEST_MIGRATIONS: migrations,
-                    },
-                    serviceBindings: {
-                        COMPOSIO_MCP: async (request: Request) => {
-                            const userId = request.headers.get(
-                                "x-pollinations-user-id",
-                            );
-                            if (!userId) {
-                                return Response.json(
-                                    { message: "Missing user" },
-                                    { status: 401 },
-                                );
-                            }
-                            const url = new URL(request.url);
-                            if (url.pathname === "/connections") {
-                                if (request.method === "POST") {
-                                    return Response.json({
-                                        redirectUrl:
-                                            "https://connect.composio.test/link",
-                                    });
-                                }
-                                return Response.json({
-                                    data: [
-                                        {
-                                            id: "ca_test",
-                                            toolkit: "github",
-                                            name: "GitHub",
-                                            description: "Code hosting",
-                                            logo: "https://logos.composio.test/github",
-                                            alias: null,
-                                            status: "ACTIVE",
-                                            userId,
-                                        },
-                                    ],
-                                });
-                            }
-                            if (url.pathname === "/toolkits") {
-                                return Response.json({
-                                    data: [
-                                        {
-                                            slug: "github",
-                                            name: "GitHub",
-                                            description: "Code hosting",
-                                            logo: null,
-                                        },
-                                    ],
-                                });
-                            }
-                            if (
-                                request.method === "DELETE" &&
-                                url.pathname === "/connections/ca_test"
-                            ) {
-                                return new Response(null, { status: 204 });
-                            }
-                            return new Response("Not found", {
-                                status: 404,
+    const workersPlugin = cloudflareTest({
+        wrangler: {
+            configPath: "./wrangler.toml",
+            environment: env.TEST_ENV || "test",
+        },
+        miniflare: {
+            bindings: {
+                TEST_MIGRATIONS: migrations,
+            },
+            serviceBindings: {
+                MEDIA_LIBRARY: () =>
+                    new Response("Media RPC unavailable in this test", {
+                        status: 503,
+                    }),
+                COMPOSIO_MCP: async (request: Request) => {
+                    const userId = request.headers.get(
+                        "x-pollinations-user-id",
+                    );
+                    if (!userId) {
+                        return Response.json(
+                            { message: "Missing user" },
+                            { status: 401 },
+                        );
+                    }
+                    const url = new URL(request.url);
+                    if (url.pathname === "/connections") {
+                        if (request.method === "POST") {
+                            return Response.json({
+                                redirectUrl:
+                                    "https://connect.composio.test/link",
                             });
-                        },
-                    },
+                        }
+                        return Response.json({
+                            data: [
+                                {
+                                    id: "ca_test",
+                                    toolkit: "github",
+                                    name: "GitHub",
+                                    description: "Code hosting",
+                                    logo: "https://logos.composio.test/github",
+                                    alias: null,
+                                    status: "ACTIVE",
+                                    userId,
+                                },
+                            ],
+                        });
+                    }
+                    if (url.pathname === "/toolkits") {
+                        return Response.json({
+                            data: [
+                                {
+                                    slug: "github",
+                                    name: "GitHub",
+                                    description: "Code hosting",
+                                    logo: null,
+                                },
+                            ],
+                        });
+                    }
+                    if (
+                        request.method === "DELETE" &&
+                        url.pathname === "/connections/ca_test"
+                    ) {
+                        return new Response(null, { status: 204 });
+                    }
+                    return new Response("Not found", {
+                        status: 404,
+                    });
                 },
-            }),
-        ],
+            },
+        },
+    });
+    const unitFiles = "test/**/*.unit.test.{ts,tsx}";
+
+    return {
+        plugins: [tsconfigPaths()],
         resolve: {
             dedupe: ["zod"],
             alias: [
@@ -107,16 +110,33 @@ export default defineConfig(async ({ mode }) => {
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,
-            setupFiles: [
-                "./test/setup/apply-migrations.ts",
-                "./test/setup/rejection-handler.ts",
+            projects: [
+                {
+                    extends: true,
+                    test: {
+                        name: "unit",
+                        environment: "node",
+                        include: [unitFiles],
+                        exclude: [...configDefaults.exclude, "test/e2e/**"],
+                    },
+                },
+                {
+                    extends: true,
+                    plugins: [codeAgentSdk(), workersPlugin],
+                    test: {
+                        name: "workers",
+                        setupFiles: ["./test/setup/apply-migrations.ts"],
+                        exclude: [
+                            ...configDefaults.exclude,
+                            unitFiles,
+                            "test/e2e/**",
+                            "scripts/**",
+                            "observability/scripts/**",
+                        ],
+                    },
+                },
             ],
-            exclude: [
-                ...configDefaults.exclude,
-                "test/e2e/**",
-                "scripts/**",
-                "observability/scripts/**",
-            ],
+            setupFiles: ["./test/setup/rejection-handler.ts"],
             reporters: ["default"],
             teardownTimeout: 5000,
         },

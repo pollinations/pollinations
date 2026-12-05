@@ -833,8 +833,9 @@ test("gives each agent its own Computer on the account, kept across runs", async
     expect(await computerFor(parent.key)).not.toBe(agentOne);
 });
 
+// The dashboard calls gen with its session token only for sandboxes.
 test.for(["composio", "computer"])(
-    "routes the account owner's dashboard session to %s",
+    "refuses a dashboard session on %s",
     async (serverId) => {
         const { userId } = await createTestApiKey({
             user: { packBalance: 1 },
@@ -855,8 +856,8 @@ test.for(["composio", "computer"])(
             },
         );
 
-        expect(response.status).toBe(200);
-        expect(await response.text()).toContain(userId);
+        expect(response.status).toBe(401);
+        expect(await response.text()).not.toContain(userId);
     },
 );
 

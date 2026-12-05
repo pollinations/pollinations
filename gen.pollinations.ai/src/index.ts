@@ -37,6 +37,10 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { communityCatalog } from "./community-models.ts";
+import {
+    ingestMediaReceipts,
+    type MediaLibraryReceipt,
+} from "./media/library-receipts.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
@@ -363,6 +367,7 @@ app.notFound(async (c: Context<Env>) => {
 app.onError(handleError);
 
 export default {
+    queue: ingestMediaReceipts,
     fetch: (request: Request, env, ctx) =>
         withD1Calls(
             "gen",
@@ -393,7 +398,7 @@ export default {
             () => ({ route_path: controller.cron, method: "CRON" }),
             () => runScheduled(controller, env, ctx),
         ),
-} satisfies ExportedHandler<CloudflareBindings>;
+} satisfies ExportedHandler<CloudflareBindings, MediaLibraryReceipt>;
 
 async function runScheduled(
     controller: ScheduledController,

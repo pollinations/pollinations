@@ -995,7 +995,7 @@ export function QuestRow({
         <Button
             type="button"
             intent="commit"
-            disabled={claiming}
+            loading={claiming}
             onClick={() => onClaim(claimableRewardIds)}
             aria-label={`Claim ${rewardLabel} to your ${rewardIcon === "paid" ? "paid" : "Quest"} balance`}
             className="gap-2 whitespace-nowrap font-bold"

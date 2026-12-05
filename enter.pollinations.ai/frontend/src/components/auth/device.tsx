@@ -147,7 +147,7 @@ export function Device({ prefilledCode }: DeviceProps) {
                     form="device-code-form"
                     icon={<ArrowRightIcon />}
                     disabled={!canContinue}
-                    aria-busy={checking}
+                    loading={checking}
                 >
                     {checking ? "Checking code…" : "Continue"}
                 </Button>

@@ -9,6 +9,9 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "prunaai/p-video": {
+        "prunaai/p-video:replicate": { provider: "replicate" },
+    },
     "bytedance/seedance-2.5-flash": {
         "bytedance/seedance-2.5-flash:openrouter": {
             provider: "openrouter",
@@ -177,6 +180,17 @@ export const IMAGE_FALLBACKS = {
     },
     "openai/gpt-image-2.6-sunburst": {
         "openai/gpt-image-2.6-sunburst:fal": { provider: "fal", cost: {} },
+    },
+    "black-forest-labs/flux-3-1-image": {
+        "black-forest-labs/flux-3-1-image:fal": {
+            provider: "fal",
+            // fal receipts set provider cost. Customers keep the OpenRouter quote.
+            cost: { completionImageTokens: 0.015 },
+            costVariants: {
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
+            },
+        },
     },
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {

@@ -115,7 +115,7 @@ export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
 // allowance most actions cost nothing beyond the plan fee, but apps such as
 // Google Maps use credits from the first call, even on Hobby; actual spend
 // depends on the account terms.
-const COMPOSIO_TOOL_CALL_COST = 0.002;
+export const COMPOSIO_TOOL_CALL_COST = 0.002;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic

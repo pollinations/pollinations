@@ -127,13 +127,19 @@ test("gemini-search resolves to the dedicated search variant", () => {
     );
 });
 
-test("public price equals provider cost times priceMultiplier for every model", () => {
-    // Invariant: price = cost × priceMultiplier, for every model, no exceptions.
-    // Asserted per cost field so it holds at any multiplier (currently all 1×).
+test("public prices follow provider costs and multipliers except the fixed GLM 5.2 tariff", () => {
     for (const model of getModels()) {
         const cost = getCostDefinition(model);
         const price = getPriceDefinition(model);
         if (!cost || !price) continue; // no cost block → nothing billed
+        if (model === "z-ai/glm-5.2") {
+            expect(price).toEqual({
+                promptTextTokens: 1.477 / 1e6,
+                promptCachedTokens: 0.2743 / 1e6,
+                completionTextTokens: 4.642 / 1e6,
+            });
+            continue;
+        }
         const { priceMultiplier } = getRegistryModelDefinition(model);
         for (const [field, rate] of Object.entries(cost)) {
             const priceRate = price[field as keyof typeof price] as number;
@@ -146,9 +152,7 @@ test("public price equals provider cost times priceMultiplier for every model", 
 });
 
 test("calculatePrice derives the total from cost via priceMultiplier", () => {
-    // No model carries an explicit price block — price is always derived from
-    // cost × priceMultiplier. Assert the runtime aggregation honours that for a
-    // single-field model, at whatever multiplier the model currently uses.
+    // This single-field model uses its provider rate and published multiplier.
     const usage = { completionImageTokens: 1 };
     const model = "black-forest-labs/flux.1-schnell";
     const { priceMultiplier } = getRegistryModelDefinition(model);

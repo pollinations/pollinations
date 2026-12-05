@@ -14,7 +14,7 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
-import { sandboxPortHost } from "../src/routes/e2b.ts";
+import { sandboxPortHost, servePort } from "../src/routes/e2b.ts";
 
 const E2B = "https://api.e2b.app";
 // The fake's 2 vCPU, 512 MiB sandbox for 300 s, at E2B's list rates.
@@ -1466,6 +1466,71 @@ test("staging SDK IDs route single-level hosts while provider, keep and port IDs
     expect(await keeps()).toEqual([]);
     expect((await api(path, undefined, owner.key, "DELETE")).status).toBe(204);
     expect(e2b.sandboxes).toEqual([]);
+});
+
+test("a flood of made-up sandbox IDs is refused before D1, and a served sandbox still answers", async () => {
+    stubE2b();
+    const owner = await sandboxKey();
+    const created = await createSandbox(owner.key);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    expect((await sharePort(owner.key, sandboxID, 3000)).status).toBe(200);
+    const real = `3000-${sandboxID}.pollinations.app`;
+    expect((await visit(real)).status).toBe(200);
+
+    const ctx = createExecutionContext();
+    const guess = (id: string, port = 3000) =>
+        servePort(
+            new Request(`https://${port}-${id}.pollinations.app/`),
+            {
+                ...env,
+                UNKNOWN_SANDBOX_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+            ctx,
+            { port, sandboxID: id },
+        );
+    const cache = await caches.open("sandbox-ports");
+    const memo = "https://sandbox-ports.internal";
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect((await guess("madeupone")).status).toBe(404);
+        await waitOnExecutionContext(ctx);
+
+        // Port hosts, envd's port of an Azure-shaped ID and the SDK proxy
+        // all stop before D1 while the flood lasts.
+        prepare.mockClear();
+        expect((await guess("madeuptwo")).status).toBe(429);
+        const azure = "70989a85-0e4f-4b6e-9a1c-2f3d4e5f6a7b";
+        expect((await guess(azure, 49983)).status).toBe(429);
+        const proxied = await SELF.fetch(
+            "https://gen.pollinations.ai/alpha/e2b/sandbox/health",
+            {
+                headers: {
+                    "e2b-sandbox-id": "madeupthree",
+                    "e2b-sandbox-port": "49983",
+                },
+            },
+        );
+        expect(proxied.status).toBe(429);
+        expect(prepare).not.toHaveBeenCalled();
+        expect((await visit(real)).status).toBe(200);
+
+        // A sandbox in use renews its hour instead of dropping out of it.
+        await cache.put(
+            `${memo}/served/${sandboxID}`,
+            new Response("0", { headers: { "Cache-Control": "max-age=60" } }),
+        );
+        expect((await visit(real)).status).toBe(200);
+        await vi.waitFor(async () => {
+            const renewed = await cache.match(`${memo}/served/${sandboxID}`);
+            expect(Number(await renewed?.text())).toBeGreaterThan(0);
+        });
+    } finally {
+        prepare.mockRestore();
+        // The cache outlives a test; the flood must not reach the next one.
+        await cache.delete(`${memo}/unknown-flood`);
+    }
 });
 
 test("a shared port wakes its paused sandbox, paid in advance by the key that shared it", async () => {

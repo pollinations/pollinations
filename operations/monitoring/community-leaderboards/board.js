@@ -277,10 +277,11 @@ function buildDiscordMarkdown(kind, { date, totals, rows, speedChampions }) {
 
 // The day's board and post from every community model's 24-hour row, or
 // null when none was busy enough to rank. Only `listed` models, the public
-// ones, count: a private model is never ranked or totalled. An image model
-// needs images to be ranked, and a speed to race.
+// ones, count: a private model is never ranked or totalled. A model whose
+// requests were all refused before reaching it does not count either. An
+// image model needs images to be ranked, and a speed to race.
 function board(kind, rows, date, listed) {
-    const all = rows.filter((r) => listed.has(r.model));
+    const all = rows.filter((r) => listed.has(r.model) && r.requests > 0);
     const ranked = all
         .filter(
             (r) =>

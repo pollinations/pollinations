@@ -2,7 +2,9 @@ import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
-import { rateLimit } from "@shared/rate-limit.ts";
+import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
+import { createCookieGetter } from "better-auth/cookies";
+import { parseCookies } from "better-call";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -10,10 +12,13 @@ import { HTTPException } from "hono/http-exception";
 import { api } from "./api.ts";
 import type { Env } from "./env.ts";
 import { logger } from "./middleware/logger.ts";
+import { deleteExpiredDeviceCodes } from "./routes/device.ts";
 import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+
+export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
 function stripTrailingSlash(path: string): string {
     return path.length > 1 ? path.replace(/\/+$/, "") : path;
@@ -33,6 +38,26 @@ function redirectLegacyDocs(c: Context<Env>): Response {
     url.pathname = stripTrailingSlash(url.pathname);
     return c.redirect(url.toString(), 301);
 }
+
+/**
+ * Routes anyone can call that reach D1 on every request. A per-IP limit does
+ * not stop a flood spread over many addresses, so each is also capped in
+ * total at one location, far above its real traffic (a few requests a minute
+ * across the platform), before any D1 call.
+ */
+const PUBLIC_D1_ROUTES = [
+    "/api/device/code",
+    "/api/device/info",
+    "/api/app-lookup",
+    "/api/x402/keys/",
+    "/api/auth/callback/",
+    "/api/auth/reset-password",
+    "/api/auth/sign-in/social",
+    "/api/auth/sign-out",
+    "/api/auth/oauth2/",
+    // Also one Tinybird write per request, from a quota billing events share.
+    "/api/referral",
+];
 
 const app = new Hono<Env>()
     .use(
@@ -56,6 +81,35 @@ const app = new Hono<Env>()
         }
     })
     .use("/api/*", rateLimit({ byIp: false }))
+    .use("/api/*", async (c, next) => {
+        const route = PUBLIC_D1_ROUTES.find((prefix) =>
+            c.req.path.startsWith(prefix),
+        );
+        if (route)
+            await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
+        // A signed-in session costs D1 two reads before its account is
+        // known. Better Auth refuses a made-up cookie by its signature
+        // without D1, so counting per session token bounds what one session
+        // can cost from any number of addresses. The token is read exactly
+        // as authentication reads it: Better Auth's cookie name for this
+        // environment, better-call's parser, signature dropped.
+        const signed = parseCookies(c.req.header("cookie") ?? "").get(
+            createCookieGetter({ baseURL: c.env.BETTER_AUTH_URL })(
+                "session_token",
+            ).name,
+        );
+        if (signed) {
+            await limit(
+                c,
+                "SESSION_COOKIE_RATE_LIMITER",
+                await hashRateLimitKey(
+                    signed.slice(0, signed.lastIndexOf(".")),
+                ),
+                60,
+            );
+        }
+        await next();
+    })
     .route("/api/docs", createDocsRoutes(api))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)
@@ -104,6 +158,9 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
+                // Tracked separately, so a failed cleanup cannot end the
+                // handler while the quest boards are still refreshing.
+                ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
                 await refreshQuestBoards(env);
             },
         ),

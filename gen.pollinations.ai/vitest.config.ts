@@ -224,6 +224,11 @@ export default defineConfig(async ({ mode }) => {
                                 },
                             });
                         },
+                        POLLINATIONS_CODE_MCP: (request: Request) =>
+                            Response.json({
+                                authorization:
+                                    request.headers.get("authorization"),
+                            }),
                         ASK_JEV_MCP: async (request: Request) =>
                             Response.json({
                                 pathname: new URL(request.url).pathname,
@@ -530,6 +535,10 @@ export default defineConfig(async ({ mode }) => {
         ],
         resolve,
         test: {
+            // Prebundle the browser build so Workerd can load the URL reader.
+            deps: {
+                optimizer: { ssr: { include: ["mediabunny"], enabled: true } },
+            },
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,

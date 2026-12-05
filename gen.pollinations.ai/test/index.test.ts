@@ -1121,6 +1121,28 @@ describe("model status", () => {
             "/v0/pipes/public_model_stats.json",
         );
     });
+
+    it("retries model usage stats after a failed read instead of caching it", async () => {
+        await env.KV.delete("model-stats-v3");
+        // A successful empty result is still cacheable.
+        const stats = { data: [], rows: 0 };
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const bindings = { ...envWithEnter(), KV: env.KV };
+
+        const failed = await fetchWorker("/models/stats", bindings);
+        expect(failed.headers.get("Cache-Control")).toBe("no-store");
+        expect(await failed.json()).toEqual({ data: [] });
+        expect(await env.KV.get("model-stats-v3")).toBeNull();
+
+        const retried = await fetchWorker("/models/stats", bindings);
+        expect(retried.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await retried.json()).toEqual(stats);
+    });
 });
 
 fixtureTest(

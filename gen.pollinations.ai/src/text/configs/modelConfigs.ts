@@ -800,6 +800,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "qwen4-35b-a3b-alibaba": () =>
+        createAlibabaModelConfig({
+            model: "qwen4-35b-a3b",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "qwen4-35b-a3b-vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "alibaba/qwen4-35b-a3b",
+        }),
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
             model: "qwen4-max",
@@ -907,6 +916,10 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "upstage/solar-mini-4-5": createPinnedOpenRouterConfig(
+        "upstage/solar-mini-4-5",
+        "upstage/zdr",
+    ),
     "thinkingmachines/inkling-2-mini": () =>
         createOpenRouterModelConfig({
             model: "thinkingmachines/inkling-2-mini",
@@ -972,7 +985,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
-        "crusoe/bf16",
+        "crusoe",
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------
@@ -998,7 +1011,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
         }),
     "zai-org/GLM-5.2": () =>
-        createDeepInfraModelConfig({ model: "zai-org/GLM-5.2" }),
+        createDeepInfraModelConfig({
+            model: "zai-org/GLM-5.2",
+            authKey: textEnvironmentValue("DEEPINFRA_TEAM_API_KEY"),
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
+        }),
     "zai-org/GLM-5.3": () =>
         createDeepInfraModelConfig({
             model: "zai-org/GLM-5.3",
@@ -1162,6 +1181,17 @@ export const portkeyConfig: PortkeyConfigMap = {
         "qwen/qwen3-vl-235b-a22b-thinking",
         "novita/bf16",
     ),
+    "z-ai/glm-5.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.4",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["baseten"] } },
+            },
+        }),
+    "z-ai/glm-5.4:openrouter:primeintellect": createPinnedOpenRouterConfig(
+        "z-ai/glm-5.4",
+        "primeintellect",
+    ),
     "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
@@ -1194,14 +1224,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         "moonshotai/kimi-k2.7-code",
         "inceptron/int4",
     ),
-    // StreamLake cannot fetch remote image URLs.
-    "kimi-code-openrouter-streamlake": () => ({
-        ...createPinnedOpenRouterConfig(
-            "moonshotai/kimi-k2.7-code",
-            "streamlake",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
+    "kimi-code-openrouter-coreweave": createPinnedOpenRouterConfig(
+        "moonshotai/kimi-k2.7-code",
+        "coreweave/int4",
+    ),
     "glm-5.2-openrouter-zai": createPinnedOpenRouterConfig(
         "z-ai/glm-5.2",
         "z-ai/fp8",
@@ -1268,6 +1294,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/kimi-k3",
             serviceTier: "default",
+        }),
+    "subquadratic/subq-savant-1.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "subquadratic/subq-savant-1.4",
         }),
     "minimax/minimax-m4": () =>
         createVercelAIGatewayModelConfig({

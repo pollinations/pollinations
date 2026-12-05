@@ -82,6 +82,27 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes Qwen 4 35B A3B to Alibaba with a Vercel fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "qwen/qwen4-35b-a3b",
+        });
+        expect(primary.options.model).toBe("qwen4-35b-a3b");
+        expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            directEndpoint:
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "qwen/qwen4-35b-a3b:vercel",
+        });
+        expect(fallback.options.model).toBe("alibaba/qwen4-35b-a3b");
+        expect(fallback.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://ai-gateway.vercel.sh/v1",
+        });
+    });
+
     it("routes Qwen 4 Max to Alibaba with a Vercel fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "qwen/qwen4-max",
@@ -708,6 +729,18 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig).toMatchObject({
             provider: "openrouter",
             model: "inclusionai/ling-3.2-flash",
+        });
+    });
+
+    it("routes SubQ Savant 1.4 directly to Vercel AI Gateway", () => {
+        const result = resolveModelConfig(messages, {
+            model: "subquadratic/subq-savant-1.4",
+        });
+
+        expect(result.options.model).toBe("subquadratic/subq-savant-1.4");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            model: "subquadratic/subq-savant-1.4",
         });
     });
 
@@ -1542,7 +1575,7 @@ describe("resolveModelConfig", () => {
             "deepinfra/fp8",
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
-        ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe/bf16"],
+        ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(

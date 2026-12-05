@@ -5,16 +5,17 @@ import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const endpoint = "/api/account/key";
 
 /** Authenticates a raw key and waits for the background writes it starts. */
-async function authenticateKey(key: string) {
+async function authenticateKey(key: string, rememberValid = false) {
     const pending: Promise<unknown>[] = [];
     try {
         return await authenticateApiKeyRequest({
+            rememberValid,
             request: new Request("http://localhost", {
                 headers: { Authorization: `Bearer ${key}` },
             }),
@@ -85,6 +86,175 @@ test("API key auth keeps rejecting a refused key from the cache", {
     // The refusal is remembered for 5 minutes instead of asking D1 again.
     await updateKey(id, { enabled: true });
     expect(await authenticateKey(key)).toBeNull();
+});
+
+test("an address that keeps sending made-up keys is refused before D1", async () => {
+    const guess = (key: string) =>
+        authenticateApiKeyRequest({
+            request: new Request("https://enter.test/", {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "CF-Connecting-IP": "192.0.2.77",
+                },
+            }),
+            env: {
+                ...env,
+                INVALID_KEY_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+        });
+    expect(await guess("sk_made_up_one")).toBeNull();
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        await expect(guess("sk_made_up_two")).rejects.toMatchObject({
+            status: 429,
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    } finally {
+        prepare.mockRestore();
+    }
+});
+
+test("a remembered key repeats without D1, and only where it is asked for", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { id, key } = await createApiKeyViaApi(accountToken, {
+        name: "remembered",
+    });
+    await updateKey(id, { lastRequest: null });
+    const live = await authenticateKey(key, true);
+    expect(live?.user?.createdAt).toBeInstanceOf(Date);
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect(await authenticateKey(key, true)).toEqual(live);
+        expect(prepare).not.toHaveBeenCalled();
+    } finally {
+        prepare.mockRestore();
+    }
+
+    // A lookup that does not ask for the memory sees a revocation at once.
+    await updateKey(id, { enabled: false });
+    expect(await authenticateKey(key)).toBeNull();
+});
+
+test("account reads share a key lookup, and a revoked key cannot write", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { id, key } = await createApiKeyViaApi(accountToken, {
+        name: "cached-reads",
+    });
+    const call = (method: string, path: string) =>
+        SELF.fetch(`http://localhost:3000/api/account${path}`, {
+            method,
+            headers: { Authorization: `Bearer ${key}` },
+        });
+    const prepare = vi.spyOn(env.DB, "prepare");
+    const keyLookups = () =>
+        prepare.mock.calls.filter(([sql]) => sql.includes("byop_client_key"))
+            .length;
+    try {
+        expect((await call("GET", "/profile")).status).toBe(200);
+        expect((await call("GET", "/profile")).status).toBe(200);
+        expect(keyLookups()).toBe(1);
+    } finally {
+        prepare.mockRestore();
+    }
+
+    // Within the 2 seconds the reads may still pass; nothing else does.
+    await updateKey(id, { enabled: false });
+    expect((await call("POST", "/quests/check")).status).toBe(401);
+    expect((await call("GET", "/key")).status).toBe(401);
+});
+
+test("the key lookup budget only reports what it would refuse", async ({
+    accountToken,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, { name: "budget" });
+    const outcomes: string[] = [];
+    const lookup = (raw: string, success: boolean) =>
+        authenticateApiKeyRequest({
+            onKeyLookupOverBudget: (outcome) => outcomes.push(outcome),
+            request: new Request("http://localhost", {
+                headers: { Authorization: `Bearer ${raw}` },
+            }),
+            env: {
+                ...env,
+                KEY_LOOKUP_BUDGET: { limit: async () => ({ success }) },
+            },
+        });
+
+    expect(await lookup(key, true)).toBeTruthy();
+    expect(outcomes).toEqual([]);
+    expect(await lookup(key, false)).toBeTruthy();
+    expect(await lookup("sk_budget_made_up", false)).toBeNull();
+    const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
+        throw new Error("D1 unavailable");
+    });
+    try {
+        await expect(lookup("sk_budget_other", false)).rejects.toThrow(
+            "D1 unavailable",
+        );
+    } finally {
+        prepare.mockRestore();
+    }
+    expect(outcomes).toEqual(["valid", "rejected", "error"]);
+});
+
+test("a failing lookup budget does not stop a valid key", async ({
+    accountToken,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, { name: "broken" });
+    const result = await authenticateApiKeyRequest({
+        request: new Request("http://localhost", {
+            headers: { Authorization: `Bearer ${key}` },
+        }),
+        env: {
+            ...env,
+            KEY_LOOKUP_BUDGET: {
+                limit: () => {
+                    throw new Error("binding unavailable");
+                },
+            },
+        },
+    });
+    expect(result?.apiKey).toBeTruthy();
+});
+
+test("mounted account routes look the key up once and keep their permissions", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const agents = (key: string) =>
+        SELF.fetch("http://localhost:3000/api/account/agents", {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+    const allowed = await createApiKeyViaApi(accountToken, {
+        name: "agents-reader",
+        accountPermissions: ["keys"],
+    });
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        expect((await agents(allowed.key)).status).toBe(200);
+        const keyLookups = prepare.mock.calls.filter(([sql]) =>
+            sql.includes("byop_client_key"),
+        );
+        expect(keyLookups).toHaveLength(1);
+    } finally {
+        prepare.mockRestore();
+    }
+    const refused = await createApiKeyViaApi(accountToken, {
+        name: "agents-no-permission",
+    });
+    expect((await agents(refused.key)).status).toBe(403);
 });
 
 test("API key auth remembers a ban without caching beyond its expiry", async ({

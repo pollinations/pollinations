@@ -31,7 +31,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -353,14 +353,14 @@ async function enforcePublishingAccess(
     await requireCommunityEndpointPublishAccess(db, userId);
 }
 
-async function enforceEndpointProbeThrottle(
-    c: Pick<Context<Env>, "env" | "json">,
+async function enforceEndpointProbeThrottle<E extends Env>(
+    c: Context<E>,
     userId: string,
     kind: EndpointProbeKind,
 ): Promise<Response | undefined> {
     if (
         !(await claimActionCooldown(
-            c.env.DB,
+            c,
             userId,
             `community-${kind}`,
             ENDPOINT_PROBE_THROTTLE_SECONDS,
@@ -379,8 +379,7 @@ async function enforceEndpointProbeThrottle(
     return undefined;
 }
 
-export const communityEndpointsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({

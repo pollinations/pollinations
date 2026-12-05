@@ -61,7 +61,11 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { accountRateLimit, auth } from "../middleware/auth.ts";
+import {
+    accountRateLimit,
+    auth,
+    sessionTokenRateLimit,
+} from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -1221,6 +1225,18 @@ const usageResponseSchema = z.object({
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
  * checks; the dashboard uses a session token minted from its cookie.
  */
+/**
+ * Reads that clients poll with a secret key. They may reuse a key lookup from
+ * the last 2 seconds at one location. Everything else stays live, including
+ * GET /key (media checks it before every upload and deletion) and GET /balance
+ * (it reads the wallet from the lookup, and must show changes at once).
+ */
+const CACHED_KEY_READS = new Set([
+    "/api/account/profile",
+    "/api/account/usage",
+    "/api/account/usage/daily",
+]);
+
 export const accountRoutes = new Hono<Env>()
     .on(
         "POST",
@@ -1265,7 +1281,15 @@ export const accountRoutes = new Hono<Env>()
         ["/sites/:name", "/agents/:id", "/my-models/:id"],
         actionRateLimit("deployment-delete"),
     )
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(sessionTokenRateLimit)
+    .use(
+        auth({
+            allowSessionCookie: false,
+            allowApiKey: true,
+            rememberValidKey: (c) =>
+                c.req.method === "GET" && CACHED_KEY_READS.has(c.req.path),
+        }),
+    )
     .use(accountRateLimit)
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
@@ -1500,7 +1524,7 @@ export const accountRoutes = new Hono<Env>()
         await limitAccountAction(c, "quest-check", user.id);
         if (
             !(await claimActionCooldown(
-                c.env.DB,
+                c,
                 user.id,
                 "quest-check",
                 QUEST_CHECK_THROTTLE_SECONDS,
@@ -2053,7 +2077,7 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "keys");
             if (
                 !(await claimActionCooldown(
-                    c.env.DB,
+                    c,
                     user.id,
                     "key-create",
                     KEY_CREATION_COOLDOWN_SECONDS,

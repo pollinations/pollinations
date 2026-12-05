@@ -10,6 +10,7 @@ import {
     SERVICE_FEE_TAX_CODE,
 } from "@shared/pollen-packs.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -539,6 +540,7 @@ async function limitStripeSession(c: Context<Env>, userId: string) {
         limiter &&
         !(await limiter.limit({ key: `stripe-session:user:${userId}` })).success
     ) {
+        recordRateLimitRefusal(c, "ACTION_RATE_LIMITER");
         return c.json(
             { error: "Too many billing sessions. Try again in a minute." },
             429,

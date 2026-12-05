@@ -9,6 +9,7 @@ import {
     type Category,
     derivePrice,
     getCostSheetsForModel,
+    hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
@@ -558,7 +559,7 @@ export function staticFallbackRejection(
         return `cannot serve this model's ${primary.modality} requests`;
     }
     if (
-        target.billing ||
+        hasAdditionalBilling(target) ||
         target.priceUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
@@ -573,6 +574,12 @@ export function staticFallbackRejection(
         primary.modality,
         primary.imagePricing,
     );
+    const fixedPrices = target.billing?.priceFromUsage;
+    if (
+        typeof fixedPrices === "object" &&
+        !isFallbackPricingAllowed(quoted, fixedPrices)
+    )
+        return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
     const multiplier = Math.max(
         target.priceMultiplier,

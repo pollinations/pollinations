@@ -2,14 +2,18 @@ import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { limit, rateLimit } from "@shared/rate-limit.ts";
+import {
+    limit as limitRequests,
+    rateLimit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import {
     invalidSafeTokens,
     parseSafeFeatures,
     SAFETY_HEADER_NAME,
 } from "@shared/schemas/safety.ts";
 import { mediaResponseHeaders } from "@shared/utils/api-docs.ts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -59,7 +63,9 @@ const KEY_VERIFY_URL = "https://enter.pollinations.ai/api/account/key";
 // IDs can be reused after expiry; neither should remain in downstream caches.
 const UNCACHED_CACHE_CONTROL = "no-store";
 const DEFAULT_MAX_SIZE = 104857600; // 100 MB
-const MAX_BUFFERED_SIZE = 104857600; // JSON base64 uploads still buffer in memory
+// JSON base64 uploads are decoded in Worker memory, several copies at once;
+// larger files stream as multipart or raw uploads.
+const MAX_BUFFERED_SIZE = 25 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
 function isImage(contentType: string): boolean {
@@ -81,7 +87,11 @@ interface Env {
     MAX_FILE_SIZE: string;
     DB: D1Database;
     ENTER: Fetcher;
+    REFUSAL_METRICS?: AnalyticsEngineDataset;
+    REFUSAL_SERVICE?: string;
     UPLOAD_RATE_LIMITER?: RateLimit;
+    LIST_RATE_LIMITER?: RateLimit;
+    INVALID_KEY_RATE_LIMITER?: RateLimit;
 }
 
 /**
@@ -114,11 +124,21 @@ async function verifyApiKey(
             headers: { Authorization: `Bearer ${apiKey}` },
         })
         .catch(() => undefined);
-    // Only a 4xx means a bad key. A throttled, failing or malformed check must
-    // not tell the owner of a valid key that it is invalid.
-    if (res && res.status >= 400 && res.status < 500 && res.status !== 429) {
-        return null;
+    // Enter refused to check the key: pass its 429 and wait on, so the client
+    // slows down instead of seeing an outage. Thrown before the caller's
+    // invalid-key count, which a valid key must never feed.
+    if (res?.status === 429) {
+        throw new HTTPException(429, {
+            res: new Response("Too many requests. Please slow down.", {
+                headers: {
+                    "Retry-After": res.headers.get("Retry-After") ?? "10",
+                },
+            }),
+        });
     }
+    // Only a 4xx means a bad key. A failing or malformed check must not tell
+    // the owner of a valid key that it is invalid.
+    if (res && res.status >= 400 && res.status < 500) return null;
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;
@@ -138,6 +158,60 @@ async function verifyApiKey(
         userId: data.userId ?? null,
         byopClientKeyId: data.byopApp?.clientKeyId ?? null,
     };
+}
+
+const KEY_GUESSING_BLOCK_SECONDS = 60;
+
+/**
+ * `verifyApiKey` for a caller's request. Each made-up key costs Enter's D1 a
+ * lookup, and Enter never sees who sent it. An address that sent more of them
+ * than INVALID_KEY_RATE_LIMITER allows is refused here for a minute, before
+ * Enter is asked. A refused key is remembered for that address for a minute
+ * too, so repeating it reaches neither Enter nor the count.
+ */
+async function checkCallerKey(
+    c: Context<{ Bindings: Env }>,
+    apiKey: string,
+): Promise<AuthResult | null> {
+    const ip = c.req.header("cf-connecting-ip");
+    if (!ip) return verifyApiKey(c.env.ENTER, apiKey);
+
+    const cache = await caches.open("key-guessing");
+    const address = `https://${DOMAIN}/__key-guessing/${encodeURIComponent(ip)}`;
+    if (await cache.match(address)) {
+        recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER");
+        c.header("Retry-After", String(KEY_GUESSING_BLOCK_SECONDS));
+        throw new HTTPException(429, {
+            message:
+                "Too many invalid API keys from this address. Retry in a minute.",
+        });
+    }
+    // A key already refused for this address is counted once: a client
+    // retrying one stale key must not get its whole address refused.
+    const keyHash = bytesToHex(
+        new Uint8Array(
+            await crypto.subtle.digest(
+                "SHA-256",
+                new TextEncoder().encode(apiKey),
+            ),
+        ),
+    );
+    const refusedKey = `${address}/${keyHash}`;
+    if (await cache.match(refusedKey)) return null;
+
+    const auth = await verifyApiKey(c.env.ENTER, apiKey);
+    if (auth) return auth;
+
+    const forAMinute = () =>
+        new Response(null, {
+            headers: {
+                "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
+            },
+        });
+    await cache.put(refusedKey, forAMinute());
+    const guesses = await c.env.INVALID_KEY_RATE_LIMITER?.limit({ key: ip });
+    if (guesses && !guesses.success) await cache.put(address, forAMinute());
+    return null;
 }
 
 function fileTooLargeError(maxSize: number): { error: string } {
@@ -337,7 +411,7 @@ api.post(
         tags: ["media.pollinations.ai"],
         summary: "Upload media",
         description:
-            "Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads remain limited to 100 MiB because base64 decoding buffers in Worker memory. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.",
+            "Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.",
         parameters: [
             {
                 in: "query",
@@ -463,7 +537,7 @@ api.post(
                 401,
             );
         }
-        const authResult = await verifyApiKey(c.env.ENTER, apiKey);
+        const authResult = await checkCallerKey(c, apiKey);
         if (!authResult) {
             return c.json({ error: "Invalid or expired API key" }, 401);
         }
@@ -477,9 +551,9 @@ api.post(
         }
         // One account can hold many keys, so uploads are also capped per
         // account; wrangler.toml sets the limit.
-        await limit(
+        await limitRequests(
             c,
-            c.env.UPLOAD_RATE_LIMITER,
+            "UPLOAD_RATE_LIMITER",
             authResult.userId ?? authResult.keyId ?? "unattributed",
             60,
         );
@@ -637,9 +711,30 @@ api.post(
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
             } else if (requestContentType.includes("application/json")) {
+                // Counted while reading, as Content-Length can be absent.
+                // Each chunk is decoded as it arrives and then dropped.
+                const decoder = new TextDecoder();
+                const parts: string[] = [];
+                let received = 0;
+                try {
+                    const reader = c.req.raw.body?.getReader();
+                    while (reader) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        received += value.byteLength;
+                        if (received > bufferedWireLimit) {
+                            await reader.cancel();
+                            return c.json(fileTooLargeError(jsonMaxSize), 413);
+                        }
+                        parts.push(decoder.decode(value, { stream: true }));
+                    }
+                    parts.push(decoder.decode());
+                } catch {
+                    return c.json({ error: "Invalid JSON body" }, 400);
+                }
                 let rawBody: unknown;
                 try {
-                    rawBody = await c.req.json();
+                    rawBody = JSON.parse(parts.join(""));
                 } catch {
                     return c.json({ error: "Invalid JSON body" }, 400);
                 }
@@ -949,6 +1044,9 @@ api.get(
             );
         }
 
+        // Anyone may list a gallery, so addresses cannot bound a flood:
+        // cap all listings together before D1.
+        await limitRequests(c, "LIST_RATE_LIMITER", "list", 60);
         const db = getDb(c.env.DB);
         const page = await listMedia(db, { tag, limit, cursor });
         return c.json(await toPageResponse(db, page));
@@ -1015,7 +1113,7 @@ api.delete(
                 401,
             );
         }
-        const auth = await verifyApiKey(c.env.ENTER, apiKey);
+        const auth = await checkCallerKey(c, apiKey);
         if (!auth) {
             return c.json({ error: "Invalid or expired API key" }, 401);
         }
@@ -1221,7 +1319,7 @@ app.get("/", (c) => {
             docs: "GET /openapi.json",
         },
         limits: {
-            maxFileSize: "400 MiB (multipart or raw upload); 100 MiB (JSON)",
+            maxFileSize: "400 MiB (multipart or raw upload); 25 MiB (JSON)",
         },
     });
 });

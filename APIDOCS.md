@@ -3415,7 +3415,9 @@ Stored image, video, audio, and 3D files are linked through `Link: <https://medi
 | `GET /{id}` | Retrieve a previously uploaded file |
 | `GET /{id}/metadata` | Get file metadata as JSON |
 | `GET /media?tag={tag}` | List the public gallery for a tag (no auth) |
-| `DELETE /media/{id}` | Delete a published item you own (secret `sk_` key) |
+| `GET /media/mine` | List your uploads and generated files, including cached results (secret `sk_` key) |
+| `POST /media/{id}/extend` | Extend a library item using its listed `storedAt` timestamp (secret `sk_` key) |
+| `DELETE /media/{id}` | Delete a tagged or custom-ID upload you own (secret `sk_` key) |
 
 Upload requires a secret (`sk_`) API key; retrieval is public. Each account can upload up to 100 files a minute; more return `429` with `Retry-After`. Multipart FormData and raw file uploads can reach 400 MiB through `media.pollinations.ai`. Base64 JSON uploads are limited to 25 MiB of decoded file data because they buffer the file in Worker memory; send larger files as multipart or a raw file body. Files use a 30-day lifecycle from upload or the latest refresh. Retrieving the file body refreshes that lifecycle only when the object is at least 15 days old; metadata and HEAD requests do not refresh it. Three upload formats are accepted:
 
@@ -3450,7 +3452,7 @@ curl -X POST "https://media.pollinations.ai/upload" \
 
 **Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. Without it, files are stored byte for byte.
 
-Untagged files cannot be deleted. They expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A failed upload can still leave its ID occupied, so a retry may return `409`. Custom-ID files are served with `Cache-Control: no-store`.
+Use `GET /media/mine` with your secret key to list uploads and generated files. Each page contains up to 25 files. Listing and Extend share a per-account limit of 60 requests per minute per Cloudflare location. On `429`, wait for the interval in `Retry-After`. The list includes the source, original storage timestamp and expiry of each file. A connected app can list only its own activity. To extend an item in the final 15 days, send its `storedAt` in a JSON body to `POST /media/{id}/extend`. The response contains the confirmed `expiresAt`. Tagged and custom-ID uploads can be deleted with `DELETE /media/{id}`. Untagged uploads with random IDs expire through the storage lifecycle. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A `202` response for a tagged upload means the file is stored and gallery publication will retry automatically. Custom-ID and tagged files are served with `Cache-Control: no-store`.
 
 **Tags publish (alpha).** An optional `tags` field (comma-separated string, or a JSON array in the JSON format) publishes the upload into each tag's public gallery, where anyone can list it via `GET /media?tag={tag}`. Untagged uploads stay unlisted; all retrieval URLs are public, not access-controlled. Knowing one custom URL makes other predictable names in that account guessable. Full endpoint reference: https://media.pollinations.ai/openapi.json
 
@@ -3458,7 +3460,9 @@ Untagged files cannot be deleted. They expire after 30 days, but reads refresh r
 
 Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 25 MiB of decoded file data because base64 decoding buffers in Worker memory; send larger files as multipart or raw. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.
 
-**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.
+**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable.
+
+**Private list.** With a user-owned API key, every upload (tagged or not) is added to your private list (GET /media/mine). Anonymous or app-only keys are not tracked. **Alpha:** the publish tagging and private list are new and may still change.
 
 ⚙️ **Parameters**
 
@@ -3489,7 +3493,19 @@ Upload an image, audio, or video file via multipart/form-data (field `file`), ap
 | `url` * | `string` | Public retrieval URL |
 | `contentType` * | `string` | — |
 | `size` * | `integer` | File size in bytes |
-| `tags` | `string`[] | Tags the upload was published with; present only when tagged |
+| `tags` | `string`[] | Requested gallery tags. A 202 response means publication is pending. |
+
+<sub>`*` = required field</sub>
+
+📤 **Response** · `202` · `application/json` — File stored. Publication to its requested galleries is pending and retries automatically.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` * | `string` | Unique media id (also the retrieval id) |
+| `url` * | `string` | Public retrieval URL |
+| `contentType` * | `string` | — |
+| `size` * | `integer` | File size in bytes |
+| `tags` | `string`[] | Requested gallery tags. A 202 response means publication is pending. |
 
 <sub>`*` = required field</sub>
 
@@ -3568,15 +3584,115 @@ curl "https://media.pollinations.ai/media?tag=my-gallery"
 
 ---
 
-#### `DELETE` `/media/{id}` — Delete media
+#### `GET` `/media/mine` — List your media library
 
-Delete a published media item you own: the file, its catalog entry, and all its tags are removed, so it disappears from galleries and its URL 404s. Requires your **secret (`sk_`)** API key. Untagged uploads were never published, have no catalog entry, and can't be deleted — they use the same 30-day lifecycle, refreshed by a GET once they are at least 15 days old. **Alpha:** this endpoint is new and its API may still change.
+List your uploads and stored image, video and audio generation results, including cached results, newest first. An app key obtained through sign-in lists only that app's results. Requires a user-owned secret API key. File URLs are public. Expired or replaced files are skipped, so a page may be short. Follow nextCursor while hasMore is true. Listing and extending files share a limit of 60 requests per minute per account.
 
 ⚙️ **Parameters**
 
 | Param | In | Type | Description |
 |---|---|---|---|
-| `id` * | `path` | `string` | Media id (from the upload response or GET /media). |
+| `limit` | `query` | `integer` | Page size, 1–25. Omitted → 20. · range: `1…25` |
+| `cursor` | `query` | `string` | Opaque pagination cursor from a previous response's nextCursor. |
+
+<sub>`*` = required parameter</sub>
+
+📤 **Response** · `200` · `application/json` — Page of your media items
+
+| Field | Type | Description |
+|---|---|---|
+| `items` * | `object`[] | — |
+| `items[].id` * | `string` | Catalog item id |
+| `items[].url` * | `string` | Public retrieval URL |
+| `items[].contentType` * | `string` | — |
+| `items[].size` * | `integer` \| `null` | File size in bytes |
+| `items[].tags` * | `string`[] | — |
+| `items[].createdAt` * | `string` | ISO-8601 timestamp |
+| `items[].source` * | `"uploaded"` \| `"generated"` | — |
+| `items[].storedAt` * | `string` | — |
+| `items[].expiresAt` * | `string` | — |
+| `nextCursor` * | `any` | Opaque cursor for the next page, null when exhausted. Treat it as a token: pass it back verbatim as `?cursor=` to fetch the next page — do not parse or construct it. |
+| `hasMore` * | `boolean` | true when more pages exist (nextCursor is non-null). Loop while hasMore is true. |
+
+<sub>`*` = required field</sub>
+
+💻 **Example**
+
+```bash
+curl "https://media.pollinations.ai/media/mine" \
+  -H "Authorization: Bearer $POLLINATIONS_KEY"
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "string",
+      "url": "string",
+      "contentType": "string",
+      "tags": [
+        "string"
+      ],
+      "createdAt": "string",
+      "source": "uploaded",
+      "storedAt": "string",
+      "expiresAt": "string"
+    }
+  ],
+  "nextCursor": "string"
+}
+```
+
+---
+
+#### `POST` `/media/{id}/extend` — Extend a file in your media library
+
+Renew a file with 15 days or less remaining. Send its original storedAt value from your private library. Repeating a successful renewal returns the current expiry. Listing and extending files share a limit of 60 requests per minute per account.
+
+⚙️ **Parameters**
+
+| Param | In | Type | Description |
+|---|---|---|---|
+| `id` * | `path` | `string` | The file ID from your library. |
+
+<sub>`*` = required parameter</sub>
+
+📥 **Request body** · `application/json`
+
+| Field | Type | Description |
+|---|---|---|
+| `storedAt` * | `string · date-time` | — |
+
+<sub>`*` = required field</sub>
+
+📤 **Response** · `200` · `application/json` — Confirmed expiry
+
+| Field | Type | Description |
+|---|---|---|
+| `expiresAt` * | `string` | — |
+
+<sub>`*` = required field</sub>
+
+💻 **Example**
+
+```bash
+curl -X POST "https://media.pollinations.ai/media/a1b2c3d4-e5f6-47a8-b9c0-d1e2f3a4b5c6/extend" \
+  -H "Authorization: Bearer $POLLINATIONS_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"storedAt":"2026-01-01T00:00:00Z"}'
+```
+
+---
+
+#### `DELETE` `/media/{id}` — Delete media
+
+Delete a file you uploaded with a user-owned API key: the file, its catalog entry, and all its tags are removed, so it disappears from your list and any galleries, and its URL 404s. Requires your **secret (`sk_`)** API key. A key an app received through sign-in deletes only that app's uploads. Untagged random-ID uploads are listed but can't be deleted yet (409), and uploads made without a user-owned key have no catalog entry — both use the same 30-day lifecycle, refreshed by a GET once they are at least 15 days old. **Alpha:** this endpoint is new and its API may still change.
+
+⚙️ **Parameters**
+
+| Param | In | Type | Description |
+|---|---|---|---|
+| `id` * | `path` | `string` | Media id (from the upload response, GET /media/mine, or GET /media). |
 
 <sub>`*` = required parameter</sub>
 
@@ -3607,7 +3723,7 @@ curl -X DELETE "https://media.pollinations.ai/media/550e8400-e29b-41d4-a716-4466
 
 #### `GET` `/{id}` — Retrieve media
 
-Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention.
+Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention. Add `?download=1` to save the file as an attachment without refreshing retention, including on range requests.
 
 ⚙️ **Parameters**
 
@@ -3631,7 +3747,7 @@ curl "https://media.pollinations.ai/550e8400-e29b-41d4-a716-446655440000"
 
 #### `HEAD` `/{id}` — Retrieve media
 
-Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention.
+Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention. Add `?download=1` to save the file as an attachment without refreshing retention, including on range requests.
 
 ⚙️ **Parameters**
 

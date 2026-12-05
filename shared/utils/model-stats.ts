@@ -21,25 +21,27 @@ export async function getModelStats(
     kv: KVNamespace,
     log: Logger,
 ): Promise<TinybirdModelStats> {
-    return await cached(fetchModelStats, {
-        log,
-        ttl: CACHE_TTL,
-        kv,
-        keyGenerator: () => CACHE_KEY,
-    })(log);
-}
-
-async function fetchModelStats(log: Logger): Promise<TinybirdModelStats> {
+    // Failures stay outside the cache, so the next request retries instead of
+    // serving empty stats for an hour.
     try {
-        const response = await fetch(TINYBIRD_MODEL_STATS_URL);
-        if (!response.ok) {
-            throw new Error(`Tinybird API error: ${response.status}`);
-        }
-        return (await response.json()) as TinybirdModelStats;
+        return await cached(fetchModelStats, {
+            log,
+            ttl: CACHE_TTL,
+            kv,
+            keyGenerator: () => CACHE_KEY,
+        })();
     } catch (error) {
         log.error("Failed to fetch model stats from Tinybird: {error}", {
             error,
         });
         return { data: [] };
     }
+}
+
+async function fetchModelStats(): Promise<TinybirdModelStats> {
+    const response = await fetch(TINYBIRD_MODEL_STATS_URL);
+    if (!response.ok) {
+        throw new Error(`Tinybird API error: ${response.status}`);
+    }
+    return (await response.json()) as TinybirdModelStats;
 }

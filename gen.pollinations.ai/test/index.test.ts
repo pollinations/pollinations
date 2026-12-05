@@ -1121,6 +1121,23 @@ describe("model status", () => {
             "/v0/pipes/public_model_stats.json",
         );
     });
+
+    it("retries model usage stats after a failed read instead of caching it", async () => {
+        await env.KV.delete("model-stats-v3");
+        const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const bindings = { ...envWithEnter(), KV: env.KV };
+
+        const failed = await fetchWorker("/models/stats", bindings);
+        expect(await failed.json()).toEqual({ data: [] });
+        expect(await env.KV.get("model-stats-v3")).toBeNull();
+
+        const retried = await fetchWorker("/models/stats", bindings);
+        expect(await retried.json()).toEqual(stats);
+    });
 });
 
 fixtureTest(

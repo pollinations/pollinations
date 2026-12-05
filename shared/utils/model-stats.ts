@@ -20,7 +20,7 @@ export type TinybirdModelStats = {
 export async function getModelStats(
     kv: KVNamespace,
     log: Logger,
-): Promise<TinybirdModelStats> {
+): Promise<TinybirdModelStats | null> {
     // Failures stay outside the cache, so the next request retries instead of
     // serving empty stats for an hour.
     try {
@@ -34,7 +34,7 @@ export async function getModelStats(
         log.error("Failed to fetch model stats from Tinybird: {error}", {
             error,
         });
-        return { data: [] };
+        return null;
     }
 }
 

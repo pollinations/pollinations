@@ -36,6 +36,7 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
+import AUTH_MD from "./auth.md?raw";
 import { communityCatalog } from "./community-models.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
@@ -163,6 +164,7 @@ function llmsTxt(c: Context<Env>): Response {
 - [Live model catalog](${origin}/models): Current model IDs and capabilities.
 - [MCP server catalog](${origin}/mcp): Agent tools and server URLs.
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource): RFC 9728 pointer to the authorization server that issues API keys.
+- [How agents authenticate (auth.md)](${origin}/auth.md): Which flows issue a key (dashboard key, RFC 8628 device authorization, x402 prepaid key), the scopes, and where to revoke.
 - [MCP AI Catalog](${origin}/.well-known/ai-catalog.json): SEP-2127 discovery of MCP Server Cards.
 
 ## Guides
@@ -241,6 +243,12 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .get("/robots.txt", (c) => robotsTxt(c))
     .get("/sitemap.xml", (c) => sitemapXml(c))
     .get("/llms.txt", (c) => llmsTxt(c))
+    .get("/auth.md", (c) =>
+        c.text(AUTH_MD, 200, {
+            "Content-Type": "text/markdown; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+        }),
+    )
     .get("/llms-full.txt", (c) =>
         c.text(LLMS_FULL_TEXT, 200, {
             "Cache-Control": "public, max-age=3600",

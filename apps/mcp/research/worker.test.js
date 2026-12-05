@@ -595,7 +595,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
                             ],
                             author: [{ given: "Jennifer", family: "Doudna" }],
                             "container-title": ["Nature"],
-                            published: { "date-parts": [[2020, 10, 21]] },
+                            published: { "date-parts": [[2020, 1, 2]] },
                             type: "journal-article",
                             "is-referenced-by-count": 4820,
                             abstract:
@@ -613,7 +613,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
                     title: ["CRISPR-Cas9 System for Genome Engineering"],
                     author: [{ given: "Jennifer", family: "Doudna" }],
                     "container-title": ["Nature"],
-                    published: { "date-parts": [[2020, 10, 21]] },
+                    published: { "date-parts": [[2020, 1, 2]] },
                     type: "journal-article",
                     "is-referenced-by-count": 4820,
                     abstract:
@@ -635,6 +635,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(searchVal.works[0].doi, "10.1038/nature12373");
     assert.deepEqual(searchVal.works[0].authors, ["Jennifer Doudna"]);
     assert.equal(searchVal.works[0].citations, 4820);
+    assert.equal(searchVal.works[0].published, "2020-01-02");
     assert.match(searchVal.works[0].abstract, /programmable RNA-guided/);
 
     const workRes = await call(c, "crossref_work", {
@@ -644,4 +645,5 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Nature");
+    assert.equal(workVal.work.published, "2020-01-02");
 });

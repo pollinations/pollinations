@@ -1433,6 +1433,15 @@ test("evaluate_expression is exact where a float would drift", async (t) => {
         ).value,
         "999.75",
     );
+    // Any whitespace separates tokens, not only the space character.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: " \t1\t+\n2 *\r\n3 ",
+            })
+        ).value,
+        "7",
+    );
     // A non-terminating result is rounded to the requested places and carries
     // the exact fraction alongside.
     assert.deepEqual(

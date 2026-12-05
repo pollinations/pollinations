@@ -1,6 +1,5 @@
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
-import publicRead from "@shared/public-tinybird-read.json";
 import { getModelStats } from "@shared/utils/model-stats.ts";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -12,7 +11,8 @@ import {
 
 // Public read token: the pipe is anonymous and read-only, and the same token
 // is documented for client-side use in docs/public-stats.md.
-const MODEL_ROUTE_HEALTH_URL = `https://api.europe-west2.gcp.tinybird.co/v0/pipes/model_route_health.json?token=${publicRead.token}`;
+const MODEL_ROUTE_HEALTH_URL =
+    "https://api.europe-west2.gcp.tinybird.co/v0/pipes/model_route_health.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
 
 async function fetchHealthRows(url: URL): Promise<ModelHealthRow[]> {
     const upstream = await fetch(url, {

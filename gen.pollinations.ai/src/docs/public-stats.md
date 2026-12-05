@@ -5,11 +5,11 @@ account or API key is needed. Pass the shared public read token as a query param
 
 Base URL: `https://api.europe-west2.gcp.tinybird.co`
 
-Fetch the current public read JWT from
-[Pollinations public read credentials](https://pollinations.ai/data/tinybird-public-read.json)
-and use the JSON `token` field. The seven public endpoints share a limit of
-20 requests per second across callers. Cache responses, respect HTTP 429,
-and fetch the current JWT again when the cached JWT expires.
+Public read token (safe to embed client-side):
+
+```
+p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8
+```
 
 | Endpoint | Params | Returns |
 |----------|--------|---------|
@@ -25,7 +25,5 @@ model status gateway has the same response shape and does not require the
 Tinybird token.
 
 ```bash
-PUBLIC_READ_TOKEN=$(curl -fsS https://pollinations.ai/data/tinybird-public-read.json | jq -r .token)
-curl -fsS -H "Authorization: Bearer $PUBLIC_READ_TOKEN" \
-  "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json?limit=5"
+curl "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json?limit=5&token=PUBLIC_READ_TOKEN"
 ```

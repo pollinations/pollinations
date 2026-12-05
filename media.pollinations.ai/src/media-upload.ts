@@ -205,11 +205,12 @@ export async function readMedia(
         headers.set("Content-Length", object.size.toString());
         return new Response(null, { headers });
     }
-    if (download) return new Response(object.body, { headers });
+    const stored = object as R2ObjectBody;
+    if (download) return new Response(stored.body, { headers });
     const body = refreshR2ObjectTtl(
         env.MEDIA_BUCKET,
         id,
-        object as R2ObjectBody,
+        stored,
         (promise) => ctx.waitUntil(promise),
         (error) => console.error("Media TTL refresh failed", error),
     );

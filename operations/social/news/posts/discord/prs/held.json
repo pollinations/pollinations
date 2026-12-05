@@ -195,8 +195,15 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
+    },
+    "21137": {
+      "merge_sha": "94b357bf0cd1473aa34b7e64719bbe56c76489b7",
+      "merged_at": "2026-12-05T01:45:14Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
     }
   },
-  "production": "ed78cfd5832bad51d5395a6ad7e94f43b0e09d69",
+  "production": "6ee700aecdf89435973615164e95f8cfde5247ac",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

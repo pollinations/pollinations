@@ -350,6 +350,30 @@ test("arXiv parses Atom entries, maps sort names and rejects malformed IDs befor
     assert.equal(requests.length, 2);
 });
 
+test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(`<feed>
+  <entry>
+    <id>http://arxiv.org/abs/math.GT/0309136v2</id>
+    <title>Old-style identifier</title>
+    <published>2003-09-10T00:00:00Z</published>
+    <updated>2003-09-10T00:00:00Z</updated>
+    <summary>An old-style arXiv paper.</summary>
+  </entry>
+</feed>`),
+    );
+    const c = await client(t);
+    const result = await call(c, "arxiv_paper", {
+        id: "math.GT/0309136v2",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).id, "math.GT/0309136");
+    assert.equal(value(result).version, 2);
+});
+
 test("arXiv error entries pass on arXiv's message", async (t) => {
     mock.method(
         globalThis,

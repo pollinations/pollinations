@@ -482,7 +482,7 @@ function MediaResults() {
                     <Button
                         size="sm"
                         disabled={needPage}
-                        aria-busy={needPage}
+                        loading={needPage}
                         onClick={() =>
                             setVisibleCount((count) => count + pageSize)
                         }
@@ -697,7 +697,7 @@ function MediaRow({
                             size="sm"
                             intent="commit"
                             icon={<ClockIcon />}
-                            aria-busy={extending === item.id}
+                            loading={extending === item.id}
                             disabled={extending !== null}
                             onClick={() => extend(item)}
                         >

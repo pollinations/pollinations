@@ -14,7 +14,11 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { actionRateLimit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
+import {
+    actionRateLimit,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -709,6 +713,13 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
 export const publicAgentSyncRoutes = new Hono<Env>().post(
     "/:id/sync",
     actionRateLimit("agent-sync"),
+    // Agent IDs are public and each agent may sync every 30 seconds, so many
+    // agents could keep redeploying, each sync spending the shared GitHub
+    // installation's quota. One total for all of them, before D1.
+    async (c, next) => {
+        await limit(c, "ACTION_RATE_LIMITER", "agent-sync:all", 60);
+        await next();
+    },
     describeRoute({
         tags: ["🤖 Community Agents"],
         summary: "Sync Code Agent",

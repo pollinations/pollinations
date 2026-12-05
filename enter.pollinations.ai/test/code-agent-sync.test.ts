@@ -162,6 +162,28 @@ describe("code agent sync", () => {
     });
 });
 
+describe("code agent sync total", () => {
+    it("refuses a sync flood across many agents before D1", async () => {
+        const prepare = vi.fn();
+        const limit = vi.fn(async ({ key }: { key: string }) => ({
+            success: key !== "agent-sync:all",
+        }));
+        const response = await publicAgentSyncRoutes.request(
+            `/${crypto.randomUUID()}/sync`,
+            { method: "POST" },
+            {
+                ...bindings,
+                DB: { prepare } as unknown as D1Database,
+                ACTION_RATE_LIMITER: { limit },
+            },
+        );
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        expect(limit).toHaveBeenCalledWith({ key: "agent-sync:all" });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+});
+
 describe("admin code agent redeploy", () => {
     it("re-uploads every code agent at its pinned commit and reports failures", async () => {
         const commit = "b".repeat(40);

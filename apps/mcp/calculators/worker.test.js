@@ -2050,6 +2050,12 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     assert.equal(blue.hex, "#0080ff");
     assert.deepEqual(blue.hsl, { h: 210, s: 100, l: 50 });
 
+    // A hue just below 360 must not round up to the excluded endpoint.
+    assert.deepEqual(
+        (await call(client, "convert_color", { color: "rgb(255,0,1)" })).hsl,
+        { h: 0, s: 100, l: 50 },
+    );
+
     const darkGreen = await call(client, "convert_color", {
         color: "hsl(120, 100%, 25%)",
     });

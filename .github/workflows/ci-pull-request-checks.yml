@@ -14,7 +14,7 @@ permissions:
 # pull request diff without fetching the full repository history.
 
 jobs:
-  project-manager:
+  weaver:
     name: Test PR classification and gist enrichment
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -22,10 +22,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
-      - name: Check for project manager changes
+      - name: Check for Weaver and news changes
         id: changes
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/project-manager operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
+          if ! git diff --quiet HEAD^1 HEAD -- apps/agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v6
@@ -37,7 +37,9 @@ jobs:
         run: pip install requests pyyaml
       - name: Test PR classification and gist enrichment
         if: steps.changes.outputs.changed == 'true'
-        run: python3 -m unittest operations/infrastructure/project-manager/test_project_manager.py operations/news/scripts/test_news.py
+        run: |
+          python3 -m unittest discover -s apps/agents/weaver
+          python3 -m unittest operations/news/scripts/test_news.py
 
   gpu-tunnels:
     name: Test GPU tunnel recovery
@@ -55,6 +57,19 @@ jobs:
           if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/gpu .github/workflows/ci-pull-request-checks.yml; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+
+          if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/gpu/zonos .github/workflows/ci-pull-request-checks.yml; then
+            echo "zonos=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test ZONOS reference decoder
+        if: steps.changes.outputs.zonos == 'true'
+        run: |
+          if [ ! -x /usr/bin/ffmpeg ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          timeout 30 sh operations/infrastructure/gpu/zonos/test-decode-reference.sh
 
       - name: Check GPU setup shell syntax
         if: steps.changes.outputs.changed == 'true'
@@ -153,6 +168,9 @@ jobs:
             npm test --prefix packages/polli-cli
           fi
 
+      - name: Test production D1 migration gate
+        run: python3 .github/scripts/test_production_d1_schema.py
+
       - name: Test maintenance scripts
         run: >-
           node --test
@@ -164,7 +182,6 @@ jobs:
           operations/app-management/performance/*.test.js
           operations/infrastructure/deployment/*.test.cjs
           operations/monitoring/community-leaderboards/*.test.js
-          operations/community-monitor/*.test.mjs
           operations/monitoring/model-evals/*.test.js
           operations/dashboards/model-monitor/src/*.test.js
 
@@ -335,7 +352,7 @@ jobs:
         run: npm run typecheck --workspace pollinations-gen
 
   media-docs:
-    name: Validate media.pollinations.ai API examples
+    name: Test media.pollinations.ai
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -364,10 +381,11 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: npm ci
 
-      - name: Validate Media API request examples
+      # Integration tests and API request examples; Enter is stubbed per test.
+      - name: Test media.pollinations.ai
         if: steps.changes.outputs.changed == 'true'
         working-directory: media.pollinations.ai
-        run: npm test -- test/docs.test.ts
+        run: npm test
 
   # The production deploy runs these suites only after a merge. Select servers
   # the way it does: the app folder plus its deploy.json `watch` paths.
@@ -401,7 +419,7 @@ jobs:
           if [ -z "$FILTER" ] || grep -q '^packages/mcp/' "$RUNNER_TEMP/changed.txt"; then
             echo "core=true" >> "$GITHUB_OUTPUT"
           fi
-          # apps/mcp is the hosted server built on packages/mcp.
+          # apps/mcp/pollinations is the hosted server built on packages/mcp.
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps $FILTER)
           APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(apps.filter(({ name }) => /(^|-)mcp$/.test(name)).map(({ path }) => path).join(" "))' "$APPS")
           echo "MCP applications: $APPS"
@@ -474,7 +492,7 @@ jobs:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, enter, gen, media-docs, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website]
     if: always()
 
     steps:

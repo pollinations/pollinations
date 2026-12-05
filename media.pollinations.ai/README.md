@@ -54,7 +54,7 @@ curl -X POST https://media.pollinations.ai/upload \
 
 Tags are the publish action: add a `tags` field and the upload becomes publicly
 listed in each tag's gallery. Untagged uploads stay unlisted — reachable only
-by their unguessable id URL.
+by their unguessable id URL. If storage succeeds while gallery indexing is unavailable, the upload returns `202` with the file URL. Publication retries automatically.
 
 ```bash
 # Upload + publish
@@ -123,7 +123,7 @@ Publishing requires a key attached to a user account.
 
 **Errors:**
 - `400` - No file provided, empty file, invalid JSON/base64, or invalid tags
-- `413` - File too large (max 400 MiB for multipart/raw uploads; 100 MiB for JSON)
+- `413` - File too large (max 400 MiB for multipart/raw uploads; 25 MiB of decoded file data for JSON)
 - `429` - Too many requests from one key, IP or account
 
 ### `GET /:id`
@@ -132,12 +132,12 @@ Retrieve a media file by its id.
 
 **Response:**
 - Binary file with correct `Content-Type`
-- Untagged uploads: `Cache-Control: public, max-age=31536000, immutable`
-- Published (tagged) uploads: `Cache-Control: no-store` so deletion takes effect immediately
+- Untagged uploads with a random ID: `Cache-Control: public, max-age=31536000, immutable`
+- Tagged uploads and custom-ID uploads: `Cache-Control: no-store` so deletion takes effect immediately
 
 **Headers:**
 - `Content-Type` - MIME type
-- `Cache-Control` - immutable for untagged uploads; `no-store` for published uploads
+- `Cache-Control` - immutable for untagged random-ID uploads; `no-store` for tagged and custom-ID uploads
 - `X-Content-Id` - Media id
 - `X-Content-Size` - File size in bytes
 
@@ -164,22 +164,53 @@ owner, newest first. Fully public — no API key.
 **Errors:**
 - `400` - Missing/empty `tag`, or invalid `limit`/`cursor`
 
+### `GET /media/mine` (alpha)
+
+List your uploads and stored image, video and audio results, newest first. An
+authenticated generation request adds its result to the end user's library,
+including on a cache hit. Requires a user-owned secret API key. A connected
+app sees only its own results. Anyone with a file URL can view it.
+
+**Query params:** `limit` (1–25, default 20), `cursor` (from a prior page).
+
+Listing and Extend share a limit of 60 requests per minute per account at each Cloudflare location. A throttled request returns `429` with `Retry-After: 60`.
+
+**Response:** `{ items, nextCursor, hasMore }`. Each item has `source`
+(`uploaded` or `generated`), its original `storedAt`, and `expiresAt`.
+Listing reads metadata only. Expired and replaced files are skipped, so
+continue while `hasMore` is true even after a short page.
+
+**Errors:**
+- `400` - Invalid `limit`/`cursor`
+- `401` - Missing or invalid API key
+- `403` - Not a secret key, or key has no user account
+
+### `POST /media/:id/extend`
+
+Send `{"storedAt":"…"}` using the timestamp from your private list and your
+secret key. The response includes the confirmed `expiresAt`. Files can be
+extended in the final 15 days. A missing, replaced, or inaccessible item
+returns 404.
+
 ### `DELETE /media/:id` (alpha)
 
-Delete a published item you own: removes the file, its catalog entry, and all
-its tags — it disappears from galleries and its URL 404s. **Requires your
-secret (`sk_`) API key**; publishable (`pk_`) keys are rejected since anyone
-can read them out of a public client.
+Delete a tagged or custom-ID file you uploaded with a user-owned key: removes the file, its catalog
+entry, and all its tags — it disappears from your list and any galleries, and
+its URL 404s. **Requires your secret (`sk_`) API key**; publishable (`pk_`)
+keys are rejected since anyone can read them out of a public client. A key an
+app received through sign-in deletes only that app's uploads.
 
-Untagged uploads were never published and can't be deleted — they expire on
+Untagged random-ID uploads are listed but can't be deleted yet (they are cached by the
+CDN), and uploads made without a user-owned key have no owner — both expire on
 their own (see Retention Policy).
 
 **Response:** `{ "deleted": true, "id": "<id>" }`
 
 **Errors:**
 - `401` - Missing or invalid API key
-- `403` - Not a secret key, key has no user account, or you don't own the item
-- `404` - Unknown id, or an untagged (never published) upload
+- `403` - Not a secret key, key has no user account, or you (or this app) didn't upload the item
+- `404` - Unknown id, or an upload made without a user-owned key
+- `409` - Untagged upload (listed, but not deletable yet)
 
 ### `GET /`
 
@@ -222,20 +253,20 @@ Production deploys run through the `Deploy / Cloudflare production` workflow.
 
 ## 📊 Limits
 
-- **Max file size:** 400 MiB for streamed multipart and raw uploads; 100 MiB for base64 JSON uploads. Existing FormData clients can use the larger limit without changing their request format. The `pollinations.ai` Cloudflare zone must allow at least 425 MB per request to accept 400 MiB uploads.
+- **Max file size:** 400 MiB for streamed multipart and raw uploads; 25 MiB of decoded file data for base64 JSON uploads (larger files: use multipart or raw). Existing FormData clients can use the larger limit without changing their request format. The `pollinations.ai` Cloudflare zone must allow at least 425 MB per request to accept 400 MiB uploads.
 - **Storage:** Cloudflare R2
 - **Default retention:** 30-day lifecycle; a GET refreshes objects once they are at least 15 days old
 
 ## 🆔 Identifiers
 
-Each upload gets a unique id. That single id is the storage key, the retrieval id (`GET /:id`), and — for published uploads — the catalog id you list and delete by. Re-uploading the same bytes yields a new id (no content deduplication).
+Each upload gets a unique id. That single id is the storage key, the retrieval id (`GET /:id`), and — for uploads made with a user-owned key — the catalog id you list and delete by. Re-uploading the same bytes yields a new id (no content deduplication).
 
-- **Immutable bytes:** an id is never reused for other content. Untagged uploads use long-lived immutable caching; published uploads use `no-store` because owners can delete them.
+- **Immutable bytes:** random upload IDs are never reused. Untagged random-ID uploads use long-lived immutable caching; tagged and custom-ID uploads use `no-store` because owners can delete them.
 
 ## 📌 Retention Policy
 
 - **30-day lifecycle:** A GET refreshes an object once it is at least 15 days old, avoiding a storage rewrite on every access. **This applies to published (tagged) items too** — an expired published item keeps its catalog entry in the gallery, but the URL 404s.
-- **Delete (alpha):** Owners can delete their published items via `DELETE /media/:id` (secret key). Untagged uploads can't be deleted — they expire on their own.
+- **List and delete (alpha):** Owners list their uploads and generations with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged random-ID uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
 - **Publishing (alpha):** Tag uploads (via the `tags` field) to publish them, then list with `GET /media?tag=`. See the API Reference.
 - **Abuse/copyright:** For takedown requests, contact the Pollinations team.
 

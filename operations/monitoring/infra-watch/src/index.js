@@ -27,20 +27,24 @@ import {
     ask,
     evidence,
     investigates,
-    lost,
     pipe,
     toolsFor,
 } from "./investigate.js";
+import { checkRecurrence, measureModel } from "./model-samples.js";
 import { dueProbes, FORGET_MS, pool, probe, recordProbe } from "./probes.js";
-import { holdDomains, sweepDomains } from "./quest-restrictions.js";
+import {
+    holdDomains,
+    sweepDomains,
+    trackDomainHolds,
+} from "./quest-restrictions.js";
 import {
     COMMUNITY_FAILURES,
     COMMUNITY_STUCK_MS,
     communityDown,
     conditions,
+    d1Health,
     duration,
     earlyErrors,
-    escalates,
     GEN_HEARTBEATS,
     GPU_POOLS,
     gpuPoolsMissing,
@@ -60,9 +64,6 @@ import {
 
 const PUBLIC = "https://gen.pollinations.ai";
 const UPSTREAM = "https://gen.myceli.ai";
-// Who is failing and the main error, for an open model incident, are read
-// from Tinybird at most this often.
-const ENRICH_EVERY_MS = 5 * 60 * 1000;
 // A change gets a new AI line at most this often, and a card at most this
 // many lines: the opening one, a few changes, and the closing one.
 const NOTE_EVERY_MS = 30 * 60 * 1000;
@@ -121,18 +122,22 @@ const isUp = (gen) =>
     }).catch(() => false);
 
 // Enter reads the key from its database (D1) to answer, so this fails when
-// API keys, sign-in and billing do. Why it failed, or null. Any answer under
-// 500 is Enter up: a refused probe key is the community monitor's card.
+// API keys, sign-in and billing do. A 429 means the probe is being throttled.
+// A refused credential (401/403) belongs to the community monitor.
 const ENTER_KEY_CHECK = "https://enter.pollinations.ai/api/account/key";
-const enterError = (key) =>
+const enterHealth = (key) =>
     withTimeout(20_000, async (signal) => {
         const res = await fetch(ENTER_KEY_CHECK, {
             signal,
             headers: { authorization: `Bearer ${key}` },
         });
         res.body?.cancel();
-        return res.status < 500 ? null : `HTTP ${res.status}`;
-    }).catch((error) => error.message);
+        if (res.status === 429)
+            return { kind: "ENTER_THROTTLED", error: "HTTP 429" };
+        return res.status < 500
+            ? null
+            : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
+    }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
 
 const show = (label, body) =>
     console.log(
@@ -252,14 +257,15 @@ export class Watch extends DurableObject {
         let data = { recent: [], last10: [], last60: [], official: new Set() };
         // gen's public catalog; null when it couldn't be read.
         let publicModels = null;
-        const [pub, up, enterDown, early, freshness, payments, gpuPools] =
+        const [pub, up, enter, early, d1, freshness, payments, gpuPools] =
             await Promise.all([
                 isUp(PUBLIC),
                 isUp(UPSTREAM),
-                enterError(this.env.COMMUNITY_PROBE_KEY),
+                enterHealth(this.env.COMMUNITY_PROBE_KEY),
                 // Requests that failed before any model was known, per
                 // minute over the last 30 minutes.
                 this.tinybird("infra_watch_early_errors"),
+                this.tinybird("infra_watch_d1"),
                 this.freshness(now),
                 this.tinybird("infra_watch_payments"),
                 this.gpuPools(),
@@ -297,7 +303,9 @@ export class Watch extends DurableObject {
             }
         // Enter, early errors, analytics feeds, payments and GPU pools have
         // independent checks, so they are judged whatever gen does.
-        if (enterDown) found.enter = { kind: "ENTER_DOWN", error: enterDown };
+        if (enter) found.enter = enter;
+        const database = d1Health(d1);
+        if (database) Object.assign(found, database);
         if (early) Object.assign(found, earlyErrors(early));
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
@@ -322,12 +330,13 @@ export class Watch extends DurableObject {
             ? { retry: {}, complete: true }
             : await this.retireReviews(saved, records);
         const open = { ...saved.open };
-        const closed = { ...saved.closed };
+        const recoveredModels = { ...saved.recoveredModels };
         for (const [name, record] of records) {
             const key = record.closed?.key;
             if (key && open[key]?.messageId === name.slice("lines:".length)) {
+                if (modelOf(key))
+                    recoveredModels[key] = record.closed.incident.closedAt;
                 delete open[key];
-                closed[key] = record.closed.incident.closedAt;
             }
         }
         // A legacy bridge's open card is judged against the medians it
@@ -351,6 +360,7 @@ export class Watch extends DurableObject {
             signups === null && "signup:",
             legacy === null && "legacy:",
             early === null && "early",
+            database === null && "d1",
             freshness === null && "stale:",
             payments === null && "payments",
             gpuPools === null && "gpu:",
@@ -358,11 +368,70 @@ export class Watch extends DurableObject {
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))
                 found[key] ??= incident.info;
+        // A missing source has no recovery reading. Keep its existing stale
+        // incident until that source supplies a fresh timestamp.
+        for (const [key, incident] of Object.entries(open))
+            if (
+                key.startsWith("stale:") &&
+                !freshness?.some((row) => row.source === incident.info.job)
+            )
+                found[key] ??= incident.info;
         const unposted = { ...saved.unposted };
         for (const [key, info] of Object.entries(unposted)) found[key] ??= info;
-        const next = step({ ...saved, open, closed }, found, now, data.recent);
+        if (publicModels && signups != null)
+            await trackDomainHolds(
+                this.env.SETUP_HOLDS,
+                open,
+                found,
+                unposted,
+                sweeps,
+            );
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
-        const tools = toolsFor(data, tinybird);
+        for (const [key, since] of Object.entries(recoveredModels)) {
+            if (now - since >= 15 * 60_000) {
+                delete recoveredModels[key];
+            } else if (found[key] && !open[key]) {
+                delete found[key];
+                try {
+                    const fresh = await checkRecurrence(
+                        modelOf(key),
+                        since,
+                        now,
+                        tinybird,
+                    );
+                    if (fresh) found[key] = fresh;
+                } catch (error) {
+                    console.error(`model recurrence: ${error.message}`);
+                }
+            }
+        }
+        const next = step({ ...saved, open }, found, now);
+        const paymentClose = next.actions.find(
+            (a) => a.key === "payments" && a.type === "close",
+        );
+        if (paymentClose) {
+            const { info } = paymentClose.incident;
+            const [row] = info.rows;
+            // Auto top-up invoice credit and status=paid commit in one transaction.
+            // Other alerts can simply age out, so their closing label stays generic.
+            if (
+                info.rows.length === 1 &&
+                row.kind === "not_credited" &&
+                row.ref?.startsWith("in_")
+            ) {
+                try {
+                    info.credited = Boolean(
+                        await this.env.DB.prepare(
+                            "SELECT 1 FROM stripe_auto_top_up_attempt WHERE stripe_invoice_id = ? AND status = 'paid'",
+                        )
+                            .bind(row.ref)
+                            .first(),
+                    );
+                } catch (error) {
+                    console.error("Verifying invoice credit:", error.message);
+                }
+            }
+        }
         let ai = await this.ctx.storage.get("ai");
         const reserve = () => {
             const reserved = allow(ai, now);
@@ -403,14 +472,30 @@ export class Watch extends DurableObject {
         for (const action of next.actions) {
             const { key } = action;
             const model = modelOf(key);
+            const incident = action.incident ?? next.state.open[key];
+            if (model) {
+                if (action.type === "open")
+                    incident.previousRecovery = recoveredModels[key];
+                const closedAt = await measureModel(
+                    incident,
+                    model,
+                    now,
+                    tinybird,
+                );
+                if (closedAt != null) {
+                    incident.closedAt = Math.max(incident.openedAt, closedAt);
+                    recoveredModels[key] = closedAt;
+                    delete next.state.open[key];
+                    // The rolling alarm can already be over at its first sample.
+                    // There is no open message to close in that case.
+                    if (action.type === "open") continue;
+                    action.type = "close";
+                }
+            }
             if (action.type === "close") {
-                const incident = action.incident;
-                if (model)
-                    incident.lost = await lost(
-                        model,
-                        (now - incident.openedAt) / 60_000 + 15,
-                        tinybird,
-                    );
+                if (incident.kind === "GPU_MISSING")
+                    incident.activeAtClose =
+                        gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
                 const closing = investigates(incident.kind) && reserve();
                 // With a closing line to come, the card closes with
@@ -435,10 +520,6 @@ export class Watch extends DurableObject {
                 continue;
             }
 
-            const incident = next.state.open[key];
-            if (model)
-                await this.enrich(incident, tools, now, action.type === "open");
-
             if (action.type === "open") {
                 incident.pinged = pings(incident);
                 const checking = investigates(incident.kind) && reserve();
@@ -459,7 +540,6 @@ export class Watch extends DurableObject {
                     text: card.text,
                     noted: snapshot(incident),
                     notedAt: now,
-                    alerted: snapshot(incident),
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
                     lines: [],
@@ -476,33 +556,22 @@ export class Watch extends DurableObject {
                 continue;
             }
 
-            // Update: the card changes only when its text does, gets an AI
-            // line only on a real change, and pings again only if worse.
-            const current = snapshot(incident);
-            // Worse: an edit never pings, so the card is posted again at the
-            // bottom with the ping and all its lines; the next check deletes
-            // the old one. It waits while an AI line is still on its way to
-            // the old card.
-            const old = await this.record(incident.messageId);
-            if (escalates(incident.alerted, current) && !waiting(old, now)) {
-                const card = renderCard(
-                    key,
-                    { ...incident, pinged: true },
-                    { lines: old.lines, now },
-                );
-                const saved = await this.writes(() => post(this.env, card));
-                // Accepted, it never pings twice. Without a readable receipt
-                // the old card stays the one kept up to date.
-                if (saved) incident.alerted = current;
-                if (saved?.id) {
-                    await this.ctx.storage.put(`lines:${saved.id}`, old);
-                    Object.assign(incident, {
-                        pinged: true,
-                        messageId: saved.id,
-                        text: card.text,
-                    });
-                } else if (!saved) failed++;
+            if (model) {
+                const card = renderCard(key, incident, { now });
+                if (card.text !== incident.text) {
+                    if (
+                        await this.writes(() =>
+                            update(this.env, incident.messageId, card),
+                        )
+                    )
+                        incident.text = card.text;
+                    else failed++;
+                }
+                continue;
             }
+
+            // Keep the same Discord message throughout the incident.
+            const current = snapshot(incident);
             const id = incident.messageId;
             const record = await this.record(id);
             const pending = waiting(record, now);
@@ -543,6 +612,7 @@ export class Watch extends DurableObject {
         if (notes.length) await this.ctx.storage.put("ai", ai);
         await this.ctx.storage.put("state", {
             ...next.state,
+            recoveredModels,
             open: { ...next.state.open, ...retiredReviews.retry },
             reviewsRetired: retiredReviews.complete,
             unposted,
@@ -730,7 +800,7 @@ export class Watch extends DurableObject {
             },
         );
         // Every probe refused (401 or 402) means our key, not the models:
-        // revoked, out of pollen or over its budget. Those probes don't
+        // revoked, out of balance or over its budget. Those probes don't
         // count, so the models stay due and the cycle fails until it works.
         if (
             probes.length > 1 &&
@@ -784,6 +854,7 @@ export class Watch extends DurableObject {
                 },
             ),
             found,
+            now,
         );
         if (!plan) throw new Error("the agent gave no decision");
         // A message Discord rejects stays pending and fails the cycle.
@@ -912,27 +983,6 @@ export class Watch extends DurableObject {
         }
     }
 
-    // Who is failing and the main error, refreshed at most every
-    // ENRICH_EVERY_MS. At opening, also the card's frozen start.
-    async enrich(incident, tools, now, opening) {
-        const { model } = incident.info;
-        if (opening || now - (incident.enriched?.at ?? 0) >= ENRICH_EVERY_MS) {
-            const [spread, errors] = await Promise.all([
-                tools.caller_spread({ model }),
-                tools.recent_errors({ model }),
-            ]);
-            if (spread.error) console.error(`callers: ${spread.error}`);
-            incident.enriched = {
-                at: now,
-                callers: spread.error ? null : spread,
-                errorKind: errors.groups?.[0]?.error_kind ?? null,
-            };
-        }
-        const { callers, errorKind } = incident.enriched;
-        incident.info = { ...incident.info, callers, errorKind };
-        if (opening) incident.start = incident.info;
-    }
-
     // A closed card's last edit, run inside the write queue. Once Discord has
     // it, the record is marked done; a later check deletes it.
     async finish(id) {
@@ -960,10 +1010,7 @@ export class Watch extends DurableObject {
         try {
             const apiKey = this.env.POLLINATIONS_API_KEY;
             if (!apiKey) throw new Error("POLLINATIONS_API_KEY missing");
-            const footprint = closing && {
-                down: duration(lasted(incident)),
-                lost: incident.lost,
-            };
+            const footprint = closing && { down: duration(lasted(incident)) };
             const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
             const previous = record.lines.map((l) => l.text);
             text = await ask(

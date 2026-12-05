@@ -18,6 +18,7 @@ import {
     MARKUP_PCT,
 } from "./markup.ts";
 import { roundPollenLedgerAmount } from "./precision.ts";
+import { settleWalletHold } from "./wallet-holds.ts";
 
 const log = getLogger(["track", "helpers"]);
 
@@ -84,9 +85,11 @@ interface DeductionParams {
     apiKeyReservedAmount?: number;
     byopClientKeyId?: string | null;
     modelPaidOnly?: boolean;
-    /** The key never spends paid Pollen, so the charge always takes Quest Pollen. */
+    /** The key can spend only from the Quest balance. */
     questPollenOnly?: boolean;
     communityModelReward?: CommunityModelRewardInput | null;
+    /** The served attempt's reserved funds; settling it is the payer debit. */
+    walletHoldId?: string;
 }
 
 export async function resolveDevMarkup(
@@ -189,6 +192,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         modelPaidOnly,
         questPollenOnly,
         communityModelReward: communityModelRewardInput,
+        walletHoldId,
     } = params;
 
     if (
@@ -279,13 +283,26 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
 
     try {
         if (userId) {
-            const deduction = await deductUserBalance(
-                db,
-                userId,
-                billedPrice,
-                modelPaidOnly,
-                questPollenOnly,
-            );
+            const deduction = walletHoldId
+                ? await settleHeldDebit(db, userId, walletHoldId, billedPrice)
+                : await deductUserBalance(
+                      db,
+                      userId,
+                      billedPrice,
+                      modelPaidOnly,
+                      questPollenOnly,
+                  );
+            if (!deduction) {
+                // Already settled: never debit, reconcile the key, or pay credits twice.
+                return {
+                    markup: null,
+                    communityModelReward: null,
+                    payerBucket: null,
+                    postDeductionPackBalance: null,
+                    lastPackPollen: null,
+                    billedPrice: 0,
+                };
+            }
             payerBucket = deduction.bucket;
             postDeductionPackBalance = deduction.postDeductionPackBalance;
             lastPackPollen = deduction.lastPackPollen;
@@ -518,6 +535,31 @@ async function reconcileApiKeyBalance(
         });
         throw error;
     }
+}
+
+async function settleHeldDebit(
+    db: DrizzleD1Database,
+    userId: string,
+    holdId: string,
+    amount: number,
+): Promise<Awaited<ReturnType<typeof deductUserBalance>> | undefined> {
+    const settled = await settleWalletHold(db, userId, holdId, amount);
+    if (!settled) return undefined;
+    // Holds are estimates. An account that overruns them repeatedly, or by
+    // a lot, is the abuse signal.
+    if (amount > settled.held) {
+        log.warn(
+            "Wallet hold of {held} overrun by user {userId}: charged {amount}",
+            { userId, amount, held: settled.held },
+        );
+    }
+    const pack = settled.bucket === "pack";
+    return {
+        bucket: settled.bucket,
+        postDeductionPackBalance: pack ? settled.packBalance : null,
+        lastPackPollen: settled.lastPackPollen,
+        postDeductionBalance: pack ? settled.packBalance : settled.tierBalance,
+    };
 }
 
 async function deductUserBalance(

@@ -306,9 +306,14 @@ export const unitTools = [
                 ),
             from: z
                 .string()
+                .trim()
                 .min(1)
                 .describe('Unit to convert from, such as "in".'),
-            to: z.string().min(1).describe('Unit to convert to, such as "cm".'),
+            to: z
+                .string()
+                .trim()
+                .min(1)
+                .describe('Unit to convert to, such as "cm".'),
         },
         ({ value, from: fromName, to: toName }) => {
             const from = canonical(fromName);

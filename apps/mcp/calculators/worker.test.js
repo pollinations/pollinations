@@ -1396,6 +1396,8 @@ test("convert_units covers area, speed and case-sensitive data sizes", async (t)
     assert.equal(await convert("1", "hectares", "m2"), "10000");
     assert.equal(await convert("1", "GiB", "bytes"), "1073741824");
     assert.equal(await convert("1", "gigabits", "MB"), "125");
+    // Surrounding whitespace is formatting, not part of the unit name.
+    assert.equal(await convert("1", " kg ", " lb "), "2.20462262185");
 });
 
 test("evaluate_expression is exact where a float would drift", async (t) => {

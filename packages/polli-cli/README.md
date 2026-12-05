@@ -30,13 +30,19 @@ Every command is agent-friendly:
 
 - `--json` — structured stdout, human messages to stderr. Safe to parse.
 - Exit code `0` on success, non-zero on error.
-- A generation budget refusal explains which limit blocked the request and how to resolve it.
+- A 402 error links to your balance, Quests, and top-up options.
 - `polli auth status --json` (or `polli whoami --json`) exposes everything about the current session.
 
 ## Other ways to start
 
 ```bash
 printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token
+```
+
+PowerShell:
+
+```powershell
+$env:POLLINATIONS_API_KEY | polli auth login --with-token
 ```
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
@@ -98,7 +104,7 @@ polli quests --claimed       # already-completed and earned quest status
 Two kinds of keys:
 
 - **Secret (`sk_`)** — backend use, full access. Default.
-- **App Key (`pk_`)** — identifies your app in Pollinations Pay; never authenticates requests.
+- **App Key (`pk_`)** — identifies your app in Pollinations Connect; never authenticates requests.
 
 ```bash
 polli keys list
@@ -113,7 +119,7 @@ polli keys revoke <id>
 `--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
-polli usage                  # balance
+polli usage                  # pollen balance
 polli usage --history        # recent requests
 polli usage --daily          # daily spend
 polli usage --daily --key polli-harness-claude --days 1   # what one harness key cost in the last day
@@ -224,7 +230,7 @@ keeps its history while the editor runs.
 
 ## Sandboxes
 
-Linux VMs on E2B or Azure, billed to your Pollinations balance (alpha).
+Linux VMs on E2B or Azure, paid from your wallet (alpha).
 
 ```bash
 polli sandbox create              # prints the id and sets up ssh

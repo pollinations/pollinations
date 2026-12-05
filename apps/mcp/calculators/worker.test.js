@@ -1038,6 +1038,19 @@ test("integer_math is exact past the range of a JSON number", async (t) => {
         "115792089237316195423570985008687907853269984665640564039457584007913129639936",
     );
 
+    // 2**100001 has 30,104 digits, so the digit-count-only estimate used to
+    // reject it even though it is under the 100,000-digit result cap.
+    assert.equal(
+        (
+            await call(client, "integer_math", {
+                a: "2",
+                operator: "power",
+                b: "100001",
+            })
+        ).result.length,
+        30_104,
+    );
+
     // 100000000000000000000000000000001 % 97, which no mental arithmetic gets right.
     assert.equal(
         (

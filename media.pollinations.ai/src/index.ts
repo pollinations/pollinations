@@ -1330,7 +1330,7 @@ api.on(
         tags: ["media.pollinations.ai"],
         summary: "Retrieve media",
         description:
-            "Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention.",
+            "Get a file by its id. A GET with a single satisfiable `Range: bytes=...` header returns `206` with `Content-Range`, so media players can seek. HEAD ignores Range and returns full-file metadata. Full GETs and ranges starting at byte zero refresh its 30-day retention once the file is at least 15 days old. Nonzero seeks and HEAD requests do not refresh retention. Add `?download=1` to save the file as an attachment without refreshing retention, including on range requests.",
         security: [],
         responses: {
             200: {
@@ -1364,6 +1364,7 @@ api.on(
                 c.executionCtx,
                 c.req.method,
                 c.req.header("range"),
+                c.req.query("download") === "1",
             );
             if (!response) {
                 return c.json({ error: "Not found" }, 404);

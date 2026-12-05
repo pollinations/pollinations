@@ -1868,6 +1868,28 @@ describe("media.pollinations.ai", () => {
         const put = vi.spyOn(env.MEDIA_BUCKET, "put");
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
         try {
+            for (const range of [undefined, "bytes=0-3"]) {
+                const ctx = createExecutionContext();
+                const response = await app.fetch(
+                    new Request(
+                        `https://media.pollinations.ai/${id}?download=1`,
+                        {
+                            headers: range ? { Range: range } : {},
+                        },
+                    ),
+                    env,
+                    ctx,
+                );
+                expect(response.status).toBe(range ? 206 : 200);
+                expect(response.headers.get("content-disposition")).toMatch(
+                    /^attachment/,
+                );
+                expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+                    range ? bytes.slice(0, 4) : bytes,
+                );
+                await waitOnExecutionContext(ctx);
+                expect(put).not.toHaveBeenCalled();
+            }
             for (const [range, count] of [
                 ["bytes=4-7", 0],
                 ["bytes=0-3", 1],

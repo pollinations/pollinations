@@ -7,7 +7,8 @@ import {
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
-    ExternalLinkButton,
+    DownloadIcon,
+    ExternalLinkIcon,
     EyeIcon,
     IconButton,
     ImageIcon,
@@ -90,10 +91,9 @@ function MediaLibrary() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
                     <span>
-                        Files are stored for 30 days. A cached file may have
-                        less time left. When 15 days or less remain, choose
-                        Extend to keep the file for up to 30 days from that
-                        point.
+                        Files are stored for 30 days. Cached files may have less
+                        time left. Extend appears when 15 days or less remain
+                        and resets expiry to 30 days from then.
                     </span>
                 </p>
                 <p className="flex items-start gap-1.5">
@@ -156,10 +156,6 @@ function describeFile(item: MediaLibraryItem) {
             ? mediaTypes[type]
             : undefined;
     const source = item.source === "uploaded" ? "Uploaded" : "Generated";
-    const remaining = Date.parse(item.expiresAt) - Date.now();
-    const canExtend =
-        remaining > 0 &&
-        remaining <= R2_LIFECYCLE_TTL_MS - DEFAULT_R2_TTL_REFRESH_AGE_MS;
     return {
         item,
         source,
@@ -168,7 +164,6 @@ function describeFile(item: MediaLibraryItem) {
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
         createdAt: item.createdAt,
         expiresAt: item.expiresAt,
-        canExtend,
         tags: item.tags.join(", "),
     };
 }
@@ -517,6 +512,19 @@ function MediaRow({
         item.source === "uploaded" ? CloudUploadIcon : SparklesIcon;
     const remaining = Date.parse(item.expiresAt) - Date.now();
     const days = Math.ceil(remaining / DAY_MS);
+    const wait = Math.ceil(
+        (remaining - (R2_LIFECYCLE_TTL_MS - DEFAULT_R2_TTL_REFRESH_AGE_MS)) /
+            DAY_MS,
+    );
+    const canExtend = remaining > 0 && wait <= 0;
+    const eligibility =
+        remaining <= 0
+            ? "Expired."
+            : canExtend
+              ? "Extend available now."
+              : `Extend available in ${wait} ${wait === 1 ? "day" : "days"}.`;
+    const downloadUrl = new URL(item.url);
+    downloadUrl.searchParams.set("download", "1");
     return (
         <TableRow className="hover:bg-transparent">
             <TableCell>
@@ -585,55 +593,29 @@ function MediaRow({
                 {formatSize(item.size)}
             </TableCell>
             <TableCell>
-                <time
-                    dateTime={item.expiresAt}
-                    title={dateFormat.format(new Date(item.expiresAt))}
+                <Tooltip
+                    tapEnabled
+                    content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}
                 >
-                    {days <= 0
-                        ? "Expired"
-                        : days === 1
-                          ? "1 day"
-                          : `${days} days`}
-                </time>
+                    <time dateTime={item.expiresAt}>
+                        {days <= 0
+                            ? "Expired"
+                            : days === 1
+                              ? "1 day"
+                              : `${days} days`}
+                    </time>
+                </Tooltip>
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-3">
                     <span className="inline-flex shrink-0">
-                        <ExternalLinkButton
-                            href={item.url}
-                            size="sm"
-                            intent="neutral"
-                            external
-                            className="h-7 rounded-r-none py-0"
-                        >
-                            Open
-                        </ExternalLinkButton>
-                        <CopyButton
-                            value={item.url}
-                            aria-label="Copy link"
-                            tooltip="Copy link"
-                            variant="button"
-                            intent="neutral"
-                            className="h-7 min-h-7 rounded-none border-l-theme-text-muted/25 px-2 py-0"
-                        >
-                            {(copied) =>
-                                copied ? (
-                                    <CopyStateIcon
-                                        copied
-                                        className="h-3.5 w-3.5"
-                                    />
-                                ) : (
-                                    <LinkIcon className="h-3.5 w-3.5" />
-                                )
-                            }
-                        </CopyButton>
                         <CopyButton
                             value={item.id}
                             aria-label="Copy ID"
                             tooltip="Copy ID"
                             variant="button"
                             intent="neutral"
-                            className="h-7 min-h-7 rounded-l-none border-l-theme-text-muted/25 px-2 py-0"
+                            className="h-7 min-h-7 w-8 rounded-r-none p-0"
                         >
                             {(copied) =>
                                 copied ? (
@@ -646,8 +628,67 @@ function MediaRow({
                                 )
                             }
                         </CopyButton>
+                        <CopyButton
+                            value={item.url}
+                            aria-label="Copy link"
+                            tooltip="Copy link"
+                            variant="button"
+                            intent="neutral"
+                            className="h-7 min-h-7 w-8 rounded-none border-l-theme-text-muted/25 p-0"
+                        >
+                            {(copied) =>
+                                copied ? (
+                                    <CopyStateIcon
+                                        copied
+                                        className="h-3.5 w-3.5"
+                                    />
+                                ) : (
+                                    <LinkIcon className="h-3.5 w-3.5" />
+                                )
+                            }
+                        </CopyButton>
+                        <Tooltip
+                            triggerAs="span"
+                            content="Download file"
+                            displayContents
+                        >
+                            <Button
+                                as="a"
+                                href={downloadUrl.href}
+                                aria-label="Download file"
+                                intent="neutral"
+                                size="sm"
+                                className="h-7 w-8 rounded-none border-l-theme-text-muted/25 p-0"
+                            >
+                                <DownloadIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            </Button>
+                        </Tooltip>
+                        <Tooltip
+                            triggerAs="span"
+                            content="Open in new tab"
+                            displayContents
+                        >
+                            <Button
+                                as="a"
+                                href={item.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="Open in new tab"
+                                intent="neutral"
+                                size="sm"
+                                className="h-7 w-8 rounded-l-none border-l-theme-text-muted/25 p-0"
+                            >
+                                <ExternalLinkIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            </Button>
+                        </Tooltip>
                     </span>
-                    {file.canExtend && (
+                    {canExtend && (
                         <Button
                             size="sm"
                             intent="commit"

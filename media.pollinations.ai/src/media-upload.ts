@@ -153,6 +153,7 @@ export async function readMedia(
     ctx: Pick<ExecutionContext, "waitUntil">,
     method = "GET",
     rangeHeader?: string,
+    download = false,
 ): Promise<Response | null> {
     // Only public file IDs are addressable. Slash-separated keys are internal storage.
     if (id.includes("/")) return null;
@@ -164,7 +165,7 @@ export async function readMedia(
     if (method === "GET" && rangeHeader) {
         const meta = await env.MEDIA_BUCKET.head(id);
         if (!meta) return null;
-        const headers = await mediaHeaders(env, meta, id);
+        const headers = await mediaHeaders(env, meta, id, download);
         const range = requestedByteRange(rangeHeader, meta.size);
         if (range === "unsatisfiable") {
             headers.set("Content-Range", `bytes */${meta.size}`);
@@ -183,6 +184,7 @@ export async function readMedia(
             if (!ranged) return null;
             // Refresh retention when playback starts, not on every seek.
             if (
+                !download &&
                 range.offset === 0 &&
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
@@ -198,11 +200,12 @@ export async function readMedia(
         : env.MEDIA_BUCKET.get(id));
     if (!object) return null;
 
-    const headers = await mediaHeaders(env, object, id);
+    const headers = await mediaHeaders(env, object, id, download);
     if (!("body" in object)) {
         headers.set("Content-Length", object.size.toString());
         return new Response(null, { headers });
     }
+    if (download) return new Response(object.body, { headers });
     const body = refreshR2ObjectTtl(
         env.MEDIA_BUCKET,
         id,
@@ -279,6 +282,7 @@ async function mediaHeaders(
     env: MediaStorageEnv,
     object: R2Object,
     id: string,
+    download: boolean,
 ): Promise<Headers> {
     const contentType = await storedMediaContentType(env.MEDIA_BUCKET, object);
     const disposition = opensInline(contentType) ? "inline" : "attachment";
@@ -317,6 +321,13 @@ async function mediaHeaders(
         object.customMetadata.uploadedAt
     ) {
         headers.set("X-Media-Stored-At", object.customMetadata.uploadedAt);
+    }
+    if (download) {
+        const disposition = headers.get("Content-Disposition") || "inline";
+        headers.set(
+            "Content-Disposition",
+            disposition.replace(/^[^;]*/, "attachment"),
+        );
     }
     // Set last: no stored header may let a file run script.
     headers.set("X-Content-Type-Options", "nosniff");

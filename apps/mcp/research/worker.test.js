@@ -1171,6 +1171,32 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     assert.equal(requests.length, 3);
 });
 
+test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Long abstract" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description: "a".repeat(7999) + "\u{1F600}",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    const description = value(result).description;
+    assert.equal([...description].length, 8000);
+    assert.equal([...description].at(-1), "\u{1F600}");
+});
+
 test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {
     let count = 0;
     mock.method(globalThis, "fetch", async () => {

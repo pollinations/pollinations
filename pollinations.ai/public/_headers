@@ -6,3 +6,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: strict-origin-when-cross-origin
+
+/data/tinybird-public-read.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300

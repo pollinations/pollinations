@@ -5,12 +5,11 @@
  *
  * Nothing on this site is hardcoded that these can measure.
  */
+import publicRead from "../../../shared/public-tinybird-read.json";
 import { cachePublic } from "./cachePublic";
 import { useAsync } from "./useAsync";
 
 const TINYBIRD = "https://api.europe-west2.gcp.tinybird.co/v0/pipes";
-const PUBLIC_READ_TOKEN =
-    "p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
 
 /** One row of the community app directory synced from app.json. */
 export type DirectoryApp = {
@@ -39,7 +38,7 @@ type TinybirdResponse<T> = { data: T[] };
 
 async function tinybird<T>(pipe: string, params = ""): Promise<T[]> {
     const response = await fetch(
-        `${TINYBIRD}/${pipe}.json?token=${PUBLIC_READ_TOKEN}${params}`,
+        `${TINYBIRD}/${pipe}.json?token=${publicRead.token}${params}`,
     );
     if (!response.ok) throw new Error(`${pipe}: ${response.status}`);
     const body = (await response.json()) as TinybirdResponse<T>;

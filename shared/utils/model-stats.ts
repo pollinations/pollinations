@@ -1,8 +1,8 @@
 import type { Logger } from "@logtape/logtape";
 import { cached } from "../cache.ts";
+import publicRead from "../public-tinybird-read.json";
 
-export const TINYBIRD_MODEL_STATS_URL =
-    "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8&limit=5000";
+export const TINYBIRD_MODEL_STATS_URL = `https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json?token=${publicRead.token}`;
 const CACHE_KEY = "model-stats-v3";
 const CACHE_TTL = 3600; // 1 hour
 

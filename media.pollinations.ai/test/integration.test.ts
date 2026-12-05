@@ -1432,6 +1432,33 @@ describe("media.pollinations.ai", () => {
         expect(((await res.json()) as UploadResponse).size).toBe(2);
     });
 
+    it("stops a JSON upload without Content-Length at the buffered limit", async () => {
+        const chunk = new Uint8Array(1024 * 1024).fill(65);
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                // Past the 25 MiB file limit as base64, plus framing slack.
+                if (sent++ < 36) controller.enqueue(chunk);
+                else controller.close();
+            },
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(413);
+    });
+
     it("rejects oversized requests before reading their bodies", async () => {
         for (const contentType of [
             "multipart/form-data; boundary=test",

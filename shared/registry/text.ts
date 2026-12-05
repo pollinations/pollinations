@@ -92,7 +92,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-oss-20b": {
-        supportedParameters: CHAT_PARAMETERS.ovhGptOss,
+        supportedParameters: CHAT_PARAMETERS.deepinfraGptOss,
         aliases: ["gpt-oss-20b", "ovh-reasoning", "gpt-oss"],
         provider: "deepinfra",
         publisher: "OpenAI",
@@ -1846,7 +1846,10 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "google/gemini-2.5-flash-lite:search": {
-        supportedParameters: [...CHAT_PARAMETERS.gemini25, "reasoning_effort"],
+        supportedParameters: [
+            ...CHAT_PARAMETERS.gemini25Search,
+            "reasoning_effort",
+        ],
         aliases: [
             "gemini-2.5-flash-search",
             "gemini-2.5-flash-lite-search",
@@ -1884,7 +1887,7 @@ const TEXT_BASE_SERVICES = {
         title: "Gemini 2.5 Flash Lite Search",
         description:
             "Look up recent information on the web and get an answer grounded in the results.",
-        inputModalities: ["text", "image", "video"],
+        inputModalities: ["text", "image", "audio", "video"],
         outputModalities: ["text"],
         maxReferenceImages: 3600, // Gemini API image-understanding file limit.
         maxReferenceVideos: 10, // Gemini API video-understanding upload limit.
@@ -3354,21 +3357,26 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "thinkingmachines/inkling": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        // Together enforces json_schema on this route (2026-11-04).
+        supportedParameters: [
+            ...CHAT_PARAMETERS.inklingSmall,
+            "response_format",
+        ],
         aliases: [],
-        provider: "fireworks",
+        provider: "openrouter",
         publisher: "Thinking Machines",
         category: "text",
         addedDate: new Date("2026-08-30").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-08-30).
+        // OpenRouter Together route rates (2026-11-04). Image and audio inputs
+        // are reported inside prompt_tokens.
         cost: {
-            promptTextTokens: perMillion(1),
-            promptCachedTokens: perMillion(0.17),
-            promptAudioTokens: perMillion(1),
-            promptImageTokens: perMillion(1),
-            completionTextTokens: perMillion(4.05),
+            promptTextTokens: perMillion(1) * 1.055,
+            promptCachedTokens: perMillion(0.17) * 1.055,
+            promptAudioTokens: perMillion(1) * 1.055,
+            promptImageTokens: perMillion(1) * 1.055,
+            completionTextTokens: perMillion(4.05) * 1.055,
         },
         title: "Inkling",
         description:
@@ -3377,7 +3385,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 1048576,
+        contextLength: 524288,
         isSpecialized: false,
     },
     "nvidia/nemotron-3-ultra": {
@@ -3663,7 +3671,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: true,
     },
     "amazon/ergo-1.0": {
-        supportedParameters: CHAT_PARAMETERS.bedrockKimi,
+        supportedParameters: CHAT_PARAMETERS.bedrockErgo,
         aliases: [],
         provider: "aws",
         publisher: "Amazon",

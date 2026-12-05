@@ -3,6 +3,7 @@ import {
     type ModelHealth,
     modelHealthLookup,
 } from "@shared/model-health.ts";
+import { isFreeModel } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import {
@@ -18,6 +19,11 @@ import {
 
 type HealthLookup = (entry: GenerationModelEntry) => ModelHealth;
 const isCommunity = (entry: GenerationModelEntry) => entry.info.community;
+
+// No request can cost Pollen. Agents are excluded: their own price is zero,
+// but the generations they delegate are billed to the caller.
+const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
+    isFreeModel(definition) && !info.paid_only && !info.agent;
 
 // A missing feed must not turn discovery into a 502 or label a model
 // healthy; an empty row set makes every lookup resolve to "unknown".
@@ -88,12 +94,16 @@ export async function filterCatalogEntries(
     const words = query.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
     const capabilities = splitList(query.capabilities ?? "");
     const agent = query.agent === "true" || query.agent === "1";
-    const filtered = entries.filter(({ info }) => {
+    const free = query.free === "true" || query.free === "1";
+    const filtered = entries.filter((entry) => {
+        const { info } = entry;
         if (source !== undefined && info.community !== (source === "community"))
             return false;
         if (query.agent !== undefined && Boolean(info.agent) !== agent)
             return false;
         if (query.category !== undefined && info.category !== query.category)
+            return false;
+        if (query.free !== undefined && isFreeEntry(entry) !== free)
             return false;
         const have: string[] = info.capabilities ?? [];
         if (!capabilities.every((item) => have.includes(item))) return false;
@@ -116,13 +126,18 @@ export async function filterCatalogEntries(
         "reliable";
     const reliable = filtered
         .map((entry) => attachModelHealth(entry, lookup))
-        .filter(
-            (entry) =>
-                reliability === "all" ||
+        .filter((entry) => {
+            if (
                 !isCommunity(entry) ||
-                entry.communityEndpoint?.visibility === "private" ||
-                isModelReliable(entry.info.health?.success_rate),
-        );
+                entry.communityEndpoint?.visibility === "private"
+            )
+                return true;
+            const rate = entry.info.health?.success_rate;
+            // An explicit cutoff replaces the default reliable threshold.
+            if (query.min_success_rate !== undefined)
+                return rate != null && rate >= query.min_success_rate;
+            return reliability === "all" || isModelReliable(rate);
+        });
     return query.limit === undefined
         ? reliable
         : reliable.slice(0, query.limit);

@@ -16,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { applyGeminiTaskInstruction } from "../../src/embeddings/input.ts";
 import { MAX_EMBEDDING_BATCH_SIZE } from "../../src/embeddings/limits.ts";
 import worker from "../../src/index.ts";
-import { resetGenerationModelRegistryCache } from "../../src/model-registry.ts";
 import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
+import { resetGenerationModelRegistryCache } from "../helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 const TEST_EMBEDDING_MODEL = "google/gemini-embedding-2";

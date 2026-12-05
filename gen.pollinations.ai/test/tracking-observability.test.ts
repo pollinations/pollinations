@@ -64,12 +64,10 @@ import {
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
-import {
-    type GenerationModelEntry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import type { GenerationModelEntry } from "../src/model-registry.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 afterEach(async () => {

@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { abstractToText } from "./tools/europe-pmc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -36,6 +37,81 @@ const call = async (client, name, args) => {
     return client.callTool({ name, arguments: args });
 };
 
+test("lookup_isbn verifies the check digit before the catalogue and returns the entry", async (t) => {
+    const seen = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(String(input));
+        seen.push(url);
+        assert.equal(url.hostname, "openlibrary.org");
+        assert.equal(url.searchParams.get("bibkeys"), "ISBN:9780140328721");
+        assert.equal(url.searchParams.get("jscmd"), "data");
+        return Response.json({
+            "ISBN:9780140328721": {
+                title: "Fantastic Mr. Fox",
+                subtitle: null,
+                authors: [{ name: "Roald Dahl" }],
+                publishers: [{ name: "Puffin" }],
+                publish_places: [{ name: "London" }],
+                publish_date: "October 1, 1988",
+                number_of_pages: 96,
+                subjects: Array.from({ length: 20 }, (_, i) => ({
+                    name: `Subject ${i}`,
+                })),
+                cover: {
+                    small: "https://covers.openlibrary.org/b/id/1-S.jpg",
+                    large: null,
+                },
+                url: "http://openlibrary.org/books/OL1M/Fantastic_Mr_Fox",
+                identifiers: { isbn_10: ["0140328726"] },
+            },
+        });
+    });
+    const res = await call(await client(t), "lookup_isbn", {
+        isbn: "978-0-14-032872-1",
+    });
+    assert.notEqual(res.isError, true);
+    const book = value(res);
+    assert.equal(book.isbn, "9780140328721");
+    assert.equal(book.title, "Fantastic Mr. Fox");
+    assert.deepEqual(book.authors, ["Roald Dahl"]);
+    assert.equal(book.numberOfPages, 96);
+    // The subject list is capped, so a well-indexed book cannot flood the response.
+    assert.equal(book.subjects.length, 12);
+    // The catalogue answers with http:// links; the result must not.
+    assert.equal(
+        book.openLibraryUrl,
+        "https://openlibrary.org/books/OL1M/Fantastic_Mr_Fox",
+    );
+    assert.deepEqual(book.identifiers.isbn_10, ["0140328726"]);
+    // One request per lookup, and no caller headers reach the public catalogue.
+    assert.equal(seen.length, 1);
+});
+
+test("lookup_isbn rejects a mistyped digit before making a request", async (t) => {
+    let requests = 0;
+    mock.method(globalThis, "fetch", async () => {
+        requests += 1;
+        return Response.json({});
+    });
+    const c = await client(t);
+    for (const isbn of ["9780140328722", "043942088X", "12345"])
+        assert.equal(
+            (await call(c, "lookup_isbn", { isbn })).isError,
+            true,
+            isbn,
+        );
+    assert.equal(requests, 0);
+});
+
+test("lookup_isbn reports an ISBN the catalogue does not hold", async (t) => {
+    mock.method(globalThis, "fetch", async () => Response.json({}));
+    const res = await call(await client(t), "lookup_isbn", {
+        isbn: "080442957X",
+    });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /no record/);
+});
+
 test("RFC tools distinguish Datatracker modification time from publication and extract body sections after the contents", async (t) => {
     mock.method(globalThis, "fetch", async (input, init) => {
         const url = new URL(input);
@@ -60,7 +136,7 @@ test("RFC tools distinguish Datatracker modification time from publication and e
                 obsoletes: ["7231"],
             });
         return new Response(
-            "Contents\n3.1.  Core Concepts ........ 3\n\n3.1.  Core Concepts\nActual section text\n3.1.1.  Detail\nSubsection\n3.2.  Next Section\nExcluded",
+            "Contents\n3.1.  Core Concepts ........ 3\n\n3.1.  Core Concepts\nActual section text\n3.1.1.  Detail\nSubsection\n3.2.  Next Section\nExcluded\nAppendix A.  Grammar\nAppendix text\nA.1.  Rules\nRule text\nAppendix B  Changes\nLater",
             { headers: { "content-type": "text/plain" } },
         );
     });
@@ -78,6 +154,13 @@ test("RFC tools distinguish Datatracker modification time from publication and e
     assert.match(value(result).content, /Actual section text/);
     assert.match(value(result).content, /Subsection/);
     assert.doesNotMatch(value(result).content, /Excluded|\.\.\.\./);
+    result = await call(c, "rfc_section", { rfc: 9110, section: "A" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.match(value(result).content, /^Appendix A\. {2}Grammar\n/);
+    assert.match(value(result).content, /Rule text/);
+    assert.doesNotMatch(value(result).content, /Later/);
+    result = await call(c, "rfc_section", { rfc: 9110, section: "A.1" });
+    assert.match(value(result).content, /^A\.1\. {2}Rules\nRule text$/);
 });
 
 test("Wikidata filters metadata and claims at source and preserves time calendar and labels", async (t) => {
@@ -267,6 +350,30 @@ test("arXiv parses Atom entries, maps sort names and rejects malformed IDs befor
     assert.equal(requests.length, 2);
 });
 
+test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(`<feed>
+  <entry>
+    <id>http://arxiv.org/abs/math.GT/0309136v2</id>
+    <title>Old-style identifier</title>
+    <published>2003-09-10T00:00:00Z</published>
+    <updated>2003-09-10T00:00:00Z</updated>
+    <summary>An old-style arXiv paper.</summary>
+  </entry>
+</feed>`),
+    );
+    const c = await client(t);
+    const result = await call(c, "arxiv_paper", {
+        id: "math.GT/0309136v2",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).id, "math.GT/0309136");
+    assert.equal(value(result).version, 2);
+});
+
 test("arXiv error entries pass on arXiv's message", async (t) => {
     mock.method(
         globalThis,
@@ -342,6 +449,74 @@ test("World Bank uses arbitrary official codes, source metadata, descending year
     assert.equal(value(result).countries[0].iso3, "JPN");
 });
 
+test("ClinicalTrials.gov search maps study fields and does not forward caller credentials", async (t) => {
+    let url;
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        url = new URL(request.url);
+        assert.equal(url.hostname, "clinicaltrials.gov");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        return Response.json({
+            totalCount: 1,
+            studies: [
+                {
+                    protocolSection: {
+                        identificationModule: {
+                            nctId: "NCT00000001",
+                            briefTitle: "Asthma study",
+                        },
+                        statusModule: {
+                            overallStatus: "RECRUITING",
+                            startDateStruct: { date: "2026-01" },
+                        },
+                        designModule: {
+                            studyType: "INTERVENTIONAL",
+                            phases: ["PHASE2"],
+                            enrollmentInfo: { count: 120 },
+                        },
+                        conditionsModule: { conditions: ["Asthma"] },
+                        sponsorCollaboratorsModule: {
+                            leadSponsor: { name: "Example University" },
+                        },
+                    },
+                },
+            ],
+            nextPageToken: "next-page",
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "clinicaltrials_search", {
+        query: "asthma",
+        status: "RECRUITING",
+        limit: 2,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(url.pathname, "/api/v2/studies");
+    assert.equal(url.searchParams.get("query.term"), "asthma");
+    assert.equal(url.searchParams.get("filter.overallStatus"), "RECRUITING");
+    assert.equal(url.searchParams.get("pageSize"), "2");
+    assert.equal(url.searchParams.get("countTotal"), "true");
+    assert.deepEqual(value(result), {
+        totalCount: 1,
+        studies: [
+            {
+                nctId: "NCT00000001",
+                title: "Asthma study",
+                status: "RECRUITING",
+                studyType: "INTERVENTIONAL",
+                phases: ["PHASE2"],
+                conditions: ["Asthma"],
+                sponsor: "Example University",
+                enrollment: 120,
+                startDate: "2026-01",
+                completionDate: null,
+                url: "https://clinicaltrials.gov/study/NCT00000001",
+            },
+        ],
+    });
+});
+
 for (const modern of [false, true]) {
     test(`stateless ${modern ? "modern" : "legacy"} discovery`, async (t) => {
         const c = await client(t, modern);
@@ -362,8 +537,16 @@ for (const modern of [false, true]) {
                 "arxiv_paper",
                 "get_indicator_data",
                 "list_countries",
+                "lookup_isbn",
                 "crossref_search",
                 "crossref_work",
+                "pubchem_compound",
+                "gbif_species",
+                "uniprot_search",
+                "clinicaltrials_search",
+                "openlibrary_search",
+                "datacite_search",
+                "datacite_doi",
             ].sort(),
         );
     });
@@ -445,6 +628,32 @@ test("summary and full article preserve source citation and report truncation", 
     assert.equal(result.text.length, 20000);
     assert.equal(result.truncated, true);
     assert.equal(result.url, "https://en.wikipedia.org/wiki/A");
+});
+
+test("full article truncation counts characters, not surrogate halves", async (t) => {
+    const extract = `${"a".repeat(19_999)}😀`;
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A", extract }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, extract);
+    assert.equal(result.text.isWellFormed(), true);
+    assert.equal(result.truncated, false);
+});
+
+test("full article without an extract returns empty text", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A" }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, "");
+    assert.equal(result.truncated, false);
 });
 
 test("dictionary matches name or language code and preserves definitions/examples", async (t) => {
@@ -612,7 +821,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
                     DOI: "10.1038/nature12373",
                     title: ["CRISPR-Cas9 System for Genome Engineering"],
                     author: [{ given: "Jennifer", family: "Doudna" }],
-                    "container-title": ["Nature"],
+                    "container-title": ["Genes &amp; Development"],
                     published: { "date-parts": [[2020, 10, 21]] },
                     type: "journal-article",
                     "is-referenced-by-count": 4820,
@@ -643,5 +852,428 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.notEqual(workRes.isError, true, JSON.stringify(workRes));
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
-    assert.equal(workVal.work.container, "Nature");
+    assert.equal(workVal.work.container, "Genes & Development");
+});
+
+test("PubChem looks up by name, CID or InChIKey and rejects malformed identifiers before fetch", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        urls.push(String(input));
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        return Response.json({
+            PropertyTable: {
+                Properties: [
+                    {
+                        CID: 2244,
+                        MolecularFormula: "C9H8O4",
+                        MolecularWeight: "180.16",
+                        ExactMass: "180.04225873",
+                        InChIKey: "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+                        Title: "Aspirin",
+                    },
+                    { CID: 1, MolecularWeight: "1", ExactMass: "1" },
+                ],
+            },
+        });
+    });
+    const c = await client(t);
+    let result = await call(c, "pubchem_compound", {
+        query: "acetylsalicylic acid",
+        limit: 1,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), {
+        total: 2,
+        compounds: [
+            {
+                CID: 2244,
+                MolecularFormula: "C9H8O4",
+                MolecularWeight: 180.16,
+                ExactMass: 180.04225873,
+                InChIKey: "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+                Title: "Aspirin",
+                url: "https://pubchem.ncbi.nlm.nih.gov/compound/2244",
+            },
+        ],
+    });
+    await call(c, "pubchem_compound", { query: "2244", by: "cid" });
+    await call(c, "pubchem_compound", {
+        query: "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+        by: "inchikey",
+    });
+    const base = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound";
+    const props =
+        "property/Title,IUPACName,MolecularFormula,MolecularWeight,ExactMass,SMILES,InChIKey,XLogP,TPSA,HBondDonorCount,HBondAcceptorCount,Charge/JSON";
+    assert.deepEqual(urls, [
+        `${base}/name/acetylsalicylic%20acid/${props}`,
+        `${base}/cid/2244/${props}`,
+        `${base}/inchikey/BSYNRYMUTXBXSQ-UHFFFAOYSA-N/${props}`,
+    ]);
+    for (const args of [
+        { query: "../2244", by: "cid" },
+        { query: "aspirin", by: "inchikey" },
+    ]) {
+        result = await call(c, "pubchem_compound", args);
+        assert.equal(result.isError, true);
+    }
+    assert.equal(urls.length, 3);
+});
+
+test("GBIF resolves synonyms to the accepted taxon with classification, English names and occurrences", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        urls.push(url.href);
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        if (url.pathname === "/v1/species/match")
+            return Response.json(
+                url.searchParams.get("name") === "Canis vulpes"
+                    ? {
+                          usageKey: 8141224,
+                          acceptedUsageKey: 5219243,
+                          scientificName: "Canis vulpes Linnaeus, 1758",
+                          rank: "SPECIES",
+                          status: "SYNONYM",
+                          confidence: 98,
+                          matchType: "EXACT",
+                          kingdom: "Animalia",
+                          family: "Canidae",
+                          genus: "Vulpes",
+                          species: "Vulpes vulpes",
+                      }
+                    : { matchType: "NONE", synonym: false },
+            );
+        if (url.pathname === "/v1/occurrence/count") return Response.json(1234);
+        return Response.json({
+            results: [
+                { vernacularName: "Red Fox", language: "eng" },
+                { vernacularName: "Red Fox", language: "eng" },
+                { vernacularName: "Rotfuchs", language: "deu" },
+            ],
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "gbif_species", { name: "Canis vulpes" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), {
+        key: 5219243,
+        matchedName: "Canis vulpes Linnaeus, 1758",
+        matchType: "EXACT",
+        confidence: 98,
+        status: "SYNONYM",
+        rank: "SPECIES",
+        classification: {
+            kingdom: "Animalia",
+            family: "Canidae",
+            genus: "Vulpes",
+            species: "Vulpes vulpes",
+        },
+        englishNames: ["Red Fox"],
+        occurrences: 1234,
+        url: "https://www.gbif.org/species/5219243",
+    });
+    assert.deepEqual(urls, [
+        "https://api.gbif.org/v1/species/match?name=Canis%20vulpes",
+        "https://api.gbif.org/v1/occurrence/count?taxonKey=5219243",
+        "https://api.gbif.org/v1/species/5219243/vernacularNames?limit=100",
+    ]);
+    const miss = await call(c, "gbif_species", { name: "red fox" });
+    assert.equal(miss.isError, true);
+    assert.match(
+        miss.content[0].text,
+        /No GBIF backbone match.*scientific name/,
+    );
+});
+
+test("UniProt search scopes organism and review status and keeps curated function text", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        urls.push(new URL(input));
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        return Response.json({
+            results: [
+                {
+                    entryType: "UniProtKB reviewed (Swiss-Prot)",
+                    primaryAccession: "P04637",
+                    organism: { scientificName: "Homo sapiens", taxonId: 9606 },
+                    proteinDescription: {
+                        recommendedName: {
+                            fullName: { value: "Cellular tumor antigen p53" },
+                        },
+                    },
+                    genes: [{ geneName: { value: "TP53" } }],
+                    comments: [
+                        {
+                            commentType: "FUNCTION",
+                            texts: [{ value: "Acts as a tumor suppressor." }],
+                        },
+                    ],
+                    sequence: { length: 393 },
+                },
+                {
+                    entryType: "UniProtKB unreviewed (TrEMBL)",
+                    primaryAccession: "A0A000",
+                    proteinDescription: {
+                        submissionNames: [
+                            { fullName: { value: "p53 fragment" } },
+                        ],
+                    },
+                },
+            ],
+        });
+    });
+    const c = await client(t);
+    let result = await call(c, "uniprot_search", {
+        query: "gene_exact:TP53",
+        organism: 9606,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const [p53, fragment] = value(result).proteins;
+    assert.deepEqual(p53, {
+        accession: "P04637",
+        reviewed: true,
+        name: "Cellular tumor antigen p53",
+        genes: ["TP53"],
+        organism: "Homo sapiens",
+        taxonId: 9606,
+        length: 393,
+        function: "Acts as a tumor suppressor.",
+        functionTruncated: false,
+        url: "https://www.uniprot.org/uniprotkb/P04637",
+    });
+    assert.equal(fragment.name, "p53 fragment");
+    assert.equal(fragment.reviewed, false);
+    assert.equal(fragment.function, null);
+    result = await call(c, "uniprot_search", {
+        query: "insulin",
+        reviewed: false,
+        limit: 2,
+    });
+    assert.equal(urls[0].hostname, "rest.uniprot.org");
+    assert.equal(
+        urls[0].searchParams.get("query"),
+        "(gene_exact:TP53) AND organism_id:9606 AND reviewed:true",
+    );
+    assert.equal(urls[0].searchParams.get("size"), "5");
+    assert.equal(urls[1].searchParams.get("query"), "(insulin)");
+    assert.equal(urls[1].searchParams.get("size"), "2");
+});
+
+test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (url) => {
+        urls.push(String(url));
+        return Response.json({
+            numFound: 1,
+            docs: [
+                {
+                    key: "/works/OL123W",
+                    title: "Designing Data-Intensive Applications",
+                    author_name: ["Martin Kleppmann"],
+                    first_publish_year: 2017,
+                    isbn: ["9781449373320"],
+                    subject: ["Distributed systems", "Databases"],
+                },
+            ],
+        });
+    });
+
+    const c = await client(t);
+    const res = await call(c, "openlibrary_search", {
+        query: "Designing Data-Intensive Applications",
+        limit: 5,
+    });
+    assert.notEqual(res.isError, true, JSON.stringify(res));
+    const parsed = value(res);
+    assert.equal(parsed.num_found, 1);
+    assert.equal(
+        parsed.books[0].title,
+        "Designing Data-Intensive Applications",
+    );
+    assert.deepEqual(parsed.books[0].authors, ["Martin Kleppmann"]);
+    assert.equal(parsed.books[0].url, "https://openlibrary.org/works/OL123W");
+    assert.match(urls[0], /^https:\/\/openlibrary\.org\/search\.json\?q=/);
+});
+
+test("DataCite search supports resource_type filtering and formats dataset and software DOI lookups", async (t) => {
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        requests.push(url);
+        assert.equal(url.hostname, "api.datacite.org");
+        assert.equal(new Headers(init.headers).get("authorization"), null);
+        if (url.pathname === "/dois") {
+            assert.equal(url.searchParams.get("query"), "climate model");
+            assert.equal(url.searchParams.get("page[size]"), "3");
+            assert.equal(url.searchParams.get("resource-type-id"), "dataset");
+            return Response.json({
+                meta: { total: 42 },
+                data: [
+                    {
+                        id: "10.5281/zenodo.1234567",
+                        type: "dois",
+                        attributes: {
+                            doi: "10.5281/zenodo.1234567",
+                            titles: [{ title: "Global Climate Dataset" }],
+                            creators: [
+                                { givenName: "Ada", familyName: "Lovelace" },
+                                { name: "Climate Consortium" },
+                            ],
+                            publisher: "Zenodo",
+                            publicationYear: 2024,
+                            types: { resourceTypeGeneral: "Dataset" },
+                            url: "https://zenodo.org/records/1234567",
+                            citationCount: 19,
+                        },
+                    },
+                ],
+            });
+        }
+        if (url.pathname === "/dois/10.5281%2Fzenodo.1234567") {
+            return Response.json({
+                data: {
+                    id: "10.5281/zenodo.1234567",
+                    type: "dois",
+                    attributes: {
+                        doi: "10.5281/zenodo.1234567",
+                        titles: [{ title: "Global Climate Dataset" }],
+                        creators: [
+                            { givenName: "Ada", familyName: "Lovelace" },
+                            { name: "Climate Consortium" },
+                        ],
+                        publisher: { name: "Zenodo" },
+                        publicationYear: 2024,
+                        types: { resourceTypeGeneral: "Dataset" },
+                        url: "https://zenodo.org/records/1234567",
+                        rightsList: [
+                            {
+                                rights: "Creative Commons Attribution 4.0 International",
+                                rightsIdentifier: "cc-by-4.0",
+                            },
+                        ],
+                        version: "2.1.0",
+                        citationCount: 19,
+                        descriptions: [
+                            {
+                                descriptionType: "Other",
+                                description: "Supplementary notes",
+                            },
+                            {
+                                descriptionType: "Abstract",
+                                description:
+                                    "<p>High-resolution climate observations.</p>",
+                            },
+                        ],
+                        subjects: [
+                            { subject: "climate" },
+                            { subject: "earth science" },
+                        ],
+                    },
+                },
+            });
+        }
+        return new Response("Not found", { status: 404 });
+    });
+
+    const c = await client(t);
+    const searchRes = await call(c, "datacite_search", {
+        query: "  climate model  ",
+        resource_type: "dataset",
+        limit: 3,
+    });
+    assert.notEqual(searchRes.isError, true, JSON.stringify(searchRes));
+    const searchVal = value(searchRes);
+    assert.equal(searchVal.query, "climate model");
+    assert.equal(searchVal.total, 42);
+    assert.deepEqual(searchVal.results, [
+        {
+            doi: "10.5281/zenodo.1234567",
+            title: "Global Climate Dataset",
+            creators: ["Ada Lovelace", "Climate Consortium"],
+            publisher: "Zenodo",
+            year: 2024,
+            resourceType: "Dataset",
+            url: "https://zenodo.org/records/1234567",
+            citationCount: 19,
+        },
+    ]);
+
+    for (const doiInput of [
+        "10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567",
+    ]) {
+        const doiRes = await call(c, "datacite_doi", { doi: doiInput });
+        assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
+        assert.deepEqual(value(doiRes), {
+            doi: "10.5281/zenodo.1234567",
+            title: "Global Climate Dataset",
+            creators: ["Ada Lovelace", "Climate Consortium"],
+            publisher: "Zenodo",
+            year: 2024,
+            resourceType: "Dataset",
+            url: "https://zenodo.org/records/1234567",
+            license: "cc-by-4.0",
+            version: "2.1.0",
+            citationCount: 19,
+            description: "High-resolution climate observations.",
+            subjects: ["climate", "earth science"],
+        });
+    }
+    assert.equal(requests.length, 3);
+});
+
+test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected fetch");
+    });
+    const c = await client(t);
+
+    for (const doi of [
+        "not-a-doi",
+        "../etc/passwd",
+        "10.5281/../other",
+        "10.5281/%2e%2e/other",
+        "10.5281/zenodo?foo=bar",
+        "10.5281/zenodo#frag",
+        "10.5281/zenodo\\escape",
+        "10.123/short-prefix",
+        "   ",
+    ]) {
+        const result = await call(c, "datacite_doi", { doi }).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(
+            result.isError,
+            true,
+            `expected rejection for DOI: ${doi}`,
+        );
+    }
+
+    for (const args of [
+        { query: "   " },
+        { query: "a".repeat(301) },
+        { query: "climate", resource_type: "invalid" },
+        { query: "climate", limit: 21 },
+    ]) {
+        const result = await call(c, "datacite_search", args).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(
+            result.isError,
+            true,
+            `expected rejection for search: ${JSON.stringify(args)}`,
+        );
+    }
+
+    assert.equal(count, 0);
+});
+
+test("abstract cutting counts characters and preserves surrogate pairs", () => {
+    const atLimit = `${"a".repeat(7999)}😀`;
+    assert.equal(abstractToText(atLimit), atLimit);
+
+    const emojiOnly = "😀".repeat(5000);
+    assert.equal(abstractToText(emojiOnly), emojiOnly);
 });

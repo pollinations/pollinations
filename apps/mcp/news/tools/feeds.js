@@ -6,11 +6,20 @@ import { getText } from "../fetch.js";
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+const cutCharacters = (value, limit) => {
+    const characters = [...value];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : value;
+};
 const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
     parseAttributeValue: false,
     removeNSPrefix: true,
+    // Also decodes numeric references such as &#8217;, which WordPress feeds
+    // use for apostrophes and quotes.
+    htmlEntities: true,
 });
 const xmlBase = (element, fallback) => {
     const declared = element?.["@_base"] ?? element?.["@_xml:base"];
@@ -61,14 +70,15 @@ export function parseFeed(xml, base, limit) {
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
-            summary: (
+            summary: cutCharacters(
                 text(
                     entry.description ??
                         entry.encoded ??
                         entry.summary ??
                         entry.content,
-                ) ?? ""
-            ).slice(0, 2000),
+                ) ?? "",
+                2000,
+            ),
         })),
         more: entries.length > limit,
     };

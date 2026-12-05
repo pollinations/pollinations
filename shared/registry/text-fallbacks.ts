@@ -30,12 +30,6 @@ const OPENAI_CHAT_AUDIO_VOICES = [
 
 /** Exact-checkpoint provider routes used when a text model's primary fails. */
 export const TEXT_FALLBACKS = {
-    "stealth/glyph-cluster": {
-        "stealth/glyph-cluster:kilo": {
-            provider: "kilo",
-            fallbackOnStatuses: [429],
-        },
-    },
     "openai/gpt-5.5": {
         // Global rates are inferred by removing AWS's documented 10% regional
         // premium; using them before confirmation is a maintainer-approved risk.
@@ -89,6 +83,19 @@ export const TEXT_FALLBACKS = {
         "perplexity/pplx-decider-v1.2:perplexity": {
             provider: "perplexity",
             priceMultiplier: 1,
+        },
+    },
+    "liquid/d1.3-ultra": {
+        "liquid/d1.3-ultra:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            // OpenRouter lists $0.042/M input; include its 5.5% funding fee.
+            // Fallback is a separate gateway to the same Liquid backend.
+            cost: {
+                promptTextTokens: perMillion(0.042) * 1.055,
+                promptCachedTokens: perMillion(0.042) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
         },
     },
     "liquid/d1": {
@@ -182,6 +189,30 @@ export const TEXT_FALLBACKS = {
             pricingDimensions: undefined,
         },
     },
+    "minimax/minimax-m4": {
+        // Same model through OpenRouter; covers gateway failures. Fallback cost includes the credit fee.
+        "minimax/minimax-m4:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.8) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(3.1) * 1.055,
+            },
+        },
+    },
+    "stepfun/step-5": {
+        // Separate gateway to StepFun. Fallback cost includes the credit fee.
+        "stepfun/step-5:openrouter": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1) * 1.055,
+                promptCachedTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(2.7) * 1.055,
+            },
+        },
+    },
     "stepfun/step-5-preview": {
         // Same StepFun model through Vercel's AI Gateway pinned to DeepInfra
         // (2026-10-24), without OpenRouter's credit fee.
@@ -241,6 +272,20 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
         },
     },
+    "inclusionai/ling-3.0-flash-vl": {
+        "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing,
+            // Covers a direct API outage. Both routes use DeepInfra.
+            cost: {
+                promptTextTokens: perMillion(0.06) * 1.055,
+                promptCachedTokens: perMillion(0.012) * 1.055,
+                promptImageTokens: perMillion(0.06) * 1.055,
+                promptVideoTokens: perMillion(0.06) * 1.055,
+                completionTextTokens: perMillion(0.18) * 1.055,
+            },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",
@@ -250,6 +295,22 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.3),
                 promptCachedTokens: perMillion(0.06),
                 completionTextTokens: perMillion(0.9),
+            },
+        },
+    },
+    "thinkingmachines/inkling": {
+        // Same Together deployment through Vercel, which adds no fee. Covers
+        // OpenRouter failures, not Together outages; Vercel caps context at
+        // 256k and does not enforce json_schema (2026-11-04).
+        "thinkingmachines/inkling:vercel:togetherai": {
+            provider: "vercel",
+            supportsStructuredOutput: false,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.17),
+                promptAudioTokens: perMillion(1),
+                promptImageTokens: perMillion(1),
+                completionTextTokens: perMillion(4.05),
             },
         },
     },
@@ -268,6 +329,17 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: perMillion(0),
+            },
+        },
+    },
+    "baseten/groundhog-1": {
+        // Both gateways use Baseten. This covers gateway failures.
+        "baseten/groundhog-1:openrouter:baseten": {
+            provider: "openrouter",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(0.035) * 1.055,
                 completionTextTokens: perMillion(0),
             },
         },
@@ -291,6 +363,20 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.6-luna:openai": {
             provider: "openai",
             priceMultiplier: 1,
+        },
+    },
+    "qwen/qwen4-35b-a3b": {
+        // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
+        "qwen/qwen4-35b-a3b:vercel": {
+            supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
+            provider: "vercel",
+            addedDate: new Date("2026-12-04").getTime(),
+            cost: {
+                promptTextTokens: perMillion(0.06),
+                promptCachedTokens: perMillion(0.003),
+                promptCacheWriteTokens: perMillion(0.075),
+                completionTextTokens: perMillion(0.36),
+            },
         },
     },
     "qwen/qwen4-max": {
@@ -664,6 +750,19 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.15),
                 promptImageTokens: perMillion(0.75),
                 completionTextTokens: perMillion(3.5),
+            },
+        },
+    },
+    "amazon/ergo-1.0": {
+        // Vercel routes to Bedrock at the same global rates.
+        "amazon/ergo-1.0:vercel": {
+            provider: "vercel",
+            priceMultiplier: 1,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.03),
+                promptCacheWriteTokens: perMillion(1.25),
+                completionTextTokens: perMillion(3),
             },
         },
     },
@@ -1360,6 +1459,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "z-ai/glm-5.4": {
+        "z-ai/glm-5.4:openrouter:primeintellect": {
+            supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
+            provider: "openrouter",
+            maxCompletionTokens: 131072,
+            cost: {
+                promptTextTokens: perMillion(1.2) * 1.055,
+                promptCachedTokens: perMillion(0.22) * 1.055,
+                completionTextTokens: perMillion(4) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "z-ai/glm-5.3": {
         "z-ai/glm-5.3:deepinfra": {
             supportedParameters: [
@@ -1404,18 +1516,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k2.7-code": {
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterKimiStreamLake,
+        "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4": {
+            supportedParameters: CHAT_PARAMETERS.openRouterKimiCoreWeave,
             provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
+            addedDate: new Date("2026-12-04").getTime(),
             cost: {
-                // OpenRouter StreamLake promo rates (2026-09-23; list
-                // $0.95/$4.00), including the account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.7125) * 1.055,
-                promptCachedTokens: perMillion(0.1425) * 1.055,
-                promptCacheWriteTokens: perMillion(0.7125) * 1.055,
-                promptImageTokens: perMillion(0.7125) * 1.055,
-                completionTextTokens: perMillion(3.0) * 1.055,
+                // OpenRouter CoreWeave int4 rates, including the 5.5% credit fee.
+                promptTextTokens: perMillion(0.6) * 1.055,
+                promptCachedTokens: perMillion(0.12) * 1.055,
+                promptCacheWriteTokens: perMillion(0.6) * 1.055,
+                promptImageTokens: perMillion(0.6) * 1.055,
+                completionTextTokens: perMillion(3) * 1.055,
             },
         },
     },
@@ -1447,16 +1558,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.2": {
-        "z-ai/glm-5.2:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            addedDate: new Date("2026-09-23").getTime(),
+        "z-ai/glm-5.2:openrouter:z-ai-fp8": {
+            provider: "openrouter",
             cost: {
-                // DeepInfra FP4 rates (2026-09-23): list $0.75/$2.40 with an
-                // open-ended 25% discount.
-                promptTextTokens: perMillion(0.5625),
-                promptCachedTokens: perMillion(0.105),
-                completionTextTokens: perMillion(1.8),
+                promptTextTokens: perMillion(1.4) * 1.055,
+                promptCachedTokens: perMillion(0.26) * 1.055,
+                completionTextTokens: perMillion(4.4) * 1.055,
+            },
+            billing: {
+                resolveTotalCost: reportedTextCost(1.055),
+                priceFromUsage: true,
             },
         },
     },

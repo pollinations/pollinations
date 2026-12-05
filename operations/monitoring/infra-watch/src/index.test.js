@@ -118,6 +118,10 @@ async function fake(input, init = {}) {
         return world.payments
             ? Response.json({ data: world.payments })
             : new Response("unavailable", { status: 503 });
+    if (url.pathname.endsWith("/infra_watch_d1.json"))
+        return world.d1
+            ? Response.json({ data: world.d1 })
+            : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_early_errors.json"))
         return world.early
             ? Response.json({ data: world.early })
@@ -192,6 +196,7 @@ beforeEach(async () => {
         legacyReads: 0,
         payments: [],
         early: [],
+        d1: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
@@ -1227,6 +1232,50 @@ it("opens an Enter card after three failed key checks, never for a refused key, 
     await settle(stub);
     expect(await enter()).toBeUndefined();
     expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("reports sustained Enter throttling as degraded and recovers after a successful probe", async () => {
+    const stub = watch();
+    world.enter = 429;
+    await checks(stub, 3);
+    const card = (await stored(stub, "state")).open.enter;
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("DEGRADED: enter.pollinations.ai");
+    expect(post.text).toContain("HTTP 429");
+    world.enter = 200;
+    await stub.check();
+    await settle(stub);
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("alerts on D1 overloads and sustained latency and needs a complete healthy window to recover", async () => {
+    const stub = watch();
+    const card = async () => (await stored(stub, "state")).open?.d1;
+    const row = (minute, mean_ms, overloads = 0) => ({
+        minute: `2026-12-04 10:${minute}:00`,
+        mean_ms,
+        overloads,
+    });
+    world.d1 = [row("01", 400), row("03", 400)];
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    world.d1 = [row("03", 400), row("04", 250)];
+    await stub.check();
+    const { messageId } = await card();
+    expect(posts(INFRA)[0].text).toContain(
+        "mean 250+ ms in consecutive minutes",
+    );
+    world.d1 = null;
+    await stub.check();
+    world.d1 = [];
+    await stub.check();
+    expect((await card()).messageId).toBe(messageId);
+    world.d1 = [row("05", 125), row("06", 120), row("07", 100)];
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    world.d1 = [row("08", 125, 1)];
+    await stub.check();
+    expect((await card()).info.overloads).toBe(1);
 });
 
 it("opens a payments card on the first unpaid payment with a ping, keeps it while Tinybird can't say, and closes it once credited", async () => {

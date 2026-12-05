@@ -16,7 +16,10 @@ import {
     callAzureFluxKontext,
 } from "./models/azureFluxKontextModel.js";
 import { callAzureMaiImage } from "./models/azureMaiImageModel.ts";
-import { callFalFallbackImage } from "./models/falFallbackMediaModel.ts";
+import {
+    callFalFallbackImage,
+    callFalFlux31Image,
+} from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
@@ -32,6 +35,7 @@ import { callKreaImageAPI } from "./models/kreaModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
+    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -1086,6 +1090,12 @@ const generateImage = async (
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
+        case "black-forest-labs/flux-3-1-image":
+            return await callOpenRouterFlux31API(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image:fal":
+            return await callFalFlux31Image(prompt, safeParams);
+
         case "black-forest-labs/flux-3-image-klein":
             return await callFalQwenImageAPI(
                 prompt,
@@ -1144,6 +1154,7 @@ const generateImage = async (
             return await callSeedream5API(prompt, safeParams);
 
         case "bytedance/seedream-5.0-lite:fal":
+        case "black-forest-labs/flux.2-klein-4b:fal":
             return await callFalFallbackImage(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":

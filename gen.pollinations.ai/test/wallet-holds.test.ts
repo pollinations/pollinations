@@ -7,6 +7,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
@@ -29,10 +30,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
     reserveAttemptFunds,
+    reserveFunds,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
@@ -152,6 +155,91 @@ describe("wallet hold ledger", () => {
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+    });
+});
+
+describe("overdraft holds", () => {
+    const reserve = (id: string, paidOnly = false, overdraft = true) =>
+        reserveFunds(
+            { env, var: { auth: { user: { id } } } } as unknown as Parameters<
+                typeof reserveFunds
+            >[0],
+            paidOnly,
+            1,
+            undefined,
+            overdraft,
+        );
+
+    /** The account's fixed id is shared by every test in this file. */
+    async function internalAccount(tierBalance: number, packBalance: number) {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                tierBalance,
+                packBalance,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+                target: userTable.id,
+                set: { tierBalance, packBalance },
+            });
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+    }
+
+    it("holds through a shortfall and settles into debt, keeping the request limit", async () => {
+        await internalAccount(0.01, 0);
+        await expect(
+            reserve(INTERNAL_AUTOMATION_USER_ID, false, false),
+        ).rejects.toMatchObject({ status: 402 });
+
+        const quest = await reserve(INTERNAL_AUTOMATION_USER_ID);
+        expect(quest).toMatchObject({ bucket: "tier", amount: 1 });
+        const paid = await reserve(INTERNAL_AUTOMATION_USER_ID, true);
+        expect(paid).toMatchObject({ bucket: "pack", amount: 1 });
+        for (const held of [quest, paid])
+            await settleWalletHold(
+                db,
+                INTERNAL_AUTOMATION_USER_ID,
+                held?.id ?? "",
+                1,
+            );
+        expect(
+            await getUserBalance(db, INTERNAL_AUTOMATION_USER_ID),
+        ).toMatchObject({ tierBalance: -0.99, packBalance: -1 });
+
+        // The request limit is not a wallet check, so it still applies.
+        await Promise.all(
+            Array.from({ length: UNPAID_REQUESTS_AT_ONCE }, () =>
+                reserve(INTERNAL_AUTOMATION_USER_ID),
+            ),
+        );
+        await expect(
+            reserve(INTERNAL_AUTOMATION_USER_ID),
+        ).rejects.toMatchObject({
+            status: 429,
+            errorCode: "CONCURRENCY_LIMIT",
+        });
+    });
+    it("keeps MCP and sandbox charges on ordinary admission", async () => {
+        await internalAccount(0, 0);
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        // The wallet read refills the account to 100 and 20 first.
+        await expect(
+            requireAccountFunds(
+                {
+                    env,
+                    var: {
+                        auth: { user: { id }, requireUser: () => ({ id }) },
+                    },
+                } as unknown as Parameters<typeof requireAccountFunds>[0],
+                1000,
+            ),
+        ).rejects.toMatchObject({ status: 402 });
     });
 });
 
@@ -485,6 +573,144 @@ describe("text requests through the gateway", () => {
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
     }
+
+    it("lets the legacy text key overdraw on its model, and refuses another key on the account", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, with running requests holding all of it.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 11, packBalance: 11 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
+        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
+        const legacy = await createTestApiKey({ userId: id });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const other = await createTestApiKey({ userId: id });
+
+        const events: Record<string, unknown>[] = [];
+        const dispatched: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (
+                    new URL(req.url).hostname !==
+                    "myceli-prod-eastus.openai.azure.com"
+                )
+                    return Response.json({ data: [] });
+                dispatched.push(req.url);
+                const response = {
+                    id: "resp_legacy",
+                    object: "response",
+                    created_at: 1,
+                    status: "completed",
+                    model: "gpt-6-luna-classic",
+                    output: [
+                        {
+                            id: "msg_legacy",
+                            type: "message",
+                            role: "assistant",
+                            status: "completed",
+                            content: [
+                                {
+                                    type: "output_text",
+                                    text: "ok",
+                                    annotations: [],
+                                },
+                            ],
+                        },
+                    ],
+                    usage: {
+                        input_tokens: 10,
+                        output_tokens: 5,
+                        total_tokens: 15,
+                    },
+                };
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 0, response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            },
+        );
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const billedDeductions = () =>
+            deduct.mock.calls
+                .map(([params], index) => ({ params, index }))
+                .filter(({ params }) => params.isBilledUsage);
+        const body = request({
+            model: "openai/gpt-6-luna:classic",
+            max_tokens: 100,
+        });
+
+        // Text refusals answer as a reply carrying the balance notice.
+        const refused = await chat(other.key, body);
+        expect(refused.text).toMatch(/other requests in progress/);
+        expect(dispatched).toHaveLength(0);
+        expect(billedDeductions()).toHaveLength(0);
+
+        const served = await chat(legacy.key, body);
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        const billedCalls = billedDeductions();
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0].params.walletHoldId).toBeDefined();
+        const settled = await deduct.mock.results[billedCalls[0].index].value;
+        expect(settled).toMatchObject({ payerBucket: "tier" });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(11);
+        expect(11 - balance.tierBalance).toBeCloseTo(settled.billedPrice, 8);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            userId: id,
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            selectedMeterSlug: "v1:meter:tier",
+            totalPrice: settled.billedPrice,
+        });
+    });
+
+    it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
+        const { key, userId } = await account({ tier: 5 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const dispatched = mockProvider(async () => completion(1));
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const result = await chat(key, request());
+        expect(result.text).toMatch(/Quest/i);
+        expect(dispatched).toHaveLength(0);
+        const queries = prepare.mock.calls.map(([sql]) => sql);
+        expect(queries.some((sql) => sql.includes('from "apikey"'))).toBe(true);
+        expect(
+            queries.some((sql) =>
+                sql.includes(
+                    'select "tier_balance", "pack_balance", "quest_pollen_restricted" from "user"',
+                ),
+            ),
+        ).toBe(false);
+
+        // The flood that follows a refusal repeats it without D1.
+        prepare.mockClear();
+        expect((await chat(key, request())).text).toMatch(/Quest/i);
+        expect(prepare).not.toHaveBeenCalled();
+    });
 
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>

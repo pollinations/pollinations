@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -8,8 +9,10 @@ import {
     releaseWalletHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     getPriceDefinitionForModel,
+    hasAdditionalBilling,
     isFreeModel,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -143,7 +146,7 @@ export function textAttemptCost(
     const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
-    let extras = billsExtras(request) || Boolean(definition.billing);
+    let extras = billsExtras(request) || hasAdditionalBilling(definition);
     for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;
@@ -217,6 +220,8 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
+    /** mayOverdraw for the model being held for. */
+    overdraft = false,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -255,9 +260,20 @@ export async function reserveFunds(
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
     }
+    // A legacy API request is never refused for its wallet: it holds the first
+    // bucket it may use anyway, and the debit can take that bucket negative
+    // until the refill catches up.
+    if (overdraft && buckets.length) {
+        const hold = { id: crypto.randomUUID(), bucket: buckets[0], amount };
+        tried = true;
+        if (await reserveWalletHold(db, { userId, ...hold }, false))
+            return hold;
+    }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
-    if (tried && (await atRequestLimit(db, userId)))
+    if (tried && (await atRequestLimit(db, userId))) {
+        recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
         throw requestLimitReached(c);
+    }
     throw walletHoldRefused(c, {
         needed: amount,
         paidOnly,
@@ -280,6 +296,8 @@ export async function reserveAttemptFunds(
         c,
         Boolean(quote.definition?.paidOnly),
         c.var.attemptCost?.(quote),
+        undefined,
+        mayOverdraw(c.var.auth.user.id, c.var.auth.apiKey?.id, quote.id),
     );
     if (hold) c.set("walletHold", hold);
 }

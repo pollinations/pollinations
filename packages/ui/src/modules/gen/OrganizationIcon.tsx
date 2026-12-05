@@ -68,10 +68,12 @@ import logoSonilo from "../../brand/organizations/sonilo.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
+import logoSubquadratic from "../../brand/organizations/subquadratic.svg";
 import logoTencent from "../../brand/organizations/tencent.svg";
 import logoThinkingMachines from "../../brand/organizations/thinking-machines.svg";
 import logoTripo from "../../brand/organizations/tripo.svg";
 import logoTypesafe from "../../brand/organizations/typesafe.svg";
+import logoUpstage from "../../brand/organizations/upstage.svg";
 import logoVllmSr from "../../brand/organizations/vllm-sr.svg";
 import logoXai from "../../brand/organizations/xai.svg";
 import logoXiaomi from "../../brand/organizations/xiaomi.svg";
@@ -152,10 +154,12 @@ const logos: Record<string, string> = {
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,
+    "Subquadratic": logoSubquadratic,
     "Tencent": logoTencent,
     "Thinking Machines": logoThinkingMachines,
     "Tripo": logoTripo,
     "TypeSafe": logoTypesafe,
+    "Upstage": logoUpstage,
     "vLLM Semantic Router": logoVllmSr,
     "xAI": logoXai,
     "Xiaomi": logoXiaomi,

@@ -302,11 +302,13 @@ describe("text balance notice", () => {
                 )[0].pollenBalance,
             ).toBe(1);
 
-            // A funded retry must pass access checks, not replay the previous notice.
+            // A funded retry must pass access checks, not replay the previous
+            // notice, once the key's remembered wallet has lapsed.
             await db
                 .update(user)
                 .set({ packBalance: 10 })
                 .where(eq(user.id, caller.userId));
+            await new Promise((resolve) => setTimeout(resolve, 2500));
             const fundedCtx = createExecutionContext();
             const funded = await worker.fetch(request(), bindings, fundedCtx);
             expect(await funded.text()).not.toContain(

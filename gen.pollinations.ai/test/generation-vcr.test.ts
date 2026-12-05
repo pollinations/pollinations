@@ -1238,6 +1238,49 @@ test("media text protocols share one edit generation with native edits", async (
     expect(mocks.deepInfra.state.requests).toHaveLength(1);
 });
 
+test("a media list checks image input on the first model the key may use", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "deepInfra");
+    const { key } = await createTestApiKey({
+        allowedModels: ["black-forest-labs/flux.1-schnell"],
+        user: { packBalance: 100 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "prunaai/p-image-edit,black-forest-labs/flux.1-schnell",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "make the sky purple" },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/png;base64,${png1x1Base64}`,
+                            },
+                        },
+                    ],
+                },
+            ],
+        }),
+    });
+
+    // The key skips the edit model, and the model that remains is text-only.
+    expect(response.status, await response.clone().text()).toBe(400);
+    const { error } = (await response.json()) as { error: { message: string } };
+    expect(error.message).toContain(
+        'Model "black-forest-labs/flux.1-schnell" does not accept image input',
+    );
+    await wait();
+    expect(mocks.deepInfra.state.requests).toHaveLength(0);
+});
+
 test("native image edits reject a text-only model instead of dropping the image", async ({
     mocks,
 }) => {
@@ -2603,8 +2646,8 @@ test.for([
 test.for([
     {
         direction: "native to adapted",
-        primary: "meta/llama-3.3-70b-instruct",
-        fallback: "meta/llama-3.3-70b-instruct:deepinfra",
+        primary: "mistralai/mistral-small-3.2",
+        fallback: "mistralai/mistral-small-3.2:deepinfra",
         failing: "responsesDirect",
     },
     {

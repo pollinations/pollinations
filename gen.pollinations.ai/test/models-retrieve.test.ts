@@ -16,10 +16,8 @@ import {
 } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
     const { default: worker } = await import("../src/index.ts");
@@ -544,6 +542,82 @@ test("model listings carry billing units so agents can price a call", async () =
     }
 });
 
+test("model listings expose pricing variants so agents can price long-context calls", async () => {
+    type ListedModel = {
+        id: string;
+        pricing?: Record<string, string>;
+        pricing_variants?: {
+            name: string;
+            label: string;
+            description: string;
+            pricing: Record<string, string>;
+        }[];
+        pricing_default_label?: string;
+        pricing_dimensions?: {
+            key: string;
+            label: string;
+            unit?: string;
+            values: Record<string, string>;
+        }[];
+    };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        const info = registry.resolve(model.id)?.info;
+        expect(model.pricing_variants, model.id).toEqual(
+            info?.pricing_variants,
+        );
+        expect(model.pricing_default_label, model.id).toEqual(
+            info?.pricing_default_label,
+        );
+        expect(model.pricing_dimensions, model.id).toEqual(
+            info?.pricing_dimensions,
+        );
+    }
+
+    const withVariants = list.data.filter(
+        (model) => model.pricing_variants?.length,
+    );
+    expect(withVariants.length).toBeGreaterThan(0);
+    // The variant must actually change the price, or it is noise: Haiku 5.5
+    // bills 5x past 100K prompt tokens, so a 150K-token call priced from the
+    // base rate alone would underestimate cost 5x.
+    const haiku = withVariants.find(
+        (model) => model.id === "anthropic/claude-haiku-5.5",
+    );
+    expect(haiku, "claude-haiku-5.5 listed with variants").toBeDefined();
+    expect(haiku?.pricing_default_label).toBe("≤100K context");
+    expect(haiku?.pricing_dimensions?.[0]?.key).toBe("context");
+    const longContext = haiku?.pricing_variants?.find(
+        (variant) => variant.name === "long_context",
+    );
+    expect(longContext?.label).toBe("Long context (>100K)");
+    const baseRate = Number(haiku?.pricing?.promptTextTokens);
+    const variantRate = Number(longContext?.pricing.promptTextTokens);
+    expect(baseRate).toBeGreaterThan(0);
+    expect(variantRate / baseRate).toBeCloseTo(5, 5);
+
+    for (const model of withVariants) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(retrieved.pricing_variants, model.id).toEqual(
+            model.pricing_variants,
+        );
+        expect(retrieved.pricing_default_label, model.id).toEqual(
+            model.pricing_default_label,
+        );
+        expect(retrieved.pricing_dimensions, model.id).toEqual(
+            model.pricing_dimensions,
+        );
+    }
+});
+
 test("model listings expose reference media limits on /v1/models", async () => {
     type ListedModel = {
         id: string;
@@ -1026,6 +1100,42 @@ test("model listings expose pricing adjustments so agents can see Gemini surchar
     }
 });
 
+test("model listings expose is_specialized so agents can tell specialist models from general-purpose ones", async () => {
+    type ListedModel = { id: string; is_specialized?: boolean };
+    const list = (await (await fetchWorker("/v1/models")).json()) as {
+        data: ListedModel[];
+    };
+    const registry = await getGenerationModelRegistry(env);
+    expect(list.data.length).toBeGreaterThan(0);
+    for (const model of list.data) {
+        expect(model.is_specialized, model.id).toEqual(
+            registry.resolve(model.id)?.info.is_specialized || undefined,
+        );
+    }
+    const specializedModels = list.data.filter((model) => model.is_specialized);
+    expect(specializedModels.length).toBeGreaterThan(0);
+    // A decision model answers with choices, not free text — it must be flagged.
+    const decisionModel = specializedModels.find(
+        (model) => model.id === "typesafe/jev-1.14",
+    );
+    expect(decisionModel?.is_specialized, "typesafe/jev-1.14").toBe(true);
+    // A general-purpose model and an unmarked model both omit the field.
+    const generalModel = list.data.find(
+        (model) => model.id === "openai/gpt-5.4-nano",
+    );
+    expect(generalModel?.is_specialized, "openai/gpt-5.4-nano").toBeUndefined();
+    const unmarkedModel = list.data.find(
+        (model) => model.id === "tongyi-mai/z-image-turbo",
+    );
+    expect(
+        unmarkedModel?.is_specialized,
+        "tongyi-mai/z-image-turbo",
+    ).toBeUndefined();
+    const response = await fetchWorker("/v1/models/typesafe%2Fjev-1.14");
+    expect(response.status, "typesafe/jev-1.14").toBe(200);
+    const retrieved = (await response.json()) as ListedModel;
+    expect(retrieved.is_specialized, "typesafe/jev-1.14").toBe(true);
+});
 test("experimental models advertise that they are alpha", async () => {
     type ListedModel = { id: string; alpha?: boolean };
     const list = (await (await fetchWorker("/v1/models")).json()) as {

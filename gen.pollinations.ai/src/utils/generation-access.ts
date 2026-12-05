@@ -3,7 +3,11 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    getFundedUserBalance,
+    mayOverdraw,
+} from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
@@ -87,23 +91,27 @@ export async function checkBalance(
                 ? estimate
                 : (estimate?.atLeast ?? 0)
             : getEstimatedPrice(
-                  await getModelStats(env.KV, log),
+                  (await getModelStats(env.KV, log)) ?? { data: [] },
                   model.resolved,
                   model.definition,
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const userId = auth.user.id;
+    const user = auth.user;
+    const loadedBalance = reservesAttempts
+        ? balanceFromAuthenticatedUser(user)
+        : undefined;
     const userBalance = await requireFunds(
         { var: vars, env },
         estimatedCost,
-        () => balance.getBalance(userId),
+        async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
+            overdraft: mayOverdraw(user.id, auth.apiKey?.id, model.resolved),
         },
     );
 
@@ -183,7 +191,7 @@ export async function requireModelAttemptAccess(
         );
         await reserveApiKeyBudget(c.var, c.env);
     }
-    await enforceModelRateLimit(c, candidate);
+    await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;

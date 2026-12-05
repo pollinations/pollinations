@@ -642,6 +642,68 @@ test("model listings expose reference media limits on /v1/models", async () => {
     expect(list.data.some((model) => model.max_reference_images)).toBe(true);
 });
 
+test("lists and retrieves the same image output format contracts", async () => {
+    const textAndImage = ["text", "image"];
+    const svg = { svg: { mode: "native", input_modalities: textAndImage } };
+    const gif = {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+    const expected = [
+        ["recraft/recraft-v4.1-vector", svg],
+        ["ideogram-ai/ideogram-vector-1", svg],
+        ["quiverai/arrow-2", svg],
+        [
+            "recraft/recraft-v4.1-pro-vector",
+            { svg: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "hotshotco/hotshot-xl",
+            { gif: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "openai/gpt-image-2.6-flare",
+            {
+                png: { mode: "default", input_modalities: textAndImage },
+                webp: { mode: "selectable", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+        [
+            "openai/gpt-image-2.6-sunburst",
+            {
+                jpeg: { mode: "default", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+    ] as const;
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, formats] of expected) {
+            expect(
+                entries.find((m) => ("id" in m ? m.id : m.name) === id)
+                    ?.output_formats,
+                path,
+            ).toEqual(formats);
+        }
+    }
+    for (const [id, formats] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as ModelInfo).output_formats).toEqual(
+            formats,
+        );
+    }
+});
+
 test("retrieves a model by canonical ID", async () => {
     const response = await fetchWorker(
         `/v1/models/${encodeURIComponent("openai/gpt-5-nano")}`,

@@ -62,7 +62,7 @@ type FundsOptions = {
     free?: boolean;
     realtimeMedian?: boolean;
     /** Wallet shortfalls never refuse it; key limits and permissions still do. */
-    internalAccount?: boolean;
+    overdraft?: boolean;
 };
 
 /** "$0.0123", or "about $0.0123" when rounding hides digits. */
@@ -151,8 +151,7 @@ export async function requireFunds(
 
     const balance = await loadBalance();
     const questOnly = c.var.auth?.apiKey?.questPollenOnly;
-    if (options.internalAccount && !(questOnly && options.paidOnly))
-        return balance;
+    if (options.overdraft && !(questOnly && options.paidOnly)) return balance;
     const spendable = questOnly ? { ...balance, packBalance: 0 } : balance;
     if (canCoverEstimatedCharge(spendable, cost, options.paidOnly))
         return balance;

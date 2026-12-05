@@ -1176,7 +1176,7 @@ describe("BYOP markup", () => {
         expect((await getUserBalance(db, ownerId)).tierBalance).toBe(2);
     });
 
-    it("bills the internal account like any account without reading or refusing its wallet", async () => {
+    it("bills the legacy text key like any account, and admits only it through a shortfall", async () => {
         const { payerId, devId, pkId } = await setupPayerAndDev();
         await db
             .insert(userTable)
@@ -1194,20 +1194,31 @@ describe("BYOP markup", () => {
             .update(userTable)
             .set(signedIn)
             .where(sql`${userTable.id} in (${accounts[0]}, ${accounts[1]})`);
-        const admit = async (id: string, price: number) => {
+        const LEGACY_TEXT_KEY = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const admit = async (
+            id: string,
+            price: number,
+            apiKeyId = LEGACY_TEXT_KEY,
+        ) => {
             const getBalance = vi.fn((userId: string) =>
                 getUserBalance(db, userId),
             );
             const vars = {
                 auth: {
                     user: { id, ...signedIn, questPollenRestricted: false },
+                    apiKey: { id: apiKeyId },
                 },
                 balance: { getBalance },
                 attemptCost: () => price,
-                model: testModel(),
+                model: testModel("openai/gpt-6-luna:classic"),
                 log: fakeLog(),
             } as unknown as Parameters<typeof checkBalance>[0];
-            await checkBalance(vars, fakeStatsEnv(price), vars.model, true);
+            await checkBalance(
+                vars,
+                fakeStatsEnv(price, vars.model.resolved),
+                vars.model,
+                true,
+            );
             expect(getBalance).not.toHaveBeenCalled();
             return vars.balance.balanceCheckResult;
         };
@@ -1239,8 +1250,12 @@ describe("BYOP markup", () => {
             10,
         );
 
-        // Only a shortfall differs: the internal account is admitted anyway.
+        // Only a shortfall differs: the legacy key is admitted anyway, and
+        // another key on the same account is refused like any account.
         await expect(admit(accounts[0], 1000)).resolves.toBeDefined();
+        await expect(
+            admit(accounts[0], 1000, "another-internal-key"),
+        ).rejects.toMatchObject({ status: 402 });
         await expect(admit(accounts[1], 1000)).rejects.toMatchObject({
             status: 402,
         });

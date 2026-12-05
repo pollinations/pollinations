@@ -13,6 +13,7 @@ import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
     INTERNAL_AUTOMATION_USER_ID,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import {
@@ -403,13 +404,35 @@ describe("billing deduction", () => {
         expect(internal(50, 10)).toBeUndefined();
     });
 
-    it("never refuses the internal account for its wallet, but keeps key limits", async () => {
+    it("lets only the legacy keys overdraw, each on its own model", () => {
+        const image = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
+        const text = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        expect(mayOverdraw(id, image, "lykon/dreamshaper-8-lcm")).toBe(true);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna:classic")).toBe(true);
+        expect(mayOverdraw(id, image, "openai/gpt-6-luna:classic")).toBe(false);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna")).toBe(false);
+        expect(mayOverdraw(id, "other-key", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(mayOverdraw(id, undefined, "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(
+            mayOverdraw("other-user", text, "openai/gpt-6-luna:classic"),
+        ).toBe(false);
+        expect(mayOverdraw(id, "toString", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+    });
+
+    it("never refuses an overdraft request for its wallet, but keeps key limits", async () => {
         const empty = async () => ({ tierBalance: -5, packBalance: 0 });
         const internal = (apiKey?: { id: string; [k: string]: unknown }) =>
             ({ env, var: { auth: { apiKey } } }) as Parameters<
                 typeof requireFunds
             >[0];
-        const options = { internalAccount: true };
+        const options = { overdraft: true };
         await expect(
             requireFunds(internal(), 1, empty, options),
         ).resolves.toEqual(await empty());

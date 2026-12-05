@@ -158,14 +158,16 @@ describe("wallet hold ledger", () => {
     });
 });
 
-describe("internal account holds", () => {
-    const reserve = (id: string, paidOnly = false) =>
+describe("overdraft holds", () => {
+    const reserve = (id: string, paidOnly = false, overdraft = true) =>
         reserveFunds(
             { env, var: { auth: { user: { id } } } } as unknown as Parameters<
                 typeof reserveFunds
             >[0],
             paidOnly,
             1,
+            undefined,
+            overdraft,
         );
 
     /** The account's fixed id is shared by every test in this file. */
@@ -191,8 +193,9 @@ describe("internal account holds", () => {
 
     it("holds through a shortfall and settles into debt, keeping the request limit", async () => {
         await internalAccount(0.01, 0);
-        const { userId } = await account({ tier: 0.01 });
-        await expect(reserve(userId)).rejects.toMatchObject({ status: 402 });
+        await expect(
+            reserve(INTERNAL_AUTOMATION_USER_ID, false, false),
+        ).rejects.toMatchObject({ status: 402 });
 
         const quest = await reserve(INTERNAL_AUTOMATION_USER_ID);
         expect(quest).toMatchObject({ bucket: "tier", amount: 1 });
@@ -222,9 +225,11 @@ describe("internal account holds", () => {
             errorCode: "CONCURRENCY_LIMIT",
         });
     });
-    it("admits MCP and sandbox charges the wallet cannot cover", async () => {
+    it("keeps MCP and sandbox charges on ordinary admission", async () => {
         await internalAccount(0, 0);
-        const charge = (id: string) =>
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        // The wallet read refills the account to 100 and 20 first.
+        await expect(
             requireAccountFunds(
                 {
                     env,
@@ -233,13 +238,8 @@ describe("internal account holds", () => {
                     },
                 } as unknown as Parameters<typeof requireAccountFunds>[0],
                 1000,
-            );
-        const { userId } = await account({ tier: 100, pack: 20 });
-        await expect(charge(userId)).rejects.toMatchObject({ status: 402 });
-        // The wallet read refills the account first, to 100 and 20.
-        await expect(
-            charge(INTERNAL_AUTOMATION_USER_ID),
-        ).resolves.toMatchObject({ amount: 1000 });
+            ),
+        ).rejects.toMatchObject({ status: 402 });
     });
 });
 
@@ -573,6 +573,114 @@ describe("text requests through the gateway", () => {
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
     }
+
+    it("lets the legacy text key overdraw on its model, and refuses another key on the account", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, with running requests holding all of it.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 11, packBalance: 11 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
+        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
+        const legacy = await createTestApiKey({ userId: id });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const other = await createTestApiKey({ userId: id });
+
+        const events: Record<string, unknown>[] = [];
+        const dispatched: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (!req.url.includes(".openai.azure.com"))
+                    return Response.json({ data: [] });
+                dispatched.push(req.url);
+                const response = {
+                    id: "resp_legacy",
+                    object: "response",
+                    created_at: 1,
+                    status: "completed",
+                    model: "gpt-6-luna-classic",
+                    output: [
+                        {
+                            id: "msg_legacy",
+                            type: "message",
+                            role: "assistant",
+                            status: "completed",
+                            content: [
+                                {
+                                    type: "output_text",
+                                    text: "ok",
+                                    annotations: [],
+                                },
+                            ],
+                        },
+                    ],
+                    usage: {
+                        input_tokens: 10,
+                        output_tokens: 5,
+                        total_tokens: 15,
+                    },
+                };
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 0, response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            },
+        );
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const billedDeductions = () =>
+            deduct.mock.calls
+                .map(([params], index) => ({ params, index }))
+                .filter(({ params }) => params.isBilledUsage);
+        const body = request({
+            model: "openai/gpt-6-luna:classic",
+            max_tokens: 100,
+        });
+
+        // Text refusals answer as a reply carrying the balance notice.
+        const refused = await chat(other.key, body);
+        expect(refused.text).toMatch(/other requests in progress/);
+        expect(dispatched).toHaveLength(0);
+        expect(billedDeductions()).toHaveLength(0);
+
+        const served = await chat(legacy.key, body);
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        const billedCalls = billedDeductions();
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0].params.walletHoldId).toBeDefined();
+        const settled = await deduct.mock.results[billedCalls[0].index].value;
+        expect(settled).toMatchObject({ payerBucket: "tier" });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(11);
+        expect(11 - balance.tierBalance).toBeCloseTo(settled.billedPrice, 8);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            userId: id,
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            selectedMeterSlug: "v1:meter:tier",
+            totalPrice: settled.billedPrice,
+        });
+    });
 
     it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
         const { key, userId } = await account({ tier: 5 });

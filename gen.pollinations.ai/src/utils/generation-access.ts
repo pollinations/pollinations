@@ -6,7 +6,7 @@ import {
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
-    isInternalAutomationAccount,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -111,7 +111,7 @@ export async function checkBalance(
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
-            internalAccount: isInternalAutomationAccount(user.id),
+            overdraft: mayOverdraw(user.id, auth.apiKey?.id, model.resolved),
         },
     );
 
@@ -142,10 +142,7 @@ export async function requireAccountFunds(
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        {
-            paidOnly: requiresPaidBalance(false, true),
-            internalAccount: isInternalAutomationAccount(userId),
-        },
+        { paidOnly: requiresPaidBalance(false, true) },
     );
     return reserveFunds(c, false, price, balances);
 }

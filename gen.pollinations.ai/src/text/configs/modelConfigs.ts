@@ -1567,10 +1567,17 @@ export const portkeyConfig: PortkeyConfigMap = {
     // The Sonar transform turns the caller's search options into web_search
     // tool settings.
     "perplexity/sonar": (options?: TransformOptions) =>
-        createPerplexityAgentConfig(
-            "perplexity/sonar",
-            options?.perplexityWebSearch,
-        ),
+        createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
+    "perplexity/sonar:vercel": (options?: TransformOptions) =>
+        createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
+    "perplexity/sonar:openrouter:perplexity": () =>
+        createOpenRouterModelConfig({
+            model: "perplexity/sonar",
+            responsesEndpoint: undefined, // Use Chat to preserve Sonar's source list.
+            defaultOptions: {
+                provider: { only: ["perplexity"], allow_fallbacks: false },
+            },
+        }),
 
     "accounts/fireworks/models/glm-5p3": () =>
         createFireworksModelConfig({

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import { answerEmbeds, messagesFromDiscordHistory } from "../bot.js";
 import { TokenStore } from "../store.js";
+
+const execFileAsync = promisify(execFile);
 
 test("token store persists privately and disconnect removes only that user", async () => {
     const dir = await mkdtemp(join(tmpdir(), "polli-discord-"));
@@ -16,7 +20,15 @@ test("token store persists privately and disconnect removes only that user", asy
     assert.equal(await store.delete("user-a"), true);
     assert.equal(await store.get("user-a"), null);
     assert.equal((await store.get("user-b")).token, "sk_b");
-    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    if (process.platform === "win32") {
+        const { stdout } = await execFileAsync("icacls", [path], {
+            windowsHide: true,
+        });
+        assert.match(stdout, new RegExp(userInfo().username, "i"));
+        assert.doesNotMatch(stdout, /BUILTIN\\Users|Everyone/i);
+    } else {
+        assert.equal((await stat(path)).mode & 0o777, 0o600);
+    }
     assert.doesNotMatch(await readFile(path, "utf8"), /user-a/);
 });
 
@@ -101,6 +113,24 @@ test("Discord context does not leak between ids that share a prefix", () => {
     ]);
 });
 
+function interaction(commandName) {
+    const replies = [];
+    const edits = [];
+    return {
+        commandName,
+        user: { id: "user-a", username: "alice" },
+        client: { user: { id: "bot" } },
+        channel: { messages: { fetch: async () => new Map() } },
+        options: { getString: () => "How should these promises run?" },
+        isChatInputCommand: () => true,
+        reply: async (value) => replies.push(value),
+        editReply: async (value) => edits.push(value),
+        deferReply: async () => {},
+        replies,
+        edits,
+    };
+}
+
 test("connect -> ask -> disconnect keeps credentials private and per-user", async () => {
     const { createInteractionHandler } = await import("../bot.js");
     const dir = await mkdtemp(join(tmpdir(), "polli-discord-flow-"));
@@ -122,25 +152,7 @@ test("connect -> ask -> disconnect keeps credentials private and per-user", asyn
         },
     });
 
-    const base = (commandName) => {
-        const replies = [];
-        const edits = [];
-        return {
-            commandName,
-            user: { id: "user-a", username: "alice" },
-            client: { user: { id: "bot" } },
-            channel: { messages: { fetch: async () => new Map() } },
-            options: { getString: () => "How should these promises run?" },
-            isChatInputCommand: () => true,
-            reply: async (value) => replies.push(value),
-            editReply: async (value) => edits.push(value),
-            deferReply: async () => {},
-            replies,
-            edits,
-        };
-    };
-
-    const connect = base("connect");
+    const connect = interaction("connect");
     await handler(connect);
     assert.match(connect.replies[0].content, /ABCD/);
     let connected = null;
@@ -154,7 +166,7 @@ test("connect -> ask -> disconnect keeps credentials private and per-user", asyn
         /sk_private_user_token/,
     );
 
-    const ask = base("ask");
+    const ask = interaction("ask");
     await handler(ask);
     assert.equal(agentCalls[0].token, "sk_private_user_token");
     assert.deepEqual(agentCalls[0].messages, [
@@ -165,8 +177,83 @@ test("connect -> ask -> disconnect keeps credentials private and per-user", asyn
         false,
     );
 
-    const disconnect = base("disconnect");
+    const disconnect = interaction("disconnect");
     await handler(disconnect);
+    assert.equal(await store.get("user-a"), null);
+});
+
+test("disconnect cancels a pending device authorization", async () => {
+    const { createInteractionHandler } = await import("../bot.js");
+    const dir = await mkdtemp(join(tmpdir(), "polli-discord-cancel-"));
+    const store = new TokenStore(join(dir, "tokens.json"));
+    let releasePoll;
+    const poll = new Promise((resolve) => {
+        releasePoll = resolve;
+    });
+    const handler = createInteractionHandler({
+        store,
+        appKey: "pk_test",
+        authorize: async () => ({
+            verificationUri:
+                "https://enter.pollinations.ai/device?user_code=ABCD",
+            userCode: "ABCD",
+            poll: () => poll,
+        }),
+        userInfo: async () => ({ preferred_username: "alice" }),
+        agent: async () => "",
+    });
+
+    const connect = interaction("connect");
+    await handler(connect);
+    assert.match(connect.replies[0].content, /ABCD/);
+
+    const disconnect = interaction("disconnect");
+    await handler(disconnect);
+    releasePoll("sk_cancelled_token");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(await store.get("user-a"), null);
+});
+
+test("disconnect while the device code is being requested cancels the connect", async () => {
+    const { createInteractionHandler } = await import("../bot.js");
+    const dir = await mkdtemp(join(tmpdir(), "polli-discord-cancel-early-"));
+    const store = new TokenStore(join(dir, "tokens.json"));
+    let authorizeStarted;
+    const authorizing = new Promise((resolve) => {
+        authorizeStarted = resolve;
+    });
+    let releaseAuthorize;
+    let polled = false;
+    const handler = createInteractionHandler({
+        store,
+        appKey: "pk_test",
+        authorize: () =>
+            new Promise((resolve) => {
+                authorizeStarted();
+                releaseAuthorize = () =>
+                    resolve({
+                        verificationUri:
+                            "https://enter.pollinations.ai/device?user_code=ABCD",
+                        userCode: "ABCD",
+                        poll: async () => {
+                            polled = true;
+                            return "sk_cancelled_token";
+                        },
+                    });
+            }),
+        userInfo: async () => ({ preferred_username: "alice" }),
+        agent: async () => "",
+    });
+
+    const connecting = handler(interaction("connect"));
+    await authorizing;
+    await handler(interaction("disconnect"));
+    releaseAuthorize();
+    await connecting;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(polled, false);
     assert.equal(await store.get("user-a"), null);
 });
 

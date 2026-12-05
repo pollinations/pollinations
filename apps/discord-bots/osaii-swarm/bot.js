@@ -188,41 +188,69 @@ export function createInteractionHandler({
                 return;
             }
 
-            const auth = await authorize(appKey);
-            await interaction.reply({
-                content: `Open ${auth.verificationUri}\nCode: **${auth.userCode}**\n\nThis message is private to you.`,
-                ephemeral: true,
-            });
+            // Register the attempt before any await so /disconnect can cancel
+            // it at every step. A cancelled attempt must not store a token,
+            // and its cleanup must not remove a later /connect attempt.
+            const authState = { cancelled: false };
+            activeAuthorizations.set(userId, authState);
+            const release = () => {
+                if (activeAuthorizations.get(userId) === authState) {
+                    activeAuthorizations.delete(userId);
+                }
+            };
 
-            const pending = (async () => {
+            let auth;
+            try {
+                auth = await authorize(appKey);
+                await interaction.reply({
+                    content: `Open ${auth.verificationUri}\nCode: **${auth.userCode}**\n\nThis message is private to you.`,
+                    ephemeral: true,
+                });
+            } catch (error) {
+                release();
+                throw error;
+            }
+            if (authState.cancelled) return;
+
+            (async () => {
                 try {
                     const token = await auth.poll();
+                    if (authState.cancelled) return;
                     const user = await userInfo(token);
+                    if (authState.cancelled) return;
                     await store.set(userId, {
                         token,
                         username: displayName(user),
                         connectedAt: new Date().toISOString(),
                     });
+                    // A /disconnect during the save queues its delete behind
+                    // it, so only the success message needs suppressing.
+                    if (authState.cancelled) return;
                     await interaction
                         .editReply(
                             `Connected as **@${displayName(user)}**. Your authorization stays private.`,
                         )
                         .catch(() => {});
                 } catch (error) {
+                    if (authState.cancelled) return;
                     await interaction
                         .editReply(
                             `Connection did not complete (${safeErrorLabel(error)}). Run \`/connect\` to try again.`,
                         )
                         .catch(() => {});
                 } finally {
-                    activeAuthorizations.delete(userId);
+                    release();
                 }
             })();
-            activeAuthorizations.set(userId, pending);
             return;
         }
 
         if (interaction.commandName === "disconnect") {
+            const pending = activeAuthorizations.get(userId);
+            if (pending) {
+                pending.cancelled = true;
+                activeAuthorizations.delete(userId);
+            }
             await store.delete(userId);
             await interaction.reply({
                 content:

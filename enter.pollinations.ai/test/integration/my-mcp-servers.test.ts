@@ -130,6 +130,8 @@ test.for([
     "https://mcp.example.com:8443/mcp",
     "https://gen.pollinations.ai/mcp/my/docs",
     "https://gen.pollinations.ai./mcp/my/docs",
+    "https://gen.myceli.ai/mcp/my/docs",
+    "https://app.pollinations.app/mcp",
     "https://metadata/computeMetadata",
 ])("refuses to save %s without calling it", async (url, { accountToken }) => {
     const server = mockUserMcpServer();

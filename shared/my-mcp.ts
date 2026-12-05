@@ -60,6 +60,8 @@ export const MyMcpServerInputSchema = z
     })
     .strict();
 
+const OWN_DOMAINS = ["pollinations.ai", "pollinations.app", "myceli.ai"];
+
 export function validateMyMcpUrl(value: string): string {
     validateCommunityEndpointUrl(value);
     const url = new URL(value);
@@ -72,10 +74,12 @@ export function validateMyMcpUrl(value: string): string {
             "MCP server URL must use a public hostname, not an IP address",
         );
     }
-    // Pointing back at Pollinations would loop through Gen.
+    // Pointing back at Pollinations would loop through Gen, which also
+    // answers on myceli.ai and pollinations.app.
     if (
-        hostname === "pollinations.ai" ||
-        hostname.endsWith(".pollinations.ai")
+        OWN_DOMAINS.some(
+            (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+        )
     ) {
         throw new Error("MCP server URL cannot point at Pollinations");
     }

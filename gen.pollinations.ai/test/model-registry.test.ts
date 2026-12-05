@@ -2,12 +2,9 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
-<<<<<<< HEAD
-    SELF,
-=======
     evictDurableObject,
     runInDurableObject,
->>>>>>> upstream/main
+    SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -56,7 +53,6 @@ const RETIRED_ROUTES = [
     "poolside/laguna-s-2.1",
     "qwen/qwen3-vl-235b-a22b-thinking",
     "stepfun/step-3.5-flash",
-    "thinkingmachines/inkling",
     "xiaomi/mimo-v2.5",
 ] as const;
 

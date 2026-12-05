@@ -3375,13 +3375,7 @@ const TEXT_BASE_SERVICES = {
             "response_format",
         ],
         aliases: [],
-<<<<<<< HEAD
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "fireworks",
-=======
         provider: "openrouter",
->>>>>>> upstream/main
         publisher: "Thinking Machines",
         category: "text",
         addedDate: new Date("2026-08-30").getTime(),

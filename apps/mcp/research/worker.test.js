@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { decodeEntities } from "./tools/europe-pmc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -1217,4 +1218,10 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
     }
 
     assert.equal(count, 0);
+});
+
+test("numeric entities do not create lone surrogates", () => {
+    for (const entity of ["&#xD800;", "&#55296;", "&#x110000;"])
+        assert.equal(decodeEntities(entity), entity);
+    assert.equal(decodeEntities("&#x1F600;"), "😀");
 });

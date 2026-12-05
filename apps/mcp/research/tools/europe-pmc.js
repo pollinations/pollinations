@@ -22,16 +22,22 @@ const ENTITIES = {
     nbsp: " ",
 };
 
+const validCodePoint = (code) =>
+    Number.isInteger(code) &&
+    code >= 0 &&
+    code <= 0x10ffff &&
+    !(code >= 0xd800 && code <= 0xdfff);
+
 export function decodeEntities(text) {
     return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
         const key = entity.toLowerCase();
         if (key.startsWith("#x")) {
             const code = Number.parseInt(key.slice(2), 16);
-            return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+            return validCodePoint(code) ? String.fromCodePoint(code) : match;
         }
         if (key.startsWith("#")) {
             const code = Number.parseInt(key.slice(1), 10);
-            return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+            return validCodePoint(code) ? String.fromCodePoint(code) : match;
         }
         return ENTITIES[key] ?? match;
     });

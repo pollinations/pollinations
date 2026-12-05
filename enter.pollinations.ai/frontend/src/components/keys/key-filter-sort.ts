@@ -1,19 +1,12 @@
 import type { ApiKey } from "./types.ts";
 
-export const KEY_SORTS = [
-    "recently-used",
-    "budget",
-    "created",
-    "name",
-] as const;
-export type KeySort = (typeof KEY_SORTS)[number];
-
-export const KEY_SORT_LABELS: Record<KeySort, string> = {
+export const KEY_SORT_LABELS = {
     "recently-used": "Recently used",
     budget: "Budget left",
     created: "Date created",
     name: "Name",
 };
+export type KeySort = keyof typeof KEY_SORT_LABELS;
 
 const time = (date?: string | null) => (date ? new Date(date).getTime() : 0);
 

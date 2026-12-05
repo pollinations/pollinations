@@ -1,6 +1,6 @@
 import { Input, SearchIcon } from "@pollinations/ui";
 import type { FC } from "react";
-import { KEY_SORT_LABELS, KEY_SORTS, type KeySort } from "./key-filter-sort.ts";
+import { KEY_SORT_LABELS, type KeySort } from "./key-filter-sort.ts";
 
 export const KeyListToolbar: FC<{
     query: string;
@@ -29,9 +29,9 @@ export const KeyListToolbar: FC<{
                 }
                 className="min-h-10 rounded-lg bg-theme-bg-subtle px-3 text-sm text-theme-text-base"
             >
-                {KEY_SORTS.map((option) => (
-                    <option key={option} value={option}>
-                        {KEY_SORT_LABELS[option]}
+                {Object.entries(KEY_SORT_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                        {label}
                     </option>
                 ))}
             </select>

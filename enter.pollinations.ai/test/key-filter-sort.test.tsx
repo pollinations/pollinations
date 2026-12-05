@@ -108,14 +108,16 @@ it("keeps Create when a search hides every key in the tab", async () => {
         expect(text).toContain("No keys match");
         expect(text).not.toContain("Production");
         // The tab row keeps its Create button while the search hides the keys.
-        const buttons = root?.findAll((node) => node.type === "button") ?? [];
-        expect(
-            buttons.some(
-                (button) =>
-                    button.findAll((node) => node.children.includes("Create"))
-                        .length > 0,
-            ),
-        ).toBe(true);
+        // Closed dialogs render too; their Create is a submit button.
+        const createButtons = root?.findAll(
+            (node) =>
+                node.type === "button" &&
+                node.props.type === "button" &&
+                node.props["aria-haspopup"] === "dialog" &&
+                node.findAll((child) => child.children.includes("Create"))
+                    .length > 0,
+        );
+        expect(createButtons).toHaveLength(1);
     } finally {
         await act(async () => renderer?.unmount());
         vi.unstubAllGlobals();

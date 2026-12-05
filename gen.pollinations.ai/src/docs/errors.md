@@ -13,17 +13,23 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 }
 ```
 
-| Status | Meaning |
-|--------|---------|
-| `400` | Invalid parameters, malformed request, or an explicit output-token limit exhausted without an answer (`output_token_limit_exceeded`) |
-| `401` | Missing or invalid API key |
-| `402` | Key budget or account balance cannot cover the request |
-| `403` | API key lacks required permission |
-| `404` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
-| `422` | Content policy violation |
-| `429` | Rate limited; wait for `Retry-After` when present |
-| `500` | Internal server error |
-| `502` / `503` | Upstream provider failed or is unavailable; safe to retry |
+| Status | `error.code` | Meaning |
+|--------|--------------|---------|
+| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an explicit output-token limit exhausted without an answer (`output_token_limit_exceeded`) |
+| `401` | `UNAUTHORIZED` | Missing or invalid API key |
+| `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
+| `403` | `FORBIDDEN` | API key lacks required permission |
+| `404` | `NOT_FOUND` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
+| `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds the size limit (32 MiB on chat) |
+| `422` | `UNPROCESSABLE_ENTITY` | Content policy violation |
+| `429` | `RATE_LIMITED` | Rate limited; wait for `Retry-After` when present |
+| `500` | `INTERNAL_ERROR` | Internal server error |
+| `502` / `503` | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | Upstream provider failed or is unavailable; safe to retry |
+
+Some failures replace the generic code with a more specific one, such as the
+budget codes below, `unsupported_parameter` on `400`,
+`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
+`content_policy_violation` on `422`, and `empty_response` on `502`.
 
 ### Budget and balance errors
 

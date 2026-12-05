@@ -32,6 +32,10 @@ export default defineConfig(async ({ mode }) => {
                 TEST_MIGRATIONS: migrations,
             },
             serviceBindings: {
+                MEDIA_LIBRARY: () =>
+                    new Response("Media RPC unavailable in this test", {
+                        status: 503,
+                    }),
                 COMPOSIO_MCP: async (request: Request) => {
                     const userId = request.headers.get(
                         "x-pollinations-user-id",
@@ -122,6 +126,10 @@ export default defineConfig(async ({ mode }) => {
                     test: {
                         name: "workers",
                         setupFiles: ["./test/setup/apply-migrations.ts"],
+                        // Each test boots a runtime and makes several requests;
+                        // the 5 s default timed out a passing test under
+                        // merge-queue load.
+                        testTimeout: 15000,
                         exclude: [
                             ...configDefaults.exclude,
                             unitFiles,

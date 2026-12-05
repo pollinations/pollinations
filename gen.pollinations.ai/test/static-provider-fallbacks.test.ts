@@ -992,6 +992,22 @@ describe("static provider fallbacks", () => {
         },
     );
 
+    it("skips Inkling's Vercel fallback for schema requests it would not enforce", () => {
+        const fallback =
+            TEXT_SERVICES["thinkingmachines/inkling:vercel:togetherai"];
+        const messages = [{ role: "user", content: "hi" }];
+        expect(
+            supportsTextFallbackRequest(fallback, {
+                messages,
+                response_format: {
+                    type: "json_schema",
+                    json_schema: { name: "answer", schema: { type: "object" } },
+                },
+            }),
+        ).toBe(false);
+        expect(supportsTextFallbackRequest(fallback, { messages })).toBe(true);
+    });
+
     it("uses Replicate's 720p rate for Grok Video Pro with independent Fal backup", () => {
         const primary = IMAGE_SERVICES["x-ai/grok-imagine-video"];
         const fallback = IMAGE_SERVICES["x-ai/grok-imagine-video:fal"];

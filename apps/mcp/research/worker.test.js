@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { abstractToText } from "./tools/europe-pmc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -349,6 +350,30 @@ test("arXiv parses Atom entries, maps sort names and rejects malformed IDs befor
     assert.equal(requests.length, 2);
 });
 
+test("arXiv accepts old subject classes with uppercase and dots", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(`<feed>
+  <entry>
+    <id>http://arxiv.org/abs/math.GT/0309136v2</id>
+    <title>Old-style identifier</title>
+    <published>2003-09-10T00:00:00Z</published>
+    <updated>2003-09-10T00:00:00Z</updated>
+    <summary>An old-style arXiv paper.</summary>
+  </entry>
+</feed>`),
+    );
+    const c = await client(t);
+    const result = await call(c, "arxiv_paper", {
+        id: "math.GT/0309136v2",
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(value(result).id, "math.GT/0309136");
+    assert.equal(value(result).version, 2);
+});
+
 test("arXiv error entries pass on arXiv's message", async (t) => {
     mock.method(
         globalThis,
@@ -603,6 +628,32 @@ test("summary and full article preserve source citation and report truncation", 
     assert.equal(result.text.length, 20000);
     assert.equal(result.truncated, true);
     assert.equal(result.url, "https://en.wikipedia.org/wiki/A");
+});
+
+test("full article truncation counts characters, not surrogate halves", async (t) => {
+    const extract = `${"a".repeat(19_999)}😀`;
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A", extract }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, extract);
+    assert.equal(result.text.isWellFormed(), true);
+    assert.equal(result.truncated, false);
+});
+
+test("full article without an extract returns empty text", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({ query: { pages: [{ title: "A" }] } }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "wikipedia_page", { title: "A", full: true }),
+    );
+    assert.equal(result.text, "");
+    assert.equal(result.truncated, false);
 });
 
 test("dictionary matches name or language code and preserves definitions/examples", async (t) => {
@@ -1217,4 +1268,12 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
     }
 
     assert.equal(count, 0);
+});
+
+test("abstract cutting counts characters and preserves surrogate pairs", () => {
+    const atLimit = `${"a".repeat(7999)}😀`;
+    assert.equal(abstractToText(atLimit), atLimit);
+
+    const emojiOnly = "😀".repeat(5000);
+    assert.equal(abstractToText(emojiOnly), emojiOnly);
 });

@@ -21,6 +21,7 @@ const DOCS = {
         tag: "publish-an-agent",
     },
     mcp: { label: "MCP docs", tag: "mcp-servers" },
+    "media-storage": { label: "Media Storage docs", tag: "media-storage" },
     sandboxes: { label: "Sandbox docs", tag: "sandboxes" },
 } as const;
 

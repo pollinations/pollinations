@@ -704,19 +704,15 @@ function MediaRow({
                             {extending === item.id ? "Extending…" : "Extend"}
                         </Button>
                     )}
-                    {item.source === "uploaded" &&
-                        (item.id.startsWith("u_") || item.tags.length > 0) && (
-                            <IconButton
-                                title="Delete upload"
-                                variant="ghost"
-                                onClick={() => onDelete(item)}
-                            >
-                                <TrashIcon
-                                    aria-hidden="true"
-                                    className="h-4 w-4"
-                                />
-                            </IconButton>
-                        )}
+                    {item.canDelete && (
+                        <IconButton
+                            title="Delete upload"
+                            variant="ghost"
+                            onClick={() => onDelete(item)}
+                        >
+                            <TrashIcon aria-hidden="true" className="h-4 w-4" />
+                        </IconButton>
+                    )}
                 </div>
             </TableCell>
         </TableRow>

@@ -74,8 +74,11 @@ function parse(expression) {
     let index = 0;
     let depth = 0;
 
-    function skipSpaces() {
-        while (expression[index] === " ") index += 1;
+    function skipWhitespace() {
+        // Tabs and newlines are as valid between tokens as a space, especially
+        // when the expression is pasted from a multi-line prompt.
+        while (expression[index] !== undefined && /\s/.test(expression[index]))
+            index += 1;
     }
 
     function fail(message) {
@@ -83,13 +86,13 @@ function parse(expression) {
     }
 
     function primary() {
-        skipSpaces();
+        skipWhitespace();
         if (expression[index] === "(") {
             index += 1;
             depth += 1;
             if (depth > MAX_DEPTH) fail("Parentheses are nested too deeply");
             const value = sum();
-            skipSpaces();
+            skipWhitespace();
             if (expression[index] !== ")") fail('Expected ")"');
             index += 1;
             depth -= 1;
@@ -102,7 +105,7 @@ function parse(expression) {
     }
 
     function unary() {
-        skipSpaces();
+        skipWhitespace();
         const sign = expression[index];
         if (sign === "+" || sign === "-") {
             index += 1;
@@ -117,7 +120,7 @@ function parse(expression) {
     function product() {
         let value = unary();
         for (;;) {
-            skipSpaces();
+            skipWhitespace();
             const operator = expression[index];
             if (operator !== "*" && operator !== "/") return value;
             index += 1;
@@ -132,7 +135,7 @@ function parse(expression) {
     function sum() {
         let value = product();
         for (;;) {
-            skipSpaces();
+            skipWhitespace();
             const operator = expression[index];
             if (operator !== "+" && operator !== "-") return value;
             index += 1;
@@ -150,7 +153,7 @@ function parse(expression) {
     }
 
     const value = sum();
-    skipSpaces();
+    skipWhitespace();
     if (index !== expression.length) fail(`Unexpected ${describe()}`);
     return value;
 }

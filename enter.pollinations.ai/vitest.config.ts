@@ -1,3 +1,4 @@
+import { strictEqual } from "node:assert";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +50,11 @@ export default defineConfig(async ({ mode }) => {
                     const url = new URL(request.url);
                     if (url.pathname === "/connections") {
                         if (request.method === "POST") {
+                            const { callbackUrl } = await request.json();
+                            strictEqual(
+                                callbackUrl,
+                                "http://localhost:3000/account#connectors",
+                            );
                             return Response.json({
                                 redirectUrl:
                                     "https://connect.composio.test/link",

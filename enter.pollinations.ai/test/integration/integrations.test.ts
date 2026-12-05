@@ -44,7 +44,7 @@ test("manages connected apps through the authenticated account", async ({
     });
 
     const connectResponse = await SELF.fetch(
-        "http://localhost:3000/api/account/integrations",
+        "https://gen.pollinations.ai/api/account/integrations",
         {
             method: "POST",
             headers: {

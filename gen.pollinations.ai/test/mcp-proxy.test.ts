@@ -1201,3 +1201,49 @@ test.each([
         });
     },
 );
+
+test.each([
+    { urls: 0, balance: 0.007, status: 200 },
+    { urls: 0, balance: 0.00699999, status: 402 },
+    { urls: 9, balance: 0.009, status: 200 },
+    { urls: 9, balance: 0.00899999, status: 402 },
+    { urls: 20, balance: 0.02, status: 200 },
+    { urls: 21, balance: 1, status: 400 },
+])(
+    "Exa with $urls fetched URLs (0 = search) and $balance Pollen returns $status",
+    async ({ urls, balance, status }) => {
+        const { key, userId } = await createTestApiKey({
+            user: { tierBalance: balance },
+        });
+        const params = urls
+            ? {
+                  name: "web_fetch_exa",
+                  arguments: {
+                      urls: Array.from(
+                          { length: urls },
+                          (_, i) => `https://example.com/${i}`,
+                      ),
+                  },
+              }
+            : { name: "web_search_exa", arguments: { query: "pollinations" } };
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/exa",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ ...MCP_REQUEST, params }),
+            },
+        );
+        expect(response.status).toBe(status);
+        if (status === 400) {
+            expect(await response.text()).toContain("at most 20 urls");
+        }
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+            tierBalance: status === 200 ? 0 : balance,
+            packBalance: 0,
+        });
+    },
+);

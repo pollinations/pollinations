@@ -1012,6 +1012,10 @@ test("wikipedia_most_read rejects invalid date, language, and limit before fetch
         { date: "2026-02-30" },
         { date: "2026/03/15" },
         { date: "not-a-date" },
+        { date: new Date().toISOString().slice(0, 10) },
+        {
+            date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+        },
         { language: "../en" },
         { language: "english" },
         { language: "12" },

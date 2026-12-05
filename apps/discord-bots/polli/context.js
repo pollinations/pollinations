@@ -17,12 +17,17 @@ const withoutMention = (text, botId, botRoleId) => {
     return cleaned.trim();
 };
 
-// The fetched history can be newer than the message being answered when a
-// busy thread answers in order. Keep the trigger in the window.
+// The question being answered goes last (history is oldest first). In a busy
+// thread the fetched history can be newer than it, so it is added even when
+// missing; a thread's starter is already sent on its own.
 export function withTrigger(history, trigger, starter) {
     if (starter?.id === trigger.id) return history;
-    if (history.some((message) => message.id === trigger.id)) return history;
-    return [...history, trigger];
+    return [
+        ...history
+            .filter((message) => message.id !== trigger.id)
+            .slice(1 - HISTORY_LIMIT),
+        trigger,
+    ];
 }
 
 /**

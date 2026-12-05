@@ -142,19 +142,22 @@ test("only the latest 50 thread messages are sent", () => {
     assert.equal(messages[1].content, "Ana (@ana): m10");
 });
 
-test("a trigger older than the fetched history is kept once", () => {
-    const history = Array.from({ length: 50 }, (_, index) => ({
+test("the question being answered comes last, even past 50 newer replies", () => {
+    const replies = Array.from({ length: 50 }, (_, index) => ({
         id: String(index + 11),
-        author: ana,
-        content: `m${index}`,
+        author: polli,
+        content: `r${index}`,
     }));
     const trigger = { id: "1", author: ana, content: "the question" };
-    const withIt = withTrigger(history, trigger, null);
-    assert.equal(withIt.length, 51);
-    assert.equal(withIt.at(-1), trigger);
-    // Already present, or the starter, is not added again.
-    assert.equal(withTrigger(withIt, trigger, null), withIt);
-    assert.equal(withTrigger(history, trigger, { id: "1" }), history);
+    const history = withTrigger(replies, trigger, null);
+    assert.equal(history.length, 50);
+    assert.equal(history.at(-1), trigger);
+    // Already fetched, it moves to the end once; a starter is not repeated.
+    assert.deepEqual(withTrigger([trigger, replies[0]], trigger, null), [
+        replies[0],
+        trigger,
+    ]);
+    assert.equal(withTrigger(replies, trigger, { id: "1" }), replies);
 });
 
 test("long replies split at line breaks into Discord-sized messages", () => {

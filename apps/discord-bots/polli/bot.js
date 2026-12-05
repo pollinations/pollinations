@@ -70,9 +70,13 @@ async function answerIn(thread, client, trigger) {
         threadName: thread.name,
         starter: starter ?? undefined,
         // Oldest first, without Discord's notices ("thread created", pins).
-        history: withTrigger([...history.values()], trigger, starter)
-            .filter((m) => !m.system && upToTrigger(m))
-            .reverse(),
+        history: withTrigger(
+            [...history.values()]
+                .filter((m) => !m.system && upToTrigger(m))
+                .reverse(),
+            trigger,
+            starter,
+        ),
         botId: client.user.id,
         botRoleId,
     });

@@ -1,12 +1,17 @@
+import { PUBLIC_URLS } from "../../shared/public-urls";
+
+const environment =
+    import.meta.env.MODE === "staging" ? "staging" : "production";
+
 /**
- * Publishable BYOP app key for the site's own playground. Safe client-side —
- * `pk_` keys can only start an authorize flow; spending is always against the
- * signed-in user's own wallet.
+ * The production Playground uses its registered BYOP App Key. Staging uses
+ * its callback hostname as the app identity on the consent screen.
  *
  * Registered redirect URIs: http://localhost/play (any port),
  * https://staging.pollinations.ai/play, https://pollinations.ai/play and
  * https://pollinations-ai-website-v2.elliot-b6e.workers.dev/play.
  */
-export const POLLI_APP_KEY = "pk_5F0qxjbCjlgBODHa";
-export const ENTER_URL = "https://enter.pollinations.ai";
-export const API_BASE_URL = "https://gen.pollinations.ai";
+export const POLLI_APP_KEY =
+    environment === "staging" ? undefined : "pk_5F0qxjbCjlgBODHa";
+export const ENTER_URL = PUBLIC_URLS.enter[environment];
+export const API_BASE_URL = PUBLIC_URLS.gen[environment];

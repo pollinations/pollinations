@@ -22,6 +22,7 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
+import { TwoFactorSettings } from "../components/account/two-factor-settings.tsx";
 import {
     CardLoading,
     LoadError,
@@ -124,6 +125,11 @@ function AccountPage() {
             </Section>
 
             {signOutError && <Alert intent="danger">{signOutError}</Alert>}
+
+            <TwoFactorSettings
+                key={user.id}
+                enabled={Boolean(user.twoFactorEnabled)}
+            />
 
             <Await
                 promise={profile}

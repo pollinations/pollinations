@@ -22,6 +22,7 @@ import polliLockupBlack from "@pollinations/ui/brand/polli/polli-lockup-horizont
 import polliLockupWhite from "@pollinations/ui/brand/polli/polli-lockup-horizontal-white.png";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
+import { ENTER_URL } from "../../config";
 import { useDiscordPresence, useRepoStars } from "../../data/community";
 import { DOCS_URL, SOCIAL } from "./links";
 import { useHideOnScroll, useScrolled } from "./useHideOnScroll";
@@ -45,7 +46,7 @@ const [GITHUB, DISCORD, ...OTHER_SOCIAL] = SOCIAL;
 const ACCOUNT_ACTIONS = [
     { href: DOCS_URL, label: "Docs", Icon: BookIcon, external: true },
     {
-        href: "https://enter.pollinations.ai",
+        href: ENTER_URL,
         label: "Sign in",
         Icon: LogInIcon,
         external: false,

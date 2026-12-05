@@ -20,7 +20,6 @@ import {
 } from "@shared/github/app-auth.ts";
 import { AUTH_TRUSTED_ORIGINS } from "@shared/public-urls.ts";
 import {
-    type BetterAuthOptions,
     type BetterAuthPlugin,
     betterAuth,
     type GenericEndpointContext,
@@ -35,6 +34,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { accountTwoFactor, claimSignInTotp } from "./account-two-factor.ts";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
@@ -185,6 +185,12 @@ export function createAuth(
         // against it are intentionally non-functional.
         baseURL: env.BETTER_AUTH_URL,
         basePath: "/api/auth",
+        // The edge limits 2FA by credential so users behind one IP have independent attempts.
+        rateLimit: { customRules: { "/two-factor/*": false } },
+        disabledPaths: [
+            "/two-factor/get-totp-uri",
+            "/two-factor/generate-backup-codes",
+        ],
         onAPIError: {
             errorURL: "/error",
         },
@@ -341,6 +347,12 @@ export function createAuth(
             provider: "sqlite",
         }),
         databaseHooks: {
+            session: {
+                create: {
+                    before: (session, ctx) =>
+                        claimSignInTotp(env.DB, session.userId, ctx),
+                },
+            },
             user: {
                 // Admin removal skips deleteUser.beforeDelete. Sessions and
                 // logins are already gone here, so a failure is logged rather
@@ -520,6 +532,7 @@ export function createAuth(
             }),
         },
         plugins: [
+            accountTwoFactor(env.BETTER_AUTH_URL, env.DB),
             adminPlugin,
             oauthProviderPlugin,
             apiKeyPlugin,
@@ -534,23 +547,47 @@ export type Auth = ReturnType<typeof createAuth>;
 export type Session = Auth["$Infer"]["Session"]["session"];
 export type User = Auth["$Infer"]["Session"]["user"];
 
+const SIGN_IN_PATHS = new Set([
+    "/callback/:id",
+    "/sign-in/social",
+    "/two-factor/verify-totp",
+    "/two-factor/verify-backup-code",
+]);
+
 function githubProfileSyncPlugin(
     env: Cloudflare.Env,
     executionCtx?: ExecutionContext,
 ): BetterAuthPlugin {
     return {
         id: "github-profile-sync",
-        init: () => ({
-            options: {
-                databaseHooks: {
-                    session: {
-                        create: {
-                            after: onAfterSessionCreate(env, executionCtx),
-                        },
-                    },
+        // A social callback creates a provisional session that 2FA can discard.
+        // Count and sync only the session that survives the sign-in hooks.
+        // Session refreshes and profile updates also set newSession, so match
+        // the sign-in paths only.
+        hooks: {
+            after: [
+                {
+                    matcher: (ctx) => SIGN_IN_PATHS.has(ctx.path ?? ""),
+                    handler: createAuthMiddleware(async (ctx) => {
+                        const session = ctx.context.newSession;
+                        if (!session) return;
+                        // Setting up 2FA verifies a code inside an existing
+                        // session; only a challenge without one is a sign-in.
+                        if (
+                            ctx.path.startsWith("/two-factor/") &&
+                            ctx.getCookie(
+                                ctx.context.authCookies.sessionToken.name,
+                            )
+                        )
+                            return;
+                        await onAfterSessionCreate(env, executionCtx)(
+                            session.session,
+                            ctx,
+                        );
+                    }),
                 },
-            } satisfies Partial<BetterAuthOptions>,
-        }),
+            ],
+        },
     } satisfies BetterAuthPlugin;
 }
 

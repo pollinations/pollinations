@@ -19,5 +19,5 @@ Provides authentication, payment infrastructure and authorizing API gateway that
 1. **SOPS key setup** (maintainers, one-time): Copy age key to `~/Library/Application Support/sops/age/keys.txt` on macOS. Without the key, `npm run dev` keeps your `.dev.vars` or creates it from `.dev.vars.example`; for sign-in, add your own [GitHub OAuth app](https://github.com/settings/developers) with the callback `http://localhost:3000/api/auth/callback/github`.
 2. **Optional - Nix**: Install [nix](https://github.com/DeterminateSystems/nix-installer) for reproducible dev environment, then run `nix develop`
 3. Install dependencies: `npm install`
-4. Run the dev server: `npm run dev` (applies local migrations automatically)
+4. For the full dashboard, run `npm run dev:dashboard` from the repository root. This starts Enter on port 3000 and Gen on port 8788, applies local migrations, and connects the Connected apps panel to the staging Composio worker using your Cloudflare login. Connection changes in that panel reach staging. For development with a separately running local Composio worker, use the root `npm run dev`.
 5. **Local balance**: after signing in, run `npm run seed:local` in `gen.pollinations.ai` to give every local account a Quest balance.

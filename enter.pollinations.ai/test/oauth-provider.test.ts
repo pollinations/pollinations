@@ -1,11 +1,20 @@
 import { env, SELF } from "cloudflare:test";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import * as schema from "@shared/db/better-auth.ts";
+import {
+    defaultParseSearch,
+    defaultStringifySearch,
+} from "@tanstack/react-router";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, vi } from "vitest";
+import { assert, describe, expect, vi } from "vitest";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { confirmDashboardAccount, test } from "./fixtures.ts";
+import {
+    confirmDashboardAccount,
+    enrollAuthenticator,
+    responseCookies,
+    test,
+} from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -80,6 +89,29 @@ async function completeFlow(sessionToken: string) {
         userinfo,
         profile: (await userinfo.json()) as Record<string, unknown>,
     };
+}
+
+async function completeGithubSignIn(body: string) {
+    const social = await SELF.fetch(`${BASE}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+    });
+    expect(social.status).toBe(200);
+    const signup = (await social.json()) as { url: string };
+    const callback = new URL(`${BASE}/api/auth/callback/github`);
+    callback.searchParams.set("code", "test-code");
+    callback.searchParams.set(
+        "state",
+        new URL(signup.url).searchParams.get("state") || "",
+    );
+    return SELF.fetch(callback, {
+        headers: {
+            Cookie: social.headers.get("Set-Cookie") || "",
+            Accept: "text/html",
+        },
+        redirect: "manual",
+    });
 }
 
 function exchangeCode(code: string, verifier = VERIFIER) {
@@ -279,26 +311,7 @@ test("fresh GitHub sign-in resumes the signed OAuth request through the actual c
     );
     expect(tampered.status).toBe(400);
 
-    const social = await SELF.fetch(`${BASE}/api/auth/sign-in/social`, {
-        method: "POST",
-        headers: context.headers,
-        body: context.body,
-    });
-    expect(social.status).toBe(200);
-    const signup = (await social.json()) as { url: string };
-    const callback = new URL(`${BASE}/api/auth/callback/github`);
-    callback.searchParams.set("code", "test-code");
-    callback.searchParams.set(
-        "state",
-        new URL(signup.url).searchParams.get("state") || "",
-    );
-    const completed = await SELF.fetch(callback, {
-        headers: {
-            Cookie: social.headers.get("Set-Cookie") || "",
-            Accept: "text/html",
-        },
-        redirect: "manual",
-    });
+    const completed = await completeGithubSignIn(context.body);
     expect(completed.status).toBe(302);
     // The provider plugin resumes the signed request inside the callback, so
     // GitHub's return lands on the app with a code.
@@ -335,3 +348,68 @@ for (const [app, clientId] of [
         });
     }
 }
+
+test("an enrolled user's dashboard OAuth request waits for the second factor", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { backupCodes } = await enrollAuthenticator(sessionToken);
+    const login = await authorize();
+    const loginPage = new URL(login.headers.get("Location") || "", BASE);
+    const returnTo = new URL(oauthSignInCallback(loginPage.toString()));
+    const pending = await completeGithubSignIn(
+        JSON.stringify({
+            provider: "github",
+            callbackURL: returnTo.href,
+            oauth_query: loginPage.searchParams.toString(),
+        }),
+    );
+    const challenge = new URL(pending.headers.get("Location") || "", BASE);
+    expect(challenge.pathname).toBe("/two-factor");
+    expect(challenge.searchParams.get("returnTo")).toBe(
+        returnTo.pathname + returnTo.search,
+    );
+    // The browser router writes validated search params to the address bar,
+    // then validates them again when it matches the challenge route.
+    vi.stubGlobal("window", { location: challenge });
+    vi.stubEnv("MODE", "development");
+    let destination: string;
+    try {
+        const { Route } = await import("../frontend/src/routes/two-factor.tsx");
+        const validate = Route.options.validateSearch;
+        assert.isFunction(validate);
+        const addressBar = defaultStringifySearch(
+            validate(defaultParseSearch(challenge.search)),
+        );
+        destination = validate(defaultParseSearch(addressBar)).returnTo;
+        expect(destination).toBe(returnTo.pathname + returnTo.search);
+    } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    }
+    const verified = await SELF.fetch(
+        `${BASE}/api/auth/two-factor/verify-backup-code`,
+        {
+            method: "POST",
+            headers: {
+                Cookie: responseCookies(pending),
+                "Content-Type": "application/json",
+                Origin: BASE,
+            },
+            body: JSON.stringify({ code: backupCodes[0] }),
+        },
+    );
+    expect(verified.status).toBe(200);
+    const cookie = responseCookies(verified);
+    const resumed = await SELF.fetch(new URL(destination, BASE), {
+        headers: { Cookie: cookie, Accept: "text/html" },
+        redirect: "manual",
+    });
+    const final = await confirmDashboardAccount(resumed, cookie);
+    expect(final.origin + final.pathname).toBe(REDIRECT_URI);
+    expect(final.searchParams.get("state")).toBe("test-state");
+    expect(
+        (await exchangeCode(final.searchParams.get("code") || "")).status,
+    ).toBe(200);
+});

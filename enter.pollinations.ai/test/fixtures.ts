@@ -1,4 +1,6 @@
 import { env, SELF } from "cloudflare:test";
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
 import type { Logger } from "@logtape/logtape";
 import { getLogger } from "@logtape/logtape";
 import { signSessionToken } from "@shared/auth/session-token.ts";
@@ -216,6 +218,69 @@ export const signInWithGithub = async (extraCookie?: string) => {
     if (!sessionToken) throw new Error("Failed to get session token");
     return sessionToken;
 };
+
+export function responseCookies(response: Response) {
+    return response.headers
+        .getSetCookie()
+        .map((entry) => entry.split(";")[0])
+        .join("; ");
+}
+
+/** Enrolls the fixture user just as a browser and an authenticator app would. */
+export async function enrollAuthenticator(sessionToken: string) {
+    const headers = {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: `better-auth.session_token=${sessionToken}`,
+    };
+    const setup = await SELF.fetch(
+        "http://localhost:3000/api/auth/two-factor/enable",
+        { method: "POST", headers, body: "{}" },
+    );
+    expect(setup.status).toBe(200);
+    const { totpURI, backupCodes } = (await setup.json()) as {
+        totpURI: string;
+        backupCodes: string[];
+    };
+    const secret = new URL(totpURI).searchParams.get("secret");
+    if (!secret) throw new Error("Missing authenticator setup key");
+    const otp = createOTP(base32.decode(secret));
+    const invalid = await SELF.fetch(
+        "http://localhost:3000/api/auth/two-factor/verify-totp",
+        { method: "POST", headers, body: JSON.stringify({ code: "invalid" }) },
+    );
+    expect(invalid.ok).toBe(false);
+    const session = await SELF.fetch(
+        "http://localhost:3000/api/auth/get-session",
+        { headers },
+    );
+    expect(await session.json()).toMatchObject({
+        user: { twoFactorEnabled: false },
+    });
+    const enrollmentStep = Math.floor(Date.now() / 30_000);
+    const enrollmentCode = await otp.hotp(enrollmentStep);
+    const verify = await SELF.fetch(
+        "http://localhost:3000/api/auth/two-factor/verify-totp",
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ code: enrollmentCode }),
+        },
+    );
+    expect(verify.status).toBe(200);
+    // Turning 2FA on replaces the session, so the fixture token stops working.
+    const sessionCookie = verify.headers
+        .get("Set-Cookie")
+        ?.match(/better-auth\.session_token=[^;]+/)?.[0];
+    if (!sessionCookie) throw new Error("Expected session cookie");
+    // Use the following step for immediate sign-in without reusing enrollment.
+    return {
+        enrollmentCode,
+        nextCode: await otp.hotp(enrollmentStep + 1),
+        backupCodes,
+        sessionCookie,
+    };
+}
 
 export const test = base.extend<Fixtures>({
     // biome-ignore lint/correctness/noEmptyPattern: vitest fixture pattern requires object destructuring

@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import {
     account as accountTable,
     rewards as rewardsTable,
@@ -8,12 +8,18 @@ import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect } from "vitest";
 import { createAuth } from "../../src/auth.ts";
+import worker from "../../src/index.ts";
 import {
     discordConfigFromEnv,
     getPollinationsDiscordMember,
 } from "../../src/services/discord.ts";
 import { checkQuestsForUser } from "../../src/services/quest-checker.ts";
-import { test } from "../fixtures.ts";
+import {
+    enrollAuthenticator,
+    responseCookies,
+    signInWithGithub,
+    test,
+} from "../fixtures.ts";
 
 async function seedDiscordAccount(accountId: string): Promise<string> {
     const db = drizzle(env.DB);
@@ -632,4 +638,339 @@ test("rejects Discord as a standalone sign-in provider", async () => {
         message:
             "Discord can only be connected to an existing Pollinations account.",
     });
+});
+
+test("an enrolled account must complete a second factor after either social login", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "google", "tinybird");
+    const completedSignIns = () =>
+        mocks.tinybird.state.productEvents.filter(
+            (row) => row.event === "sign_in_completed",
+        ).length;
+    const before = completedSignIns();
+    const { nextCode, backupCodes } = await enrollAuthenticator(sessionToken);
+    let verifiedCookie = "";
+    for (const provider of ["github", "google"] as const) {
+        const callback = await signIn(provider);
+        const destination = new URL(
+            callback.headers.get("Location") || "",
+            "http://localhost:3000",
+        );
+        expect(destination.pathname).toBe("/two-factor");
+        const cookie = responseCookies(callback);
+        const pending = await SELF.fetch(
+            "http://localhost:3000/api/auth/get-session",
+            {
+                headers: { Cookie: cookie },
+            },
+        );
+        expect(await pending.json()).toBeNull();
+        const invalid = await postWithSession(
+            cookie,
+            "/two-factor/verify-totp",
+            { code: "invalid" },
+        );
+        expect(invalid.ok).toBe(false);
+        const verified =
+            provider === "github"
+                ? await postWithSession(cookie, "/two-factor/verify-totp", {
+                      code: nextCode,
+                  })
+                : await postWithSession(
+                      cookie,
+                      "/two-factor/verify-backup-code",
+                      { code: backupCodes[0] },
+                  );
+        expect(verified.status).toBe(200);
+        verifiedCookie = sessionCookieFrom(verified);
+        const session = await SELF.fetch(
+            "http://localhost:3000/api/auth/get-session",
+            {
+                headers: { Cookie: verifiedCookie },
+            },
+        );
+        expect(await session.json()).toMatchObject({
+            user: { email: "test@example.com", twoFactorEnabled: true },
+        });
+    }
+    const challenge = await signIn("google");
+    const replay = await postWithSession(
+        responseCookies(challenge),
+        "/two-factor/verify-backup-code",
+        { code: backupCodes[0] },
+    );
+    expect(replay.ok).toBe(false);
+    const denied = await postWithSession(
+        verifiedCookie,
+        "/two-factor/disable",
+        {},
+    );
+    expect(denied.ok).toBe(false);
+    const disable = await SELF.fetch(
+        "http://localhost:3000/api/auth/two-factor/disable",
+        {
+            method: "POST",
+            headers: {
+                Cookie: verifiedCookie,
+                Origin: "http://localhost:3000",
+                "Content-Type": "application/json",
+                "X-Pollinations-Factor-Method": "backup",
+                "X-Pollinations-Factor-Code": backupCodes[1],
+            },
+            body: "{}",
+        },
+    );
+    expect(disable.status).toBe(200);
+    const ordinary = await signIn("google");
+    expect(ordinary.headers.get("Location")).toBe("/");
+    expect(sessionCookieFrom(ordinary)).toBeTruthy();
+    // Three sign-ins finished. Setting up and turning off 2FA replace the
+    // session too, but are not sign-ins.
+    expect(completedSignIns() - before).toBe(3);
+});
+
+test("only one of two independent sign-in challenges can accept the same authenticator code", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { nextCode } = await enrollAuthenticator(sessionToken);
+    const first = responseCookies(await signIn("github"));
+    const second = responseCookies(await signIn("github"));
+    expect(first).not.toBe(second);
+
+    const results = await Promise.all(
+        [first, second].map((cookie) =>
+            postWithSession(cookie, "/two-factor/verify-totp", {
+                code: nextCode,
+            }),
+        ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    for (const result of results) {
+        if (result.ok) expect(sessionCookieFrom(result)).toBeTruthy();
+        else {
+            expect(responseCookies(result)).not.toContain(
+                "better-auth.session_token=",
+            );
+            const { code } = await result.json<{ code: string }>();
+            expect(["INVALID_CODE", "INVALID_TWO_FACTOR_COOKIE"]).toContain(
+                code,
+            );
+        }
+    }
+});
+
+test("rate limiting one challenge leaves another user's sign-in available on the same IP", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const alice = await enrollAuthenticator(sessionToken);
+    const aliceCookie = responseCookies(await signIn("github"));
+    Object.assign(mocks.github.state.user, {
+        id: 54321,
+        login: "second-user",
+        email: "second@example.com",
+    });
+    const bob = await enrollAuthenticator(await signInWithGithub());
+    const bobCookie = responseCookies(await signIn("github"));
+
+    // One admission per key makes both the bucket boundary and its isolation observable.
+    const seen = new Set<string>();
+    const limiter = {
+        limit: async ({ key }: { key: string }) => {
+            const success = !seen.has(key);
+            seen.add(key);
+            return { success };
+        },
+    };
+    const verify = (cookie: string, code: string) =>
+        worker.fetch(
+            new Request(
+                "http://localhost:3000/api/auth/two-factor/verify-totp",
+                {
+                    method: "POST",
+                    headers: {
+                        Cookie: cookie,
+                        "CF-Connecting-IP": "192.0.2.1",
+                        "Content-Type": "application/json",
+                        Origin: "http://localhost:3000",
+                    },
+                    body: JSON.stringify({ code }),
+                },
+            ),
+            {
+                ...env,
+                ACTION_RATE_LIMITER: limiter,
+                PUBLIC_ROUTE_RATE_LIMITER: limiter,
+            },
+            createExecutionContext(),
+        );
+    expect((await verify("", "invalid")).status).toBe(401);
+    expect(seen.size).toBe(0);
+    expect((await verify(aliceCookie, "invalid")).status).toBe(401);
+    const limited = await verify(aliceCookie, alice.nextCode);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    const verified = await verify(bobCookie, bob.nextCode);
+    expect(verified.status).toBe(200);
+    const session = await SELF.fetch(
+        "http://localhost:3000/api/auth/get-session",
+        {
+            headers: { Cookie: sessionCookieFrom(verified) },
+        },
+    );
+    expect(await session.json()).toMatchObject({
+        user: { email: "second@example.com" },
+    });
+});
+
+test("an enrolled session cannot consume a code through standalone verification", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { sessionCookie, nextCode, backupCodes } =
+        await enrollAuthenticator(sessionToken);
+    for (const [path, code] of [
+        ["/two-factor/verify-totp", nextCode],
+        ["/two-factor/verify-backup-code", backupCodes[0]],
+    ] as const) {
+        expect(
+            (await postWithSession(sessionCookie, path, { code })).status,
+        ).toBe(403);
+        const challenge = responseCookies(await signIn("github"));
+        expect((await postWithSession(challenge, path, { code })).status).toBe(
+            200,
+        );
+    }
+});
+
+test("reusing an enrollment code counts as a failed sign-in and keeps the challenge available", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { enrollmentCode, nextCode } =
+        await enrollAuthenticator(sessionToken);
+    const cookie = responseCookies(await signIn("github"));
+    const verify = (code: string) =>
+        postWithSession(cookie, "/two-factor/verify-totp", { code });
+    expect((await verify("invalid")).status).toBe(401);
+    expect((await verify(enrollmentCode)).status).toBe(401);
+    expect(
+        await env.DB.prepare(
+            "SELECT failed_verification_count FROM two_factor",
+        ).first("failed_verification_count"),
+    ).toBe(2);
+    expect((await verify(nextCode)).status).toBe(200);
+});
+
+test("an exhausted challenge leaves the current authenticator code available for a fresh sign-in", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const { nextCode } = await enrollAuthenticator(sessionToken);
+    const cookie = responseCookies(await signIn("github"));
+    const verify = (cookie: string, code: string) =>
+        postWithSession(cookie, "/two-factor/verify-totp", { code });
+    for (let i = 0; i < 5; i++)
+        expect((await verify(cookie, "invalid")).status).toBe(401);
+    const exhausted = await verify(cookie, nextCode);
+    expect(exhausted.status).toBe(400);
+    expect(await exhausted.json()).toMatchObject({
+        code: "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE",
+    });
+    const verified = await verify(
+        responseCookies(await signIn("github")),
+        nextCode,
+    );
+    expect(verified.status).toBe(200);
+    expect(sessionCookieFrom(verified)).toBeTruthy();
+});
+
+test("a recovery-code storage failure does not count towards the turn-off lockout", async ({
+    sessionToken,
+}) => {
+    const { sessionCookie, backupCodes } =
+        await enrollAuthenticator(sessionToken);
+    await env.DB.prepare(
+        "UPDATE two_factor SET backup_codes = 'unreadable', failed_verification_count = 9",
+    ).run();
+    const response = await SELF.fetch(
+        "http://localhost:3000/api/auth/two-factor/disable",
+        {
+            method: "POST",
+            headers: {
+                Cookie: sessionCookie,
+                Origin: "http://localhost:3000",
+                "Content-Type": "application/json",
+                "X-Pollinations-Factor-Method": "backup",
+                "X-Pollinations-Factor-Code": backupCodes[0],
+            },
+            body: "{}",
+        },
+    );
+    expect(response.status).toBe(500);
+    expect(
+        await env.DB.prepare(
+            "SELECT failed_verification_count, locked_until FROM two_factor",
+        ).first(),
+    ).toEqual({ failed_verification_count: 9, locked_until: null });
+});
+
+test("2FA setup requires a fresh session before issuing the authenticator secret", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await env.DB.prepare(
+        "UPDATE session SET created_at = unixepoch() - 172800",
+    ).run();
+    const stale = await postWithSession(
+        `better-auth.session_token=${sessionToken}`,
+        "/two-factor/enable",
+        {},
+    );
+    expect(stale.status).toBe(403);
+    expect(await stale.json()).toMatchObject({ code: "SESSION_NOT_FRESH" });
+    expect(
+        await env.DB.prepare("SELECT id FROM two_factor LIMIT 1").first(),
+    ).toBeNull();
+
+    await mocks.enable("github", "tinybird");
+    const freshCookie = sessionCookieFrom(await signIn("github"));
+    const setup = await postWithSession(freshCookie, "/two-factor/enable", {});
+    expect(setup.status).toBe(200);
+});
+
+test("turning off 2FA locks after repeated wrong codes", async ({
+    sessionToken,
+}) => {
+    const { enrollmentCode, nextCode, sessionCookie } =
+        await enrollAuthenticator(sessionToken);
+    const disable = (code: string) =>
+        SELF.fetch("http://localhost:3000/api/auth/two-factor/disable", {
+            method: "POST",
+            headers: {
+                Cookie: sessionCookie,
+                Origin: "http://localhost:3000",
+                "Content-Type": "application/json",
+                "X-Pollinations-Factor-Code": code,
+            },
+            body: "{}",
+        });
+    expect((await disable(enrollmentCode)).status).toBe(401);
+    for (let attempt = 1; attempt < 10; attempt++)
+        expect((await disable("invalid")).status).toBe(401);
+    // The right code no longer helps once the limit is reached.
+    expect((await disable(nextCode)).status).toBe(429);
+    await env.DB.prepare(
+        "UPDATE two_factor SET locked_until = unixepoch() - 1",
+    ).run();
+    expect((await disable("invalid")).status).toBe(401);
+    expect((await disable(nextCode)).status).toBe(200);
 });

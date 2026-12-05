@@ -30,6 +30,9 @@ export const user = sqliteTable("user", {
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
+  twoFactorEnabled: integer("two_factor_enabled", { mode: "boolean" })
+    .default(sql`0`)
+    .notNull(),
   role: text("role"),
   banned: integer("banned", { mode: "boolean" }).default(false),
   banReason: text("ban_reason"),
@@ -68,6 +71,20 @@ export const user = sqliteTable("user", {
   // GitHub profile lookup for quest checks and account display.
   uniqueIndex("user_github_id_unique").on(table.githubId),
 ]);
+
+export const twoFactor = sqliteTable("two_factor", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  lastTotpStep: integer("last_totp_step").default(-1).notNull(),
+  verified: integer("verified", { mode: "boolean" }).default(false).notNull(),
+  failedVerificationCount: integer("failed_verification_count").default(0).notNull(),
+  lockedUntil: integer("locked_until", { mode: "timestamp" }),
+});
 
 export const session = sqliteTable("session", {
   id: text("id").primaryKey(),

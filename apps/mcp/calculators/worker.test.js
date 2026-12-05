@@ -2996,6 +2996,16 @@ test("transform_encoding round-trips base64, base64url, url, and html", async (t
         ).isError,
         true,
     );
+    const incomplete = await client.callTool({
+        name: "transform_encoding",
+        arguments: {
+            text: "A",
+            format: "base64",
+            direction: "decode",
+        },
+    });
+    assert.equal(incomplete.isError, true);
+    assert.match(incomplete.content[0].text, /Invalid base64 input/);
 });
 
 test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and decodes HTML entities", async (t) => {

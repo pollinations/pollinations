@@ -92,11 +92,16 @@ function fromBase64(input, urlSafe) {
     if (urlSafe) {
         b64 = b64.replace(/-/g, "+").replace(/_/g, "/");
     }
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) {
+    if (b64.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) {
         throw new Error("Invalid base64 input");
     }
     const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, "=");
-    const binary = atob(padded);
+    let binary;
+    try {
+        binary = atob(padded);
+    } catch {
+        throw new Error("Invalid base64 input");
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);

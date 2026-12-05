@@ -1,8 +1,10 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import worker from "../src/index.ts";
+import { deleteExpiredDeviceCodes } from "../src/routes/device.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -156,7 +158,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
-        ["POST", "/api/auth/two-factor/verify-totp", "/api/auth/two-factor/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -236,7 +238,13 @@ describe("Device Authorization Flow", () => {
 
     test("a device poll over the shared allowance is told to slow down, then completes", async () => {
         const limit = vi.fn(async () => ({ success: false }));
-        const bindings = { ...env, PUBLIC_ROUTE_RATE_LIMITER: { limit } };
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            ...env,
+            PUBLIC_ROUTE_RATE_LIMITER: { limit },
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        };
         const poll = () =>
             worker.fetch(
                 new Request(`${BASE}/api/device/token`, {
@@ -251,10 +259,21 @@ describe("Device Authorization Flow", () => {
         expect(refused.headers.get("Retry-After")).toBe("10");
         expect(await refused.json()).toEqual({ error: "slow_down" });
         expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
+            blobs: [
+                "enter",
+                "/api/device/token",
+                "PUBLIC_ROUTE_RATE_LIMITER",
+                expect.any(String),
+            ],
+        });
 
         limit.mockResolvedValue({ success: true });
         const later = await poll();
         expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+        expect(writeDataPoint).toHaveBeenCalledTimes(1);
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
@@ -451,6 +470,46 @@ describe("Device Authorization Flow", () => {
         expect(tokenRes.status).toBe(400);
         const tokenBody = (await tokenRes.json()) as { error: string };
         expect(tokenBody.error).toBe("expired_token");
+    });
+
+    test("an oversized device code request is refused before D1", async () => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ scope: "generate ".repeat(200) }),
+            }),
+            { ...env, DB: { prepare } as unknown as D1Database },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: "invalid_request",
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("the cron deletes codes only an hour after they expire", async () => {
+        const hour = 3_600_000;
+        const old = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 2 * hour),
+        });
+        const recent = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 60_000),
+        });
+        const live = await insertDeviceCode();
+
+        await deleteExpiredDeviceCodes(env.DB);
+
+        const db = drizzle(env.DB, { schema });
+        const left = await db.query.deviceCode.findMany({
+            where: inArray(schema.deviceCode.id, [old.id, recent.id, live.id]),
+        });
+        expect(left.map((row) => row.id).sort()).toEqual(
+            [recent.id, live.id].sort(),
+        );
     });
 
     test("client_id mismatch returns invalid_client on token", async () => {

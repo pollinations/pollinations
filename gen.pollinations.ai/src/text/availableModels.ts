@@ -644,6 +644,16 @@ const models: ModelDefinition[] = [
         transform: createReasoningEffortTransform("toggle"),
     },
     {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen4-35b-a3b-alibaba"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:vercel",
+        config: portkeyConfig["qwen4-35b-a3b-vercel"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
         name: "qwen/qwen4-max",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,
@@ -1594,12 +1604,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "z-ai/glm-5.2",
-        config: portkeyConfig["glm-5.2-openrouter-zai"],
+        config: portkeyConfig["zai-org/GLM-5.2"],
         transform: fireworksThinking,
     },
     {
-        name: "z-ai/glm-5.2:deepinfra",
-        config: portkeyConfig["zai-org/GLM-5.2"],
+        name: "z-ai/glm-5.2:openrouter:z-ai-fp8",
+        config: portkeyConfig["glm-5.2-openrouter-zai"],
         transform: fireworksThinking,
     },
     {

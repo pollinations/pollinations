@@ -5218,6 +5218,19 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.007,
     },
   },
+  "prunaai/p-video:replicate": {
+    "cost": {
+      "completionVideoSeconds": 0.02,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.04,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.02,
+    },
+  },
   "quiverai/arrow-2": {
     "cost": {
       "completionTextTokens": 0.00002,
@@ -5739,6 +5752,36 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "price": {
       "completionTextTokens": 0,
       "promptTextTokens": 0,
+    },
+  },
+  "qwen/qwen4-35b-a3b": {
+    "cost": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptImageTokens": 0.00000006,
+      "promptTextTokens": 0.00000006,
+    },
+  },
+  "qwen/qwen4-35b-a3b:vercel": {
+    "cost": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036,
+      "promptCacheWriteTokens": 0.000000075,
+      "promptCachedTokens": 0.000000003,
+      "promptTextTokens": 0.00000006,
     },
   },
   "qwen/qwen4-max": {
@@ -6519,9 +6562,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "z-ai/glm-5.2": {
     "cost": {
-      "completionTextTokens": 0.000004642,
-      "promptCachedTokens": 0.0000002743,
-      "promptTextTokens": 0.000001477,
+      "completionTextTokens": 0.0000018,
+      "promptCachedTokens": 0.000000105,
+      "promptTextTokens": 0.0000005625,
     },
     "price": {
       "completionTextTokens": 0.000004642,
@@ -6529,16 +6572,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000001477,
     },
   },
-  "z-ai/glm-5.2:deepinfra": {
+  "z-ai/glm-5.2:openrouter:z-ai-fp8": {
     "cost": {
-      "completionTextTokens": 0.0000018,
-      "promptCachedTokens": 0.000000105,
-      "promptTextTokens": 0.0000005625,
+      "completionTextTokens": 0.000004642,
+      "promptCachedTokens": 0.0000002743,
+      "promptTextTokens": 0.000001477,
     },
     "price": {
-      "completionTextTokens": 0.0000018,
-      "promptCachedTokens": 0.000000105,
-      "promptTextTokens": 0.0000005625,
+      "completionTextTokens": 0.000004642,
+      "promptCachedTokens": 0.0000002743,
+      "promptTextTokens": 0.000001477,
     },
   },
   "z-ai/glm-5.3": {

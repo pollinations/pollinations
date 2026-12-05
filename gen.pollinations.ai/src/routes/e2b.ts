@@ -24,7 +24,12 @@ import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
-import { actionRateLimit, limit } from "@shared/rate-limit.ts";
+import {
+    actionRateLimit,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
+import { writeRateLimitRefusal } from "@shared/rate-limit-metrics.ts";
 import {
     callerRates,
     perSecond,
@@ -379,6 +384,7 @@ async function startWithCapacity(
             throw inventoryError ?? error;
         });
     if (!ticket) {
+        recordRateLimitRefusal(c, "SANDBOX_CAPACITY");
         throw new HTTPException(429, {
             message: `At most ${MAX_RUNNING_PER_USER} sandboxes can run at once. Kill or pause one first.`,
         });
@@ -546,7 +552,9 @@ async function extendLease(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
             timeout,
-            ...(azure && { idleTimeout }),
+            // Azure stores the end it was billed for, not one it works out
+            // later: a cron boundary passing in between would add 5 free minutes.
+            ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
         if (hold) await releaseHold(c, hold);
@@ -966,7 +974,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 if (paused && !keeper) {
                     await limit(
                         c,
-                        c.env.ACTION_RATE_LIMITER,
+                        "ACTION_RATE_LIMITER",
                         `sandbox-resume:user:${c.var.auth.requireUser().id}`,
                         60,
                     );
@@ -1162,6 +1170,7 @@ export const e2bRoutes = new Hono<Env>()
         proxyEnvd(c, `${E2B_PATH}/sandbox`, async (id) => {
             const gate = await unknownSandboxGate(c.env, c.executionCtx, id);
             if (gate.refused) {
+                recordRateLimitRefusal(c, "UNKNOWN_SANDBOX_RATE_LIMITER");
                 throw new HTTPException(429, {
                     message: tooManyUnknownSandboxes,
                 });
@@ -1564,7 +1573,15 @@ async function forwardPort(
     // envd checks its own token, so its port is never shared. A call it
     // accepts is the owner's work in the sandbox: activity.
     const gate = await unknownSandboxGate(env, ctx, sandboxID);
-    if (gate.refused) return portRefusal(429, tooManyUnknownSandboxes);
+    if (gate.refused) {
+        writeRateLimitRefusal(
+            env,
+            request,
+            "sandbox-port",
+            "UNKNOWN_SANDBOX_RATE_LIMITER",
+        );
+        return portRefusal(429, tooManyUnknownSandboxes);
+    }
     if (port === ENVD_PORT) {
         if (!(await madeByGen(env, sandboxID))) {
             await gate.unknown();

@@ -23,6 +23,7 @@ services = [
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
@@ -53,6 +54,10 @@ bucket_name = "pollinations-text-enter"
 [[durable_objects.bindings]]
 name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
+
+[[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -89,6 +94,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -155,6 +164,10 @@ service = "pollinations-enter-production"
 [[env.production.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
 
 [[env.production.services]]
 binding = "ASK_JEV_MCP"
@@ -271,6 +284,10 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -306,7 +323,16 @@ new_sqlite_classes = ["AzurePortWake"]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
 
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
 BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
@@ -366,6 +392,10 @@ service = "pollinations-enter-staging"
 [[env.staging.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
+
+[[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
 
 [[env.staging.services]]
 binding = "ASK_JEV_MCP"
@@ -449,7 +479,7 @@ simple = { limit = 10, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1042"
 simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -458,17 +488,21 @@ simple = { limit = 600, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.staging.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1044"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
 
 [[env.staging.durable_objects.bindings]]
 name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
+
+[[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -515,7 +549,17 @@ new_sqlite_classes = ["GenerationAuthAdmission"]
 tag = "v8"
 deleted_classes = ["GenerationAuthAdmission"]
 
+# Production adds the same class as v7; staging's v7 and v8 are taken.
+[[env.staging.migrations]]
+tag = "v9"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"
@@ -551,6 +595,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"
@@ -601,12 +649,12 @@ bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
 name = "ACTION_RATE_LIMITER"
-namespace_id = "1024"
+namespace_id = "1050"
 simple = { limit = 10, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -615,17 +663,21 @@ simple = { limit = 10000, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.test.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1049"
 simple = { limit = 3, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
 
 [[env.test.durable_objects.bindings]]
 name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
+
+[[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -662,6 +714,10 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.test.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

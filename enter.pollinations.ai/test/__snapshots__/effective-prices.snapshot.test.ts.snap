@@ -768,6 +768,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.005,
     },
   },
+  "black-forest-labs/flux.2-klein-4b:fal": {
+    "cost": {
+      "completionImageTokens": 0.005,
+    },
+    "price": {
+      "completionImageTokens": 0.005,
+    },
+  },
   "black-forest-labs/flux.2-max": {
     "cost": {
       "completionImageTokens": 0.03,

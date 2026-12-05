@@ -1318,12 +1318,21 @@ const generateImage = async (
 
 // GPT Image logging functions have been moved to utils/gptImageLogger.js
 
-const prepareMetadata = (
+// Output images can end up public (shared links, app galleries), so their EXIF
+// leaves out the caller's input media URLs.
+export const prepareMetadata = (
     prompt: string,
     originalPrompt: string,
     safeParams: ImageParams,
-): ImageParams & { prompt: string; originalPrompt: string } => {
-    return { prompt, originalPrompt, ...safeParams };
+) => {
+    const {
+        image: _image,
+        reference_images: _referenceImages,
+        reference_videos: _referenceVideos,
+        reference_audios: _referenceAudios,
+        ...params
+    } = safeParams;
+    return { prompt, originalPrompt, ...params };
 };
 
 /**

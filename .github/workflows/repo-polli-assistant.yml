@@ -56,10 +56,7 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-      id-token: write
       actions: read
-    env:
-      POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
     steps:
       - uses: actions/create-github-app-token@v3
         id: token
@@ -192,6 +189,7 @@ jobs:
           until curl -s http://localhost:3456 >/dev/null; do sleep 0.5; done
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
 
       # Start from trusted configuration. The assistant action checks out the
       # target PR itself and restores its configuration from the base branch.

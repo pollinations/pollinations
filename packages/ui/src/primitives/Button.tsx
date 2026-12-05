@@ -120,15 +120,20 @@ const buttonClasses = ({
     );
 };
 
+/** Busy and disabled state come from `loading` / `disabled`. Declared as
+ * `never` because TypeScript does not check unknown hyphenated JSX
+ * attributes, so omitting them alone would not reject them. Wrappers that
+ * pass their props through to Button intersect this too. */
+export type NoRawBusyProps = {
+    "aria-busy"?: never;
+    "aria-disabled"?: never;
+};
+
 export type ButtonProps<T extends React.ElementType = "button"> =
     PropsWithChildren<BaseButtonProps> & {
         as?: T;
-        // Busy and disabled state come from `loading` / `disabled`. Declared
-        // as `never` because TypeScript does not check unknown hyphenated
-        // JSX attributes, so omitting them alone would not reject them.
-        "aria-busy"?: never;
-        "aria-disabled"?: never;
-    } & Omit<
+    } & NoRawBusyProps &
+        Omit<
             React.ComponentPropsWithoutRef<T>,
             keyof BaseButtonProps | "as" | "aria-busy" | "aria-disabled"
         >;
@@ -184,6 +189,11 @@ export function Button<T extends React.ElementType = "button">({
                 : {})}
             {...(!isButton && unavailable ? { tabIndex: -1 } : {})}
             {...(isAnchor && unavailable ? { href: undefined } : {})}
+            // A working link drops its href so no click (middle-click
+            // included) can follow it, but stays a focusable link.
+            {...(isAnchor && working
+                ? { href: undefined, role: "link", tabIndex: 0 }
+                : {})}
             onClick={handleClick}
             className={buttonClasses({
                 intent,

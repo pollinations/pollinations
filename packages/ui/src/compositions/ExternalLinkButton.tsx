@@ -5,10 +5,11 @@ import {
     Button,
     type ButtonAppearance,
     type ButtonProps,
+    type NoRawBusyProps,
 } from "../primitives/Button.tsx";
 import { ExternalLinkIcon } from "../primitives/icons/index.tsx";
 
-type ExternalLinkButtonBaseProps = {
+type ExternalLinkButtonBaseProps = NoRawBusyProps & {
     size?: "sm" | "md" | "lg";
     appearance?: ButtonAppearance;
     intent?: ButtonProps["intent"];
@@ -25,7 +26,6 @@ type ExternalLinkButtonAnchorProps = ExternalLinkButtonBaseProps & {
     href: string;
 } & Omit<
         ComponentPropsWithoutRef<"a">,
-        // Button owns busy/disabled state.
         "children" | "className" | "href" | "aria-busy" | "aria-disabled"
     >;
 

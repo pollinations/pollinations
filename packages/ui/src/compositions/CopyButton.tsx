@@ -7,7 +7,11 @@ import {
     useState,
 } from "react";
 import { cn } from "../lib/cn.ts";
-import { Button, type ButtonProps } from "../primitives/Button.tsx";
+import {
+    Button,
+    type ButtonProps,
+    type NoRawBusyProps,
+} from "../primitives/Button.tsx";
 import { CheckIcon, ClipboardIcon } from "../primitives/icons/index.tsx";
 import type { IconProps } from "../primitives/icons/types.ts";
 import { Tooltip } from "../primitives/Tooltip.tsx";
@@ -42,26 +46,26 @@ export type CopyButtonProps = Omit<
     | "onClick"
     | "type"
     | "value"
-    // Button owns busy/disabled state.
     | "aria-busy"
     | "aria-disabled"
-> & {
-    value: CopyValue;
-    children: ReactNode | ((copied: boolean) => ReactNode);
-    /** Extra hover content, e.g. the full value behind a short label. Copy
-     * buttons don't need one to say "copy": the icon does. */
-    tooltip?: ReactNode;
-    tooltipAlign?: "start" | "center";
-    tooltipClampToViewport?: boolean;
-    tooltipMaxWidth?: number;
-    tooltipClassName?: string;
-    className?: string | ((copied: boolean) => string);
-    variant?: "plain" | "button";
-    /** Button intent, used with `variant="button"`. */
-    intent?: ButtonProps<"button">["intent"];
-    onCopied?: () => void;
-    onCopyError?: (error: unknown) => void;
-};
+> &
+    NoRawBusyProps & {
+        value: CopyValue;
+        children: ReactNode | ((copied: boolean) => ReactNode);
+        /** Extra hover content, e.g. the full value behind a short label. Copy
+         * buttons don't need one to say "copy": the icon does. */
+        tooltip?: ReactNode;
+        tooltipAlign?: "start" | "center";
+        tooltipClampToViewport?: boolean;
+        tooltipMaxWidth?: number;
+        tooltipClassName?: string;
+        className?: string | ((copied: boolean) => string);
+        variant?: "plain" | "button";
+        /** Button intent, used with `variant="button"`. */
+        intent?: ButtonProps<"button">["intent"];
+        onCopied?: () => void;
+        onCopyError?: (error: unknown) => void;
+    };
 
 export function CopyButton({
     value,

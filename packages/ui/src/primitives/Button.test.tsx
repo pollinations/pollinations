@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import { CopyButton } from "../compositions/CopyButton.tsx";
 import { ExternalLinkButton } from "../compositions/ExternalLinkButton.tsx";
 import { Button } from "./Button.tsx";
 import { DialogFooter } from "./Dialog.tsx";
@@ -131,7 +132,7 @@ describe("Button appearances", () => {
         expect(event.preventDefault).toHaveBeenCalledOnce();
     });
 
-    test("keeps a loading link focusable while ignoring clicks", () => {
+    test("keeps a loading link focusable but impossible to follow", () => {
         const element = Button({
             as: "a",
             href: "/next",
@@ -142,6 +143,7 @@ describe("Button appearances", () => {
             "aria-busy"?: boolean;
             "aria-disabled"?: boolean;
             href?: string;
+            role?: string;
             tabIndex?: number;
             onClick: (event: {
                 preventDefault: () => void;
@@ -155,8 +157,10 @@ describe("Button appearances", () => {
 
         props.onClick(event);
 
-        expect(props.href).toBe("/next");
-        expect(props.tabIndex).toBeUndefined();
+        // No href, so middle-click cannot open it; still a focusable link.
+        expect(props.href).toBeUndefined();
+        expect(props.role).toBe("link");
+        expect(props.tabIndex).toBe(0);
         expect(props["aria-busy"]).toBe(true);
         expect(props["aria-disabled"]).toBe(true);
         expect(event.preventDefault).toHaveBeenCalledOnce();
@@ -173,8 +177,23 @@ describe("Button appearances", () => {
             // @ts-expect-error use `disabled` or `loading`
             <Button aria-disabled>Saving</Button>
         );
+        // Wrappers that pass props through to Button reject them too.
+        const link = (
+            // @ts-expect-error use `disabled` or `loading`
+            <ExternalLinkButton href="/next" aria-disabled>
+                Next
+            </ExternalLinkButton>
+        );
+        const copy = (
+            // @ts-expect-error CopyButton manages its own state
+            <CopyButton variant="button" value="x" aria-busy>
+                Copy
+            </CopyButton>
+        );
         expect(busy).toBeTruthy();
         expect(unavailable).toBeTruthy();
+        expect(link).toBeTruthy();
+        expect(copy).toBeTruthy();
     });
 
     test("dims a button that is unavailable", () => {

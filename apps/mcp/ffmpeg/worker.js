@@ -60,15 +60,18 @@ async function fetchSource(source, fetchImpl, createFixedLengthStream) {
 
         const location = response.headers.get("location");
         if (!location) {
+            await response.body?.cancel();
             throw new ToolFailure(400, "Source redirect has no location");
         }
         if (redirects >= MAX_SOURCE_REDIRECTS) {
+            await response.body?.cancel();
             throw new ToolFailure(400, "Source has too many redirects");
         }
         await response.body?.cancel();
         url = validateSourceUrl(new URL(location, url).toString());
     }
     if (!response.ok) {
+        await response.body?.cancel();
         throw new ToolFailure(
             response.status >= 500 ? 502 : 400,
             `Source returned HTTP ${response.status}`,
@@ -78,9 +81,11 @@ async function fetchSource(source, fetchImpl, createFixedLengthStream) {
     const contentLength =
         contentLengthHeader === null ? Number.NaN : Number(contentLengthHeader);
     if (!Number.isFinite(contentLength) || contentLength <= 0) {
+        await response.body?.cancel();
         throw new ToolFailure(502, "Source media size is unavailable");
     }
     if (contentLength > FFMPEG_MAX_MEDIA_BYTES) {
+        await response.body?.cancel();
         throw new ToolFailure(413, "Source media exceeds 100 MB");
     }
     if (!response.body) {

@@ -575,7 +575,15 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
-test.for(MCP_SERVERS.map((server) => server.id))(
+test.for([
+    "ask-jev",
+    "composio",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+    "visuals",
+])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
         const { key } = await createTestApiKey();

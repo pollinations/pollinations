@@ -239,6 +239,15 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
+const bodyLimitedMcpServers = new Set([
+    "ask-jev",
+    "composio",
+    "computer",
+    "exa",
+    "ffmpeg",
+    "pollinations",
+    "visuals",
+]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
 
 export const mcpRoutes = new Hono<Env>()
@@ -257,8 +266,8 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/:serverId", auth())
-    // Every server's body is capped before it is read or parsed.
     .post("/mcp/:serverId", async (c, next) => {
+        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })

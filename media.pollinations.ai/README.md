@@ -222,7 +222,7 @@ Production deploys run through the `Deploy / Cloudflare production` workflow.
 
 ## 📊 Limits
 
-- **Max file size:** 400 MiB for streamed multipart and raw uploads; 100 MiB for base64 JSON uploads. Existing FormData clients can use the larger limit without changing their request format. The `pollinations.ai` Cloudflare zone must allow at least 425 MB per request to accept 400 MiB uploads.
+- **Max file size:** 400 MiB for streamed multipart and raw uploads; 25 MiB of decoded file data for base64 JSON uploads (larger files: use multipart or raw). Existing FormData clients can use the larger limit without changing their request format. The `pollinations.ai` Cloudflare zone must allow at least 425 MB per request to accept 400 MiB uploads.
 - **Storage:** Cloudflare R2
 - **Default retention:** 30-day lifecycle; a GET refreshes objects once they are at least 15 days old
 

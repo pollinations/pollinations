@@ -142,7 +142,10 @@ export async function requireAccountFunds(
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
         () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
-        { paidOnly: requiresPaidBalance(false, true) },
+        {
+            paidOnly: requiresPaidBalance(false, true),
+            internalAccount: isInternalAutomationAccount(userId),
+        },
     );
     return reserveFunds(c, false, price, balances);
 }

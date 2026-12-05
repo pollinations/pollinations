@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { isInternalAutomationAccount } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -256,6 +257,15 @@ export async function reserveFunds(
         tried = true;
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
+    }
+    // The internal account is never refused for its wallet: it holds the first
+    // bucket it may use anyway, and the debit can take that bucket negative
+    // until the refill catches up.
+    if (isInternalAutomationAccount(userId) && buckets.length) {
+        const hold = { id: crypto.randomUUID(), bucket: buckets[0], amount };
+        tried = true;
+        if (await reserveWalletHold(db, { userId, ...hold }, false))
+            return hold;
     }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
     if (tried && (await atRequestLimit(db, userId))) {

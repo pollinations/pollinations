@@ -14,7 +14,10 @@ const DAY_NAMES = [
 ];
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/);
 
 // Zod guarantees the YYYY-MM-DD shape; Temporal rejects impossible days and
 // months. overflow:"reject" is required for the object form too, because the

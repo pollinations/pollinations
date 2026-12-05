@@ -1820,6 +1820,10 @@ test("weekdays and business days come from the calendar, not the clock", async (
             date,
         );
     assert.deepEqual(
+        await call(client, "date_weekday", { date: " 2026-09-19 " }),
+        { weekday: "Saturday", iso: "2026-09-19", dayOfWeek: 6 },
+    );
+    assert.deepEqual(
         (
             await call(client, "add_business_days", {
                 from: "2026-09-17",

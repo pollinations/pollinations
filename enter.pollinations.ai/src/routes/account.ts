@@ -1,3 +1,4 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import type { Logger } from "@logtape/logtape";
 import {
     hasAccountPermission,
@@ -5,8 +6,10 @@ import {
 } from "@shared/auth/account-permissions.ts";
 import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
 import {
+    API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
     extractApiKey,
+    generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -1261,6 +1264,7 @@ export const accountRoutes = new Hono<Env>()
     )
     .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
@@ -2524,6 +2528,101 @@ export const accountRoutes = new Hono<Env>()
             await db.delete(apikeyTable).where(eq(apikeyTable.id, id));
 
             return c.json({ success: true });
+        },
+    )
+    .post(
+        "/keys/:id/rotate",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Rotate API Key",
+            description:
+                "Replace a secret key's value with a new one. The key keeps its ID, name, model access, budget, account permissions, expiry and usage history. The previous value stops working within a few seconds. Agent run tokens (`ag_`) issued with the previous value keep working until they expire, at most 30 minutes later. The new value is returned only once. Requires `account:keys` permission when using API keys, and an API key can only rotate itself.",
+            responses: {
+                200: { description: "Rotated API key with its new value" },
+                400: {
+                    description:
+                        "Not a secret key, or the key is disabled or expired",
+                },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Key not found" },
+                409: { description: "The key was rotated concurrently" },
+                429: {
+                    description:
+                        "Too many key rotation requests. Retry after the indicated delay.",
+                },
+            },
+        }),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+            const callerKey = c.var.auth.apiKey;
+            requireAccountPermission(c, "keys");
+
+            const { id } = c.req.param();
+            // Rotation hands out the key's new value, so another key's
+            // rotation would hand over its budget and permissions.
+            if (callerKey && callerKey.id !== id) {
+                throw signInToManage(
+                    c,
+                    id,
+                    "An API key can only rotate itself.",
+                );
+            }
+            const db = drizzle(c.env.DB);
+            const key = await db
+                .select()
+                .from(apikeyTable)
+                .where(
+                    and(
+                        eq(apikeyTable.id, id),
+                        eq(apikeyTable.referenceId, user.id),
+                    ),
+                )
+                .get();
+            if (!key) {
+                throw new HTTPException(404, { message: "API key not found" });
+            }
+            if (key.prefix !== "sk") {
+                throw new HTTPException(400, {
+                    message: "Only secret keys can be rotated",
+                });
+            }
+            if (
+                key.enabled === false ||
+                (key.expiresAt && key.expiresAt <= new Date())
+            ) {
+                throw new HTTPException(400, {
+                    message: "Disabled or expired keys can't be rotated",
+                });
+            }
+
+            // A new hash on the same row keeps every setting and the usage
+            // history. Matching the old hash makes a concurrent rotation fail
+            // instead of returning a value that was already replaced. A key
+            // rotating itself must still hold the value it sent.
+            const oldHash = callerKey
+                ? await defaultKeyHasher(extractApiKey(c.req.raw) ?? "")
+                : key.key;
+            const secret = generateApiKey("sk");
+            const [rotated] = await db
+                .update(apikeyTable)
+                .set({
+                    key: await defaultKeyHasher(secret),
+                    start: secret.slice(0, API_KEY_START_LENGTH),
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(eq(apikeyTable.id, id), eq(apikeyTable.key, oldHash)),
+                )
+                .returning();
+            if (!rotated) {
+                throw new HTTPException(409, {
+                    message: "This key was just rotated. Reload and try again.",
+                });
+            }
+
+            return c.json({ ...formatKey(rotated), key: secret });
         },
     )
     .get(

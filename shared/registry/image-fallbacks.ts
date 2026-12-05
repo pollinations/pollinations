@@ -27,6 +27,11 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "minimax/minimax-h3-max-turbo": {
+        "minimax/minimax-h3-max-turbo:fal": {
+            provider: "fal",
+        },
+    },
     "minimax/minimax-h3-image": {
         "minimax/minimax-h3-image:openrouter": {
             provider: "openrouter",

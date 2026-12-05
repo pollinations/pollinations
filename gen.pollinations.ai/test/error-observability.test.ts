@@ -928,6 +928,104 @@ describe("error observability", () => {
         }
     });
 
+    it.each([
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "rate_limit_exceeded",
+                message:
+                    "Rate limit reached on tokens per min. Please try again in 350ms.",
+            },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "1",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "rate_limit_exceeded",
+                message: "Please try again in 350ms.",
+            },
+            providerHeaders: { "retry-after": "7" },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "7",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                message: "Too many tokens, please wait before trying again.",
+            },
+            providerHeaders: { "retry-after-ms": "1800" },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "2",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "insufficient_quota",
+                message: "You exceeded your current quota.",
+            },
+            status: 502,
+            code: "BAD_GATEWAY",
+            retryAfter: null,
+        },
+        {
+            providerStatus: 400,
+            providerError: {
+                code: "context_length_exceeded",
+                message: "input too long",
+            },
+            status: 400,
+            code: "context_length_exceeded",
+            retryAfter: null,
+        },
+    ])(
+        "returns $code and appropriate retry guidance through chat",
+        async ({
+            providerStatus,
+            providerError,
+            providerHeaders,
+            status,
+            code,
+            retryAfter,
+        }) => {
+            vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+                Response.json(
+                    { error: providerError },
+                    {
+                        status: providerStatus,
+                        headers: providerHeaders as HeadersInit | undefined,
+                    },
+                ),
+            );
+            const ctx = createExecutionContext();
+            const response = await createTextTestApp().fetch(
+                new Request("https://gen.test/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai/gpt-5-nano",
+                        messages: [{ role: "user", content: "test" }],
+                    }),
+                }),
+                {
+                    ...env,
+                    AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+                    PORTKEY_GATEWAY_URL: "https://portkey.test",
+                },
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(status);
+            expect(response.headers.get("retry-after")).toBe(retryAfter);
+            await expect(response.json()).resolves.toMatchObject({
+                error: { code, details: { upstreamStatus: providerStatus } },
+            });
+        },
+    );
+
     it("maps text provider 429 to an actionable server error", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(

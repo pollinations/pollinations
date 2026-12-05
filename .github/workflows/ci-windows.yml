@@ -1,0 +1,44 @@
+name: CI / Windows
+
+# No other workflow runs on Windows, so suites that assume POSIX (temp paths,
+# /dev/null, permission bits, symlinks) drift until a Windows user hits them.
+# Non-blocking while those suites are red there; make it required once green.
+
+"on":
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Test on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # polli-cli is not a workspace; it has its own package-lock.json.
+      - name: Test polli CLI
+        run: |
+          npm ci --prefix packages/polli-cli
+          npm test --prefix packages/polli-cli
+
+      - name: Test maintenance scripts
+        run: node --test .github/scripts/docs-workflows.test.mjs

@@ -19,12 +19,15 @@ describe("request input redaction", () => {
                         },
                     },
                 ],
+                // A saved MCP server's one header.
+                header: { name: "Authorization", value: "must-not-be-logged" },
             }),
         });
 
         await expect(response.json()).resolves.toMatchObject({
             body: {
                 connectors: [{ name: "docs", headers: "[redacted]" }],
+                header: "[redacted]",
             },
         });
     });

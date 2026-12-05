@@ -6,14 +6,14 @@
  * config means and how they present the metadata of the base model they wrap.
  */
 
-import type { McpServerId } from "@shared/registry/mcp.ts";
+import type { AgentMcpServer } from "@shared/my-mcp.ts";
 import type { ModelCapability } from "@shared/registry/model-info.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
 
 /** The agent fields the catalog reads out of the listing payload. */
 export type AgentCatalogConfig = {
     baseModel: string;
-    mcpServers: McpServerId[];
+    mcpServers: AgentMcpServer[];
 };
 
 function applyBaseModelMetadata(

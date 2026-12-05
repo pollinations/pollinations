@@ -3849,7 +3849,7 @@ fixtureTest(
             tierBalance: 1,
         });
         // A key belonging to the endpoint owner — its calls are owner calls.
-        const { key: ownerApiKey } = await createTestApiKey({
+        const { key: ownerApiKey, id: ownerApiKeyId } = await createTestApiKey({
             name: "owner-key",
             userId: ownerUserId,
         });
@@ -3945,6 +3945,27 @@ fixtureTest(
         await expect(ownerResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
+
+        // Someone else's agent running on the owner's key isn't the owner.
+        const foreignAgentResponse = await fetchGen(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${await signAgentRunToken({
+                        secret: env.BETTER_AUTH_SECRET,
+                        parentApiKeyId: ownerApiKeyId,
+                        parentRequestId: crypto.randomUUID(),
+                        agentModelId: "community/someone-else/agent",
+                    })}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: modelId,
+                    messages: [{ role: "user", content: "hello" }],
+                }),
+            }),
+        );
+        expect(foreignAgentResponse.status).toBe(400);
         // Public health and stats pipes skip rows flagged as private.
         expect(privateModelFlags()).toEqual([true]);
 

@@ -47,6 +47,7 @@ import {
     testCommunityTranscriptionEndpoint,
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
+import { requirePrivateForMyMcp } from "../services/prompt-agent.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
@@ -1141,6 +1142,13 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 input.visibility === "public" &&
                 currentVisibility === "private"
             ) {
+                if (endpoint.type === "prompt_agent") {
+                    requirePrivateForMyMcp(
+                        parseListingPayload("prompt_agent", endpoint.payload)
+                            ?.mcpServers ?? [],
+                        "public",
+                    );
+                }
                 pendingVisibility = "public";
                 pendingAt ??= new Date();
             }

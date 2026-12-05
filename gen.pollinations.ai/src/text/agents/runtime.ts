@@ -18,7 +18,7 @@ import type {
     ToolCallCounts,
 } from "@shared/agents/types.ts";
 import type { PromptAgentListingPayload } from "@shared/community-endpoints.ts";
-import type { McpServerId } from "@shared/registry/mcp.ts";
+import type { AgentMcpServer } from "@shared/my-mcp.ts";
 import {
     type ModelMessage,
     type StepResult,
@@ -63,7 +63,7 @@ function finishedImage({ steps }: { steps: StepResult<ToolSet>[] }): boolean {
 }
 
 async function loadMcpTools(
-    serverId: McpServerId,
+    serverId: AgentMcpServer,
     url: string,
     apiKey: string,
     signal: AbortSignal,
@@ -95,7 +95,8 @@ async function loadMcpTools(
 
     try {
         for (const [name, definition] of Object.entries(await client.tools())) {
-            tools[`mcp__${serverId}__${name}`] = definition;
+            // my/<name> becomes my_<name>: tool names allow no slash.
+            tools[`mcp__${serverId.replace("/", "_")}__${name}`] = definition;
         }
         log.info("MCP_SERVER_LOADED: name={name} url={url} tools={tools}", {
             name: serverId,

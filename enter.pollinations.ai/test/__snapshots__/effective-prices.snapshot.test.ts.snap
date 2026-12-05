@@ -1108,18 +1108,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000118371,
     },
   },
-  "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-    "cost": {
-      "completionTextTokens": 0.0000020889,
-      "promptCachedTokens": 0.00000002321,
-      "promptTextTokens": 0.0000006963,
-    },
-    "price": {
-      "completionTextTokens": 0.0000020889,
-      "promptCachedTokens": 0.00000002321,
-      "promptTextTokens": 0.0000006963,
-    },
-  },
   "deepseek/deepseek-v4.1-flash": {
     "cost": {
       "completionTextTokens": 0.0000012,
@@ -5363,18 +5351,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.000000844,
       "promptCachedTokens": 0.00000007385,
       "promptTextTokens": 0.0000001266,
-    },
-  },
-  "qwen/qwen3-coder-next:openrouter:streamlake": {
-    "cost": {
-      "completionTextTokens": 0.0000009495,
-      "promptCachedTokens": 0.00000003798,
-      "promptTextTokens": 0.0000001899,
-    },
-    "price": {
-      "completionTextTokens": 0.0000009495,
-      "promptCachedTokens": 0.00000003798,
-      "promptTextTokens": 0.0000001899,
     },
   },
   "qwen/qwen3-embedding-8b": {

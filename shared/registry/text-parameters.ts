@@ -347,12 +347,6 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
         "top_k",
     ],
-    openRouterStreamLakeReasoning: [
-        ...SAMPLED_CHAT,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
     openRouterKimiMoonshot: [
         ...TOOL_CHAT,
         ...PENALTIES,
@@ -536,7 +530,6 @@ export const CHAT_PARAMETERS = {
         "web_search_options",
     ],
     qwenCoderNext: [...EXTENDED_CHAT, "repetition_penalty", "logit_bias"],
-    openRouterQwenCoderNext: [...SAMPLED_CHAT, "presence_penalty"],
     qwen37: [...EXTENDED_CHAT, ...OPENROUTER_REASONING],
     qwen38: [
         ...SAMPLED_CHAT,

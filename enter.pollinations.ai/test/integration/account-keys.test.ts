@@ -1567,23 +1567,21 @@ describe("Account Key Management API", () => {
             expect((await keyInfo(created.key)).status).toBe(200);
         });
 
-        test("a Quest balance only key can't rotate a key that spends paid balance", async ({
+        test("an API key can't rotate another key", async ({
             accountToken,
         }) => {
-            const questOnly = await createApiKeyViaApi(accountToken, {
-                name: "quest-only-manager",
+            const manager = await createApiKeyViaApi(accountToken, {
+                name: "key-manager",
                 accountPermissions: ["keys"],
-                questPollenOnly: true,
+                pollenBudget: 0,
             });
-            const paid = await createApiKeyViaApi(accountToken, {
-                name: "spends-paid",
+            const funded = await createApiKeyViaApi(accountToken, {
+                name: "funded",
+                pollenBudget: 100,
             });
 
-            expect((await rotate(paid.id, questOnly.key)).status).toBe(403);
-            expect((await keyInfo(paid.key)).status).toBe(200);
-            expect((await rotate(questOnly.id, questOnly.key)).status).toBe(
-                200,
-            );
+            expect((await rotate(funded.id, manager.key)).status).toBe(403);
+            expect((await keyInfo(funded.key)).status).toBe(200);
         });
 
         test("rejects app keys and unknown keys", async ({ accountToken }) => {

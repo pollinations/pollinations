@@ -2536,7 +2536,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Rotate API Key",
             description:
-                "Replace a secret key's value with a new one. The key keeps its ID, name, model access, budget, account permissions, expiry and usage history. The previous value stops working within a few seconds. Agent run tokens (`ag_`) issued with the previous value keep working until they expire, at most 30 minutes later. The new value is returned only once. Requires `account:keys` permission when using API keys. An API key can rotate itself, and other keys within its own account permissions, models, expiry and budget.",
+                "Replace a secret key's value with a new one. The key keeps its ID, name, model access, budget, account permissions, expiry and usage history. The previous value stops working within a few seconds. Agent run tokens (`ag_`) issued with the previous value keep working until they expire, at most 30 minutes later. The new value is returned only once. Requires `account:keys` permission when using API keys, and an API key can only rotate itself.",
             responses: {
                 200: { description: "Rotated API key with its new value" },
                 400: {
@@ -2556,9 +2556,19 @@ export const accountRoutes = new Hono<Env>()
         async (c) => {
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
+            const callerKey = c.var.auth.apiKey;
             requireAccountPermission(c, "keys");
 
             const { id } = c.req.param();
+            // Rotation hands out the key's new value, so another key's
+            // rotation would hand over its budget and permissions.
+            if (callerKey && callerKey.id !== id) {
+                throw signInToManage(
+                    c,
+                    id,
+                    "An API key can only rotate itself.",
+                );
+            }
             const db = drizzle(c.env.DB);
             const key = await db
                 .select()
@@ -2586,11 +2596,14 @@ export const accountRoutes = new Hono<Env>()
                     message: "Disabled or expired keys can't be rotated",
                 });
             }
-            await requireKeyWithinCallerKey(c, c.var.auth.apiKey, key);
 
             // A new hash on the same row keeps every setting and the usage
             // history. Matching the old hash makes a concurrent rotation fail
-            // instead of returning a value that was already replaced.
+            // instead of returning a value that was already replaced. A key
+            // rotating itself must still hold the value it sent.
+            const oldHash = callerKey
+                ? await defaultKeyHasher(extractApiKey(c.req.raw) ?? "")
+                : key.key;
             const secret = generateApiKey("sk");
             const [rotated] = await db
                 .update(apikeyTable)
@@ -2600,7 +2613,7 @@ export const accountRoutes = new Hono<Env>()
                     updatedAt: new Date(),
                 })
                 .where(
-                    and(eq(apikeyTable.id, id), eq(apikeyTable.key, key.key)),
+                    and(eq(apikeyTable.id, id), eq(apikeyTable.key, oldHash)),
                 )
                 .returning();
             if (!rotated) {

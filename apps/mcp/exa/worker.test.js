@@ -139,6 +139,27 @@ test("fetches multiple pages and reports per-page usage", async () => {
     await client.close();
 });
 
+test("rejects non-public or non-HTTP page URLs before fetching", async () => {
+    const { calls, env, worker } = createHarness();
+    const responses = [];
+    const client = await connect(worker, env, responses);
+    for (const url of [
+        "http://localhost/page",
+        "http://127.0.0.1/page",
+        "https://user:password@example.com/page",
+        "file:///etc/passwd",
+        "ftp://example.com/page",
+    ]) {
+        const result = await client.callTool({
+            name: "web_fetch_exa",
+            arguments: { urls: [url] },
+        });
+        assert.equal(result.isError, true, url);
+    }
+    assert.equal(calls.length, 0);
+    await client.close();
+});
+
 test("rejects JSON-RPC batches", async () => {
     const { calls, env, worker } = createHarness();
     const response = await worker.fetch(

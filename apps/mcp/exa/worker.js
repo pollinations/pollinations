@@ -6,8 +6,16 @@ import {
 import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
+import { validateUserMediaUrl } from "../../../shared/user-media-url.ts";
 
 const EXA_API_URL = "https://api.exa.ai";
+
+// Exa fetches the URL from its own network, so apply the same public-host
+// policy as the media tools before sending it there.
+const publicPageUrl = z.url().refine((value) => {
+    const checked = validateUserMediaUrl(value);
+    return checked.ok;
+}, "urls must be public HTTP(S) URLs without credentials or IP addresses");
 
 class ExaFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -170,7 +178,7 @@ function buildServer(env, fetchImpl, reportUsage) {
             description:
                 "Read one or more known webpages as clean text. Use after search when highlights are insufficient.",
             inputSchema: z.object({
-                urls: z.array(z.url()).min(1),
+                urls: z.array(publicPageUrl).min(1),
                 maxCharacters: z.number().int().positive().optional(),
             }),
         },

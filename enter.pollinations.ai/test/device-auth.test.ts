@@ -1,7 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
+import { deleteExpiredDeviceCodes } from "../src/routes/device.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -46,12 +49,16 @@ async function insertApiKey(userId: string) {
 describe("Device Authorization Flow", () => {
     test("POST /api/device/code issues device and user codes", async ({
         mocks,
+        pubApiKey,
     }) => {
         await mocks.enable("tinybird");
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ client_id: "test-cli", scope: "generate" }),
+            body: JSON.stringify({
+                client_id: pubApiKey,
+                scope: "generate",
+            }),
         });
         const body = (await res.json()) as {
             device_code: string;
@@ -69,7 +76,7 @@ describe("Device Authorization Flow", () => {
             `user_code=${body.user_code}`,
         );
         expect(body.expires_in).toBe(1800);
-        expect(body.interval).toBe(5);
+        expect(body.interval).toBe(10);
 
         // Verify the code was persisted — info endpoint should return it
         const infoRes = await SELF.fetch(
@@ -83,17 +90,244 @@ describe("Device Authorization Flow", () => {
         expect(info.status).toBe("pending");
         expect(info.scope).toBe("generate");
         await mocks.clear();
-        expect(mocks.tinybird.state.productEvents).toEqual([
+        expect(mocks.tinybird.state.productEvents).toContainEqual(
             expect.objectContaining({
                 event: "device_code_issued",
                 user_id: "",
-                client_id: "test-cli",
+                client_id: pubApiKey,
                 flow_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
             }),
-        ]);
+        );
     });
 
-    test("POST /api/device/code accepts form encoding (RFC 8628 §3.1)", async () => {
+    test("limits device code issuance by IP before client lookup or insertion", async () => {
+        const prepare = vi.fn();
+        const limit = vi.fn(async () => ({ success: false }));
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "CF-Connecting-IP": "192.0.2.1" },
+                body: JSON.stringify({ client_id: "example" }),
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                ACTION_RATE_LIMITER: { limit },
+            },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        expect(limit).toHaveBeenCalledWith({ key: "device-code:ip:192.0.2.1" });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ["DEVICE_CODE_APP_RATE_LIMITER", expect.stringMatching(/^app:/)],
+        ["PUBLIC_ROUTE_RATE_LIMITER", "/api/device/code"],
+    ])(
+        "%s refuses a device code flood over many IPs before D1",
+        async (binding, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/device/code`, {
+                    method: "POST",
+                    body: JSON.stringify({ client_id: "pk_example" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    [binding]: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test.each([
+        ["GET", "/api/device/info?user_code=ABCD2345", "/api/device/info"],
+        ["GET", "/api/app-lookup?client_id=pk_example", "/api/app-lookup"],
+        ["GET", "/api/x402/keys/5", "/api/x402/keys/"],
+        ["GET", "/api/auth/callback/github?state=x", "/api/auth/callback/"],
+        ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
+        ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
+        ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
+    ])(
+        "%s %s is capped as a whole route before D1",
+        async (method, path, key) => {
+            const prepare = vi.fn();
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request(`${BASE}${path}`, { method }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(limit).toHaveBeenCalledWith({ key });
+            expect(prepare).not.toHaveBeenCalled();
+        },
+    );
+
+    test("one session has one allowance however its cookie is written", async ({
+        sessionToken,
+    }) => {
+        const limit = vi.fn(async () => ({ success: true }));
+        const name = "better-auth.session_token";
+        const [token, signature] = decodeURIComponent(sessionToken).split(".");
+        const cookies = [
+            `${name}=${sessionToken}`,
+            `${name}=${token}.${encodeURIComponent(signature)}`,
+            `other=1;  ${name}="${token}.${signature}"`,
+            // Authentication reads the first of two cookies with one name.
+            `${name}=${sessionToken}; ${name}=made-up.signature`,
+            // The name this environment does not use is not a session.
+            `${name}=${sessionToken}; __Secure-${name}=made-up.signature`,
+        ];
+        for (const Cookie of cookies) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/auth/get-session`, {
+                    headers: { Cookie },
+                }),
+                { ...env, SESSION_COOKIE_RATE_LIMITER: { limit } },
+                createExecutionContext(),
+            );
+            expect(await response.json()).toMatchObject({
+                user: { id: expect.any(String) },
+            });
+        }
+        expect(limit).toHaveBeenCalledTimes(cookies.length);
+        expect(new Set(limit.mock.calls.map(([call]) => call.key)).size).toBe(
+            1,
+        );
+    });
+
+    test("a session over its allowance is refused before D1", async ({
+        sessionToken,
+    }) => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/auth/get-session`, {
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            {
+                ...env,
+                DB: { prepare } as unknown as D1Database,
+                SESSION_COOKIE_RATE_LIMITER: {
+                    limit: async () => ({ success: false }),
+                },
+            },
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(429);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("a device poll over the shared allowance is told to slow down, then completes", async () => {
+        const limit = vi.fn(async () => ({ success: false }));
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            ...env,
+            PUBLIC_ROUTE_RATE_LIMITER: { limit },
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        };
+        const poll = () =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    body: JSON.stringify({ device_code: "unknown-code" }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+        const refused = await poll();
+        expect(refused.status).toBe(400);
+        expect(refused.headers.get("Retry-After")).toBe("10");
+        expect(await refused.json()).toEqual({ error: "slow_down" });
+        expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
+            blobs: [
+                "enter",
+                "/api/device/token",
+                "PUBLIC_ROUTE_RATE_LIMITER",
+                expect.any(String),
+            ],
+        });
+
+        limit.mockResolvedValue({ success: true });
+        const later = await poll();
+        expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+        expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    });
+
+    test("both token endpoints pace the same code and reject excess polls before D1", async () => {
+        const prepare = vi.fn();
+        const ipLimit = vi.fn(async () => ({ success: true }));
+        const codeLimit = vi.fn(async () => ({ success: false }));
+        const bindings = {
+            ...env,
+            DB: { prepare } as unknown as D1Database,
+            DEVICE_POLL_IP_RATE_LIMITER: { limit: ipLimit },
+            DEVICE_POLL_RATE_LIMITER: { limit: codeLimit },
+        };
+        for (const endpoint of ["device", "oauth"]) {
+            const response = await worker.fetch(
+                new Request(`${BASE}/api/${endpoint}/token`, {
+                    method: "POST",
+                    headers: { "CF-Connecting-IP": "192.0.2.1" },
+                    body: JSON.stringify({
+                        device_code: "example-code",
+                        grant_type:
+                            "urn:ietf:params:oauth:grant-type:device_code",
+                    }),
+                }),
+                bindings,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(400);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(await response.json()).toEqual({ error: "slow_down" });
+        }
+        expect(ipLimit).toHaveBeenCalledWith({ key: "ip:192.0.2.1" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(codeLimit).toHaveBeenCalledWith({
+            key: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        expect(codeLimit.mock.calls[0]).toEqual(codeLimit.mock.calls[1]);
+
+        ipLimit.mockResolvedValueOnce({ success: false });
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/token`, {
+                method: "POST",
+                body: JSON.stringify({ device_code: "another-code" }),
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+        expect(await response.json()).toEqual({ error: "slow_down" });
+        expect(codeLimit).toHaveBeenCalledTimes(2);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("POST /api/device/code accepts form encoding (RFC 8628 §3.1)", async ({
+        pubApiKey,
+    }) => {
         // Off-the-shelf clients discovering the endpoint via RFC 8414
         // metadata send application/x-www-form-urlencoded, not JSON.
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
@@ -102,7 +336,7 @@ describe("Device Authorization Flow", () => {
                 "Content-Type": "application/x-www-form-urlencoded",
             },
             body: new URLSearchParams({
-                client_id: "pk_form_client",
+                client_id: pubApiKey,
                 scope: "profile",
             }).toString(),
         });
@@ -118,6 +352,44 @@ describe("Device Authorization Flow", () => {
             scope: string;
         };
         expect(info.scope).toBe("profile");
+        expect(info.clientId).toBe(pubApiKey);
+    });
+
+    test("a repeated device code request for one app costs D1 only its insert", async ({
+        pubApiKey,
+    }) => {
+        const request = () =>
+            SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                body: JSON.stringify({ client_id: pubApiKey }),
+            });
+        expect((await request()).status).toBe(200);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        try {
+            expect((await request()).status).toBe(200);
+            expect(prepare.mock.calls.map(([sql]) => sql)).toEqual([
+                expect.stringContaining('insert into "device_code"'),
+            ]);
+        } finally {
+            prepare.mockRestore();
+        }
+    });
+
+    test("POST /api/device/code rejects an unknown client_id", async () => {
+        const res = await SELF.fetch(`${BASE}/api/device/code`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                client_id: "pk_TOTALLY_BOGUS",
+                scope: "generate",
+            }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({
+            error: "invalid_client",
+            error_description: "Unknown or revoked client_id",
+        });
     });
 
     test("GET /api/device/info with valid code returns pending", async () => {
@@ -200,6 +472,46 @@ describe("Device Authorization Flow", () => {
         expect(tokenBody.error).toBe("expired_token");
     });
 
+    test("an oversized device code request is refused before D1", async () => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ scope: "generate ".repeat(200) }),
+            }),
+            { ...env, DB: { prepare } as unknown as D1Database },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: "invalid_request",
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("the cron deletes codes only an hour after they expire", async () => {
+        const hour = 3_600_000;
+        const old = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 2 * hour),
+        });
+        const recent = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 60_000),
+        });
+        const live = await insertDeviceCode();
+
+        await deleteExpiredDeviceCodes(env.DB);
+
+        const db = drizzle(env.DB, { schema });
+        const left = await db.query.deviceCode.findMany({
+            where: inArray(schema.deviceCode.id, [old.id, recent.id, live.id]),
+        });
+        expect(left.map((row) => row.id).sort()).toEqual(
+            [recent.id, live.id].sort(),
+        );
+    });
+
     test("client_id mismatch returns invalid_client on token", async () => {
         const device = await insertDeviceCode({ clientId: "app-a" });
         const res = await SELF.fetch(`${BASE}/api/device/token`, {
@@ -225,6 +537,75 @@ describe("Device Authorization Flow", () => {
         const body = (await res.json()) as { error: string };
         expect(res.status).toBe(400);
         expect(body.error).toBe("authorization_pending");
+    });
+
+    test("malformed token bodies return 400 invalid_request, never 500 or SQL", async () => {
+        const bodies = [
+            "not json",
+            JSON.stringify({ device_code: { a: 1 } }),
+            JSON.stringify({ device_code: 123 }),
+            "null",
+            "[]",
+            "false",
+        ];
+        for (const body of bodies) {
+            const res = await SELF.fetch(`${BASE}/api/device/token`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+            });
+            const text = await res.text();
+            expect(res.status).toBe(400);
+            expect(text).not.toContain("Failed query");
+            const parsed = JSON.parse(text) as { error: string };
+            expect(parsed.error).toBe("invalid_request");
+        }
+    });
+
+    test("POST /api/device/token accepts form-encoded device codes", async () => {
+        const device = await insertDeviceCode();
+        const res = await SELF.fetch(`${BASE}/api/device/token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ device_code: device.deviceCode }),
+        });
+        const body = (await res.json()) as { error: string };
+        expect(res.status).toBe(400);
+        expect(body.error).toBe("authorization_pending");
+    });
+
+    test("POST /api/device/code with a JSON null body still issues a code", async () => {
+        const res = await SELF.fetch(`${BASE}/api/device/code`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "null",
+        });
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { device_code: string };
+        expect(body.device_code).toBeTruthy();
+    });
+
+    test("malformed deny bodies return 400, never 500", async ({
+        sessionToken,
+    }) => {
+        const bodies = [
+            "not json",
+            JSON.stringify({ userCode: { a: 1 } }),
+            "null",
+        ];
+        for (const body of bodies) {
+            const res = await SELF.fetch(`${BASE}/api/device/deny`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                body,
+            });
+            const text = await res.text();
+            expect(res.status).toBe(400);
+            expect(text).not.toContain("Failed query");
+        }
     });
 
     test("POST /api/device/approve without auth returns 401", async () => {
@@ -274,12 +655,28 @@ describe("Device Authorization Flow", () => {
         });
         expect(approveRes.status).toBe(200);
 
-        // Poll for the token
-        const tokenRes = await SELF.fetch(`${BASE}/api/device/token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ device_code: device.deviceCode }),
-        });
+        // A poll while all polls together are over their allowance is told
+        // to slow down, and the login still completes on the next poll.
+        const poll = (allowed: boolean) =>
+            worker.fetch(
+                new Request(`${BASE}/api/device/token`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ device_code: device.deviceCode }),
+                }),
+                {
+                    ...env,
+                    DEVICE_POLL_RATE_LIMITER: undefined,
+                    PUBLIC_ROUTE_RATE_LIMITER: {
+                        limit: async () => ({ success: allowed }),
+                    },
+                },
+                createExecutionContext(),
+            );
+        const slowed = await poll(false);
+        expect(await slowed.json()).toEqual({ error: "slow_down" });
+
+        const tokenRes = await poll(true);
         const tokenBody = (await tokenRes.json()) as {
             access_token: string;
             token_type: string;
@@ -320,6 +717,49 @@ describe("Device Authorization Flow", () => {
             }),
         ]);
     }, 30000);
+
+    test("an approved key waits as long as its device code", async ({
+        sessionToken,
+    }) => {
+        const expiresAt = new Date(Date.now() + 25 * 60_000);
+        const device = await insertDeviceCode({ expiresAt });
+        const sessionRes = await SELF.fetch(`${BASE}/api/auth/get-session`, {
+            headers: { Cookie: `better-auth.session_token=${sessionToken}` },
+        });
+        const { user } = (await sessionRes.json()) as { user: { id: string } };
+        const { key, id } = await insertApiKey(user.id);
+        const approveRes = await SELF.fetch(`${BASE}/api/device/approve`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                userCode: device.userCode,
+                apiKey: key,
+                apiKeyId: id,
+            }),
+        });
+        expect(approveRes.status).toBe(200);
+
+        const kvKey = `device-key:${device.deviceCode}`;
+        const { keys } = await env.KV.list({ prefix: kvKey });
+        expect(keys[0]?.expiration).toBeGreaterThanOrEqual(
+            Math.floor(expiresAt.getTime() / 1000) - 5,
+        );
+
+        // KV may not show the key at the CLI's location yet: keep polling.
+        await env.KV.delete(kvKey);
+        const tokenRes = await SELF.fetch(`${BASE}/api/device/token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ device_code: device.deviceCode }),
+        });
+        expect(tokenRes.status).toBe(400);
+        expect(((await tokenRes.json()) as { error: string }).error).toBe(
+            "authorization_pending",
+        );
+    });
 
     test("approve with narrowed scope echoes the granted scope (RFC 6749 §5.1)", async ({
         sessionToken,

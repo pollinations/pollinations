@@ -24,7 +24,10 @@ Account identity:
   its balance transactions.
 - Live accounts: `acct_1SrY3q7rcjS3l7tr` → `pollen`;
   `acct_1QzdqWGHtmCJlpeq` → `kofi`. Verify identities before each collection.
-  The Stripe MCP can read both with explicit `stripe_context` and `livemode: true`.
+  Enumerate the Stripe MCP's currently available contexts before reading. Use
+  explicit `stripe_context` and `livemode: true`; do not assume both accounts
+  are connected. For an unavailable account, use its existing authenticated
+  dashboard and verify the account ID before exporting.
 
 Required credential:
 
@@ -55,7 +58,44 @@ Collection steps:
    `fee` → standalone fees. Include embedded `fee` once (also on reversals and
    FX), including Ko-fi application fees. Exclude payouts and FX principal.
    Reconcile net to included source transactions in integer minor units.
-   Stop on an unreviewed category; never silently omit it.
+   Preserve `balance_type`: `payments` fees consume cash, while `fee_credits`
+   fees consume promotional credit. `fee_credit_funding` funds that credit
+   balance and is neither sales nor cash. Fee refunds retain their sign within
+   their original balance type. Stop on an unreviewed category/balance pair;
+   reconcile each funding type separately. Read the account's actual
+   `default_currency` rather than assuming EUR.
+
+Dashboard fallback for calendar-month activity:
+
+- Reports → Balance summary → set the exact date range and UTC timezone.
+- Export Balance change from activity as Itemized CSV, all reporting categories.
+- Include balance transaction ID, Created (UTC), Currency, Gross, Fee, Net,
+  Reporting category, Balance type and Source ID. Application fee can verify it is already
+  inside Fee; never add it again. Customer names, emails and addresses are not
+  needed for the monthly ledger.
+- Verify the loaded summary totals against the original export and preserve
+  the verified account and period in a sidecar manifest. Archive the original
+  CSV outside Invoices. An EUR-filtered report alone cannot prove other
+  settlement currencies have zero activity.
+- Fee-credit details are under Settings → Plans and fees → Fee credits.
+  Record a new grant's start, expiry and eligible fees once; download its
+  original activity CSV to reconcile consumption and current balance. Keep
+  the grant out of cash runway and sales.
+
+Monthly fee invoices:
+
+- Settings → Plans and fees → Invoice history exposes each account's original
+  tax PDF. Verify the account, printed invoice date and service month; file by
+  the printed date, which can differ from the Dashboard's Created date.
+- In Fees, select Invoice and the exact invoice month for its itemized bridge.
+  The invoice selector can lag the issued PDF. Record the latest available
+  month and a dated recheck rather than substituting a different invoice.
+- Preserve the UTC balance-transaction basis in Economics. Tax invoices use an
+  accounting-period basis; keep cash fees, promotional fees and external
+  passthrough/application fees separate. Reconcile explicit source components,
+  retain any residual, and never post the invoice as a second expense.
+- [Stripe's Fees report documentation](https://docs.stripe.com/reports/all-fees)
+  explains the Invoice and Balance transaction date views.
 
 Known traps:
 
@@ -80,15 +120,27 @@ Economics use:
 
 - Stripe payout cash belongs in `economics_bank_ledger`, category `revenue`, and
   should reconcile to Wise.
-- Reviewed account-month-currency sales belong in `economics_stripe_sales`.
-  Reuse `stripe:<account_id>:<month>:<currency>` as `entry_id` for updates.
+- Staging financial facts belong in `economics_stripe_transactions`, keyed by
+  account and balance-transaction ID. Use `operations/dashboards/economics/ingest/stripe-sync.mjs`
+  to refresh complete UTC ranges idempotently. Do not append monthly sales summaries.
+  Enter `stripe_event` supplies charge identity, not a second revenue amount.
+  Production still uses the legacy summaries until separately migrated.
 - Set `revenue_stream` to `pollen` or `kofi` from the verified account identity.
 - Set `coverage_end` to the verified exclusive UTC export boundary and
-  `expected_accounts` to the required account count for that month. Record zero
+  `expected_account_ids` in the sync receipt to the required account IDs. Record zero
   activity explicitly; a missing account/export is not a zero. Forecasts require
   complete coverage for every required account through the following month start.
-- Runway P&L separates Pollen/Ko-fi gross sales, refunds, and reversals. Fees
-  belong in Operations. Cash change and balance continue to use Wise payouts.
+- Runway revenue separates Pollen/Ko-fi gross sales, fees, refunds and reversals.
+  Cash change and balance continue to use Wise payouts.
+- For an underlying-performance comparison, classify only explicitly fraudulent
+  refunds/disputes of earlier-month charges and their dispute fees. Keep ordinary
+  fees, current-month fraud and unclassified reversals included. Archive the
+  transaction IDs, reasons and original charge dates; mark the existing
+  `economics_stripe_transactions` rows with `classification=prior_period_fraud`
+  and archived `evidence` links through the named-batch approval gate. Never save
+  a second monthly fraud amount in private configuration. Sync preserves these
+  reviewed fields by account and transaction ID.
+  Sales shows this classification; Trends adds it back without changing actuals.
 - Do not write Stripe activity to `economics_vendor_ledger`.
 
 Official references:

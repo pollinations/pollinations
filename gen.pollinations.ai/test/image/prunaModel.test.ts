@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncImageEnvironment } from "../../src/image/handler.ts";
 import {
+    callFluxSchnellDeepInfraAPI,
     callPrunaImageAPI,
     callPrunaImageEditAPI,
     callPrunaVideoAPI,
@@ -45,6 +46,16 @@ function mockPrunaFetch(
                 ? (JSON.parse(init.body as string) as Record<string, unknown>)
                 : {};
             requests.push({ url: href, body });
+            if (href.endsWith("/PrunaAI/p-video")) {
+                expect(
+                    new Headers(init?.headers).get("Authorization") ===
+                        "Bearer test-team",
+                ).toBe(true);
+                return Response.json({
+                    video_url: "https://example.com/out.mp4",
+                    inference_status: { output_length: 5, cost: 0.2 },
+                });
+            }
             if (hostname === "api.deepinfra.com") {
                 return new Response(
                     JSON.stringify({
@@ -97,12 +108,29 @@ beforeEach(() => {
     syncImageEnvironment({
         ...env,
         DEEPINFRA_API_KEY: "test-deepinfra-key",
+        DEEPINFRA_TEAM_API_KEY: "test-team",
         REPLICATE_API_TOKEN: "r8_test_token",
     } as CloudflareBindings);
 });
 
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+describe("prunaModel - FLUX.1 Schnell on DeepInfra", () => {
+    it("records DeepInfra's reported charge as the fallback cost", async () => {
+        mockPrunaFetch([]);
+
+        const result = await callFluxSchnellDeepInfraAPI("a red apple", {
+            ...baseParams,
+            model: "black-forest-labs/flux.1-schnell:deepinfra",
+        });
+
+        expect(result.trackingData).toMatchObject({
+            actualModel: "black-forest-labs/flux.1-schnell:deepinfra",
+            providerBilling: { units: 0.005, unitCost: 1 },
+        });
+    });
 });
 
 describe("prunaModel - p-image", () => {
@@ -172,6 +200,7 @@ describe("prunaModel - p-video", () => {
 
         const result = await callPrunaVideoAPI("a butterfly on a flower", {
             ...baseParams,
+            model: "prunaai/p-video:replicate",
             width: 1280,
             height: 720,
             duration: 8,
@@ -189,11 +218,13 @@ describe("prunaModel - p-video", () => {
         expect(input.image).toBeUndefined();
         expect(result.mimeType).toBe("video/mp4");
         expect(result.durationSeconds).toBe(5);
-        expect(result.trackingData?.actualModel).toBe("prunaai/p-video");
+        expect(result.trackingData?.actualModel).toBe(
+            "prunaai/p-video:replicate",
+        );
         expect(result.trackingData?.usage?.completionVideoSeconds).toBe(5);
     });
 
-    it("passes an explicit 1080p resolution", async () => {
+    it("bills the measured DeepInfra duration at the explicit 1080p resolution", async () => {
         const requests: ProviderRequest[] = [];
         mockPrunaFetch(requests, {
             predict_time: 8,
@@ -203,12 +234,16 @@ describe("prunaModel - p-video", () => {
         // Resolution is explicit and independent of width/height.
         const result = await callPrunaVideoAPI("a butterfly on a flower", {
             ...baseParams,
+            model: "prunaai/p-video",
             resolution: "1080p",
             width: 1280,
             height: 720,
-            duration: 5,
+            duration: 8,
         });
 
+        expect(requests[0].url).toBe(
+            "https://api.deepinfra.com/v1/inference/PrunaAI/p-video",
+        );
         const input = inputOf(requests[0]);
         expect(input.resolution).toBe("1080p");
         expect(result.trackingData?.actualModel).toBe("prunaai/p-video");
@@ -221,6 +256,7 @@ describe("prunaModel - p-video", () => {
 
         await callPrunaVideoAPI("a paper boat", {
             ...baseParams,
+            model: "prunaai/p-video",
             width: 1024,
             height: 1024,
             aspectRatio: "9:16",
@@ -235,6 +271,7 @@ describe("prunaModel - p-video", () => {
 
         await callPrunaVideoAPI("animate this", {
             ...baseParams,
+            model: "prunaai/p-video",
             image: ["https://example.com/frame.jpg"],
         });
 

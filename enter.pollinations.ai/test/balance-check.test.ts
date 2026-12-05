@@ -1,5 +1,5 @@
+import { getAvailableBalance } from "@shared/billing/balance.ts";
 import { describe, expect, it } from "vitest";
-import { getAvailableBalance } from "@/middleware/balance.ts";
 
 describe("getAvailableBalance", () => {
     it("sums all positive buckets for regular models", () => {

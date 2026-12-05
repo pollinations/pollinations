@@ -2,24 +2,28 @@ import { CardIcon, ClockIcon, InfoTip, Input, Text } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
 import { useEffect, useId, useState } from "react";
 
+const budgetHelp = (subject: "key" | "app" | "device") =>
+    `Limits what this ${subject} can spend, but a running request can go over. Top-ups don’t raise it. Leave blank for no limit.`;
+
 const limits = {
     budget: {
         label: "Budget",
         icon: <CardIcon />,
         name: "pollen-budget",
-        unit: "pollen",
+        unit: "USD",
+        spoken: "dollars",
         min: 0,
         step: "any",
         empty: "Unlimited",
-        helper: "Spending cap for this key. Requests are rejected after the budget is spent. Leave empty for no cap.",
-        accessHelper: (subject: "app" | "device") =>
-            `Spending cap for this ${subject}. Requests are rejected after the budget is spent. Leave empty for no cap.`,
+        helper: budgetHelp("key"),
+        accessHelper: budgetHelp,
     },
     expiry: {
         label: "Expiry",
         icon: <ClockIcon />,
         name: "expiry-days",
         unit: "days",
+        spoken: "days",
         min: 1 / 86400,
         step: "any",
         empty: "Never",
@@ -46,10 +50,12 @@ export function KeyLimitInput({
     const inputId = useId();
     const limit = limits[kind];
     const [draft, setDraft] = useState(value === null ? "" : String(value));
-    // A spent key may already be below zero. Preserve that balance on edit,
-    // while new budgets and further reductions still have a lower bound.
+    // Existing spent budgets or expired keys must not block unrelated edits.
+    // New values and further reductions still have a lower bound.
     const [min] = useState(() =>
-        kind === "budget" ? Math.min(0, value ?? 0) : limit.min,
+        kind === "budget"
+            ? Math.min(0, value ?? 0)
+            : Math.min(limit.min, value ?? limit.min),
     );
 
     useEffect(() => {
@@ -59,9 +65,12 @@ export function KeyLimitInput({
     return (
         <AuthAccessItem
             icon={limit.icon}
+            rowClassName="grid max-w-xs grid-cols-[1.25rem_4.5rem_minmax(0,1fr)]"
             control={
                 <label htmlFor={inputId} className="flex items-center gap-2">
-                    <span className="sr-only">{limit.label} value</span>
+                    <span className="sr-only">
+                        {limit.label} in {limit.spoken}
+                    </span>
                     <Input
                         id={inputId}
                         name={limit.name}

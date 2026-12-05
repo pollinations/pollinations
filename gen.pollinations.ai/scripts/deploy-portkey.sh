@@ -5,12 +5,12 @@
 set -e
 
 # Configuration
-# Using pollinations fork with upstream v1.15.2 merged + our custom patches
-# Includes: upstream vulnerability fixes, forward-header loop prevention, Gemini/Vertex additions,
-# Vertex explicit context caching, and Perplexity LF/CRLF stream framing
-# PRs: https://github.com/pollinations/gateway/pull/5, https://github.com/pollinations/gateway/pull/8, https://github.com/pollinations/gateway/pull/11
+# Pollinations fork of Portkey v1.15.2 with routing, provider, and streaming fixes.
+# Update the pin from gateway main after the corresponding gateway PR merges.
+# Recent fixes include Bedrock stream errors, Vertex system messages, Gemini
+# refusal and usage handling (#15-18), and Azure streamed content filtering (#19).
 PORTKEY_REPO="https://github.com/pollinations/gateway.git"
-PORTKEY_COMMIT="${PORTKEY_COMMIT:-9ffc0ef17e73f5e85258b7decc9b07ffd31f4cba}"  # Send every Vertex system message (#14)
+PORTKEY_COMMIT="${PORTKEY_COMMIT:-7d361965fba367d5828f2d6b1c0e1755f210879d}"
 CLONE_DIR="/tmp/portkey-gateway-$$"
 ENVIRONMENT="${PORTKEY_ENV:-production}"
 PORTKEY_ACCOUNT_ID="${PORTKEY_ACCOUNT_ID:-b6ec751c0862027ba269faf7029b2501}"

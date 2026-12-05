@@ -43,13 +43,15 @@ export const CHAT_PARAMETERS = {
     ],
     // Chat-to-Responses conversion does not forward top-level verbosity.
     azureResponses: [...TOOL_CHAT, "reasoning_effort", "parallel_tool_calls"],
+    // OVH rejects `stop` (reasoning runs in a separate channel) and
+    // `parallel_tool_calls: false`, so neither is listed.
     ovhGptOss: [
-        ...SAMPLED_CHAT,
+        ...TOOL_CHAT,
+        ...SAMPLING,
         ...PENALTIES,
         ...LOGPROBS,
         "seed",
         "reasoning_effort",
-        "parallel_tool_calls",
         "logit_bias",
         "n",
     ],
@@ -79,13 +81,10 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "reasoning_effort",
     ],
-    // OpenRouter xAI tag for Grok 4.7 (2026-09-21). web_search_options is
-    // withheld: OpenRouter bills web search per call ($0.005), a non-token
-    // charge our cost model can't meter yet.
-    openRouterGrok47: [
+    // AWS and direct xAI accept logprobs requests but return no probabilities.
+    grok47: [
         ...TOOL_CHAT,
         ...SAMPLING,
-        ...LOGPROBS,
         ...OPENROUTER_REASONING,
         "seed",
         "structured_outputs",
@@ -152,8 +151,8 @@ export const CHAT_PARAMETERS = {
     vertexGemini35: [...TOOL_CHAT, "seed", "reasoning_effort", "stop"],
     vertexGeminiSearch: [...SAMPLED_CHAT, "seed", "reasoning_effort"],
     nova: [...CHAT, ...SAMPLING, ...TOOLS, "stop"],
-    mercury: [...TOOL_CHAT, ...OPENROUTER_REASONING, "temperature", "stop"],
-    mercury25: [
+    mercury: [...TOOL_CHAT, ...OPENROUTER_REASONING, "temperature"],
+    mercury3: [
         ...TOOL_CHAT,
         ...OPENROUTER_REASONING,
         "temperature",
@@ -161,10 +160,26 @@ export const CHAT_PARAMETERS = {
         "stop",
     ],
     azureOpenModels: [...CHAT, ...SAMPLING, ...PENALTIES, "seed", "stop"],
+    openRouterCohere: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "seed",
+        "top_k",
+    ],
     // Azure DeepSeek and Kimi deployments reject unknown fields such as `thinking`.
     azureOpenReasoning: [...SAMPLED_CHAT, "reasoning_effort"],
     // Bedrock Qwen3 Coder rejects stop and has no seed/logprobs controls.
     bedrockQwenCoder: [...TOOL_CHAT, ...SAMPLING],
+    // Bedrock Kimi fixes top_p at 0.95, rejects penalties and omits logprobs.
+    bedrockKimi: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "reasoning_effort",
+        "parallel_tool_calls",
+    ],
     openRouterMistralSmall32: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -187,10 +202,30 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "parallel_tool_calls",
         "logit_bias",
-        "n",
         "prediction",
     ],
+    // Azure's Fireworks deployments and GLM-5.3-Flash answer `prediction` with a 400
+    // ("prompt speculation is not supported with --session-aware-prompt-cache").
+    fireworksReasoningNoPrediction: [
+        ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "logit_bias",
+    ],
+    // InferencePort Lightning routers: /v1/models lists temperature, stop and
+    // max_tokens as the sampling controls, plus tools and JSON mode.
+    inferenceportLightning: [...TOOL_CHAT, "temperature", "stop"],
     deepinfraReasoning: [...EXTENDED_CHAT, "reasoning_effort", "n"],
+    // DeepInfra's Nemotron routes return no logprobs and ignore logit_bias.
+    deepinfraNemotron: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "n",
+    ],
     openRouterGemma: [
         ...EXTENDED_CHAT,
         ...OPENROUTER_REASONING,
@@ -218,12 +253,22 @@ export const CHAT_PARAMETERS = {
         "stop",
         "logit_bias",
     ],
+    // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
+    solarMini45: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...PENALTIES,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "structured_outputs",
+    ],
+    inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,
         ...SAMPLING,
         ...TOOLS,
         ...PENALTIES,
-        ...LOGPROBS,
         ...OPENROUTER_REASONING,
         "top_k",
         "min_p",
@@ -232,19 +277,28 @@ export const CHAT_PARAMETERS = {
         "stop",
         "logit_bias",
     ],
-    openRouterNemotron: [
-        ...CHAT,
+    // Shared by the Together and DeepInfra FP4 endpoints: neither accepts seed,
+    // and only Together lists logprobs.
+    openRouterNemotronSuperVl: [
+        ...TOOL_CHAT,
         ...SAMPLING,
         ...PENALTIES,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
-        "seed",
-        "response_format",
         "stop",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "logit_bias",
+        ...OPENROUTER_REASONING,
     ],
     mimo: [...SAMPLED_CHAT, ...PENALTIES, ...OPENROUTER_REASONING],
+    openRouterGlm54: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...LOGPROBS,
+        ...OPENROUTER_REASONING,
+        "structured_outputs",
+        "reasoning_effort",
+    ],
     openRouterGlm53: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -265,16 +319,12 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
     ],
     openRouterMinimax27: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
-        "seed",
-    ],
-    openRouterMinimax27FirstParty: [
-        ...TOOL_CHAT,
+        "max_tokens",
+        "stream",
+        ...TOOLS,
         ...SAMPLING,
+        "stop",
+        "seed",
         ...OPENROUTER_REASONING,
     ],
     openRouterMuseGlimmer: [
@@ -310,33 +360,71 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
-    openRouterKimiStreamLake: [
-        ...TOOL_CHAT,
-        ...LOGPROBS,
+    openRouterKimiCoreWeave: [
+        ...EXTENDED_CHAT,
         ...OPENROUTER_REASONING,
+        "structured_outputs",
+    ],
+    museSpark: [...CHAT, "temperature", "tools"],
+    // Probed on Fireworks (2026-11-03); it rejects OpenRouter's `reasoning`.
+    fireworksMuseSparkOpen: [
+        ...CHAT,
+        ...TOOLS,
+        ...SAMPLING,
+        "stop",
+        ...PENALTIES,
+        "top_k",
+        "reasoning_effort",
+    ],
+    // Vercel AI Gateway Kimi K3.1 endpoint parameters (2026-11-03). Moonshot
+    // fixes temperature, top_p and penalties and always reasons (low/high/max).
+    // https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart
+    vercelKimiK31: [
+        ...TOOL_CHAT,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
         "stop",
         "structured_outputs",
-        "top_p",
     ],
-    openRouterDeepseekV41Flash: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...LOGPROBS,
+    // Accepts sampling; always reasons with adjustable effort.
+    vercelReasoningSampled: [
+        ...SAMPLED_CHAT,
         ...OPENROUTER_REASONING,
-        "logit_bias",
-        "min_p",
+        "reasoning_effort",
+        "structured_outputs",
+    ],
+    // OpenRouter endpoint parameters (2026-10-12); Meta is its only endpoint.
+    openRouterMuseWonder: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
         "repetition_penalty",
-        "seed",
-        "stop",
         "structured_outputs",
         "top_k",
     ],
-    museSpark: [...CHAT, "temperature", "tools"],
+    vercelGlm54: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+    ],
+    // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
+    // repetition_penalty.
+    vercelMuseWonder: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "structured_outputs",
+        "reasoning",
+        "include_reasoning",
+        "reasoning_effort",
+    ],
     mistralLarge: [...SAMPLED_CHAT, ...PENALTIES, "seed"],
     mistralLarge4: [...SAMPLED_CHAT, ...PENALTIES, "seed", "reasoning_effort"],
-    vercelMistralLarge4: [
+    // Vercel AI Gateway Qwen 4 Max parameters (2026-11-16).
+    vercelQwen4Max: [
         ...TOOL_CHAT,
         "temperature",
         "stop",
@@ -358,37 +446,11 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
-    // Novita route (2026-09-18).
     openRouterHy3: [
-        "max_tokens",
-        "stream",
-        ...TOOLS,
+        ...TOOL_CHAT,
         "structured_outputs",
         "temperature",
-        "top_p",
-        "top_k",
-        ...PENALTIES,
-        "repetition_penalty",
         "stop",
-        "seed",
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
-    // Phala fallback route for Hy3 (2026-09-18): distinct provider from
-    // Novita primary, adds min_p over Novita's parameter surface.
-    openRouterHy3Phala: [
-        "max_tokens",
-        "stream",
-        ...TOOLS,
-        "structured_outputs",
-        "temperature",
-        "top_p",
-        "top_k",
-        "min_p",
-        ...PENALTIES,
-        "repetition_penalty",
-        "stop",
-        "seed",
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
@@ -409,30 +471,21 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
-    // OpenRouter Nex AGI bf16 tag for Nex-N2.5-Mini (2026-10-03); the endpoint has no tool support.
-    openRouterNexMini: [
-        "max_tokens",
-        "stream",
-        "structured_outputs",
-        "temperature",
-        "top_p",
-        "top_k",
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
-    // OpenRouter Nex AGI fp8 tag for Nex-N2.5-Pro (2026-10-03).
-    openRouterNexPro: [
+    // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
+    // reasoning_effort, unlike Ling 3.1.
+    openRouterLing32: [
         "max_tokens",
         "stream",
         ...TOOLS,
-        "structured_outputs",
         "temperature",
         "top_p",
         "top_k",
-        ...LOGPROBS,
+        ...PENALTIES,
+        "stop",
+        "seed",
+        "response_format",
+        "structured_outputs",
         ...OPENROUTER_REASONING,
-        "reasoning_effort",
     ],
     // OpenRouter DeepInfra fp16 tag for Ling 3.0 Flash VL (2026-09-19).
     openRouterLing: [
@@ -492,12 +545,6 @@ export const CHAT_PARAMETERS = {
         "top_k",
         "repetition_penalty",
         "seed",
-        "reasoning_effort",
-    ],
-    qwen38Akash: [
-        ...EXTENDED_CHAT,
-        ...OPENROUTER_REASONING,
-        "repetition_penalty",
         "reasoning_effort",
     ],
     qwen38Max: [...EXTENDED_CHAT, ...OPENROUTER_REASONING, "reasoning_effort"],

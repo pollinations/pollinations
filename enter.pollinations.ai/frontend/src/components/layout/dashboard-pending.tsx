@@ -6,11 +6,13 @@ import { DashboardShell } from "./dashboard-shell.tsx";
 const pageTitles: Record<string, readonly string[]> = {
     "/news": ["News", "FAQ"],
     "/models": ["Models"],
-    "/my-models": ["Agents", "Models"],
-    "/keys": ["Secrets", "Apps"],
-    "/pollen": ["Wallet", "Top-up"],
-    "/activity": ["Usage", "Earnings", "Last events"],
-    "/quests": ["Claimed"],
+    "/agents": ["Agents"],
+    "/my-models": ["My listings"],
+    "/sandboxes": ["Sandboxes"],
+    "/keys": ["Keys"],
+    "/pollen": ["Balances", "Top-up", "Billing"],
+    "/activity": ["Overview", "Last events"],
+    "/quests": ["Progress", "Leaderboard"],
     "/account": [
         "Profile",
         "Community",
@@ -50,6 +52,6 @@ export function DashboardPending() {
     return dashboardReady ? (
         content
     ) : (
-        <DashboardShell showFooterLinks={false}>{content}</DashboardShell>
+        <DashboardShell>{content}</DashboardShell>
     );
 }

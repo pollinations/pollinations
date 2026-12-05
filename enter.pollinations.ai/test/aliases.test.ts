@@ -47,50 +47,53 @@ function requiredCostRate(model: ModelName, field: UsageType): number {
     return rate as number;
 }
 
-test.for(
-    serviceAliasTestCases(TEXT_SERVICES),
-)("Text service alias %s is resolved to %s", ([alias, shouldResolveTo]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(TEXT_SERVICES))(
+    "Text service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
-test.for(
-    serviceAliasTestCases(IMAGE_SERVICES),
-)("Image service alias %s is resolved to %s", ([alias, shouldResolveTo]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(IMAGE_SERVICES))(
+    "Image service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
-test.for(
-    serviceAliasTestCases(AUDIO_SERVICES),
-)("Audio service alias %s is resolved to %s", ([alias, shouldResolveTo]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(AUDIO_SERVICES))(
+    "Audio service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
-test.for(
-    serviceAliasTestCases(EMBEDDING_SERVICES),
-)("Embedding service alias %s is resolved to %s", ([
-    alias,
-    shouldResolveTo,
-]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(EMBEDDING_SERVICES))(
+    "Embedding service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
-test.for(
-    serviceAliasTestCases(REALTIME_SERVICES),
-)("Realtime service alias %s is resolved to %s", ([alias, shouldResolveTo]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(REALTIME_SERVICES))(
+    "Realtime service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
-test.for(
-    serviceAliasTestCases(MODEL3D_SERVICES),
-)("3D service alias %s is resolved to %s", ([alias, shouldResolveTo]) => {
-    const resolved = resolveModelName(alias);
-    expect(resolved).toBe(shouldResolveTo);
-});
+test.for(serviceAliasTestCases(MODEL3D_SERVICES))(
+    "3D service alias %s is resolved to %s",
+    ([alias, shouldResolveTo]) => {
+        const resolved = resolveModelName(alias);
+        expect(resolved).toBe(shouldResolveTo);
+    },
+);
 
 test("every public model has a publisher-qualified canonical ID", () => {
     for (const model of getModels()) {
@@ -124,13 +127,19 @@ test("gemini-search resolves to the dedicated search variant", () => {
     );
 });
 
-test("public price equals provider cost times priceMultiplier for every model", () => {
-    // Invariant: price = cost × priceMultiplier, for every model, no exceptions.
-    // Asserted per cost field so it holds at any multiplier (currently all 1×).
+test("public prices follow provider costs and multipliers except the fixed GLM 5.2 tariff", () => {
     for (const model of getModels()) {
         const cost = getCostDefinition(model);
         const price = getPriceDefinition(model);
         if (!cost || !price) continue; // no cost block → nothing billed
+        if (model === "z-ai/glm-5.2") {
+            expect(price).toEqual({
+                promptTextTokens: 1.477 / 1e6,
+                promptCachedTokens: 0.2743 / 1e6,
+                completionTextTokens: 4.642 / 1e6,
+            });
+            continue;
+        }
         const { priceMultiplier } = getRegistryModelDefinition(model);
         for (const [field, rate] of Object.entries(cost)) {
             const priceRate = price[field as keyof typeof price] as number;
@@ -143,9 +152,7 @@ test("public price equals provider cost times priceMultiplier for every model", 
 });
 
 test("calculatePrice derives the total from cost via priceMultiplier", () => {
-    // No model carries an explicit price block — price is always derived from
-    // cost × priceMultiplier. Assert the runtime aggregation honours that for a
-    // single-field model, at whatever multiplier the model currently uses.
+    // This single-field model uses its provider rate and published multiplier.
     const usage = { completionImageTokens: 1 };
     const model = "black-forest-labs/flux.1-schnell";
     const { priceMultiplier } = getRegistryModelDefinition(model);
@@ -169,18 +176,23 @@ test("GPT-5.5 is available without paid-only gating", () => {
 
 test("Azure models use the approved public-price multipliers", () => {
     const azureMultiplierOverrides = new Map<string, number>([
-        ["openai/gpt-5.6-sol", 1 / 3],
-        ["openai/gpt-6-astra", 1],
-        ["openai/gpt-6-astra:azure:datazone", 1],
-        ["openai/gpt-6-sol", 1],
-        ["openai/gpt-6.1-sol", 1],
-        ["openai/gpt-6-luna", 1],
         ["openai/tts-1", 1],
         ["openai/tts-1-hd", 1],
+        // Kling keeps its paid fal quote when Azure serves the fallback.
+        ["kwaivgi/kling-v3.0-pro:azure", 1],
+        // Azure marks these fal meters ineligible for subscription credits.
+        ["lightricks/ltx-2.5-pro:azure", 1],
         // Azure quota covers less than twice Kimi's peak, so overflow reaches
         // the cash-paid DeepInfra fallback.
         ["moonshotai/kimi-k2.6", 1],
-        ["moonshotai/kimi-k2.6:azure:sweden", 1],
+        // Azure overflow reaches the cash-paid OpenAI fallback.
+        ["openai/gpt-image-1-mini", 1],
+        ["openai/gpt-image-1.5", 1],
+        ["openai/gpt-image-2", 1],
+        // Hidden route for the free Classic API, billed to Classic's account.
+        ["openai/gpt-6-luna:classic", 1],
+        ["deepseek/deepseek-v4.1-flash", 0.5],
+        ["deepseek/deepseek-v4.1-flash-1017", 0.5],
     ]);
 
     for (const model of getModels()) {
@@ -227,10 +239,10 @@ test("GPT Audio 1.5 uses the exact Azure Global meter sheet", () => {
     });
 });
 
-test("Seedream 5 Pro uses Replicate and requires paid balance at provider cost", () => {
+test("Seedream 5 Pro uses Vercel and requires paid balance at provider cost", () => {
     const definition = getRegistryModelDefinition("bytedance/seedream-5.0-pro");
 
-    expect(definition.provider).toBe("replicate");
+    expect(definition.provider).toBe("vercel");
     expect(definition.paidOnly).toBe(true);
     expect(definition.priceMultiplier).toBe(1);
 });
@@ -244,7 +256,7 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
 
     const expectedProviders = {
         "deepseek/deepseek-v4-flash": "azure",
-        "deepseek/deepseek-v4.1-flash": "fireworks",
+        "deepseek/deepseek-v4.1-flash": "azure",
         "deepseek/deepseek-v4-pro": "openrouter",
     } as const;
     const expectedPaidOnly = {
@@ -254,7 +266,7 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
     } as const;
     const expectedMultipliers = {
         "deepseek/deepseek-v4-flash": 0.75,
-        "deepseek/deepseek-v4.1-flash": 1,
+        "deepseek/deepseek-v4.1-flash": 0.5,
         "deepseek/deepseek-v4-pro": 1,
     } as const;
 

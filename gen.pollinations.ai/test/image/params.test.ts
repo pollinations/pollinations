@@ -1,9 +1,26 @@
+import { getVideoModelIds, IMAGE_SERVICES } from "@shared/registry/image.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { CreateImageRequestSchema } from "@shared/schemas/openai.ts";
 import { describe, expect, it } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 import { SENTINEL_SEED } from "../../src/util.ts";
 
 describe("ImageParamsSchema", () => {
+    it("uses Hotshot-XL's fixed GIF dimensions when size is omitted", () => {
+        const model = "hotshotco/hotshot-xl";
+        expect(ImageParamsSchema.parse({ model })).toMatchObject({
+            width: 512,
+            height: 512,
+        });
+        expect(
+            ImageParamsSchema.safeParse({ model, width: 1024 }).success,
+        ).toBe(false);
+        expect(
+            ImageParamsSchema.safeParse({ model, output_format: "png" })
+                .success,
+        ).toBe(false);
+    });
+
     it("normalizes seed -1 to the sentinel seed", () => {
         const result = ImageParamsSchema.parse({
             model: "black-forest-labs/flux.1-schnell",
@@ -11,31 +28,6 @@ describe("ImageParamsSchema", () => {
         });
 
         expect(result.seed).toBe(SENTINEL_SEED);
-    });
-
-    it("rejects transparent backgrounds for gpt-image-2", () => {
-        const result = ImageParamsSchema.safeParse({
-            model: "openai/gpt-image-2",
-            transparent: true,
-        });
-
-        expect(result.success).toBe(false);
-        if (!result.success) {
-            expect(result.error.issues[0]).toMatchObject({
-                path: ["transparent"],
-                message:
-                    "Transparent backgrounds are not supported by gpt-image-2.",
-            });
-        }
-    });
-
-    it("keeps transparent backgrounds available for gptimage models", () => {
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "openai/gpt-image-1-mini",
-                transparent: true,
-            }).success,
-        ).toBe(true);
     });
 
     it("accepts resolutions declared by the model", () => {
@@ -124,6 +116,15 @@ describe("ImageParamsSchema", () => {
                 transparent: false,
             });
         }
+    });
+
+    it("treats background=transparent as a transparent request", () => {
+        expect(
+            ImageParamsSchema.parse({
+                model: "openai/gpt-image-1.5",
+                background: "transparent",
+            }).transparent,
+        ).toBe(true);
     });
 
     it("accepts 768p on the OpenAI-compatible image route", () => {
@@ -219,6 +220,42 @@ describe("ImageParamsSchema", () => {
             ).toBe(false);
         }
     });
+
+    it.each(getVideoModelIds())(
+        "accepts only the registry durations for %s",
+        (model) => {
+            // Avatar 6 Turbo derives length from supplied speech audio.
+            if (
+                model === "heygen/heygen-avatar-6" ||
+                model === "heygen/heygen-avatar-6:openrouter" ||
+                model === "heygen/heygen-avatar-6-turbo" ||
+                model === "heygen/heygen-avatar-6-turbo:openrouter"
+            )
+                return;
+            const {
+                minDuration,
+                maxDuration,
+                defaultDuration,
+                allowedDurations,
+            } = IMAGE_SERVICES[
+                model as keyof typeof IMAGE_SERVICES
+            ] as ModelDefinition;
+            const parses = (duration: number) =>
+                ImageParamsSchema.safeParse({ model, duration }).success;
+            expect(parses(defaultDuration as number)).toBe(true);
+            expect(parses((minDuration as number) - 1)).toBe(false);
+            expect(parses((maxDuration as number) + 1)).toBe(false);
+            for (
+                let d = minDuration as number;
+                d <= (maxDuration as number);
+                d++
+            ) {
+                expect(parses(d), String(d)).toBe(
+                    allowedDurations?.includes(d) ?? true,
+                );
+            }
+        },
+    );
 
     it("enforces the public Gemini Omni 1.1 Flash contract", () => {
         for (const resolution of ["360p", "720p", "1080p", "4k"] as const) {
@@ -404,5 +441,221 @@ describe("ImageParamsSchema", () => {
             resolution: "720p",
         });
         expect(result.success).toBe(false);
+    });
+
+    it("accepts default dimensions and explicit 1024x1024 for lightning-image-turbo", () => {
+        const defaultResult = ImageParamsSchema.safeParse({
+            model: "inferenceport-ai/lightning-image-turbo",
+        });
+        expect(defaultResult.success).toBe(true);
+        if (defaultResult.success) {
+            expect(defaultResult.data.width).toBe(1024);
+            expect(defaultResult.data.height).toBe(1024);
+            expect(defaultResult.data.dimensionsExplicit).toBe(false);
+        }
+
+        const explicit1024 = ImageParamsSchema.safeParse({
+            model: "inferenceport-ai/lightning-image-turbo",
+            width: 1024,
+            height: 1024,
+        });
+        expect(explicit1024.success).toBe(true);
+        if (explicit1024.success) {
+            expect(explicit1024.data.dimensionsExplicit).toBe(true);
+        }
+    });
+
+    it.each([
+        [{ width: 768, height: 1024 }],
+        [{ width: 1024, height: 768 }],
+        [{ width: 1536, height: 1536 }],
+        [{ width: 512 }],
+        [{ height: 512 }],
+    ])("rejects non-1024 dimensions on lightning-image-turbo (%j)", (dims) => {
+        const result = ImageParamsSchema.safeParse({
+            model: "inferenceport-ai/lightning-image-turbo",
+            ...dims,
+        });
+        expect(result.success).toBe(false);
+    });
+
+    it.each([
+        "microsoft/mai-image-2.6",
+        "bytedance/seedream-5.0-flash",
+    ] as const)("rejects more reference images than %s declares", (model) => {
+        const max =
+            (IMAGE_SERVICES[model] as ModelDefinition).maxReferenceImages ?? 0;
+        const images = Array.from(
+            { length: max + 1 },
+            (_, i) => `https://example.com/${i}.png`,
+        );
+        expect(
+            ImageParamsSchema.safeParse({ model, image: images.slice(0, max) })
+                .success,
+        ).toBe(true);
+
+        const result = ImageParamsSchema.safeParse({ model, image: images });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0]).toMatchObject({
+            path: ["image"],
+            message: expect.stringContaining(`at most ${max} reference`),
+        });
+    });
+});
+
+describe("image dimensions", () => {
+    it("rejects zero and negative sides before any provider is contacted", () => {
+        for (const params of [
+            { width: 0 },
+            { height: 0 },
+            { width: 0, height: 0 },
+            { width: -100 },
+            { height: -50 },
+            { width: -100, height: -50 },
+        ]) {
+            const result = ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux.1-schnell",
+                ...params,
+            });
+            expect(result.success, JSON.stringify(params)).toBe(false);
+            expect(result.error?.issues[0]?.path).toEqual([
+                Object.hasOwn(params, "width") ? "width" : "height",
+            ]);
+        }
+    });
+
+    it("refuses image sides under 16 px", () => {
+        for (const side of ["width", "height"] as const) {
+            const result = ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux.1-schnell",
+                [side]: 8,
+            });
+            expect(result.success, side).toBe(false);
+            expect(result.error?.issues[0]?.path).toEqual([side]);
+        }
+    });
+
+    it("keeps small positive aspect-ratio sides for video models", () => {
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "google/veo-3.1-fast",
+                width: 16,
+                height: 9,
+            }).success,
+        ).toBe(true);
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "google/veo-3.1-fast",
+                width: 0,
+                height: 9,
+            }).success,
+        ).toBe(false);
+    });
+
+    it("still accepts the 16px floor and ordinary sizes", () => {
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux.1-schnell",
+                width: 16,
+                height: 16,
+            }).success,
+        ).toBe(true);
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux.1-schnell",
+                width: 1024,
+                height: 768,
+            }).success,
+        ).toBe(true);
+    });
+});
+
+describe("GPT Image 2.6 output format validation", () => {
+    const model = "openai/gpt-image-2.6-flare";
+    const gif = {
+        model,
+        output_format: "gif",
+        frame_count: 9,
+        frame_duration_ms: 150,
+    };
+
+    it("accepts PNG default, WebP, and a bounded animated GIF", () => {
+        expect(
+            ImageParamsSchema.parse({ model }).output_format,
+        ).toBeUndefined();
+        expect(
+            ImageParamsSchema.parse({ model, output_format: "webp" })
+                .output_format,
+        ).toBe("webp");
+        expect(ImageParamsSchema.parse(gif)).toMatchObject(gif);
+        expect(
+            ImageParamsSchema.safeParse({ ...gif, model: `${model}:fal` })
+                .success,
+        ).toBe(true);
+        expect(
+            ImageParamsSchema.safeParse({
+                ...gif,
+                background: "auto",
+                quality: "auto",
+            }).success,
+        ).toBe(true);
+    });
+
+    it("requires both animation settings for GIF and rejects them for stills", () => {
+        for (const value of [
+            { ...gif, frame_count: undefined },
+            { ...gif, frame_duration_ms: undefined },
+            { ...gif, output_format: "png" },
+            { ...gif, output_format: "webp" },
+        ]) {
+            expect(ImageParamsSchema.safeParse(value).success).toBe(false);
+        }
+    });
+
+    it.each([
+        "openai/gpt-image-2.6-sunburst",
+        "openai/gpt-image-2.6-sunburst:fal",
+    ])("accepts GIF and rejects WebP for %s", (model) => {
+        expect(ImageParamsSchema.parse({ ...gif, model })).toMatchObject({
+            ...gif,
+            model,
+        });
+        expect(
+            ImageParamsSchema.safeParse({ model, output_format: "webp" })
+                .success,
+        ).toBe(false);
+    });
+
+    it("bounds frame count, frame timing, and total duration", () => {
+        for (const value of [
+            { ...gif, frame_count: 1 },
+            { ...gif, frame_count: 17 },
+            { ...gif, frame_count: 2.5 },
+            { ...gif, frame_duration_ms: 19 },
+            { ...gif, frame_duration_ms: 2001 },
+            { ...gif, frame_duration_ms: 1.5 },
+            { ...gif, frame_count: 16, frame_duration_ms: 1000 },
+        ]) {
+            expect(ImageParamsSchema.safeParse(value).success).toBe(false);
+        }
+        expect(
+            ImageParamsSchema.safeParse({
+                ...gif,
+                frame_count: 10,
+                frame_duration_ms: 1000,
+            }).success,
+        ).toBe(true);
+    });
+
+    it("rejects transparent GIFs, GIF editing, and unsupported model formats", () => {
+        for (const value of [
+            { ...gif, transparent: true },
+            { ...gif, background: "transparent" },
+            { ...gif, image: ["https://example.com/edit.png"] },
+            { ...gif, model: "openai/gpt-image-2" },
+            { model: "openai/gpt-image-2", output_format: "webp" },
+        ]) {
+            expect(ImageParamsSchema.safeParse(value).success).toBe(false);
+        }
     });
 });

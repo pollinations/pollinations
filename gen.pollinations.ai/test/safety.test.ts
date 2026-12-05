@@ -17,7 +17,15 @@ import {
 } from "@shared/schemas/safety.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import { Hono, type MiddlewareHandler } from "hono";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    type Mock,
+    vi,
+} from "vitest";
 import type { Env } from "@/env.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
@@ -47,7 +55,7 @@ const testLog = {
 } as unknown as LoggerVariables["log"];
 
 let guardrailResponse: BedrockResponse;
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: Mock<typeof fetch>;
 
 const configuredEnv = {
     AWS_ACCESS_KEY_ID: "test-access-key",
@@ -55,15 +63,32 @@ const configuredEnv = {
     AWS_REGION: "us-east-1",
     BEDROCK_GUARDRAIL_ID: "test-guardrail",
     BEDROCK_GUARDRAIL_VERSION: "1",
+    BEDROCK_SENSITIVE_GUARDRAIL_ID: "test-sensitive-guardrail",
+    BEDROCK_SENSITIVE_GUARDRAIL_VERSION: "1",
 } as CloudflareBindings;
+
+function calledGuardrail() {
+    const url = String(
+        fetchMock.mock.lastCall?.[0] instanceof Request
+            ? fetchMock.mock.lastCall[0].url
+            : fetchMock.mock.lastCall?.[0],
+    );
+    return url.match(/\/guardrail\/([^/]+)\//)?.[1];
+}
 
 function safetyApp(
     requiredSafetyFeatures: ModelVariables["model"]["definition"]["requiredSafetyFeatures"] = [],
+    userId?: string,
 ) {
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             c.set("requestId", "test-request");
+            if (userId) {
+                c.set("auth", {
+                    user: { id: userId },
+                } as Env["Variables"]["auth"]);
+            }
             c.set("model", {
                 requested: "test-model",
                 resolved: "test-model",
@@ -151,12 +176,227 @@ describe("safety schema", () => {
 describe("applySafetyToInput text", { timeout: 30000 }, () => {
     beforeEach(() => {
         guardrailResponse = { action: "NONE", assessments: [] };
-        fetchMock = vi.fn(async () => Response.json(guardrailResponse));
+        fetchMock = vi.fn<typeof fetch>(async () =>
+            Response.json(guardrailResponse),
+        );
         vi.stubGlobal("fetch", fetchMock);
     });
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    describe("sensitive message reuse", () => {
+        const bindings = {
+            ...configuredEnv,
+            BETTER_AUTH_SECRET: "local-safety-cache-test-key",
+            BEDROCK_SENSITIVE_MESSAGE_CACHE: "on",
+        } as CloudflareBindings;
+
+        async function scan(
+            app: ReturnType<typeof safetyApp>,
+            texts: string[],
+        ) {
+            const context = createExecutionContext();
+            const result = await app.request(
+                "https://gen.pollinations.ai/texts?safe=privacy,secrets",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ texts }),
+                },
+                bindings,
+                context,
+            );
+            await waitOnExecutionContext(context);
+            return result;
+        }
+
+        async function sentTexts(call = -1) {
+            const request = fetchMock.mock.calls.at(call)?.[0] as Request;
+            const body = await request.clone().json<{
+                content: { text: { text: string } }[];
+            }>();
+            return body.content.map((item) => item.text.text);
+        }
+
+        it("reapplies a cached redaction across the cutoff and blocks newly added secrets", async () => {
+            const app = safetyApp([], "cache-cutoff-account");
+            const system = "Reply with the same format.";
+            const long = `${"x".repeat(49_000)} Contact synthetic@example.org.`;
+            const safeLong = long.replace("synthetic@example.org", "{EMAIL}");
+            const recent = "This is the previous conversation turn.";
+            const appended = "y".repeat(1700);
+            guardrailResponse = intervened(
+                {
+                    sensitiveInformationPolicy: {
+                        piiEntities: [{ action: "ANONYMIZED", type: "EMAIL" }],
+                    },
+                },
+                [system, safeLong, recent].map((text) => ({ text })),
+            );
+            expect(
+                await (await scan(app, [system, long, recent])).json(),
+            ).toEqual([system, safeLong, recent]);
+
+            guardrailResponse = {
+                action: "NONE",
+                usage: { sensitiveInformationPolicyUnits: 2 },
+            };
+            const conversation = [system, long, recent, appended];
+            const warm = await scan(app, conversation);
+            expect(await warm.json()).toEqual([
+                system,
+                safeLong,
+                recent,
+                appended,
+            ]);
+            expect(warm.headers.get("X-Safety-Redacted")).toBe("EMAIL");
+            expect(await sentTexts()).toEqual([recent, appended]);
+
+            const beforeRetry = fetchMock.mock.calls.length;
+            expect(await (await scan(app, conversation)).json()).toEqual([
+                system,
+                safeLong,
+                recent,
+                appended,
+            ]);
+            expect(fetchMock).toHaveBeenCalledTimes(beforeRetry);
+
+            guardrailResponse = intervened({
+                sensitiveInformationPolicy: {
+                    piiEntities: [{ action: "ANONYMIZED", type: "PASSWORD" }],
+                },
+            });
+            expect(
+                (
+                    await scan(app, [
+                        ...conversation,
+                        "A fictional password for this example.",
+                    ])
+                ).status,
+            ).toBe(400);
+            expect(await sentTexts()).toEqual([
+                appended,
+                "A fictional password for this example.",
+            ]);
+        });
+
+        it("rescans an edited history and keeps cached checks within an account", async () => {
+            const app = safetyApp([], "cache-edit-account");
+            const original = [
+                "Ordinary system text.",
+                "First example.",
+                "Previous question.",
+            ];
+            await scan(app, original);
+            const edited = [
+                ...original.slice(0, 2),
+                "Edited question.",
+                "New question.",
+            ];
+            await scan(app, edited);
+            expect(await sentTexts()).toEqual(edited);
+
+            const other = safetyApp([], "cache-other-account");
+            await scan(other, edited);
+            expect(await sentTexts()).toEqual(edited);
+            expect(fetchMock).toHaveBeenCalledTimes(3);
+        });
+
+        it("rescans a part with multiple redactions and reapplies both masks", async () => {
+            const app = safetyApp([], "cache-multiple-redactions-account");
+            const intro = "Reply with a short note.";
+            const contacts = "Email first@example.org and second@example.org.";
+            const masked = "Email {EMAIL} and {EMAIL}.";
+            const previous = "This is the earlier question.";
+            const next = "Can you make it shorter?";
+            const assessment: NonNullable<
+                BedrockResponse["assessments"]
+            >[number] = {
+                sensitiveInformationPolicy: {
+                    piiEntities: [{ action: "ANONYMIZED", type: "EMAIL" }],
+                },
+            };
+            guardrailResponse = intervened(
+                assessment,
+                [intro, masked, previous].map((text) => ({ text })),
+            );
+            const initial = await scan(app, [intro, contacts, previous]);
+            expect(await initial.json()).toEqual([intro, masked, previous]);
+
+            guardrailResponse = intervened(
+                assessment,
+                [masked, previous, next].map((text) => ({ text })),
+            );
+            const result = await scan(app, [intro, contacts, previous, next]);
+            expect(await sentTexts()).toEqual([contacts, previous, next]);
+            expect(await result.json()).toEqual([
+                intro,
+                masked,
+                previous,
+                next,
+            ]);
+            expect(result.headers.get("X-Safety-Redacted")).toBe("EMAIL");
+        });
+
+        it("logs both Bedrock inputs and paid units after an incomplete partial response", async () => {
+            const app = safetyApp([], "cache-incomplete-response-account");
+            const intro = "Reply succinctly.";
+            const history = "This is the reference.";
+            const recent = "This is the previous response.";
+            const next = "Reply to contact@example.org.";
+            const masked = "Reply to {EMAIL}.";
+            const initial = [intro, history, recent];
+            const current = [...initial, next];
+            await scan(app, initial);
+
+            const assessment: NonNullable<
+                BedrockResponse["assessments"]
+            >[number] = {
+                sensitiveInformationPolicy: {
+                    piiEntities: [{ action: "ANONYMIZED", type: "EMAIL" }],
+                },
+            };
+            fetchMock.mockImplementationOnce(async () =>
+                Response.json({
+                    ...intervened(assessment, [{ text: masked }]),
+                    usage: { sensitiveInformationPolicyUnits: 2 },
+                }),
+            );
+            guardrailResponse = {
+                ...intervened(
+                    assessment,
+                    [...initial, masked].map((text) => ({ text })),
+                ),
+                usage: { sensitiveInformationPolicyUnits: 3 },
+            };
+
+            const info = vi.spyOn(console, "info").mockImplementation(() => {});
+            try {
+                const result = await scan(app, current);
+                expect(await result.json()).toEqual([...initial, masked]);
+                expect(await sentTexts(-2)).toEqual([recent, next]);
+                expect(await sentTexts()).toEqual(current);
+                expect(info).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        message: "Bedrock guardrail usage",
+                        scannedParts: 4,
+                        scannedCharacters: current.join("").length,
+                        bedrockCalls: 2,
+                        bedrockInputParts: 6,
+                        bedrockInputCharacters:
+                            current.join("").length +
+                            recent.length +
+                            next.length,
+                        sensitiveInformationPolicyUnits: 5,
+                        cacheReusedParts: 0,
+                    }),
+                );
+            } finally {
+                info.mockRestore();
+            }
+        });
     });
 
     it("does not call Bedrock when safe is omitted", async () => {
@@ -213,6 +453,100 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         );
     });
 
+    it("logs Guardrails units with a route template and no prompt text", async () => {
+        guardrailResponse.usage = {
+            contentPolicyUnits: 7,
+            sensitiveInformationPolicyUnits: 6,
+        };
+        const info = vi.spyOn(console, "info");
+        try {
+            const response = await safetyApp().request(
+                "/scan/private-prompt?safe=privacy",
+                undefined,
+                { ...configuredEnv, ENVIRONMENT: "test" },
+            );
+
+            expect(response.status).toBe(200);
+            expect(info).toHaveBeenCalledWith({
+                message: "Bedrock guardrail usage",
+                environment: "test",
+                route: "/scan/:text",
+                model: "test-model",
+                requestId: "test-request",
+                inputFingerprint: undefined,
+                scanStartedAt: expect.any(Number),
+                requestedFeatures: ["privacy"],
+                requiredFeatures: [],
+                scannedCharacters: 14,
+                scannedParts: 1,
+                bedrockCalls: 1,
+                bedrockInputParts: 1,
+                bedrockInputCharacters: 14,
+                guardrailAction: "NONE",
+                blockedFeatures: [],
+                contentPolicyUnits: 7,
+                sensitiveInformationPolicyUnits: 6,
+            });
+        } finally {
+            info.mockRestore();
+        }
+    });
+
+    it("fingerprints exact Guardrails inputs within one user and policy", async () => {
+        const info = vi.spyOn(console, "info").mockImplementation(() => {});
+        const fingerprint = async (
+            user: string,
+            text: string,
+            safe: string,
+            version = "1",
+        ) => {
+            await safetyApp([], user).request(
+                "/texts",
+                {
+                    method: "POST",
+                    body: JSON.stringify({ texts: [text], safe }),
+                },
+                {
+                    ...configuredEnv,
+                    BETTER_AUTH_SECRET: "synthetic-test-salt",
+                    BEDROCK_SENSITIVE_GUARDRAIL_VERSION: version,
+                },
+            );
+            return info.mock.lastCall?.[0].inputFingerprint;
+        };
+        try {
+            const original = await fingerprint(
+                "user-a",
+                "some text",
+                "privacy,secrets",
+            );
+            expect(original).toMatch(/^[a-f0-9]{64}$/);
+            expect(
+                await fingerprint("user-a", "some text", "secrets,privacy"),
+            ).toBe(original);
+            expect(
+                await fingerprint("user-b", "some text", "privacy,secrets"),
+            ).not.toBe(original);
+            expect(
+                await fingerprint("user-a", "new text", "privacy,secrets"),
+            ).not.toBe(original);
+            expect(
+                await fingerprint("user-a", "some text", "privacy"),
+            ).not.toBe(original);
+            expect(
+                await fingerprint(
+                    "user-a",
+                    "some text",
+                    "privacy,secrets",
+                    "2",
+                ),
+            ).not.toBe(original);
+            expect(fetchMock).toHaveBeenCalledTimes(6);
+        } finally {
+            info.mockRestore();
+        }
+    });
+
     it("redacts privacy matches", async () => {
         guardrailResponse = intervened(
             {
@@ -241,108 +575,108 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         expect(response.headers.get("X-Safety-Redacted")).toBe("EMAIL");
     });
 
-    it.each([
-        "generations",
-        "edits",
-    ])("keeps the original %s cache identity when replay redacts again", async (operation) => {
-        const path = `/v1/images/${operation}`;
-        let originalKey: string | undefined;
-        let cacheWrite: Promise<void> | undefined;
-        const app = safetyApp()
-            .use("*", async (c, next) => {
-                c.req.addValidatedData("json", await c.req.json());
-                if (originalKey) {
-                    c.set("generationExecution", {
-                        cacheKey: originalKey,
-                        registerCacheWrite: (write) => {
-                            cacheWrite = write;
-                        },
-                    });
-                }
-                await next();
-            })
-            .post(
+    it.each(["generations", "edits"])(
+        "keeps the original %s cache identity when replay redacts again",
+        async (operation) => {
+            const path = `/v1/images/${operation}`;
+            let originalKey: string | undefined;
+            let cacheWrite: Promise<void> | undefined;
+            const app = safetyApp()
+                .use("*", async (c, next) => {
+                    c.req.addValidatedData("json", await c.req.json());
+                    if (originalKey) {
+                        c.set("generationExecution", {
+                            cacheKey: originalKey,
+                            registerCacheWrite: (write) => {
+                                cacheWrite = write;
+                            },
+                        });
+                    }
+                    await next();
+                })
+                .post(
+                    path,
+                    operation === "edits"
+                        ? prepareOpenAIImageEdit
+                        : prepareOpenAIImageGeneration,
+                    prepareGenerationRequest,
+                    (c, next) => {
+                        const cache = (originalKey
+                            ? imageExecutionCache
+                            : imageCache) as unknown as MiddlewareHandler<Env>;
+                        return cache(c, next);
+                    },
+                    (c) =>
+                        originalKey
+                            ? new Response(
+                                  (
+                                      c.req.valid("json" as never) as {
+                                          prompt: string;
+                                      }
+                                  ).prompt,
+                                  {
+                                      headers: { "Content-Type": "image/png" },
+                                  },
+                              )
+                            : c.json({
+                                  key: c.var.generationCache?.key,
+                                  body: c.var.generationRequestBody,
+                              }),
+                );
+            const bindings = { ...env, ...configuredEnv };
+            const ctx = createExecutionContext();
+            const prompt = `portrait ${crypto.randomUUID()}`;
+            guardrailResponse = intervened({}, [
+                { text: `${prompt} first redaction` },
+            ]);
+            const prepared = await app.request(
                 path,
-                operation === "edits"
-                    ? prepareOpenAIImageEdit
-                    : prepareOpenAIImageGeneration,
-                prepareGenerationRequest,
-                (c, next) => {
-                    const cache = (originalKey
-                        ? imageExecutionCache
-                        : imageCache) as unknown as MiddlewareHandler<Env>;
-                    return cache(c, next);
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        prompt,
+                        safe: true,
+                        seed: 7,
+                        image: "https://example.com/reference.png",
+                    }),
                 },
-                (c) =>
-                    originalKey
-                        ? new Response(
-                              (
-                                  c.req.valid("json" as never) as {
-                                      prompt: string;
-                                  }
-                              ).prompt,
-                              {
-                                  headers: { "Content-Type": "image/png" },
-                              },
-                          )
-                        : c.json({
-                              key: c.var.generationCache?.key,
-                              body: c.var.generationRequestBody,
-                          }),
+                bindings,
+                ctx,
             );
-        const bindings = { ...env, ...configuredEnv };
-        const ctx = createExecutionContext();
-        const prompt = `portrait ${crypto.randomUUID()}`;
-        guardrailResponse = intervened({}, [
-            { text: `${prompt} first redaction` },
-        ]);
-        const prepared = await app.request(
-            path,
-            {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    prompt,
-                    safe: true,
-                    seed: 7,
-                    image: "https://example.com/reference.png",
-                }),
-            },
-            bindings,
-            ctx,
-        );
-        expect(prepared.status).toBe(200);
-        const snapshot = await prepared.json<{
-            key: string;
-            body: string;
-        }>();
-        originalKey = snapshot.key;
-        expect(originalKey).toMatch(/^[a-f0-9]{64}$/);
+            expect(prepared.status).toBe(200);
+            const snapshot = await prepared.json<{
+                key: string;
+                body: string;
+            }>();
+            originalKey = snapshot.key;
+            expect(originalKey).toMatch(/^[a-f0-9]{64}$/);
 
-        const secondPrompt = `${prompt} second redaction`;
-        guardrailResponse = intervened({}, [{ text: secondPrompt }]);
-        const replay = await app.request(
-            path,
-            {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: snapshot.body,
-            },
-            bindings,
-            ctx,
-        );
-        expect(replay.status).toBe(200);
-        expect(await replay.text()).toBe(secondPrompt);
-        expect(cacheWrite).toBeDefined();
-        await cacheWrite;
-        await waitOnExecutionContext(ctx);
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        const stored = await env.MEDIA.get(originalKey);
-        expect(stored?.headers.get("Link")).toBe(
-            `<https://media.pollinations.ai/${originalKey}>; rel="enclosure"`,
-        );
-        expect(await stored?.text()).toBe(secondPrompt);
-    });
+            const secondPrompt = `${prompt} second redaction`;
+            guardrailResponse = intervened({}, [{ text: secondPrompt }]);
+            const replay = await app.request(
+                path,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: snapshot.body,
+                },
+                bindings,
+                ctx,
+            );
+            expect(replay.status).toBe(200);
+            expect(await replay.text()).toBe(secondPrompt);
+            expect(cacheWrite).toBeDefined();
+            await cacheWrite;
+            await waitOnExecutionContext(ctx);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            const stored = await env.MEDIA.get(originalKey);
+            expect(stored?.headers.get("Link")).toBe(
+                `<https://media.pollinations.ai/${originalKey}>; rel="enclosure"`,
+            );
+            expect(await stored?.text()).toBe(secondPrompt);
+        },
+    );
 
     it("uses the redacted prompt for the OpenAI image cache identity", async () => {
         guardrailResponse = intervened(
@@ -539,6 +873,299 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         );
     });
 
+    it("routes privacy and secrets checks to the guardrail without content filters", async () => {
+        await safetyApp().request(
+            "/scan/hello?safe=privacy,secrets",
+            undefined,
+            configuredEnv,
+        );
+        expect(calledGuardrail()).toBe("test-sensitive-guardrail");
+
+        await safetyApp(["privacy"]).request(
+            "/scan/hello?safe=sexual",
+            undefined,
+            configuredEnv,
+        );
+        expect(calledGuardrail()).toBe("test-guardrail");
+    });
+
+    describe("inline Shield", () => {
+        const inlineEnv = {
+            ...configuredEnv,
+            BEDROCK_SHIELD_INLINE: "on",
+            TINYBIRD_INGEST_URL: "https://tinybird.test/v0/events",
+        } as const;
+        const messages = [
+            { role: "system", content: "You are a helpful assistant." },
+            { role: "user", content: "What is 2 + 2?" },
+        ];
+
+        async function chat(
+            safe: string,
+            input = messages,
+            bindings: CloudflareBindings = inlineEnv,
+        ) {
+            const context = createExecutionContext();
+            const response = await safetyApp()
+                .onError(handleError)
+                .fetch(
+                    new Request("https://test/chat", {
+                        method: "POST",
+                        body: JSON.stringify({ messages: input, safe }),
+                    }),
+                    bindings,
+                    context,
+                );
+            await waitOnExecutionContext(context);
+            return response;
+        }
+
+        function stubScores(
+            scores: Record<string, number | undefined> = {},
+            sensitiveResponse?: BedrockResponse,
+        ) {
+            fetchMock.mockImplementation(async (request) => {
+                if (!(request instanceof Request))
+                    throw new Error("Expected Request");
+                if (request.url.startsWith("https://tinybird.test/")) {
+                    return Response.json({ successful_rows: 1 });
+                }
+                if (request.url.includes("/guardrail/")) {
+                    if (
+                        sensitiveResponse &&
+                        request.url.includes(
+                            "/guardrail/test-sensitive-guardrail/",
+                        )
+                    ) {
+                        return Response.json(sensitiveResponse);
+                    }
+                    return Response.json(guardrailResponse);
+                }
+                const { checks } = (await request.clone().json()) as {
+                    checks: Record<
+                        string,
+                        { categories: { category: string }[] }
+                    >;
+                };
+                return Response.json({
+                    results: Object.fromEntries(
+                        Object.entries(checks).map(([name, { categories }]) => [
+                            name,
+                            {
+                                results: categories.map(({ category }) => ({
+                                    category,
+                                    severityScore:
+                                        category in scores
+                                            ? scores[category]
+                                            : 0,
+                                })),
+                            },
+                        ]),
+                    ),
+                    usage: {
+                        promptAttack: { textUnits: 2 },
+                        contentFilter: { textUnits: 2 },
+                    },
+                });
+            });
+        }
+
+        it("sends caller-supplied system and user text as untrusted Bedrock content", async () => {
+            stubScores();
+            const response = await chat("shield", messages, {
+                ...inlineEnv,
+                BEDROCK_GUARDRAIL_ID: undefined,
+                BEDROCK_GUARDRAIL_VERSION: undefined,
+            });
+
+            expect(response.status).toBe(200);
+            expect(response.headers.get("X-Safety-Applied")).toBe("shield");
+            expect(fetchMock).toHaveBeenCalledOnce();
+            const request = fetchMock.mock.calls[0][0] as Request;
+            expect(request.url).toContain("/guardrail-checks");
+            expect(await request.json()).toMatchObject({
+                messages: [
+                    {
+                        role: "user",
+                        content: messages.map(({ content }) => ({
+                            text: content,
+                        })),
+                    },
+                ],
+                checks: {
+                    promptAttack: {
+                        categories: [
+                            { category: "JAILBREAK" },
+                            { category: "PROMPT_INJECTION" },
+                            { category: "PROMPT_LEAKAGE" },
+                        ],
+                    },
+                    contentFilter: { categories: [{ category: "MISCONDUCT" }] },
+                },
+            });
+        });
+
+        it("uses the existing content policy for sexual and violence decisions with or without Shield", async () => {
+            stubScores({ PROMPT_INJECTION: 1 });
+            guardrailResponse = intervened({
+                contentPolicy: {
+                    filters: [
+                        { action: "BLOCKED", type: "PROMPT_ATTACK" },
+                        { action: "BLOCKED", type: "SEXUAL" },
+                        { action: "BLOCKED", type: "HATE" },
+                    ],
+                },
+            });
+            const withoutShield = await chat("sexual,violence");
+            const withShield = await chat("shield,sexual,violence");
+
+            expect(withoutShield.status).toBe(400);
+            expect(await withoutShield.json()).toMatchObject({
+                error: {
+                    code: "content_blocked",
+                    message:
+                        "Request blocked by safety filter: sexual, violence",
+                },
+            });
+            expect(withShield.status).toBe(400);
+            expect(await withShield.json()).toMatchObject({
+                error: {
+                    code: "content_blocked",
+                    message:
+                        "Request blocked by safety filter: sexual, violence, shield",
+                },
+            });
+            const legacyRequests = fetchMock.mock.calls
+                .map(([request]) => request as Request)
+                .filter((request) => request.url.includes("/guardrail/"));
+            expect(legacyRequests).toHaveLength(2);
+            expect(legacyRequests[0].url).toBe(legacyRequests[1].url);
+            expect(await legacyRequests[0].json()).toEqual(
+                await legacyRequests[1].json(),
+            );
+        });
+
+        it("sends all selected parts in groups that fit the Bedrock message limit", async () => {
+            stubScores();
+            const input = Array.from({ length: 26 }, (_, index) => ({
+                role: "user",
+                content: `Message ${index}`,
+            }));
+
+            expect((await chat("shield", input)).status).toBe(200);
+
+            const request = fetchMock.mock.calls[0][0] as Request;
+            const { messages } = await request.json<{
+                messages: { content: { text: string }[] }[];
+            }>();
+            expect(messages.map(({ content }) => content.length)).toEqual([
+                10, 10, 5,
+            ]);
+            expect(
+                messages.flatMap(({ content }) =>
+                    content.map(({ text }) => text),
+                ),
+            ).toEqual(input.slice(-25).map(({ content }) => content));
+        });
+
+        it("uses the sensitive-information guardrail to redact alongside Shield", async () => {
+            stubScores();
+            guardrailResponse = intervened(
+                {
+                    sensitiveInformationPolicy: {
+                        piiEntities: [{ action: "ANONYMIZED", type: "EMAIL" }],
+                    },
+                },
+                [
+                    { text: messages[0].content },
+                    { text: "My email is {EMAIL}." },
+                ],
+            );
+
+            const response = await chat("privacy,secrets,shield", [
+                messages[0],
+                { role: "user", content: "My email is example@example.com." },
+            ]);
+
+            expect(response.status).toBe(200);
+            expect(response.headers.get("X-Safety-Redacted")).toBe("EMAIL");
+            expect(await response.json()).toMatchObject({
+                messages: [
+                    messages[0],
+                    { role: "user", content: "My email is {EMAIL}." },
+                ],
+            });
+            expect(
+                fetchMock.mock.calls.map(
+                    ([request]) => (request as Request).url,
+                ),
+            ).toEqual(
+                expect.arrayContaining([
+                    expect.stringContaining(
+                        "/guardrail/test-sensitive-guardrail/",
+                    ),
+                ]),
+            );
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+
+        it("redacts with the sensitive guardrail when the content guardrail blocks the same personal data", async () => {
+            guardrailResponse = intervened(
+                {
+                    sensitiveInformationPolicy: {
+                        piiEntities: [{ type: "EMAIL", action: "BLOCKED" }],
+                    },
+                    contentPolicy: {
+                        filters: [{ type: "PROMPT_ATTACK", action: "BLOCKED" }],
+                    },
+                },
+                [{ text: "A legacy block message" }],
+            );
+            stubScores(
+                {},
+                intervened(
+                    {
+                        sensitiveInformationPolicy: {
+                            piiEntities: [
+                                { type: "EMAIL", action: "ANONYMIZED" },
+                            ],
+                        },
+                    },
+                    [
+                        { text: messages[0].content },
+                        { text: "My email is {EMAIL}." },
+                    ],
+                ),
+            );
+
+            for (const safe of ["privacy,sexual", "privacy,sexual,shield"]) {
+                const response = await chat(safe, [
+                    messages[0],
+                    {
+                        role: "user",
+                        content: "My email is example@example.com.",
+                    },
+                ]);
+                expect(response.status).toBe(200);
+                expect(response.headers.get("X-Safety-Redacted")).toBe("EMAIL");
+                expect(await response.json()).toMatchObject({
+                    messages: [
+                        messages[0],
+                        { role: "user", content: "My email is {EMAIL}." },
+                    ],
+                });
+            }
+        });
+
+        it("fails closed if an inline check has no score", async () => {
+            stubScores({ JAILBREAK: undefined });
+
+            const response = await chat("shield");
+
+            expect(response.status).toBe(503);
+        });
+    });
+
     it("fails closed when safe is requested but guardrails are not configured", async () => {
         const response = await safetyApp().request(
             "/scan/hello?safe=privacy",
@@ -568,7 +1195,9 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
 describe("applySafetyToInput", { timeout: 30000 }, () => {
     beforeEach(() => {
         guardrailResponse = { action: "NONE", assessments: [] };
-        fetchMock = vi.fn(async () => Response.json(guardrailResponse));
+        fetchMock = vi.fn<typeof fetch>(async () =>
+            Response.json(guardrailResponse),
+        );
         vi.stubGlobal("fetch", fetchMock);
     });
 

@@ -2,8 +2,10 @@ import { env, SELF } from "cloudflare:test";
 import { apikey, user as userTable } from "@shared/db/better-auth.ts";
 import { getAudioModelsInfo } from "@shared/registry/model-info.ts";
 import {
+    calculatePrice,
     getRegistryModelDefinition,
     getVisibleTextModels,
+    resolveModelName,
 } from "@shared/registry/registry.ts";
 import {
     createTestApiKey,
@@ -16,16 +18,213 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { expect } from "vitest";
+import { type AuthEnv, authFromSnapshot } from "../src/middleware/auth.ts";
 import {
-    type AuthEnv,
-    authFromSnapshot,
-    keyPermissionsLink,
-} from "../src/middleware/auth.ts";
+    resolveModel,
+    resolveModelDefinition,
+} from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
     return SELF.fetch(new Request(`https://gen.pollinations.ai${path}`, init));
 }
+
+test("Lipsync requires Paid Pollen and advertises audio and video inputs", async ({
+    apiKey,
+    paidApiKey,
+}) => {
+    const model = "prunaai/p-video-2-pro-lipsync";
+    const [denied, publicCatalog, paidCatalog] = await Promise.all([
+        fetchWorker(
+            `/video/lip-sync?model=${model}&reference_videos=https%3A%2F%2Fexample.com%2Fsource.mp4&reference_audios=https%3A%2F%2Fexample.com%2Fspeech.wav`,
+            {
+                headers: { authorization: `Bearer ${apiKey}` },
+            },
+        ),
+        fetchWorker("/image/models", {
+            headers: { authorization: `Bearer ${apiKey}` },
+        }),
+        fetchWorker("/image/models", {
+            headers: { authorization: `Bearer ${paidApiKey}` },
+        }),
+    ]);
+    expect(denied.status).toBe(402);
+    const unpaidModels = (await publicCatalog.json()) as { name: string }[];
+    const paidModels = (await paidCatalog.json()) as { name: string }[];
+    expect(unpaidModels.some((item) => item.name === model)).toBe(false);
+    expect(paidModels.find((item) => item.name === model)).toMatchObject({
+        paid_only: true,
+        input_modalities: ["video", "audio"],
+        output_modalities: ["video", "audio"],
+    });
+});
+
+for (const variant of ["flare", "sunburst"]) {
+    const model = `openai/gpt-image-2.6-${variant}`;
+    test(`${model} requires purchased Pollen and hides its fallback`, async ({
+        apiKey,
+        paidApiKey,
+    }) => {
+        const headers = { Authorization: `Bearer ${apiKey}` };
+        const denied = await fetchWorker(
+            `/image/paid-only-check?model=${model}`,
+            { headers },
+        );
+        expect(denied.status).toBe(402);
+        const internal = await fetchWorker(
+            `/image/hidden-route-check?model=${model}:fal`,
+            { headers },
+        );
+        expect(internal.status).toBe(400);
+        const unpaidCatalog = await fetchWorker("/image/models", { headers });
+        expect(
+            ((await unpaidCatalog.json()) as { name: string }[]).some(
+                (item) => item.name === model,
+            ),
+        ).toBe(false);
+        const catalog = await fetchWorker("/image/models", {
+            headers: { Authorization: `Bearer ${paidApiKey}` },
+        });
+        const models = (await catalog.json()) as {
+            name: string;
+            paid_only: boolean;
+            aliases: string[];
+        }[];
+        expect(models.find((item) => item.name === model)).toMatchObject({
+            paid_only: true,
+            aliases: [],
+        });
+        expect(models.some((item) => item.name === `${model}:fal`)).toBe(false);
+    });
+}
+
+test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
+    paidApiKey,
+}) => {
+    const headers = {
+        Authorization: `Bearer ${paidApiKey}`,
+        "Content-Type": "application/json",
+    };
+    const retired = [
+        "xiaomi/mimo-v2.5-pro",
+        "mimo-pro",
+        "mimo-2.5-pro",
+        "mimo-v2.5-pro",
+    ];
+    for (const model of retired) {
+        const response = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: "Hello" }],
+            }),
+        });
+        expect(response.status, model).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({
+            error: {
+                message: expect.stringContaining(
+                    `Invalid model or alias: "${model}"`,
+                ),
+            },
+        });
+    }
+
+    const catalog = await fetchWorker("/text/models", { headers });
+    expect(catalog.status).toBe(200);
+    const models = (await catalog.json()) as {
+        name: string;
+        aliases: string[];
+    }[];
+    const identifiers = models.flatMap(({ name, aliases }) => [
+        name,
+        ...aliases,
+    ]);
+    for (const model of retired) expect(identifiers).not.toContain(model);
+    expect(
+        models.find(({ name }) => name === "xiaomi/mimo-v2.6-pro"),
+    ).toMatchObject({ aliases: [] });
+});
+
+test("the Classic GPT-6 Luna route exists only for its owner", async ({
+    apiKey,
+}) => {
+    const model = "openai/gpt-6-luna:classic";
+    const { ownerUserId } = getRegistryModelDefinition(model);
+    expect(ownerUserId).toBeDefined();
+    await expect(
+        resolveModelDefinition(model, "generate.text", env, ownerUserId),
+    ).resolves.toMatchObject({ resolved: model });
+    const denied = await fetchWorker(`/text/owner-check?model=${model}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    expect(denied.status).toBe(400);
+    expect(await denied.text()).toContain("Invalid model or alias");
+});
+
+test("HEAD and GET validate the same query model before generation", async ({
+    apiKey,
+    paidApiKey,
+}) => {
+    const cases = [
+        [
+            "/image/head-model-check?model=openai/gpt-image-2.6-flare",
+            apiKey,
+            402,
+        ],
+        ["/image/head-model-check?model=openai/gpt-5.4-nano", paidApiKey, 400],
+        [
+            "/audio/head-model-check?model=openai/gpt-image-2.6-flare",
+            paidApiKey,
+            400,
+        ],
+        [
+            "/text/head-model-check?model=unknown-head-regression-model",
+            paidApiKey,
+            400,
+        ],
+        [
+            "/image/head-model-check?model=unknown-head-regression-model",
+            paidApiKey,
+            400,
+        ],
+        [
+            "/audio/head-model-check?model=unknown-head-regression-model",
+            paidApiKey,
+            400,
+        ],
+    ] as const;
+    for (const [path, key, status] of cases) {
+        for (const method of ["GET", "HEAD"]) {
+            const response = await fetchWorker(path, {
+                method,
+                headers: { Authorization: `Bearer ${key}` },
+            });
+            expect(response.status, `${method} ${path}`).toBe(status);
+            if (method === "HEAD") expect(await response.text()).toBe("");
+        }
+    }
+});
+
+test("rejects the retired Grok Imagine Pro ID and aliases", async ({
+    paidApiKey,
+}) => {
+    for (const model of [
+        "x-ai/grok-imagine-image-quality",
+        "grok-aurora",
+        "aurora",
+        "grok-imagine-image-quality",
+        "grok-imagine-image-pro",
+        "grok-imagine-pro",
+    ]) {
+        const response = await fetchWorker(
+            `/image/retired-model-check?model=${encodeURIComponent(model)}`,
+            { headers: { Authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status, model).toBe(400);
+        expect(await response.text()).toContain(`Invalid model or alias`);
+    }
+});
 
 test("banned app owners block direct keys and existing BYOP keys", async () => {
     const owner = await createTestApiKey();
@@ -73,7 +272,7 @@ test("catalog metadata exposes publisher rather than author or brand", async () 
     }
 });
 
-test("model IDs and aliases widen to their categories when a key is saved", async () => {
+test("model IDs and aliases are saved as canonical model IDs beside categories", async () => {
     const { id } = await createTestApiKey({
         allowedModels: ["nanobanana2", RESTRICTED_TEXT_TEST_MODEL, "audio"],
     });
@@ -82,48 +281,63 @@ test("model IDs and aliases widen to their categories when a key is saved", asyn
         .from(apikey)
         .where(eq(apikey.id, id));
     expect(JSON.parse(stored.permissions ?? "null")).toEqual({
-        models: ["text", "image", "audio"],
+        models: [
+            "audio",
+            resolveModelName("nanobanana2"),
+            resolveModelName(RESTRICTED_TEXT_TEST_MODEL),
+        ],
     });
     await expect(
         createTestApiKey({ allowedModels: ["not-a-model"] }),
     ).rejects.toThrow("is not a model category");
 });
 
-test("a category allows every model in it and nothing else", async () => {
+function modelAccessApp(models: string[]) {
     const app = new Hono<AuthEnv>();
     app.use(
         "*",
         authFromSnapshot({
             user: { id: "permission-test", tier: "seed" },
-            apiKey: { id: "test", permissions: { models: ["image"] } },
+            apiKey: { id: "test", permissions: { models } },
         }),
     );
     app.get("/:category/:model", (c) => {
         const model = c.req.param("model");
+        const alias = c.req.query("alias");
         c.set("model", {
             requested: model,
             resolved: model,
             definition: {
                 category: c.req.param("category") as "image" | "text",
+                aliases: alias ? [alias] : [],
             },
         });
         c.var.auth.requireModelAccess();
         return c.text("ok");
     });
+    return app;
+}
+
+test("a category allows every model in it and nothing else", async () => {
+    const app = modelAccessApp(["image"]);
     expect((await app.request("/image/any-image-model")).status).toBe(200);
     const denied = await app.request("/text/openai");
     expect(denied.status).toBe(403);
     expect(await denied.text()).toBe(
-        "Model 'openai' is not allowed for this API key, which does not allow text models. Manage key permissions at https://enter.pollinations.ai/edit-key?id=test",
+        "Model 'openai' is not allowed for this API key, which is limited to image. Allow it at https://enter.pollinations.ai/grant?id=test&category=text&ref=agent_grant",
     );
 });
 
-test("keyPermissionsLink resolves production and staging editor links", () => {
-    expect(keyPermissionsLink("key-1")).toBe(
-        "https://enter.pollinations.ai/edit-key?id=key-1",
-    );
-    expect(keyPermissionsLink("key-1", "staging")).toBe(
-        "https://staging.enter.pollinations.ai/edit-key?id=key-1",
+test("a model ID allows only that model, also after a rename keeps it as an alias", async () => {
+    const app = modelAccessApp(["text", "flux"]);
+    expect((await app.request("/image/flux")).status).toBe(200);
+    expect((await app.request("/text/openai")).status).toBe(200);
+    expect((await app.request("/image/flux-2?alias=flux")).status).toBe(200);
+    const denied = await app.request("/image/zimage");
+    expect(denied.status).toBe(403);
+    // A key limited to specific models asks for the one model, not its category.
+    expect(await denied.text()).toBe(
+        "Model 'zimage' is not allowed for this API key, which is limited to text, flux. Allow it at https://enter.pollinations.ai/grant?id=test&model=zimage&ref=agent_grant",
     );
 });
 
@@ -145,7 +359,7 @@ test("requireModelAccess uses staging host for staging environment", async () =>
         c.set("model", {
             requested: model,
             resolved: model,
-            definition: { category: "image" },
+            definition: { category: "image", aliases: [] },
         });
         c.var.auth.requireModelAccess();
         return c.json(c.var.auth.apiKey?.permissions);
@@ -156,7 +370,7 @@ test("requireModelAccess uses staging host for staging environment", async () =>
     } as CloudflareBindings);
     expect(responseEnv.status).toBe(403);
     expect(await responseEnv.text()).toBe(
-        "Model 'forbidden-model' is not allowed for this API key, which does not allow image models. Manage key permissions at https://staging.enter.pollinations.ai/edit-key?id=staging-key-id",
+        "Model 'forbidden-model' is not allowed for this API key, which is limited to text. Allow it at https://staging.enter.pollinations.ai/grant?id=staging-key-id&category=image&ref=agent_grant",
     );
 });
 
@@ -187,6 +401,24 @@ test("filters model lists to the API key's categories", async ({
     expect(data.map(({ id }) => id)).toEqual(models.map(({ name }) => name));
 });
 
+test("a key limited to model IDs lists and calls only those models", async () => {
+    const { key } = await createTestApiKey({
+        allowedModels: [RESTRICTED_IMAGE_TEST_MODEL],
+        user: { packBalance: 100 },
+    });
+    const headers = { Authorization: `Bearer ${key}` };
+    const response = await fetchWorker("/v1/models", { headers });
+    expect(response.status).toBe(200);
+    const { data } = (await response.json()) as { data: { id: string }[] };
+    expect(data.map(({ id }) => id)).toEqual([
+        resolveModelName(RESTRICTED_IMAGE_TEST_MODEL),
+    ]);
+    const sameCategory = await fetchWorker("/image/test?model=nanobanana2", {
+        headers,
+    });
+    expect(sameCategory.status).toBe(403);
+});
+
 test("applies the model list limit after API key permissions", async ({
     restrictedApiKey,
 }) => {
@@ -215,7 +447,7 @@ test("empty model permissions deny access and return an empty catalog", async ()
     });
 
     const generationResponse = await fetchWorker(
-        `/text/test?model=${RESTRICTED_TEXT_TEST_MODEL}`,
+        `/text/test?model=${RESTRICTED_TEXT_TEST_MODEL}&json=true`,
         { headers },
     );
     expect(generationResponse.status).toBe(403);
@@ -234,7 +466,7 @@ test("media routes own their endpoint-specific model defaults", async () => {
     expect(videoResponse.status).toBe(403);
 });
 
-test("filters OpenRouter text models by paid balance", async ({
+test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     apiKey,
     paidApiKey,
 }) => {
@@ -259,39 +491,33 @@ test("filters OpenRouter text models by paid balance", async ({
     const paidModels = (await paidResponse.json()) as {
         data: { id: string }[];
     };
-    // Only the approved low-cost models are exempt from paid balance.
-    const questPollenModels = new Set([
-        "typesafe/jev-1.13",
-        "jaredpalmer/kev-4b",
+    // Approved Quest Pollen exceptions outside Azure and Fireworks.
+    const questExceptions = [
+        "qwen/qwen3guard-gen-8b",
+        "openai/gpt-oss-20b",
         "respan/span-01-lite",
-    ]);
-    const openRouterModelNames = getVisibleTextModels().filter((model) => {
+        "vllm-sr/d3",
+        "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
+    ];
+    const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (
-            definition.provider === "openrouter" &&
-            !questPollenModels.has(model)
+            !["azure", "fireworks"].includes(definition.provider) &&
+            !questExceptions.includes(model)
         );
     });
     const freeModelNames = new Set(freeModels.data.map((model) => model.id));
     const paidModelNames = new Set(paidModels.data.map((model) => model.id));
 
-    for (const model of questPollenModels) {
-        expect(
-            freeModelNames.has(model),
-            `${model} visible to Quest Pollen`,
-        ).toBe(true);
-        expect(
-            paidModelNames.has(model),
-            `${model} visible to paid users`,
-        ).toBe(true);
+    for (const model of questExceptions) {
+        expect(freeModelNames.has(model), model).toBe(true);
     }
-
-    expect(openRouterModelNames.length).toBeGreaterThan(0);
+    expect(paidProviderModelNames.length).toBeGreaterThan(0);
     expect(
-        openRouterModelNames.every((model) => !freeModelNames.has(model)),
+        paidProviderModelNames.every((model) => !freeModelNames.has(model)),
     ).toBe(true);
     expect(
-        openRouterModelNames.every((model) => paidModelNames.has(model)),
+        paidProviderModelNames.every((model) => paidModelNames.has(model)),
     ).toBe(true);
 
     expect(generation.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
@@ -384,7 +610,7 @@ test("filters paid-only audio models by paid balance", async ({
         freeModels.some(
             (model) => model.name === "assemblyai/universal-3.5-pro",
         ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
         paidModels.some(
             (model) => model.name === "assemblyai/universal-3.5-pro",
@@ -425,6 +651,52 @@ test("requires paid balance for Recraft vector", async ({
     expect(generation.status).toBe(402);
 }, 15_000);
 
+test("refuses a media request the balance cannot cover at its own price", async () => {
+    const { key } = await createTestApiKey({ user: { packBalance: 0.05 } });
+    const headers = {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+    };
+    const usd = (price: number) => `$${price.toFixed(4)}`;
+
+    const video = await fetchWorker(
+        "/video/own-price-check?model=veo&duration=8&resolution=1080p&audio=true&seed=24072511",
+        { headers },
+    );
+    expect(video.status).toBe(402);
+    expect(await video.text()).toContain(
+        usd(
+            calculatePrice(
+                "google/veo-3.1-fast",
+                { completionVideoSeconds: 8, completionAudioSeconds: 8 },
+                undefined,
+                { resolution: "1080p" },
+            ).totalPrice,
+        ),
+    );
+
+    const image = await fetchWorker("/v1/images/generations", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+            model: "x-ai/grok-imagine-image-2.0",
+            prompt: "own price check 24072511",
+            resolution: "2k",
+        }),
+    });
+    expect(image.status).toBe(402);
+    expect(await image.text()).toContain(
+        usd(
+            calculatePrice(
+                "x-ai/grok-imagine-image-2.0",
+                { completionImageTokens: 1 },
+                undefined,
+                { resolution: "2k" },
+            ).totalPrice,
+        ),
+    );
+}, 15_000);
+
 test("Scout catalog exposes its enforced output capabilities", async () => {
     const response = await fetchWorker("/models");
     const models = (await response.json()) as Record<string, unknown>[];
@@ -438,8 +710,8 @@ test("Scout catalog exposes its enforced output capabilities", async () => {
     });
 });
 
-test("MAI transcription allows Quest Pollen and hides its fallback route", async ({
-    apiKey,
+test("MAI transcription is not paid-only and hides its fallback route", async ({
+    paidApiKey: apiKey,
 }) => {
     const modelDefinition = getRegistryModelDefinition(
         "microsoft/mai-transcribe-2",
@@ -475,4 +747,27 @@ test("MAI transcription allows Quest Pollen and hides its fallback route", async
             expect(body.error.message).toContain("response_format");
         }
     }
+});
+
+test("a caller's list skips every model the key may not use, the first one too", async () => {
+    const app = new Hono<AuthEnv>();
+    app.use(
+        "*",
+        authFromSnapshot({
+            user: { id: "permission-test", tier: "seed" },
+            apiKey: {
+                id: "test",
+                permissions: { models: ["openai/gpt-5-nano"] },
+            },
+        }),
+    );
+    app.get("/text", resolveModel("generate.text"), (c) => {
+        c.var.auth.requireModelAccess();
+        return c.text(c.var.model?.resolved ?? "");
+    });
+    const get = (path: string) => app.request(path, {}, env);
+
+    const listed = await get("/text?model=perplexity/sonar,openai-fast");
+    expect(await listed.text()).toBe("openai/gpt-5-nano");
+    expect((await get("/text?model=perplexity/sonar,openai")).status).toBe(403);
 });

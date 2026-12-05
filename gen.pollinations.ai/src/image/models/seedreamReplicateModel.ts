@@ -129,6 +129,41 @@ const SEEDREAM_VARIANTS: Record<SeedreamVariantKey, SeedreamVariantConfig> = {
     },
 };
 
+const SEEDREAM_GATEWAY_RATIOS = [
+    "1:1",
+    "1:2",
+    "2:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "9:16",
+    "16:9",
+    "9:19.5",
+    "19.5:9",
+    "9:20",
+    "20:9",
+    "9:21",
+    "21:9",
+] as const;
+
+export function resolveSeedreamGatewayRatio(
+    params: ImageParams,
+    matchReference: boolean,
+): string {
+    if (params.aspectRatio === "adaptive") return "auto";
+    if (params.aspectRatio) return params.aspectRatio;
+    if (matchReference && params.image.length && !params.dimensionsExplicit)
+        return "auto";
+    return closestRatioLogSpace(
+        params.width,
+        params.height,
+        SEEDREAM_GATEWAY_RATIOS,
+    );
+}
+
 /**
  * Map our ImageParams.aspectRatio to Replicate's enum. A requested ratio goes
  * through as-is (Replicate rejects unsupported ones). "adaptive" maps to
@@ -138,7 +173,7 @@ const SEEDREAM_VARIANTS: Record<SeedreamVariantKey, SeedreamVariantConfig> = {
  * `size: "1792x1024"` shape this is the only signal of intent) — without that
  * derivation, 1792×1024 / 1920×1080 would silently default to "1:1".
  */
-function resolveAspectRatio(
+export function resolveSeedreamAspectRatio(
     safeParams: ImageParams,
     hasImage: boolean,
 ): string {
@@ -168,7 +203,10 @@ function buildPresetInput(
     return {
         prompt,
         size: variant.resolveSize(longerSide),
-        aspect_ratio: resolveAspectRatio(safeParams, imageInput.length > 0),
+        aspect_ratio: resolveSeedreamAspectRatio(
+            safeParams,
+            imageInput.length > 0,
+        ),
         image_input: imageInput,
         // Only seedream5 variants carry output_format.
         ...(variant.outputFormat
@@ -299,9 +337,15 @@ export function callSeedream5API(
 }
 
 /** Seedream 5.0 Pro via Replicate (bytedance/seedream-5-pro). */
-export function callSeedream5ProAPI(
+export async function callSeedream5ProAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<ImageGenerationResult> {
-    return callSeedreamReplicateAPI("seedream5-pro", prompt, safeParams);
+    const result = await callSeedreamReplicateAPI(
+        "seedream5-pro",
+        prompt,
+        safeParams,
+    );
+    result.trackingData.actualModel = safeParams.model;
+    return result;
 }

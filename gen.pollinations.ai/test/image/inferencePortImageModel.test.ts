@@ -4,6 +4,8 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import { callInferencePortImage } from "../../src/image/models/inferencePortImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
+import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
+
 const GENERATIONS_ENDPOINT =
     "https://api.inferenceport.ai/v1/images/generations";
 const INPUT_IMAGE_URL = "https://example.com/reference.png";
@@ -45,14 +47,14 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 
 describe("callInferencePortImage", () => {
     it("generates through the generations endpoint with Bearer auth", async () => {
         let requestBody: Record<string, unknown> | undefined;
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(async (url, init) => {
+        const fetchSpy = mockImageProviderFetch().mockImplementation(
+            async (url, init) => {
                 expect(url.toString()).toBe(GENERATIONS_ENDPOINT);
                 expect(init?.headers).toMatchObject({
                     Authorization: "Bearer test-ip-key",
@@ -60,7 +62,8 @@ describe("callInferencePortImage", () => {
                 });
                 requestBody = JSON.parse(init?.body as string);
                 return successResponse();
-            });
+            },
+        );
 
         const result = await callInferencePortImage(
             "a red bicycle",
@@ -86,7 +89,7 @@ describe("callInferencePortImage", () => {
 
     it("conditions generation on a safety-checked reference image", async () => {
         let editInit: RequestInit | undefined;
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        mockImageProviderFetch().mockImplementation(async (url, init) => {
             if (url.toString() === INPUT_IMAGE_URL) {
                 return new Response(INPUT_IMAGE, {
                     headers: { "Content-Type": "image/png" },
@@ -123,7 +126,7 @@ describe("callInferencePortImage", () => {
     it("sends both reference images", async () => {
         const urls = ["https://example.com/a.png", "https://example.com/b.png"];
         let editInit: RequestInit | undefined;
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        mockImageProviderFetch().mockImplementation(async (url, init) => {
             if (urls.includes(url.toString())) {
                 return new Response(INPUT_IMAGE, {
                     headers: { "Content-Type": "image/png" },
@@ -152,51 +155,31 @@ describe("callInferencePortImage", () => {
         });
     });
 
-    it("rejects transparent backgrounds before calling upstream", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-        await expect(
-            callInferencePortImage(
-                "a logo",
-                { ...baseParams, transparent: true },
-                USER_INFO,
-            ),
-        ).rejects.toMatchObject({
-            status: 400,
-            message: expect.stringContaining("Transparent"),
-        });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-
     it("fails clearly when upstream returns no image", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({ data: [] }),
-        );
+        mockImageProviderFetch().mockResolvedValue(Response.json({ data: [] }));
 
         await expect(
             callInferencePortImage("a lighthouse", baseParams, USER_INFO),
         ).rejects.toMatchObject({ status: 502 });
     });
 
-    it.each([
-        undefined,
-        0,
-        -1,
-        1.5,
-    ])("rejects invalid reported image usage %s", async (imageCount) => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({
-                data: [{ b64_json: OUTPUT_IMAGE.toString("base64") }],
-                usage: { image_count: imageCount },
-            }),
-        );
-        await expect(
-            callInferencePortImage("a lighthouse", baseParams, USER_INFO),
-        ).rejects.toMatchObject({ status: 502 });
-    });
+    it.each([undefined, 0, -1, 1.5])(
+        "rejects invalid reported image usage %s",
+        async (imageCount) => {
+            mockImageProviderFetch().mockResolvedValue(
+                Response.json({
+                    data: [{ b64_json: OUTPUT_IMAGE.toString("base64") }],
+                    usage: { image_count: imageCount },
+                }),
+            );
+            await expect(
+                callInferencePortImage("a lighthouse", baseParams, USER_INFO),
+            ).rejects.toMatchObject({ status: 502 });
+        },
+    );
 
     it("bills the image count reported by the provider", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json({
                 data: [{ b64_json: OUTPUT_IMAGE.toString("base64") }],
                 usage: { image_count: 2, payg_credits_charged: 0.04 },
@@ -214,7 +197,7 @@ describe("callInferencePortImage", () => {
     });
 
     it("preserves upstream 4xx errors", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json(
                 { error: { message: "Invalid model parameter" } },
                 { status: 400 },
@@ -230,7 +213,7 @@ describe("callInferencePortImage", () => {
     });
 
     it("preserves upstream 5xx errors", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json(
                 { error: { message: "Internal server error" } },
                 { status: 500 },
@@ -246,7 +229,7 @@ describe("callInferencePortImage", () => {
     });
 
     it("downloads and uses image from URL when b64_json is absent", async () => {
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        mockImageProviderFetch().mockImplementation(async (url) => {
             if (url.toString() === GENERATIONS_ENDPOINT) {
                 return Response.json({
                     data: [{ url: INPUT_IMAGE_URL }],

@@ -8,7 +8,12 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { type AuthEnv, auth } from "../middleware/auth.ts";
+import {
+    type AuthEnv,
+    accountRateLimit,
+    auth,
+    sessionTokenRateLimit,
+} from "../middleware/auth.ts";
 
 const ConnectionSchema = z.object({
     id: z.string(),
@@ -69,10 +74,12 @@ async function forwardComposioResponse(response: Response): Promise<Response> {
 }
 
 export const integrationsRoutes = new Hono<Env>()
+    .use(sessionTokenRateLimit)
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(accountRateLimit)
     .use("*", async (c, next) => {
         c.var.auth.requireUser();
-        requireAccountPermission(c.var.auth.apiKey, "keys");
+        requireAccountPermission(c, "keys");
         await next();
     })
     .get(

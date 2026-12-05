@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -55,7 +55,10 @@ async function authorize(
 
 async function completeFlow(sessionToken: string) {
     const authorization = await authorize(sessionToken);
-    const callback = new URL(authorization.headers.get("Location") || "");
+    const callback = await confirmDashboardAccount(
+        authorization,
+        `better-auth.session_token=${sessionToken}`,
+    );
     const code = callback.searchParams.get("code");
     if (!code) throw new Error("Expected authorization code");
 
@@ -100,11 +103,17 @@ function exchangeCode(code: string, verifier = VERIFIER) {
 describe("Better Auth OAuth Provider", () => {
     test("rejects a wrong PKCE verifier", async ({ sessionToken }) => {
         const response = await authorize(sessionToken);
-        const callback = new URL(response.headers.get("Location") || "");
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
         const code = callback.searchParams.get("code") || "";
         expect(code).toBeTruthy();
-        const tokenResponse = await exchangeCode(code, "wrong-verifier");
-        expect(tokenResponse.status).toBe(401);
+        const tokenResponse = await exchangeCode(code, "x".repeat(43));
+        expect(tokenResponse.status).toBe(400);
+        expect(await tokenResponse.json()).toMatchObject({
+            error: "invalid_grant",
+        });
     });
 
     test("does not exchange the same code twice", async ({ sessionToken }) => {
@@ -119,25 +128,31 @@ describe("Better Auth OAuth Provider", () => {
     test.for([
         ["register", 403],
         ["create-client", 401],
-    ] as const)("rejects client creation through %s", async ([path, status], {
-        sessionToken,
-    }) => {
-        const response = await SELF.fetch(`${BASE}/api/auth/oauth2/${path}`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Cookie: `better-auth.session_token=${sessionToken}`,
-                Origin: BASE,
-            },
-            body: JSON.stringify({
-                client_name: "Unregistered dashboard",
-                redirect_uris: ["https://untrusted.pollinations.ai/callback"],
-                token_endpoint_auth_method: "none",
-                ...(path === "create-client" && { skip_consent: true }),
-            }),
-        });
-        expect(response.status).toBe(status);
-    });
+    ] as const)(
+        "rejects client creation through %s",
+        async ([path, status], { sessionToken }) => {
+            const response = await SELF.fetch(
+                `${BASE}/api/auth/oauth2/${path}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `better-auth.session_token=${sessionToken}`,
+                        Origin: BASE,
+                    },
+                    body: JSON.stringify({
+                        client_name: "Unregistered dashboard",
+                        redirect_uris: [
+                            "https://untrusted.pollinations.ai/callback",
+                        ],
+                        token_endpoint_auth_method: "none",
+                        ...(path === "create-client" && { skip_consent: true }),
+                    }),
+                },
+            );
+            expect(response.status).toBe(status);
+        },
+    );
 
     test("continues the standard flow through sign-in", async () => {
         const response = await authorize();
@@ -285,20 +300,9 @@ test("fresh GitHub sign-in resumes the signed OAuth request through the actual c
         redirect: "manual",
     });
     expect(completed.status).toBe(302);
-    const resume = new URL(completed.headers.get("Location") || "");
-    expect(resume.pathname).toBe("/api/auth/oauth2/authorize");
-    const resumed = await SELF.fetch(resume, {
-        headers: {
-            Cookie:
-                completed.headers
-                    .get("Set-Cookie")
-                    ?.match(/better-auth\.session_token=[^;]+/)?.[0] || "",
-            Accept: "text/html",
-        },
-        redirect: "manual",
-    });
-    expect(resumed.status).toBe(302);
-    const app = new URL(resumed.headers.get("Location") || "", BASE);
+    // The provider plugin resumes the signed request inside the callback, so
+    // GitHub's return lands on the app with a code.
+    const app = new URL(completed.headers.get("Location") || "", BASE);
     expect(app.origin + app.pathname).toBe(REDIRECT_URI);
     expect(app.searchParams.get("state")).toBe("test-state");
     expect(app.searchParams.get("code")).toBeTruthy();
@@ -321,9 +325,9 @@ for (const [app, clientId] of [
                 redirectUri,
                 clientId,
             );
-            const callback = new URL(
-                response.headers.get("Location") || "",
-                BASE,
+            const callback = await confirmDashboardAccount(
+                response,
+                `better-auth.session_token=${sessionToken}`,
             );
             expect(callback.origin + callback.pathname).toBe(redirectUri);
             expect(callback.searchParams.get("code")).toBeTruthy();

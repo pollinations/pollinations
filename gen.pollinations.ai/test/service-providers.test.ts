@@ -8,6 +8,7 @@ import SERVICE_PROVIDERS_PAGE from "../../pollinations.ai/public/legal/SUBPROCES
 // Registry `provider` ids as named on the public Service Providers page.
 const PROVIDER_NAMES: Record<string, string> = {
     alibaba: "Alibaba Cloud",
+    anthropic: "Anthropic",
     assemblyai: "AssemblyAI",
     aws: "Amazon Bedrock",
     azure: "Microsoft Azure",
@@ -16,6 +17,7 @@ const PROVIDER_NAMES: Record<string, string> = {
     fal: "fal.ai",
     fireworks: "Fireworks AI",
     google: "Google",
+    inception: "Inception Labs",
     inferenceport: "InferencePort",
     mistral: "Mistral AI",
     novita: "Novita AI",
@@ -23,10 +25,12 @@ const PROVIDER_NAMES: Record<string, string> = {
     openrouter: "OpenRouter",
     ovhcloud: "OVHcloud",
     perplexity: "Perplexity",
+    quiverai: "QuiverAI",
     replicate: "Replicate",
     stability: "Stability AI",
     vast: "Vast.ai",
     vercel: "Vercel AI Gateway",
+    "vllm-sr": "vLLM Semantic Router",
     xai: "xAI",
 };
 

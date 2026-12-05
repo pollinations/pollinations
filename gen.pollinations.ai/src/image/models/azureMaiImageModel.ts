@@ -24,6 +24,14 @@ const logCloudflare = debug("pollinations:cloudflare");
 const AZURE_MAI_ENDPOINT =
     "https://myceli-prod-eastus.services.ai.azure.com/mai/v1/images";
 const MAI_ROUTES: Record<string, { deployment: string; title: string }> = {
+    "microsoft/mai-image-2.7": {
+        deployment: "MAI-Image-2.7",
+        title: "MAI Image 2.7",
+    },
+    "microsoft/mai-image-2.7-flash": {
+        deployment: "MAI-Image-2.7-Flash",
+        title: "MAI Image 2.7 Flash",
+    },
     "microsoft/mai-image-2.6-flash": {
         deployment: "MAI-Image-2.6-Flash",
         title: "MAI Image 2.6 Flash",
@@ -68,37 +76,55 @@ function tokenCount(value: unknown): number {
         : 0;
 }
 
-async function editFormData(
+/**
+ * Checks the prompt and every reference with Azure Content Safety and returns
+ * the downloaded references. Shared with the OpenRouter fallback.
+ */
+export async function checkMaiInputs(
     prompt: string,
     safeParams: ImageParams,
     userInfo: AuthResult,
-    route: MaiRoute,
-): Promise<FormData> {
-    const { buffer, mimeType } = await downloadUserImage(safeParams.image[0]);
-    const imageSafetyResult = await analyzeImageSafety(buffer);
-    if (!imageSafetyResult.safe) {
-        const error = UpstreamError.fromProvider(400, {
-            message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
-        });
-        await logGptImageError(
-            prompt,
-            safeParams,
-            userInfo,
-            error,
-            imageSafetyResult,
-        );
-        throw error;
-    }
+): Promise<Awaited<ReturnType<typeof downloadUserImage>>[]> {
+    await requireSafePrompt(prompt, safeParams, userInfo);
+    return await Promise.all(
+        safeParams.image.map(async (imageUrl) => {
+            const image = await downloadUserImage(imageUrl);
+            const imageSafetyResult = await analyzeImageSafety(image.buffer);
+            if (!imageSafetyResult.safe) {
+                const error = UpstreamError.fromProvider(400, {
+                    message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                });
+                await logGptImageError(
+                    prompt,
+                    safeParams,
+                    userInfo,
+                    error,
+                    imageSafetyResult,
+                );
+                throw error;
+            }
+            return image;
+        }),
+    );
+}
 
-    // Edits take the reference as multipart; Azure rejects width/height here.
+function editFormData(
+    prompt: string,
+    images: Awaited<ReturnType<typeof downloadUserImage>>[],
+    route: MaiRoute,
+): FormData {
+    // Edits take references as repeated multipart `image` fields (up to 5);
+    // Azure rejects width/height here.
     const formData = new FormData();
     formData.append("model", route.deployment);
     formData.append("prompt", sanitizeString(prompt));
-    formData.append(
-        "image",
-        new Blob([bufferToUint8Array(buffer)], { type: mimeType }),
-        `image.${mimeType.split("/")[1] || "png"}`,
-    );
+    for (const { buffer, mimeType } of images) {
+        formData.append(
+            "image",
+            new Blob([bufferToUint8Array(buffer)], { type: mimeType }),
+            `image.${mimeType.split("/")[1] || "png"}`,
+        );
+    }
     return formData;
 }
 
@@ -111,12 +137,6 @@ export async function callAzureMaiImage(
     if (!route) {
         throw new Error(`Unknown Azure MAI image route: ${safeParams.model}`);
     }
-    if (safeParams.transparent) {
-        throw UpstreamError.fromProvider(400, {
-            message: `Transparent backgrounds are not supported by ${safeParams.model}.`,
-        });
-    }
-    // MAI edits take one reference image; extra images are ignored.
     const isEdit = safeParams.image.length > 0;
     if (!isEdit) {
         validateMaiDimensions(safeParams.width, safeParams.height, route);
@@ -129,13 +149,13 @@ export async function callAzureMaiImage(
         );
     }
 
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    const images = await checkMaiInputs(prompt, safeParams, userInfo);
 
     const endpoint = `${AZURE_MAI_ENDPOINT}/${isEdit ? "edits" : "generations"}`;
     const headers: Record<string, string> = { "api-key": apiKey };
     let body: BodyInit;
     if (isEdit) {
-        body = await editFormData(prompt, safeParams, userInfo, route);
+        body = editFormData(prompt, images, route);
     } else {
         headers["Content-Type"] = "application/json";
         // Only these fields are accepted; seed, quality and guidance are 400s.

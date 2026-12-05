@@ -1,0 +1,100 @@
+import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
+import { extractApiKey } from "./auth/api-key.ts";
+import { bytesToHex, getRealClientIp } from "./client-ip.ts";
+import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
+
+type RateLimitEnv = {
+    Bindings: {
+        EDGE_RATE_LIMITER?: RateLimit;
+        EDGE_IP_RATE_LIMITER?: RateLimit;
+        ACTION_RATE_LIMITER?: RateLimit;
+    };
+};
+
+/**
+ * Cloudflare-native limit that runs before auth, so one flooding key is
+ * rejected without reaching D1. Counts per API key, hashed so no lookup is
+ * needed. With `byIp`, requests without a key count per client IP instead,
+ * and keyed requests also count per IP in `EDGE_IP_RATE_LIMITER`, so
+ * rotating made-up keys from one IP cannot dodge the limit. Each Worker's
+ * wrangler.toml sets its limits per 10 seconds, matching `Retry-After`.
+ * Enter leaves `byIp` off because gen's internal calls arrive without a
+ * client IP; it still counts every request that carries a client IP, keyed
+ * or not, so public routes such as device codes, app lookup and sign-in
+ * cannot be flooded into D1 with made-up keys. Cloudflare counts per
+ * location, so this caps floods rather than enforcing an exact quota.
+ */
+export function rateLimit({ byIp }: { byIp: boolean }) {
+    return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
+}
+
+/** Apply an independent burst limit to an expensive action before authentication. */
+export function actionRateLimit(action: string) {
+    return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
+}
+
+function edgeLimit(
+    byIp: boolean,
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
+    period: number,
+    action?: string,
+) {
+    return createMiddleware<RateLimitEnv>(async (c, next) => {
+        const prefix = action ? `${action}:` : "";
+        const apiKey = extractApiKey(c.req.raw);
+        const ip = `${prefix}ip:${getRealClientIp(c)}`;
+        if (apiKey) {
+            const hash = await hashRateLimitKey(apiKey);
+            await limit(c, binding, `${prefix}key:${hash}`, period);
+            if (byIp) await limit(c, "EDGE_IP_RATE_LIMITER", ip);
+        } else if (byIp) {
+            await limit(c, binding, ip, period);
+        }
+        if (!byIp && c.req.header("cf-connecting-ip")) {
+            await limit(c, binding, ip, period);
+        }
+        await next();
+    });
+}
+
+export async function hashRateLimitKey(value: string) {
+    return bytesToHex(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    );
+}
+
+export function recordRateLimitRefusal(
+    c: Context,
+    limiter: string,
+    route?: string,
+) {
+    if (c.env?.REFUSAL_METRICS) {
+        writeRateLimitRefusal(
+            c.env,
+            c.req.raw,
+            route ?? routePath(c, -1),
+            limiter,
+        );
+    }
+}
+
+/** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */
+export async function limit<E extends { Bindings: object }>(
+    c: Context<E>,
+    binding: keyof E["Bindings"] & `${string}_RATE_LIMITER`,
+    key: string,
+    retryAfter = 10,
+    route?: string,
+) {
+    const limiter = c.env[binding] as RateLimit | undefined;
+    if (limiter && !(await limiter.limit({ key })).success) {
+        recordRateLimitRefusal(c, binding, route);
+        c.header("Retry-After", String(retryAfter));
+        throw new HTTPException(429, {
+            message: "Too many requests. Please slow down.",
+        });
+    }
+}

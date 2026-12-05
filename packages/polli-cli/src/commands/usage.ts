@@ -2,9 +2,11 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { gen, genText, requireKey } from "../lib/api.js";
 import { setKeyOverride } from "../lib/config.js";
+import { numberOption } from "../lib/number-option.js";
 import {
     ExitSignal,
     fail,
+    formatDollars,
     getOutputMode,
     printError,
     printResult,
@@ -97,7 +99,7 @@ export function resolveKeyIds(
     });
 }
 
-export function tokensIn(r: UsageRecord): number {
+export function tokensIn(r: Partial<UsageRecord>): number {
     return (
         (r.input_text_tokens ?? 0) +
         (r.input_cached_tokens ?? 0) +
@@ -123,7 +125,7 @@ export function filterDailyRows(
     return out;
 }
 
-export function tokensOut(r: UsageRecord): number {
+export function tokensOut(r: Partial<UsageRecord>): number {
     return (
         (r.output_text_tokens ?? 0) +
         (r.output_reasoning_tokens ?? 0) +
@@ -182,9 +184,7 @@ export function splitKeyArgs(argv: string[], command = "usage"): UsageKeyArgs {
 }
 
 export const usageCommand = new Command("usage")
-    .description(
-        "Show pollen balance (default), usage history, or daily summary",
-    )
+    .description("Show balance (default), usage history, or daily summary")
     .option("--limit <n>", "Number of records", "20")
     .option("--history", "Show individual request history")
     .option("--daily", "Show daily summary instead of individual requests")
@@ -202,7 +202,7 @@ export const usageCommand = new Command("usage")
             '\nKey filter:\n  --key <name-or-id>   Filter by API key name or id (repeatable, resolves\n                       names via /account/keys). Placed after "usage" it filters;\n                       before "usage" it stays the global auth override.',
         ),
     )
-    .action(async (opts) => {
+    .action(async (opts, command: Command) => {
         // Fix up the auth override before requireKey(): commander routes a
         // post-subcommand `--key` into the global option (and the preAction
         // hook), so restore the intended auth key here.
@@ -262,10 +262,10 @@ export const usageCommand = new Command("usage")
                     let color = chalk.green;
                     if (bal <= 0) color = chalk.red;
                     else if (bal < 1) color = chalk.yellow;
-                    return color(String(bal));
+                    return color(formatDollars(bal));
                 };
                 printResult({
-                    pollen: colorize(wallet) ?? "unknown",
+                    balance: colorize(wallet) ?? "unknown",
                     key_budget: colorize(keyBudget),
                 });
                 return;
@@ -325,7 +325,13 @@ export const usageCommand = new Command("usage")
                 const data = await gen<DailyUsageResponse>(path, {
                     apiKey: key,
                 });
-                const rows = filterDailyRows(data.usage, keyIds, models);
+                let rows = filterDailyRows(data.usage, keyIds, models);
+                // --daily prints every row unless --limit is passed (#16947).
+                if (command.getOptionValueSource("limit") === "cli")
+                    rows = rows.slice(
+                        0,
+                        numberOption("--limit", opts.limit, 1, 100_000, true),
+                    );
                 // JSON keeps the API records: numeric cost_usd, no rounding.
                 if (getOutputMode() !== "human") {
                     printResult(rows);

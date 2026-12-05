@@ -273,37 +273,22 @@ export function useMcpServers() {
     return useAsync<string[]>(loadMcpServers, []);
 }
 
-/** Requests gen settled in the last hour, across every model. */
+/** Successful public API requests in the last hour, for regular traffic. */
 export const loadRequestsLastHour = cachePublic(async (): Promise<number> => {
     const response = await fetch(
-        "https://gen.pollinations.ai/models/status?minutes=60",
+        "https://gen.pollinations.ai/models/status?minutes=60&traffic=regular",
     );
     if (!response.ok) throw new Error(`models/status: ${response.status}`);
     const body = (await response.json()) as {
-        data?: { is_rollup: number; total_requests: number }[];
+        data?: { is_rollup: number; status_2xx: number }[];
     };
     // A model's rollup row counts each request once; its route rows also
     // count the attempts that were retried on a fallback.
     return (body.data ?? [])
         .filter((row) => row.is_rollup === 1)
-        .reduce((sum, row) => sum + row.total_requests, 0);
+        .reduce((sum, row) => sum + row.status_2xx, 0);
 });
 
 export function useRequestsLastHour() {
     return useAsync<number | null>(loadRequestsLastHour, null);
-}
-
-/**
- * 984868 → "985K", 1204000 → "1.2M".
- *
- * One decimal below 10K, because rounding is most visible there: 4888 became
- * "5K", which claims a milestone the number hasn't reached.
- */
-export function compact(value: number): string {
-    if (value >= 1_000_000)
-        return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-    if (value >= 10_000) return `${Math.round(value / 1_000)}K`;
-    if (value >= 1_000)
-        return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
-    return String(value);
 }

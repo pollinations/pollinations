@@ -1,4 +1,8 @@
 import { BotIcon, ChatIcon, ImageIcon } from "@pollinations/ui";
+import {
+    getCommunityModelIcon,
+    getModelBrandLogoPath,
+} from "@pollinations/ui/gen";
 import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -33,10 +37,8 @@ import {
     formatPricePer1M,
 } from "../frontend/src/components/models/formatters.ts";
 import { getModelPricesFromCatalog } from "../frontend/src/components/models/model-catalog.ts";
-import { getCommunityModelIcon } from "../frontend/src/components/models/model-icons.tsx";
 import {
     getFixedResolution,
-    getModelBrandLogoPath,
     getModelCapabilities,
     getModelCapabilityLabel,
     hasPollinationsTools,
@@ -44,8 +46,10 @@ import {
 import { ModelRow } from "../frontend/src/components/models/model-row.tsx";
 import { ModelHealthIndicator } from "../frontend/src/components/models/model-status-chips.tsx";
 import {
+    formatPriceLine,
     getPricingVariantControls,
     ModelPricingLedger,
+    PriceBadge,
 } from "../frontend/src/components/models/price-badge.tsx";
 
 const getCatalogModelPrices = () =>
@@ -163,27 +167,83 @@ test("formatPricePer1M preserves token rates across decimal scales", () => {
     expect(formatPricePer1M(1.5825e-8)).toBe("0.015825");
 });
 
-test("display prices stay compact and use a readable token scale", () => {
-    expect(formatDisplayPrice("2.0", true)).toEqual({
+test("display prices stay compact and use a readable unit scale", () => {
+    expect(formatDisplayPrice("2.0", "token")).toEqual({
         value: "2",
-        tokenScale: "M",
+        suffix: "/M",
     });
-    expect(formatDisplayPrice("120.0", true)).toEqual({
+    expect(formatDisplayPrice("120.0", "token")).toEqual({
         value: "0.12",
-        tokenScale: "K",
+        suffix: "/K",
     });
     expect(formatDisplayPrice("0.083333333333")).toEqual({
         value: "0.0833",
-        tokenScale: "M",
+        suffix: "/gen",
     });
     expect(formatDisplayPrice("0.00001")).toEqual({
         value: "0.00001",
-        tokenScale: "M",
+        suffix: "/gen",
     });
     expect(formatDisplayPrice("0.00000778")).toEqual({
         value: "0.00000778",
-        tokenScale: "M",
+        suffix: "/gen",
     });
+    expect(formatDisplayPrice(String(0.163 / 3600), "second", true)).toEqual({
+        value: "0.163",
+        suffix: "/hr",
+    });
+    expect(formatDisplayPrice("0.0015", "second", true)).toEqual({
+        value: "5.4",
+        suffix: "/hr",
+    });
+    expect(formatDisplayPrice("0.01", "second", true)).toEqual({
+        value: "0.01",
+        suffix: "/sec",
+    });
+    expect(formatDisplayPrice("0.0015", "second")).toEqual({
+        value: "0.0015",
+        suffix: "/sec",
+    });
+});
+
+test("audio hour rates agree across price lines, badges and the ledger", () => {
+    const audio = {
+        direction: "input",
+        kind: "audioIn",
+        price: String(0.163 / 3600),
+        unit: "second",
+    } as const;
+    expect(formatPriceLine(audio)).toEqual({
+        label: "Audio in",
+        value: "$0.163/hr",
+    });
+    const badge = renderToStaticMarkup(
+        createElement(PriceBadge, {
+            kind: audio.kind,
+            price: audio.price,
+            unit: audio.unit,
+            subKinds: ["audioIn"],
+        }),
+    );
+    const ledger = renderToStaticMarkup(
+        createElement(ModelPricingLedger, {
+            pricing: { prices: [audio], adjustments: [], dropdowns: [] },
+        }),
+    );
+    for (const markup of [badge, ledger]) {
+        expect(markup).toContain("0.163");
+        expect(markup).toContain("/hr");
+        expect(markup).not.toContain("/sec");
+    }
+    expect(formatPriceLine({ ...audio, kind: "video" }).value).toMatch(
+        /\/sec$/,
+    );
+    expect(formatPriceLine({ ...audio, unit: "character" }).value).toMatch(
+        /\/K chars$/,
+    );
+    expect(formatPriceLine({ ...audio, unit: "byte" }).value).toMatch(
+        /\/K bytes$/,
+    );
 });
 
 test("catalog prices format token rates through formatPricePer1M", () => {
@@ -251,7 +311,7 @@ test("catalog distinguishes flat image rates from image-token rates", () => {
     expect(nanoPrice?.prices).toContainEqual({
         direction: "output",
         kind: "image",
-        price: "126.6",
+        price: "120.0",
         unit: "token",
     });
 });
@@ -369,14 +429,9 @@ test("NVIDIA Asset Harvester flat rate pricing", () => {
 });
 
 test("catalog models resolve brand logo SVG assets", () => {
-    const logoAssets = new Set(
-        Object.keys(
-            import.meta.glob("../frontend/public/brand-logos/*.svg"),
-        ).map((file) => file.replace("../frontend/public", "")),
-    );
     const missingLogos = getCatalogModelPrices().flatMap((model) => {
         const logoPath = getModelBrandLogoPath(model);
-        return logoPath && logoAssets.has(logoPath)
+        return logoPath?.startsWith("data:image/svg+xml")
             ? []
             : [{ name: model.name, publisher: model.publisher, logoPath }];
     });
@@ -475,42 +530,42 @@ test("cached modality adjustments remain visible without a matching base row", (
     expect(markup).toContain("0.24");
 });
 
-test.each([
-    "left",
-    "right",
-] as const)("search fees render above normal rates with an icon and their billing unit (%s)", (align) => {
-    const models = getCatalogModelPrices();
-    for (const [kind, unit] of [
-        ["search_query", "/K queries"],
-        ["search_request", "/K req"],
-    ]) {
-        const model = models.find((item) =>
-            item.priceAdjustments?.some(
-                (fee) => fee.kind === kind && fee.quantity === 1_000,
-            ),
-        );
-        assert(model);
-        const markup = renderToStaticMarkup(
-            createElement(ModelPricingLedger, {
-                align,
-                pricing: {
-                    prices: model.prices,
-                    adjustments: model.priceAdjustments ?? [],
-                    dropdowns: [],
-                },
-            }),
-        );
-        const search = markup.indexOf(">Search<");
-        const input = markup.indexOf(">Text in<");
-        expect(search).toBeGreaterThan(-1);
-        expect(input).toBeGreaterThan(search);
-        expect(
-            markup.slice(markup.lastIndexOf("<div", search), search),
-        ).toContain("<svg");
-        expect(markup.slice(search, input)).toContain(unit);
-        expect(markup.slice(search, input)).toContain("border-t");
-    }
-});
+test.each(["left", "right"] as const)(
+    "search fees render above normal rates with an icon and their billing unit (%s)",
+    (align) => {
+        const models = getCatalogModelPrices();
+        for (const [kind, unit] of [
+            ["search_query", "/K queries"],
+            ["search_request", "/K req"],
+        ]) {
+            const model = models.find((item) =>
+                item.priceAdjustments?.some(
+                    (fee) => fee.kind === kind && fee.quantity === 1_000,
+                ),
+            );
+            assert(model);
+            const markup = renderToStaticMarkup(
+                createElement(ModelPricingLedger, {
+                    align,
+                    pricing: {
+                        prices: model.prices,
+                        adjustments: model.priceAdjustments ?? [],
+                        dropdowns: [],
+                    },
+                }),
+            );
+            const search = markup.indexOf(">Search<");
+            const input = markup.indexOf(">Text in<");
+            expect(search).toBeGreaterThan(-1);
+            expect(input).toBeGreaterThan(search);
+            expect(
+                markup.slice(markup.lastIndexOf("<div", search), search),
+            ).toContain("<svg");
+            expect(markup.slice(search, input)).toContain(unit);
+            expect(markup.slice(search, input)).toContain("border-t");
+        }
+    },
+);
 
 test("flat fees join price options while token charges remain with normal rates", () => {
     const model = getCatalogModelPrices().find((item) =>
@@ -737,7 +792,7 @@ test("Claude Fable 5 is paid-only and billed at current standard rates", () => {
     );
 });
 
-test("Claude Fable 5.1 is paid-only and billed at current standard rates", () => {
+test("Claude Fable 5.1 is paid-only and billed at standard rates", () => {
     const definition = getRegistryModelDefinition("anthropic/claude-fable-5.1");
 
     expect(definition.paidOnly).toBe(true);
@@ -811,12 +866,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
             completionImageTokens: 1,
         }).totalCost,
     ).toBeCloseTo(0.022, 8);
-    expect(
-        calculateCost("x-ai/grok-imagine-image-quality", {
-            promptImageTokens: 1,
-            completionImageTokens: 1,
-        }).totalCost,
-    ).toBeCloseTo(0.06 * 1.055, 8);
     for (const [quality, resolution, expected] of [
         ["low", "1k", 0.05],
         ["low", "2k", 0.07],
@@ -830,20 +879,20 @@ test("updated provider prices are reflected for xAI media and text routes", () =
                 undefined,
                 { quality, resolution },
             ).totalPrice,
-        ).toBeCloseTo(expected * 1.055, 8);
+        ).toBeCloseTo(expected, 8);
     }
     expect(
         calculateCost("x-ai/grok-imagine-video", {
             promptImageTokens: 1,
             completionVideoSeconds: 5,
         }).totalCost,
-    ).toBeCloseTo(0.352, 8);
+    ).toBeCloseTo(0.35, 8);
     expect(
         calculateCost("x-ai/grok-imagine-video-1.5", {
             promptImageTokens: 1,
             completionVideoSeconds: 5,
         }).totalCost,
-    ).toBeCloseTo(0.71 * 1.055, 8);
+    ).toBeCloseTo(0.71, 8);
 });
 
 test("Gemini search cost follows each route's provider metadata", () => {
@@ -930,7 +979,7 @@ test("public model catalog exposes Gemini billing prices without internals", () 
         expect.arrayContaining([
             expect.objectContaining({
                 label: "Search",
-                price: "14.77",
+                price: "14",
                 currency: "pollen",
                 quantity: 1_000,
                 unit: "search queries",
@@ -1010,6 +1059,44 @@ test("Perplexity bills each web search it reports", () => {
         expect(
             calculatePrice("perplexity/sonar", usage, output).totalPrice,
         ).toBeCloseTo(expected, 8);
+    }
+});
+
+test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
+    const model = "z-ai/glm-5.2";
+    const primary = getRegistryModelDefinition(model);
+    const fallback = getRegistryModelDefinition(
+        "z-ai/glm-5.2:openrouter:z-ai-fp8",
+    );
+    const usage = {
+        promptTextTokens: 10,
+        promptCachedTokens: 20,
+        completionTextTokens: 3,
+        completionReasoningTokens: 4,
+    };
+    const quote = 0.00005275;
+    const directCost = 0.000020325;
+    const receipt = { usage: { estimated_cost: 0.000021 } };
+    for (const [servedBy, output, cost] of [
+        [
+            primary,
+            { response: { usage: { input_tokens: 30, output_tokens: 7 } } },
+            directCost,
+        ],
+        [primary, receipt, 0.000021],
+        [primary, { streamEvents: [{}, receipt] }, 0.000021],
+        [fallback, { usage: { cost: 0.00005 } }, 0.00005275],
+    ] as const) {
+        const billed = calculateUsageBilling({
+            model,
+            usage,
+            servedBy,
+            quotedBy: primary,
+            output,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(quote, 9);
+        expect(billed.priceDefinition).toEqual(getPriceDefinition(model));
     }
 });
 
@@ -1254,7 +1341,7 @@ test("Google text model providers match their configured routes", () => {
 // These low-cost models are approved for Quest Pollen. A new OpenRouter model
 // must be reviewed before it joins this exception.
 const OPENROUTER_QUEST_POLLEN_MODELS = new Set([
-    "typesafe/jev-1.13",
+    "typesafe/jev-1.14",
     "jaredpalmer/kev-4b",
     "respan/span-01-lite",
 ]);
@@ -1272,23 +1359,22 @@ test("caller-selectable OpenRouter models require paid balance", () => {
     }
 });
 
-test("MiniMax M2.7 uses the pinned Novita OpenRouter rates", () => {
+test("MiniMax M2.7 uses the pinned Groq OpenRouter rates", () => {
     const definition = getRegistryModelDefinition("minimax/minimax-m2.7");
 
     expect(definition.provider).toBe("openrouter");
     expect(definition.paidOnly).toBe(true);
     expect(definition.priceMultiplier).toBe(1);
-    expect(definition.cost).toMatchObject({
-        promptTextTokens: (0.27 / 1e6) * 1.055,
-        promptCachedTokens: (0.054 / 1e6) * 1.055,
-        completionTextTokens: (1.08 / 1e6) * 1.055,
+    expect(definition.cost).toEqual({
+        promptTextTokens: (0.6 / 1e6) * 1.055,
+        completionTextTokens: (1.8 / 1e6) * 1.055,
     });
 });
 
-test("Step Flash uses DeepInfra's standard and cached token rates", () => {
+test("Step Flash uses Novita's standard and cached token rates", () => {
     const definition = getRegistryModelDefinition("stepfun/step-3.7-flash");
 
-    expect(definition.provider).toBe("deepinfra");
+    expect(definition.provider).toBe("novita");
     expect(definition.priceMultiplier).toBe(1);
     expect(definition.paidOnly).toBe(true);
     expect(definition.cost).toMatchObject({
@@ -1553,7 +1639,7 @@ test("calculateBillingAdjustments returns per-rule breakdown entries", () => {
             units: 3,
             unitCost: 0.014,
             cost: 0.042,
-            price: 0.042 * 1.055,
+            price: 0.042,
         },
     ]);
 
@@ -1926,12 +2012,14 @@ test("FLUX megapixel prices and flat reference-image prices retain their units",
         ]);
     }
     const grok = models.find(({ name }) => name === "x-ai/grok-imagine-video");
-    expect(grok?.prices).toContainEqual({
-        direction: "input",
-        kind: "image",
-        price: "0.002",
-        unit: "image",
-    });
+    expect(grok?.prices).toEqual([
+        {
+            direction: "output",
+            kind: "video",
+            price: "0.07",
+            unit: "second",
+        },
+    ]);
 });
 
 test("audio cards distinguish clips, audio tokens, characters, and UTF-8 bytes", () => {
@@ -1954,7 +2042,7 @@ test("audio cards distinguish clips, audio tokens, characters, and UTF-8 bytes",
         {
             direction: "output",
             kind: "audioOut",
-            price: "0.1",
+            price: "0.08",
             unit: "character",
         },
     ]);
@@ -2000,7 +2088,8 @@ test("every positive catalog rate survives conversion for every category and var
                     Number(
                         formatDisplayPrice(
                             row.price,
-                            row.unit === "token",
+                            row.unit,
+                            row.kind === "audioIn" || row.kind === "audioOut",
                         ).value.replaceAll(",", ""),
                     ),
                     source.name,

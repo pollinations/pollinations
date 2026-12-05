@@ -4,10 +4,10 @@ import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
 import { test as workerTest } from "@shared/test/fixtures/index.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
-import { resetGenerationModelRegistryCache } from "../../src/model-registry.ts";
 import { createAndReturnModel3d } from "../../src/model3d/createAndReturnModel3d.ts";
 import { syncModel3dEnvironment } from "../../src/model3d/env.ts";
 import type { Model3dParams } from "../../src/model3d/params.ts";
+import { resetGenerationModelRegistryCache } from "../helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 beforeEach(() => {
@@ -49,17 +49,20 @@ describe("createAndReturnModel3d dispatch", () => {
         ["microsoft/trellis-2", "api.inferenceport.ai"],
         ["nvidia/asset-harvester", "api.inferenceport.ai"],
         ["hyper3d/rodin-2.5", "queue.fal.run"],
-    ])("routes %s to the expected primary provider host", async (model, expectedHost) => {
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockResolvedValue(new Response("{}", { status: 500 }));
+    ])(
+        "routes %s to the expected primary provider host",
+        async (model, expectedHost) => {
+            const fetchSpy = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValue(new Response("{}", { status: 500 }));
 
-        await expect(
-            createAndReturnModel3d("a test prompt", baseParams(model)),
-        ).rejects.toBeTruthy();
+            await expect(
+                createAndReturnModel3d("a test prompt", baseParams(model)),
+            ).rejects.toBeTruthy();
 
-        expect(fetchSpy.mock.calls[0]?.[0]).toContain(expectedHost);
-    });
+            expect(fetchSpy.mock.calls[0]?.[0]).toContain(expectedHost);
+        },
+    );
 
     it("throws for an unrecognized model id", async () => {
         await expect(

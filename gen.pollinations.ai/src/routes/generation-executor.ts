@@ -54,9 +54,11 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     handleImageGeneration,
+    mediaRequestPrice,
     prepareOpenAIImageEditReplay,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
@@ -66,6 +68,7 @@ const factory = createFactory<Env>();
 const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     generateImageVideo,
 );
@@ -76,6 +79,20 @@ const model3dHandlers = factory.createHandlers(
     model3dExecutionCache,
     apiKeyBudgetReservation,
     generateModel3d,
+);
+
+const decisionHandlers = factory.createHandlers(
+    textBodyLimit,
+    validator("json", CreateDecisionRequestSchema),
+    resolveModel("generate.text", {
+        defaultModel: DEFAULT_DECISION_MODEL,
+        supportedEndpoint: "/alpha/decisions",
+    }),
+    track("generate.text"),
+    textExecutionCache,
+    textRequestCost,
+    apiKeyBudgetReservation,
+    generateDecision,
 );
 
 export const generationExecutorRoutes = new Hono<Env>();
@@ -102,31 +119,25 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
-generationExecutorRoutes.post(
-    "/alpha/decisions",
-    textBodyLimit,
-    validator("json", CreateDecisionRequestSchema),
-    resolveModel("generate.text", {
-        defaultModel: DEFAULT_DECISION_MODEL,
-        supportedEndpoint: "/alpha/decisions",
-    }),
-    track("generate.text"),
-    textExecutionCache,
-    apiKeyBudgetReservation,
-    generateDecision,
-);
+generationExecutorRoutes.post("/alpha/decisions", ...decisionHandlers);
+// TypeSafe's own path for the same decisions request.
+generationExecutorRoutes.post("/v1/systemone", ...decisionHandlers);
 
 generationExecutorRoutes.post(
     "/v1/responses",
     textBodyLimit,
     validator("json", CreateResponseRequestSchema),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", {
+        supportedEndpoint: "/v1/responses",
+    }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -150,6 +161,7 @@ generationExecutorRoutes.post(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateTextContent,
 );
@@ -161,6 +173,7 @@ generationExecutorRoutes.get(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateSimpleText,
 );
@@ -225,17 +238,19 @@ generationExecutorRoutes.post(
     prepareOpenAIImageGeneration,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );
 
 generationExecutorRoutes.post(
     "/v1/images/edits",
-    resolveModel("generate.image", { defaultModel: "flux" }),
+    resolveModel("generate.image", { defaultModel: "openai/gpt-image-1-mini" }),
     track("generate.image"),
     prepareOpenAIImageEditReplay,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );

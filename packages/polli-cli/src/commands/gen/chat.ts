@@ -253,8 +253,10 @@ export function createChatCommand() {
 
             rl.on("close", () => {
                 closed = true;
-                for (const out of outputs) out.off("error", stopOnClosedPipe);
                 const finish = () => {
+                    // Only now: EOF still drains queued turns that EPIPE must stop.
+                    for (const out of outputs)
+                        out.off("error", stopOnClosedPipe);
                     if (opts.save) saveTranscript(opts.save);
                     process.exitCode ??= 0;
                 };

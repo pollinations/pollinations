@@ -2359,6 +2359,7 @@ test("next_rrule_runs rejects invalid rules, zones and impossible dates", async 
         { rrule: "FREQ=HOURLY", dtstart: "2026-01-01" },
         { rrule: "INTERVAL=2", dtstart: "2026-01-01" },
         { rrule: "FREQ=WEEKLY;BYDAY=2MO", dtstart: "2026-01-01" },
+        { rrule: "FREQ=WEEKLY;BYMONTHDAY=15", dtstart: "2026-01-01" },
         { rrule: "FREQ=MONTHLY;BYMONTHDAY=0", dtstart: "2026-01-01" },
         { rrule: "FREQ=DAILY", dtstart: "2026-01-01", timezone: "Not/AZone" },
         { rrule: "FREQ=DAILY", dtstart: "2026-02-30T09:00:00" },

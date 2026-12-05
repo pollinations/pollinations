@@ -1275,6 +1275,8 @@
         "claude-sonnet-4.6": "claude",
         "USE1-Guardrail-ContentPolicyUnitsConsumed": null,
         "USE1-Guardrail-SensitiveInformationPolicyPaidUnitsConsumed": null,
+        "USE1-GuardrailChecks-ContentFilterCheckUnitsConsumed": null,
+        "USE1-GuardrailChecks-PromptAttackCheckUnitsConsumed": null,
         "USE1-Kimi-K2-Thinking-input-tokens": "kimi",
         "USE1-Kimi-K2-Thinking-output-tokens": "kimi",
         "USE1-minimax.minimax-m2.5-input-tokens": "minimax",
@@ -3091,6 +3093,7 @@
       "id": "deepinfra",
       "aliases": [],
       "modelLabels": {
+        "inclusionAI/Ling-3.0-flash-VL": "inclusionai/ling-3.0-flash-vl",
         "ByteDance/Seedance-2.0": null,
         "deepseek-ai/DeepSeek-V4-Flash": "deepseek",
         "deepseek-ai/DeepSeek-V4-Pro": "deepseek-pro",
@@ -3402,6 +3405,8 @@
         "alibaba/wan-3.0/text-to-video": null,
         "blackforestlabs/flux-3-max/image-to-video": "black-forest-labs/flux-3-max",
         "blackforestlabs/flux-3-max/text-to-video": "black-forest-labs/flux-3-max",
+        "fal-ai/flux-2/klein/4b": "black-forest-labs/flux.2-klein-4b",
+        "fal-ai/flux-2/klein/4b/edit": "black-forest-labs/flux.2-klein-4b",
         "fal-ai/hunyuan-3d/v3.1/pro/text-to-3d": null,
         "fal-ai/hunyuan-3d/v3.1/rapid/image-to-3d": null,
         "fal-ai/hunyuan-3d/v3.1/rapid/text-to-3d": null,
@@ -3415,6 +3420,7 @@
         "fal-ai/trellis-2": "trellis-2",
         "fal-ai/triposr": null,
         "fal-ai/z-image/turbo": "zimage",
+        "ideogram/vector/text-to-vector": "ideogram-ai/ideogram-vector-1",
         "krea/v2/large/text-to-image": null,
         "krea/v2/medium/text-to-image": "krea",
         "minimax/h3-max-turbo/image-to-video": "minimax/minimax-h3-max-turbo",
@@ -3611,6 +3617,8 @@
             "model": "black-forest-labs/flux-3-image-klein"
           }
         ],
+        "blackforestlabs/flux-3.1/fast/edit-image": "black-forest-labs/flux-3-1-image",
+        "blackforestlabs/flux-3.1/fast/text-to-image": "black-forest-labs/flux-3-1-image",
         "blackforestlabs/flux-3/klein/edit-image": [
           {
             "from": "2026-10",
@@ -4937,7 +4945,11 @@
     },
     {
       "id": "inception",
-      "aliases": []
+      "aliases": [],
+      "modelLabels": {
+        "mercury-2": "inception/mercury-2",
+        "mercury-3": "inception/mercury-3"
+      }
     },
     {
       "id": "inferenceport",
@@ -6169,6 +6181,13 @@
       "aliases": []
     },
     {
+      "id": "quiverai",
+      "aliases": [],
+      "modelLabels": {
+        "arrow-2": "quiverai/arrow-2"
+      }
+    },
+    {
       "id": "regolo",
       "aliases": []
     },
@@ -6722,6 +6741,16 @@
     {
       "id": "space-berlin",
       "aliases": []
+    },
+    {
+      "id": "bfl",
+      "aliases": [
+        "black forest labs"
+      ],
+      "modelLabels": {
+        "flux-3-1-image-fast": "black-forest-labs/flux-3-1-image",
+        "flux-3.1-image": "black-forest-labs/flux-3-1-image"
+      }
     },
     {
       "id": "stability",

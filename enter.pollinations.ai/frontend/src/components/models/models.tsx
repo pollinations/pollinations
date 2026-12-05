@@ -616,7 +616,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 </Alert>
             )}
             {activeTab === "mcp" ? (
-                <McpServerList query={query} />
+                <McpServerList query={query} models={catalogModels} />
             ) : (
                 <SectionContent loading={catalogLoading}>
                     {catalogError ? (

@@ -2,6 +2,49 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
+
+## [5.1.0-alpha.41] - 2026-11-29
+
+### Changed
+
+- Rebuild the SDK with the patched esbuild toolchain.
+
+## [5.1.0-alpha.40] - 2026-11-28
+
+### Changed
+- Clarify what to check when a realtime connection fails before opening.
+
+## [5.1.0-alpha.37] - 2026-11-26
+
+### Added
+- `connectRealtime()` opens a realtime voice or transcription session on
+  `wss://gen.pollinations.ai/v1/realtime` and passes OpenAI Realtime events
+  through. `pcm16ToBase64()` and `base64ToPcm16()` convert the 24 kHz mono
+  PCM16 the models use. The key comes from `POLLINATIONS_API_KEY` when it is
+  not passed.
+- `useRealtime()` opens the same session on the signed-in user's key.
+- `examples/realtime-voice.html`, a voice chat page that signs in with
+  Pollinations and talks with `openai/gpt-realtime-2.1`.
+
+## [5.1.0-alpha.36] - 2026-11-24
+
+### Changed
+
+- Reverts alpha.35's cross-tab key handling. The provider reads the saved key once on page load again; after a 401 it signs out as in alpha.34.
+
+## [5.1.0-alpha.34] - 2026-11-19
+
+### Added
+
+- Image requests accept `outputFormat`, `frameCount`, and `frameDurationMs` for models with selectable GIF output.
+- `ModelInfo.health` types the existing model catalog health status, success rate, and request count.
+- `separateStems()` submits an audio file for stem separation and returns the ZIP archive.
+
 ## [5.1.0-alpha.33] - 2026-11-18
 
 ### Changed

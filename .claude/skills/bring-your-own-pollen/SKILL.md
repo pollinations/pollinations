@@ -1,17 +1,15 @@
 ---
 name: bring-your-own-pollen
-description: Add Pollinations Pay (BYOP) so each user can pay from their own balance. Use when building an app, CLI, extension or agent tool on Pollinations and you need the user-authorized sk_ key, when you must choose between the OAuth code flow, the fragment flow and the device flow, or when an app key's usage must be attributed and monetized.
+description: Add Pollinations Pay so each user can pay from their own balance. Use when building an app, CLI, extension or agent tool on Pollinations and you need the user-authorized sk_ key, when you must choose between the OAuth code flow, the fragment flow and the device flow, or when an app key's usage must be attributed and monetized.
 ---
 # Pollinations Pay for apps
 
-BYOP lets your users authorize your app to spend from **their** balance. The app
-sends users to the consent screen with a publishable **App Key** (`pk_...`)
-and gets back a scoped user key (`sk_...`) for generation calls. The app
-owner never pays for user usage, and users keep control of budget, expiry and
-revocation.
+Pollinations Pay lets users pay for your app's requests from their Pollinations
+balance. Each user connects their account and approves access, then the app
+receives a scoped user key (`sk_...`) for API requests. Users control the
+budget and expiry and can revoke access at any time.
 
-Full reference: `https://gen.pollinations.ai/docs/llm.txt?section=byop` and
-`https://enter.pollinations.ai/.well-known/oauth-authorization-server`.
+[Pollinations Pay guide](https://gen.pollinations.ai/docs/llm.txt?section=byop) · [OAuth discovery](https://enter.pollinations.ai/.well-known/oauth-authorization-server)
 
 ## Pick the flow first
 

@@ -64,12 +64,10 @@ import {
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
-import {
-    type GenerationModelEntry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import type { GenerationModelEntry } from "../src/model-registry.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 afterEach(async () => {
@@ -1820,6 +1818,7 @@ describe("tracking observability", () => {
     });
 
     it("emits the credited community model reward amount", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-community-payer-${crypto.randomUUID()}`;
         const ownerId = `track-community-owner-${crypto.randomUUID()}`;
@@ -1828,8 +1827,8 @@ describe("tracking observability", () => {
                 id: payerId,
                 email: `${payerId}@test.local`,
                 name: "Track Community Payer",
-                tierBalance: 1,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: 1,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             },
@@ -1909,14 +1908,15 @@ describe("tracking observability", () => {
         expect(event).not.toHaveProperty("communityModelRewardModelId");
 
         const [owner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, ownerId))
             .limit(1);
-        expect(owner?.tierBalance).toBeCloseTo(0.15, 10);
+        expect(owner?.packBalance).toBeCloseTo(0.15, 10);
     });
 
     it("charges the price the caller asked for and rewards the rescuer on their own", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-fallback-payer-${crypto.randomUUID()}`;
         const primaryOwnerId = `track-fallback-primary-${crypto.randomUUID()}`;
@@ -1926,8 +1926,8 @@ describe("tracking observability", () => {
                 id,
                 email: `${id}@test.local`,
                 name: id,
-                tierBalance: id === payerId ? 1 : 0,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: id === payerId ? 1 : 0,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             })),
@@ -2018,20 +2018,21 @@ describe("tracking observability", () => {
         });
 
         const balances = await db
-            .select({ id: userTable.id, tierBalance: userTable.tierBalance })
+            .select({ id: userTable.id, packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, fallbackOwnerId))
             .limit(1);
-        expect(balances[0]?.tierBalance).toBeCloseTo(0.075, 10);
+        expect(balances[0]?.packBalance).toBeCloseTo(0.075, 10);
         const [primaryOwner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, primaryOwnerId))
             .limit(1);
-        expect(primaryOwner?.tierBalance).toBe(0);
+        expect(primaryOwner?.packBalance).toBe(0);
     });
 
     it("rewards a public model owner when their private fallback serves", async () => {
+        // Settled without a hold (no attempt runs here), so the paid balance pays and the reward lands there.
         const db = drizzle(env.DB);
         const payerId = `track-private-fallback-payer-${crypto.randomUUID()}`;
         const ownerId = `track-private-fallback-owner-${crypto.randomUUID()}`;
@@ -2040,8 +2041,8 @@ describe("tracking observability", () => {
                 id,
                 email: `${id}@test.local`,
                 name: id,
-                tierBalance: id === payerId ? 1 : 0,
-                packBalance: 0,
+                tierBalance: 0,
+                packBalance: id === payerId ? 1 : 0,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             })),
@@ -2122,11 +2123,11 @@ describe("tracking observability", () => {
         });
 
         const [owner] = await db
-            .select({ tierBalance: userTable.tierBalance })
+            .select({ packBalance: userTable.packBalance })
             .from(userTable)
             .where(eq(userTable.id, ownerId))
             .limit(1);
-        expect(owner?.tierBalance).toBeCloseTo(0.075, 10);
+        expect(owner?.packBalance).toBeCloseTo(0.075, 10);
     });
 
     it("does not bill image generation that returns a JSON (non-image) content-type", async () => {

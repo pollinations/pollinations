@@ -287,7 +287,7 @@ function GrantPage() {
                     <Button
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={isGranting}
+                        loading={isGranting}
                         onClick={async () => {
                             setIsGranting(true);
                             setError(null);

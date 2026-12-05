@@ -11,6 +11,7 @@ const LISTED = new Set([
     "a/flux",
     "b/sdxl",
     "c/broken",
+    "d/refused",
 ]);
 const text = (model, requests, total_tokens, median_tps, success = 100) => ({
     model,
@@ -65,6 +66,8 @@ test("the image board ranks models with images, fastest first", () => {
             image("a/flux", 500, 480, 9.4, 100),
             image("b/sdxl", 20, 18, 5.8, 100),
             image("c/broken", 30, 0, 0, 0),
+            // Every request was refused before reaching the model.
+            image("d/refused", 0, 0, 0, 0),
             image("p/secret", 900, 900, 1, 100),
         ],
         DATE,

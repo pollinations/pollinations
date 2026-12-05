@@ -1,5 +1,4 @@
-// The community monitor, ported from the retired one
-// (operations/community-monitor/CYCLE.md): code applies Thomas's rules,
+// The community monitor applies Thomas's rules,
 // picks this cycle's incidents and keeps their quiet periods, and draws each
 // one's card; one AI call only sorts them into posts and writes a sentence
 // under each. No Cloudflare imports, so it is testable with plain Node.
@@ -412,7 +411,7 @@ const TITLE = {
     stream: "COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT",
     shared: "COMMUNITY MODELS: LIKELY A GEN PROBLEM",
     fallback: "COMMUNITY MODEL RUNNING ON BACKUP",
-    mismatch: "COMMUNITY MODEL NAME MISMATCH",
+    mismatch: "NEEDS REVIEW: COMMUNITY MODEL NAME MISMATCH",
     listings: "COMMUNITY MODELS HIDDEN OR BACK IN LIST",
     gaps: "COMMUNITY MODELS: SCORE GAP",
 };
@@ -528,7 +527,7 @@ const clip = (text) =>
 // link of its own; one telling several gives each its own message. A card
 // stays under CARD_MAX and a line under SENTENCE_MAX, and an incident has
 // one owner at most, so every message fits Discord.
-export function decision(text, found) {
+export function decision(text, found, observedAt = Date.now()) {
     let answer;
     try {
         answer = JSON.parse(
@@ -557,7 +556,7 @@ export function decision(text, found) {
                 return [];
             for (const i of items) told.add(i);
             return items.map((i) => ({
-                text: `${card(i)}\n${words}${footer}`,
+                text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
                 owners: i.owners,
                 incidents: [i],
                 color: COLOR.PRIMARY_WEAK,

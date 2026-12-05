@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { atomicCreditUserBalance } from "@shared/billing/deduction.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import {
     byopClientAllowsMarkup,
     computeDevCredit,
@@ -181,6 +182,64 @@ describe("BYOP markup", () => {
         },
     );
 
+    it("checks a media request against its own price, not the model's average", async () => {
+        const model = "google/veo-3.1-fast";
+        const other = "alibaba/wan-2.7";
+        const userId = await createBalanceUser("request-price", {
+            tier: 0,
+            pack: 1,
+        });
+        const prices: Record<string, number | undefined> = { [model]: 0.32 };
+        const vars = {
+            auth: { user: { id: userId } },
+            balance: {
+                getBalance: (id: string) => getUserBalance(db, id),
+            },
+            attemptCost: ({ id }: { id: string }) => prices[id],
+            model: testModel(model),
+            log: fakeLog(),
+        } as unknown as Parameters<typeof checkBalance>[0];
+        const refusedAt = (price: string) => ({
+            status: 402,
+            message: expect.stringContaining(
+                `This request needs ${price} available.`,
+            ),
+        });
+
+        // A short clip is affordable although the average request is not.
+        await expect(
+            checkBalance(vars, fakeStatsEnv(5, model), vars.model, true),
+        ).resolves.toBeUndefined();
+
+        // A long clip is refused although the average request is affordable.
+        prices[model] = 2.8;
+        await expect(
+            checkBalance(vars, fakeStatsEnv(0.3, model), vars.model, true),
+        ).rejects.toMatchObject(refusedAt("$2.8000"));
+
+        // Another model in the caller's list is checked on its own price,
+        prices[other] = 1.5;
+        await expect(
+            checkBalance(
+                vars,
+                fakeStatsEnv(0.3, other),
+                testModel(other),
+                true,
+            ),
+        ).rejects.toMatchObject(refusedAt("$1.5000"));
+
+        // and needs only a positive balance when that price cannot be calculated.
+        prices[other] = undefined;
+        await expect(
+            checkBalance(
+                vars,
+                fakeStatsEnv(0.3, other),
+                testModel(other),
+                true,
+            ),
+        ).resolves.toBeUndefined();
+    });
+
     it("computes the dev credit from the baseline price", () => {
         expect(computeDevCredit(0)).toBe(0);
         expect(computeDevCredit(-1)).toBe(0);
@@ -308,14 +367,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1.25),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1.25),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
 
         expect(vars.balance.balanceCheckResult?.balances).toEqual({
             "v1:meter:tier": 1,
@@ -686,14 +751,20 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, {
-            ...fakeStatsEnv(1),
-            DB: {
-                prepare: () => {
-                    throw new Error("DB should not be used in preflight");
-                },
-            } as unknown as D1Database,
-        } as CloudflareBindings);
+        await checkBalance(
+            vars,
+            {
+                ...fakeStatsEnv(1),
+                DB: {
+                    prepare: () => {
+                        throw new Error("DB should not be used in preflight");
+                    },
+                } as unknown as D1Database,
+            } as CloudflareBindings,
+            undefined,
+            // A generation route sets each attempt's cost aside first.
+            true,
+        );
     });
 
     it("discards a Tinybird average that is wildly above the defined per-request price", async () => {
@@ -748,7 +819,12 @@ describe("BYOP markup", () => {
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
-        await checkBalance(vars, fakeStatsEnv(33.3433, "vendouple/zimage"));
+        await checkBalance(
+            vars,
+            fakeStatsEnv(33.3433, "vendouple/zimage"),
+            undefined,
+            true,
+        );
     });
 
     it("402s community flat-rate preflight against the defined price, not Tinybird", async () => {
@@ -784,7 +860,9 @@ describe("BYOP markup", () => {
             checkBalance(vars, fakeStatsEnv(33.3433, "vendouple/zimage")),
         ).rejects.toMatchObject({
             status: 402,
-            message: expect.stringContaining("costs about $0.0100"),
+            message: expect.stringContaining(
+                "This request needs $0.0100 available.",
+            ),
         });
     });
 
@@ -1096,5 +1174,90 @@ describe("BYOP markup", () => {
         expect(billedPrice).toBe(0);
         expect(communityModelReward).toBeNull();
         expect((await getUserBalance(db, ownerId)).tierBalance).toBe(2);
+    });
+
+    it("bills the legacy text key like any account, and admits only it through a shortfall", async () => {
+        const { payerId, devId, pkId } = await setupPayerAndDev();
+        await db
+            .insert(userTable)
+            .values({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        const accounts = [INTERNAL_AUTOMATION_USER_ID, payerId];
+        const signedIn = { tierBalance: 50, packBalance: 15 };
+        await db
+            .update(userTable)
+            .set(signedIn)
+            .where(sql`${userTable.id} in (${accounts[0]}, ${accounts[1]})`);
+        const LEGACY_TEXT_KEY = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const admit = async (
+            id: string,
+            price: number,
+            apiKeyId = LEGACY_TEXT_KEY,
+        ) => {
+            const getBalance = vi.fn((userId: string) =>
+                getUserBalance(db, userId),
+            );
+            const vars = {
+                auth: {
+                    user: { id, ...signedIn, questPollenRestricted: false },
+                    apiKey: { id: apiKeyId },
+                },
+                balance: { getBalance },
+                attemptCost: () => price,
+                model: testModel("openai/gpt-6-luna:classic"),
+                log: fakeLog(),
+            } as unknown as Parameters<typeof checkBalance>[0];
+            await checkBalance(
+                vars,
+                fakeStatsEnv(price, vars.model.resolved),
+                vars.model,
+                true,
+            );
+            expect(getBalance).not.toHaveBeenCalled();
+            return vars.balance.balanceCheckResult;
+        };
+
+        // Admission and settlement match an ordinary account's.
+        const [internal, ordinary] = await Promise.all(
+            accounts.map((id) => admit(id, 1)),
+        );
+        expect(internal).toEqual(ordinary);
+        const settle = async (userId: string) => {
+            const { payerBucket, billedPrice, markup } =
+                await handleBalanceDeduction({
+                    db,
+                    isBilledUsage: true,
+                    totalPrice: 1,
+                    userId,
+                    byopClientKeyId: pkId,
+                });
+            return {
+                payerBucket,
+                billedPrice,
+                devCredit: markup?.devCredit,
+                balance: await getUserBalance(db, userId),
+            };
+        };
+        expect(await settle(accounts[0])).toEqual(await settle(accounts[1]));
+        expect((await getUserBalance(db, devId)).tierBalance).toBeCloseTo(
+            2 * MARKUP_PCT,
+            10,
+        );
+
+        // Only a shortfall differs: the legacy key is admitted anyway, and
+        // another key on the same account is refused like any account.
+        await expect(admit(accounts[0], 1000)).resolves.toBeDefined();
+        await expect(
+            admit(accounts[0], 1000, "another-internal-key"),
+        ).rejects.toMatchObject({ status: 402 });
+        await expect(admit(accounts[1], 1000)).rejects.toMatchObject({
+            status: 402,
+        });
     });
 });

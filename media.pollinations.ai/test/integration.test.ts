@@ -577,7 +577,6 @@ describe("media.pollinations.ai", () => {
     });
 
     it.each([
-        ["is throttled", () => new Response(null, { status: 429 })],
         ["fails", () => new Response(null, { status: 500 })],
         ["redirects", () => new Response(null, { status: 302 })],
         ["sends no JSON", () => new Response("not json")],
@@ -2494,6 +2493,37 @@ describe("media.pollinations.ai", () => {
                 ip: "198.51.100.1",
             });
             expect(otherIp.status).toBe(401);
+        });
+
+        it("passes Enter's 429 on without counting the key as invalid", async () => {
+            const invalidKeys = vi.fn(async () => ({ success: false }));
+            const mediaEnv = {
+                ...createMediaEnv(),
+                INVALID_KEY_RATE_LIMITER: { limit: invalidKeys },
+            };
+            const ip = "203.0.113.42";
+            for (const retryAfter of ["7", null]) {
+                vi.mocked(env.ENTER.fetch).mockResolvedValueOnce(
+                    new Response(null, {
+                        status: 429,
+                        headers: retryAfter
+                            ? { "Retry-After": retryAfter }
+                            : {},
+                    }),
+                );
+                const res = await send(mediaEnv, "POST", "/upload", {
+                    key: VALID_KEY,
+                    ip,
+                });
+                expect(res.status).toBe(429);
+                expect(res.headers.get("Retry-After")).toBe(retryAfter ?? "10");
+            }
+            expect(invalidKeys).not.toHaveBeenCalled();
+            const next = await send(mediaEnv, "POST", "/upload", {
+                key: VALID_KEY,
+                ip,
+            });
+            expect(next.status).toBe(200);
         });
 
         it("refuses an address that keeps sending made-up keys before asking Enter", async () => {

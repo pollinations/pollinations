@@ -352,7 +352,7 @@ jobs:
         run: npm run typecheck --workspace pollinations-gen
 
   media-docs:
-    name: Validate media.pollinations.ai API examples
+    name: Test media.pollinations.ai
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -381,10 +381,11 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: npm ci
 
-      - name: Validate Media API request examples
+      # Integration tests and API request examples; Enter is stubbed per test.
+      - name: Test media.pollinations.ai
         if: steps.changes.outputs.changed == 'true'
         working-directory: media.pollinations.ai
-        run: npm test -- test/docs.test.ts
+        run: npm test
 
   # The production deploy runs these suites only after a merge. Select servers
   # the way it does: the app folder plus its deploy.json `watch` paths.

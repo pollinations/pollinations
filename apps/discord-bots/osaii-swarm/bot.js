@@ -223,6 +223,9 @@ export function createInteractionHandler({
                         username: displayName(user),
                         connectedAt: new Date().toISOString(),
                     });
+                    // A /disconnect during the save queues its delete behind
+                    // it, so only the success message needs suppressing.
+                    if (authState.cancelled) return;
                     await interaction
                         .editReply(
                             `Connected as **@${displayName(user)}**. Your authorization stays private.`,

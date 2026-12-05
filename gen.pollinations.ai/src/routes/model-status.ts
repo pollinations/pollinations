@@ -165,8 +165,11 @@ export const modelStatsRoutes = new Hono<Env>().get(
         },
     }),
     async (c) => {
-        c.header("Cache-Control", "public, max-age=300");
         const stats = await getModelStats(c.env.KV, c.var.log);
+        if (stats === null) {
+            return c.json({ data: [] }, 200, { "Cache-Control": "no-store" });
+        }
+        c.header("Cache-Control", "public, max-age=300");
         const registry = await getGenerationModelRegistry(c.env);
         return c.json({
             ...stats,

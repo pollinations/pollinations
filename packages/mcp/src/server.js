@@ -27,7 +27,7 @@ const tools = [
     ...accountTools,
 ];
 
-export { createMcpHandler, readRequestBody };
+export { createMcpHandler, McpServer, readRequestBody, z };
 
 const SERVER_INSTRUCTIONS = `# Pollinations MCP Server v${SERVER_VERSION}
 

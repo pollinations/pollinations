@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Song Coach",
+    "url": "https://scalyxapp-jpg.github.io/song-coach",
+    "description": "Practise speaking or singing in the browser: Pollinations transcribes and coaches your delivery, and your pitch contour is scored locally.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/song-coach",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21028",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/6c7b2b7c-7df5-4d0e-a77d-2f373163ed89"
+  },
+  {
+    "emoji": "📚",
     "name": "Polli Field Lens",
     "url": "https://oberoiraz-svg.github.io/polli-field-lens",
     "description": "Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Bring Your Own Pollen.",

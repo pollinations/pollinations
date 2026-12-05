@@ -4029,6 +4029,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1000000,
         isSpecialized: false,
     },
+    "recursive/flint-v1.1": {
+        // Vercel AI Gateway catalog parameters (2026-12-05).
+        supportedParameters: CHAT_PARAMETERS.vercelGlm54,
+        aliases: ["flint-v1.1"],
+        provider: "vercel",
+        publisher: "Recursive",
+        category: "text",
+        addedDate: new Date("2026-12-05").getTime(),
+        // Free upstream, so billed at zero; Quest access would need a
+        // paid-only exception (model-registry test).
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Vercel AI Gateway lists $0 input and output (2026-12-05).
+            promptTextTokens: perMillion(0),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Flint 1.1",
+        description:
+            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 262144,
+        isSpecialized: false,
+    },
     "minimax/minimax-m3": {
         supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
         aliases: ["minimax-m3", "minimax3", "minimax-3", "minimax"],

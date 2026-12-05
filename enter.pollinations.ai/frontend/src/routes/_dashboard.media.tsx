@@ -537,7 +537,11 @@ function MediaRow({
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <SourceIcon
                             aria-hidden="true"
-                            className="h-4 w-4 shrink-0"
+                            className={
+                                item.source === "uploaded"
+                                    ? "h-4 w-4 shrink-0 text-intent-info-text"
+                                    : "h-4 w-4 shrink-0 text-intent-warning-text"
+                            }
                         />
                         <time dateTime={item.createdAt}>
                             {formatAddedDate(addedDate)}

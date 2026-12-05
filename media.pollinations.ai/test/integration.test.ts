@@ -1432,6 +1432,74 @@ describe("media.pollinations.ai", () => {
         expect(((await res.json()) as UploadResponse).size).toBe(2);
     });
 
+    it.each([
+        ["exactly 25 MiB", 25 * 1024 * 1024, true, 200],
+        ["25 MiB and one byte", 25 * 1024 * 1024 + 1, true, 413],
+        [
+            "25 MiB and one byte, no Content-Length",
+            25 * 1024 * 1024 + 1,
+            false,
+            413,
+        ],
+    ])("answers a JSON upload of %s", async (_, size, withLength, status) => {
+        // Base64 of `size` zero bytes, without building the bytes.
+        const tail = ["", "AA==", "AAA="][size % 3];
+        const json = JSON.stringify({
+            data: "A".repeat(Math.floor(size / 3) * 4) + tail,
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body: new Blob([json]).stream(),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                    // Passed straight to the handler, a body sets no length.
+                    ...(withLength && {
+                        "Content-Length": String(
+                            new TextEncoder().encode(json).byteLength,
+                        ),
+                    }),
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(status);
+        if (status === 200) {
+            expect(((await res.json()) as UploadResponse).size).toBe(size);
+        }
+    });
+
+    it("stops a JSON upload without Content-Length at the buffered limit", async () => {
+        const chunk = new Uint8Array(1024 * 1024).fill(65);
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                // Past the 25 MiB file limit as base64, plus framing slack.
+                if (sent++ < 36) controller.enqueue(chunk);
+                else controller.close();
+            },
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(413);
+    });
+
     it("rejects oversized requests before reading their bodies", async () => {
         for (const contentType of [
             "multipart/form-data; boundary=test",

@@ -7,7 +7,7 @@ import {
 } from "cloudflare:test";
 import { Buffer } from "node:buffer";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { Logger } from "@logtape/logtape";
+import { getLogger } from "@logtape/logtape";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
     signAgentRunToken,
@@ -99,7 +99,7 @@ import {
 import { generateText } from "ai";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
@@ -388,7 +388,7 @@ function insertCommunityEndpoints(
     });
     return db.insert(communityEndpointTable).values(rows);
 }
-const testLog = { getChild: () => testLog } as unknown as Logger;
+const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
 // user.github_id is unique, so every test owner needs its own id. Rotate
 // through the allowlist to keep each one both distinct and allowed.
@@ -454,11 +454,24 @@ async function createEnterCommunityApi(): Promise<Hono<Env>> {
     const { communityEndpointsRoutes } = (await import(routePath)) as {
         communityEndpointsRoutes: Hono;
     };
+    // In Enter the account router authenticates before this router runs.
+    const { auth } = (await import(
+        new URL(
+            "../../enter.pollinations.ai/src/middleware/auth.ts",
+            import.meta.url,
+        ).href
+    )) as {
+        auth: (options: {
+            allowSessionCookie: boolean;
+            allowApiKey: boolean;
+        }) => MiddlewareHandler;
+    };
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             await next();
         })
+        .use("*", auth({ allowSessionCookie: false, allowApiKey: true }))
         .route("/api/community-endpoints", communityEndpointsRoutes)
         .onError(handleError);
 }

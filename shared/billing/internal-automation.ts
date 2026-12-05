@@ -12,6 +12,28 @@ export function isInternalAutomationAccount(userId: string): boolean {
     return userId === INTERNAL_AUTOMATION_USER_ID;
 }
 
+/** SQL NULL is an empty bucket. An omitted field needs a fresh wallet read. */
+export function balanceFromAuthenticatedUser(user: {
+    id: string;
+    tierBalance?: number | null;
+    packBalance?: number | null;
+    questPollenRestricted?: boolean | null;
+}): UserBalance | undefined {
+    if (
+        isInternalAutomationAccount(user.id) ||
+        user.tierBalance === undefined ||
+        user.packBalance === undefined ||
+        user.questPollenRestricted === undefined
+    )
+        return undefined;
+
+    return {
+        tierBalance: user.tierBalance ?? 0,
+        packBalance: user.packBalance ?? 0,
+        questPollenRestricted: user.questPollenRestricted === true,
+    };
+}
+
 /** Refill before preflight, including when the account has reached zero. */
 export async function getFundedUserBalance(
     db: DrizzleD1Database,

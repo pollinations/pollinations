@@ -9,6 +9,7 @@ import {
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     isModelCategory,
     keyAllowsModel,
@@ -118,6 +119,9 @@ export const auth = () =>
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
         try {
             authResult = await authenticateApiKeyRequest({
+                onKeyGuessingBlock: () =>
+                    recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER"),
+                rememberValid: true,
                 request: c.req.raw,
                 env: c.env,
                 ctx: c.executionCtx,

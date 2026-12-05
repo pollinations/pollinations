@@ -177,6 +177,44 @@ describe("direct Responses transport", () => {
             store: false,
         });
     });
+    it("isolates GLM 5.2 team credentials and pins recovery to Z.ai", () => {
+        vi.stubEnv("DEEPINFRA_TEAM_API_KEY", "test-team");
+        vi.stubEnv("DEEPINFRA_API_KEY", "test-existing");
+        try {
+            const input = request({ model: "z-ai/glm-5.2" });
+            const primary = resolveDirectResponsesTarget(input.model, input);
+            const existing = resolveDirectResponsesTarget(
+                "openai/gpt-oss-20b",
+                input,
+            );
+            const fallback = resolveDirectResponsesTarget(
+                "z-ai/glm-5.2:openrouter:z-ai-fp8",
+                input,
+            );
+            expect(primary?.model).toBe("zai-org/GLM-5.2");
+            expect(primary?.headers.Authorization === "Bearer test-team").toBe(
+                true,
+            );
+            expect(
+                existing?.headers.Authorization === "Bearer test-existing",
+            ).toBe(true);
+            expect(fallback?.endpoint).toBe(
+                "https://openrouter.ai/api/v1/responses",
+            );
+            expect(fallback?.defaults.provider).toMatchObject({
+                only: ["z-ai/fp8"],
+                allow_fallbacks: false,
+            });
+
+            vi.stubEnv("DEEPINFRA_TEAM_API_KEY", undefined);
+            expect(
+                resolveDirectResponsesTarget(input.model, input)
+                    ?.authConfigured,
+            ).toBe(false);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
     it("keeps GPT-4o Mini on its quoted Standard tier for native Responses", () => {
         const input = request({
             model: "openai/gpt-4o-mini",

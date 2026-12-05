@@ -250,6 +250,27 @@ export function earlyErrors(minutes) {
     };
 }
 
+// A 250 ms minute-wide mean held for two consecutive minutes in the Dec 2, Dec 3
+// and Dec 4 morning incidents. The later device-code flood triggered overload
+// errors. The highest mean in the 330 quiet minutes on Dec 4 was 148 ms.
+// Explicit D1 overloads count on the first observation. Three completed minutes
+// allow a check to see a pair after delayed telemetry arrives.
+export function d1Health(minutes) {
+    if (!minutes) return null;
+    const overloads = total(minutes, "overloads");
+    const slow = minutes.some(
+        (row, i) =>
+            i > 0 &&
+            row.mean_ms >= 250 &&
+            minutes[i - 1].mean_ms >= 250 &&
+            minuteMs(row.minute) - minuteMs(minutes[i - 1].minute) === 60_000,
+    );
+    if (overloads || slow)
+        return { d1: { kind: "D1_PRESSURE", overloads, slow } };
+    // Missing telemetry cannot establish recovery.
+    return minutes.length === 3 ? {} : null;
+}
+
 // Background jobs and analytics feeds, each stale while its newest data is
 // older than `maxSeconds`. A row per job: `name` titles its card, `ping`
 // says whether its opening card pings, `effect` what goes wrong meanwhile.
@@ -383,8 +404,8 @@ export function step(state, found, now) {
     for (const [key, incident] of Object.entries(open)) {
         if (found[key]) continue;
         const gpu = key.startsWith("gpu:");
-        if (found.gen && key !== "enter" && !gpu) continue;
-        if (found.analytics && !HOSTS[key] && !gpu) continue;
+        if (found.gen && key !== "enter" && key !== "d1" && !gpu) continue;
+        if (found.analytics && !HOSTS[key] && key !== "d1" && !gpu) continue;
         // Model incidents get a complete five-minute sample even after their
         // rolling detection condition clears. The sample decides recovery.
         if (modelOf(key)) {
@@ -530,6 +551,8 @@ const LABEL = {
     PUBLIC_DOWN: "DOWN",
     UPSTREAM_DOWN: "DOWN",
     ENTER_DOWN: "DOWN",
+    ENTER_THROTTLED: "DEGRADED",
+    D1_PRESSURE: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
     DEGRADED: "DEGRADED",
@@ -548,6 +571,7 @@ const SUBJECT = {
     public: "gen.pollinations.ai",
     upstream: "gen.myceli.ai",
     enter: "enter.pollinations.ai",
+    d1: "Enter database (D1)",
     analytics: "model status data",
     platform: "platform-wide",
     watch: "infra-watch",
@@ -584,6 +608,8 @@ export const COLOR = {
     PUBLIC_DOWN: RED,
     UPSTREAM_DOWN: RED,
     ENTER_DOWN: RED,
+    ENTER_THROTTLED: 0xd85a30,
+    D1_PRESSURE: 0xd85a30,
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
     DEGRADED: 0xd85a30,
@@ -755,6 +781,19 @@ function openRows(incident) {
             ],
         ];
     }
+    if (kind === "ENTER_THROTTLED")
+        return [
+            ["WHY", "Enter key check rate-limited"],
+            ["LATEST", info.error],
+        ];
+    if (kind === "D1_PRESSURE")
+        return [
+            ["WINDOW", "last 3 completed minutes"],
+            ["OVERLOADS", `${info.overloads} D1 calls`],
+            ...(info.slow
+                ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
+                : []),
+        ];
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
@@ -1014,6 +1053,8 @@ function closedStatus(incident) {
         PUBLIC_DOWN: "public hostname responds",
         UPSTREAM_DOWN: "upstream hostname responds",
         ENTER_DOWN: "API key check responds",
+        ENTER_THROTTLED: "API key check responds",
+        D1_PRESSURE: "D1 overload and latency thresholds cleared",
         ANALYTICS_DOWN: "model status data available",
         PLATFORM_DROP: "traffic alert threshold cleared",
         LEGACY_DOWN: "hourly traffic and reliability recovered",

@@ -486,6 +486,33 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
+    it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
+        const { key, userId } = await account({ tier: 5 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const dispatched = mockProvider(async () => completion(1));
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const result = await chat(key, request());
+        expect(result.text).toMatch(/Quest/i);
+        expect(dispatched).toHaveLength(0);
+        const queries = prepare.mock.calls.map(([sql]) => sql);
+        expect(queries.some((sql) => sql.includes('from "apikey"'))).toBe(true);
+        expect(
+            queries.some((sql) =>
+                sql.includes(
+                    'select "tier_balance", "pack_balance", "quest_pollen_restricted" from "user"',
+                ),
+            ),
+        ).toBe(false);
+
+        // The flood that follows a refusal repeats it without D1.
+        prepare.mockClear();
+        expect((await chat(key, request())).text).toMatch(/Quest/i);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>
             request({

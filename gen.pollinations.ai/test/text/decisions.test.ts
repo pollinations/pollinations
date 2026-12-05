@@ -1141,6 +1141,62 @@ for (const stream of [false, true]) {
     });
 }
 
+test("streams Snap decisions and bills the reported input tokens once", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    const model = "subquadratic/subq-snap-1.2";
+    mocks.decisions.state.vercelResponse = Response.json({
+        model,
+        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
+        usage: { input_tokens: 452, output_tokens: 0, total_tokens: 452 },
+    });
+
+    const { response, wait } = await post("/v1/chat/completions", paidApiKey, {
+        model,
+        stream: true,
+        messages: [
+            {
+                role: "user",
+                content: JSON.stringify({
+                    state: "The invoice is overdue.",
+                    questions: { overdue: questions.overdue },
+                }),
+            },
+        ],
+    });
+
+    expect(response.status).toBe(200);
+    const events = (await response.text())
+        .split("\n\n")
+        .filter(Boolean)
+        .map((event) => event.replace(/^data: /, ""));
+    expect(events.at(-1)).toBe("[DONE]");
+    expect(JSON.parse(events.at(-2) ?? "{}").usage).toMatchObject({
+        prompt_tokens: 452,
+        completion_tokens: 0,
+    });
+    await wait();
+    expect(mocks.decisions.state.requests).toMatchObject([
+        {
+            pathname: "/v1/decisions",
+            body: {
+                model,
+                providerOptions: { gateway: { only: ["subquadratic"] } },
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toMatchObject([
+        {
+            modelProviderUsed: "vercel",
+            totalPrice: 0.00001808,
+        },
+    ]);
+});
+
 test("jev is not offered on the plain text route", async ({
     apiKey,
     mocks,

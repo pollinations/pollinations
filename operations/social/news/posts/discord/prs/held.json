@@ -209,11 +209,6 @@
         "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
-    "21301": {
-      "merge_sha": "3e54b7952dfbf670f3a6c9921986a51b0a5babfd",
-      "merged_at": "2026-12-04T21:09:39Z",
-      "required": []
-    },
     "21303": {
       "merge_sha": "0ad5629c9765006c73c022420dbde43067f75f4a",
       "merged_at": "2026-12-04T22:17:35Z",
@@ -237,11 +232,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-media"
       ]
-    },
-    "21308": {
-      "merge_sha": "79c3f54fabd1e595111ba00250f0ded2b075f51a",
-      "merged_at": "2026-12-05T00:43:46Z",
-      "required": []
     }
   },
   "production": "ed78cfd5832bad51d5395a6ad7e94f43b0e09d69",

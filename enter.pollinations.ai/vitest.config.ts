@@ -32,6 +32,10 @@ export default defineConfig(async ({ mode }) => {
                 TEST_MIGRATIONS: migrations,
             },
             serviceBindings: {
+                MEDIA_LIBRARY: () =>
+                    new Response("Media RPC unavailable in this test", {
+                        status: 503,
+                    }),
                 COMPOSIO_MCP: async (request: Request) => {
                     const userId = request.headers.get(
                         "x-pollinations-user-id",

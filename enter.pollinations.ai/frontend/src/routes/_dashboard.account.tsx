@@ -316,7 +316,10 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                             Balances, access to reward history, agents, and
                             community models
                         </li>
-                        <li>Published media listings and tags</li>
+                        <li>
+                            Your private Media list and published upload
+                            listings and tags
+                        </li>
                     </ul>
                     <p>
                         We retain only your immutable GitHub or Google user ID
@@ -324,9 +327,10 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                         duplicate quest payouts.
                     </p>
                     <p>
-                        Cached copies of uploaded and generated media may remain
-                        temporarily until their retention period ends. Required
-                        billing and usage records may also be retained.
+                        Recent generation records expire within 30 days. Shared
+                        files and cached copies may remain accessible through
+                        existing links. Required billing and usage records may
+                        also be retained.
                     </p>
                 </div>
             </Alert>

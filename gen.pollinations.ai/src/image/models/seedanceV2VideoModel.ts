@@ -37,6 +37,31 @@ interface SeedanceV2Input {
     reference_audios?: string[];
 }
 
+type LengthParams = Omit<ImageParams, "model">;
+
+const canChooseDuration = (params: LengthParams) =>
+    params.duration === undefined && !!params.reference_videos?.length;
+
+function resolveAspectRatio(params: LengthParams): string {
+    if (params.aspectRatio) return params.aspectRatio;
+    if (params.dimensionsExplicit) {
+        return closestRatioLogSpace(params.width, params.height, [
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "21:9",
+        ]);
+    }
+    return canChooseDuration(params) ? "adaptive" : "16:9";
+}
+
+/** Whether Replicate picks the output length: an adaptive edit of a
+ * reference video with no requested duration. */
+export const seedanceV2PicksLength = (params: LengthParams) =>
+    canChooseDuration(params) && resolveAspectRatio(params) === "adaptive";
+
 export async function callSeedanceV2API(
     prompt: string,
     safeParams: ImageParams,
@@ -47,25 +72,9 @@ export async function callSeedanceV2API(
         definition.resolutions?.[0] ??
         "720p") as SeedanceV2Input["resolution"];
 
-    const canChooseDuration =
-        safeParams.duration === undefined &&
-        !!safeParams.reference_videos?.length;
-    const aspectRatio =
-        safeParams.aspectRatio ??
-        (safeParams.dimensionsExplicit
-            ? closestRatioLogSpace(safeParams.width, safeParams.height, [
-                  "16:9",
-                  "4:3",
-                  "1:1",
-                  "3:4",
-                  "9:16",
-                  "21:9",
-              ])
-            : canChooseDuration
-              ? "adaptive"
-              : "16:9");
+    const aspectRatio = resolveAspectRatio(safeParams);
     // Replicate uses -1 to choose the output duration.
-    const autoDuration = aspectRatio === "adaptive" && canChooseDuration;
+    const autoDuration = seedanceV2PicksLength(safeParams);
     const duration = autoDuration ? -1 : (safeParams.duration ?? 5);
 
     const images = safeParams.image ?? [];

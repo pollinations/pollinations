@@ -6,7 +6,18 @@ import {
     type Usage,
     type UsageType,
 } from "@shared/registry/registry.ts";
+import { seedance25PicksLength } from "./models/seedance25VideoModel.ts";
+import { seedanceV2PicksLength } from "./models/seedanceV2VideoModel.ts";
 import { type ImageParams, pricingInputFromParams } from "./params.ts";
+
+type LengthParams = Omit<ImageParams, "model">;
+
+// Seedance picks the length only in its adaptive edit mode; otherwise the
+// request fixes it. Other reference-video models follow the source media.
+const PICKS_LENGTH: Record<string, (params: LengthParams) => boolean> = {
+    "bytedance/seedance-2.0": seedanceV2PicksLength,
+    "bytedance/seedance-2.5": seedance25PicksLength,
+};
 
 /**
  * Listed price of one image or video request with these options, or undefined
@@ -19,19 +30,22 @@ import { type ImageParams, pricingInputFromParams } from "./params.ts";
 export function quoteMediaRequest(
     model: string,
     definition: ModelDefinition,
-    params: Omit<ImageParams, "model">,
+    params: LengthParams,
 ): number | undefined {
     const input = pricingInputFromParams(params);
     const bill = (usage: Usage) =>
         calculateUsageBilling({ model, usage, servedBy: definition, input });
-    // With a reference video some providers pick the billed length: quote
-    // the longest they can pick.
-    const requested =
-        input.hasReferenceVideo && definition.billedSecondsFollowReference
-            ? (definition.maxPickedSeconds ??
-              params.duration ??
-              definition.maxDuration)
-            : (params.duration ?? definition.defaultDuration);
+    // When the provider picks the billed length from a reference video,
+    // quote the longest it can pick; otherwise what the request fixes.
+    const picksLength =
+        input.hasReferenceVideo &&
+        definition.billedSecondsFollowReference &&
+        (PICKS_LENGTH[model]?.(params) ?? true);
+    const requested = picksLength
+        ? (definition.maxPickedSeconds ??
+          params.duration ??
+          definition.maxDuration)
+        : (params.duration ?? definition.defaultDuration);
     const duration =
         requested && Math.max(requested, definition.minBilledSeconds ?? 0);
     const usage: Usage = {};

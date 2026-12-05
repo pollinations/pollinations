@@ -166,6 +166,43 @@ describe("quoteMediaRequest", () => {
                 inVideo,
             ),
         );
+        // A fixed aspect ratio turns auto-length off: the default length is billed.
+        expect(
+            quote("bytedance/seedance-2.5", {
+                ...withVideo,
+                aspectRatio: "16:9",
+            }),
+        ).toBe(
+            billed(
+                "bytedance/seedance-2.5",
+                { completionVideoSeconds: 4 },
+                inVideo,
+            ),
+        );
+        expect(
+            quote("bytedance/seedance-2.5", {
+                ...withVideo,
+                aspectRatio: "adaptive",
+            }),
+        ).toBe(edit);
+        const seedance2Default = billed(
+            "bytedance/seedance-2.0",
+            { completionVideoSeconds: 5 },
+            inVideo,
+        );
+        expect(
+            quote("bytedance/seedance-2.0", {
+                ...withVideo,
+                aspectRatio: "9:16",
+            }),
+        ).toBe(seedance2Default);
+        expect(
+            quote("bytedance/seedance-2.0", {
+                ...withVideo,
+                width: 1280,
+                height: 720,
+            }),
+        ).toBe(seedance2Default);
         // Mirelo returns at most the requested seconds of the source, 120 by default.
         expect(quote("mirelo/sfx-2.0", withVideo)).toBe(
             billed("mirelo/sfx-2.0", { completionVideoSeconds: 120 }, inVideo),

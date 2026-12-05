@@ -2557,18 +2557,20 @@ export const accountRoutes = new Hono<Env>()
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
             const callerKey = c.var.auth.apiKey;
-            requireAccountPermission(c, "keys");
-
             const { id } = c.req.param();
             // Rotation hands out the key's new value, so another key's
             // rotation would hand over its budget and permissions.
             if (callerKey && callerKey.id !== id) {
-                throw signInToManage(
-                    c,
-                    id,
-                    "An API key can only rotate itself.",
+                const fixUrl = fixLink(c, "/keys", {});
+                throw new PermissionRequiredError(
+                    `An API key can only rotate itself. Sign in to rotate keys at ${fixUrl}`,
+                    fixUrl,
                 );
             }
+            requireAccountPermission(c, "keys");
+            // Each rotation mints a new value, so the pre-auth per-key limit
+            // never repeats; count rotations per account as well.
+            await limitAccountAction(c, "key-rotate", user.id);
             const db = drizzle(c.env.DB);
             const key = await db
                 .select()
@@ -2583,7 +2585,8 @@ export const accountRoutes = new Hono<Env>()
             if (!key) {
                 throw new HTTPException(404, { message: "API key not found" });
             }
-            if (key.prefix !== "sk") {
+            // The stored type, not the prefix: older keys use plln_ prefixes.
+            if (parseMetadata(key.metadata).keyType === "publishable") {
                 throw new HTTPException(400, {
                     message: "Only secret keys can be rotated",
                 });
@@ -2602,13 +2605,14 @@ export const accountRoutes = new Hono<Env>()
             // instead of returning a value that was already replaced. A key
             // rotating itself must still hold the value it sent.
             const oldHash = callerKey
-                ? await defaultKeyHasher(extractApiKey(c.req.raw) ?? "")
+                ? await defaultKeyHasher(callerKey.rawKey ?? "")
                 : key.key;
             const secret = generateApiKey("sk");
             const [rotated] = await db
                 .update(apikeyTable)
                 .set({
                     key: await defaultKeyHasher(secret),
+                    prefix: "sk",
                     start: secret.slice(0, API_KEY_START_LENGTH),
                     updatedAt: new Date(),
                 })

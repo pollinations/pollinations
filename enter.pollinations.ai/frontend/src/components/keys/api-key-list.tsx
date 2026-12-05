@@ -155,7 +155,7 @@ export const ApiKeyList: FC<
                             >
                                 <PencilIcon className="h-4 w-4" />
                             </IconButton>
-                            {!isApp && (
+                            {!isApp && apiKey.enabled !== false && (
                                 <IconButton
                                     intent="info"
                                     title="Rotate secret key"
@@ -458,11 +458,14 @@ export const ApiKeyList: FC<
                     }
                 }}
             />
-            <RotateKeyDialog
-                apiKey={rotatingKey}
-                onRotate={onRotate}
-                onClose={() => setRotatingKey(null)}
-            />
+            {rotatingKey && (
+                <RotateKeyDialog
+                    key={rotatingKey.id}
+                    apiKey={rotatingKey}
+                    onRotate={onRotate}
+                    onClose={() => setRotatingKey(null)}
+                />
+            )}
             {editingKey && (
                 <EditApiKeyDialog
                     apiKey={editingKey}

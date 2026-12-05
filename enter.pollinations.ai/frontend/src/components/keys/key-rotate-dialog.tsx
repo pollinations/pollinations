@@ -16,7 +16,7 @@ import type { ApiKey } from "./types.ts";
 
 /** Confirms a secret key's rotation, then shows the new value once. */
 export const RotateKeyDialog: FC<{
-    apiKey: ApiKey | null;
+    apiKey: ApiKey;
     onRotate: (id: string) => Promise<string>;
     onClose: () => void;
 }> = ({ apiKey, onRotate, onClose }) => {
@@ -32,7 +32,7 @@ export const RotateKeyDialog: FC<{
     }
 
     async function rotate() {
-        if (!apiKey || pending) return;
+        if (pending) return;
         setPending(true);
         setError(null);
         try {
@@ -49,7 +49,7 @@ export const RotateKeyDialog: FC<{
     if (secret === null) {
         return (
             <ConfirmationDialog
-                open={apiKey !== null}
+                open
                 title="Rotate secret key?"
                 description="You get a new value for this key. Its name, model access, budget, permissions and expiry stay the same. The current value stops working, so update every app and script that uses it."
                 confirmLabel={pending ? "Rotating…" : "Rotate"}
@@ -83,7 +83,16 @@ export const RotateKeyDialog: FC<{
                     title="Secret key rotated"
                     description="Copy the new value now. You won’t be able to see it again."
                 />
-                <CopyField value={secret} label="Copy secret key" />
+                <CopyField
+                    value={secret}
+                    label="Copy secret key"
+                    onCopyError={() =>
+                        setError(
+                            "Couldn’t copy the key. Select it and copy it manually before closing.",
+                        )
+                    }
+                />
+                {error && <Alert intent="danger">{error}</Alert>}
             </DialogBody>
         </Dialog>
     );

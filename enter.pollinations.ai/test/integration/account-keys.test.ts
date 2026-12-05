@@ -1558,12 +1558,11 @@ describe("Account Key Management API", () => {
 
         test("rejects a key without account:keys permission", async ({
             accountToken,
-            apiKey,
         }) => {
             const created = await createApiKeyViaApi(accountToken, {
-                name: "not-rotatable-by-child",
+                name: "no-account-keys",
             });
-            expect((await rotate(created.id, apiKey)).status).toBe(403);
+            expect((await rotate(created.id, created.key)).status).toBe(403);
             expect((await keyInfo(created.key)).status).toBe(200);
         });
 

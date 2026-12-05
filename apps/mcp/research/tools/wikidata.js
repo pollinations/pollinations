@@ -14,13 +14,19 @@ const languageSchema = z
     .regex(/^[a-z-]+$/)
     .describe("Wikidata language code, for example en, de, or zh-hans.");
 
+// Wikidata stores many labels under the base language (zh) while its site
+// language is a variant (zh-hans), so try the exact code, the base language,
+// and English before settling for whatever single label came back.
+function languageChain(language) {
+    return [...new Set([language, language.split("-")[0], "en"])];
+}
+
 function pickLanguage(labels, language) {
-    return (
-        labels?.[language]?.value ??
-        labels?.en?.value ??
-        Object.values(labels ?? {})[0]?.value ??
-        null
-    );
+    for (const code of languageChain(language)) {
+        const value = labels?.[code]?.value;
+        if (value) return value;
+    }
+    return Object.values(labels ?? {})[0]?.value ?? null;
 }
 
 function simplifyValue(snak) {
@@ -64,7 +70,7 @@ async function fetchLabels(ids, language) {
             action: "wbgetentities",
             ids: ids.join("|"),
             props: "labels",
-            languages: `${language}|en`,
+            languages: languageChain(language).join("|"),
             format: "json",
             origin: "*",
         }).toString();
@@ -190,7 +196,7 @@ export const wikidataTools = [
                 action: "wbgetentities",
                 ids: entityId,
                 props: "labels|descriptions|aliases|sitelinks/urls",
-                languages: `${language}|en`,
+                languages: languageChain(language).join("|"),
                 sitefilter,
                 format: "json",
                 origin: "*",
@@ -263,9 +269,9 @@ export const wikidataTools = [
                 label: pickLanguage(entity.labels, language),
                 description: pickLanguage(entity.descriptions, language),
                 aliases: (
-                    entity.aliases?.[language] ??
-                    entity.aliases?.en ??
-                    []
+                    languageChain(language)
+                        .map((code) => entity.aliases?.[code])
+                        .find(Boolean) ?? []
                 ).map((alias) => alias.value),
                 url: `${API_ROOT}/wiki/${entityId}`,
                 wikipedia: sitelink

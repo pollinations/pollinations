@@ -72,6 +72,13 @@ const MEDIA_PARTS = new Set([
 ]);
 const LINKED = /"(?:file_id|file_url)"|"https?:\/\//;
 
+// A refused hold is remembered this long at one location, so a client that
+// keeps retrying at its request limit or past its funds is refused without
+// D1. A request ending or a top-up is seen this much later.
+const HOLD_REFUSAL_SECONDS = 5;
+
+type HoldRefusal = { atLimit: boolean; needed: number };
+
 /** A cost known before the request runs, or the least it will bill. */
 export type AttemptCost = number | { atLeast: number } | undefined;
 
@@ -248,6 +255,35 @@ export async function reserveFunds(
             if (left > 0 && left >= least && left < amount)
                 holds.push({ bucket, amount: left });
         }
+    const refuse = (atLimit: boolean) => {
+        if (atLimit) {
+            recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
+            return requestLimitReached(c);
+        }
+        return walletHoldRefused(c, {
+            needed: amount,
+            paidOnly,
+            balance: {
+                tierBalance: balance("tier") ?? 0,
+                packBalance: balance("pack") ?? 0,
+            },
+        });
+    };
+    const refusalKey = new Request(
+        new URL(
+            `/__hold-refused/${encodeURIComponent(userId)}/${buckets.join("+")}`,
+            c.req.url,
+        ),
+    );
+    // Best effort: without the Cache API every attempt asks D1.
+    const refusals = await caches.open("hold-refusals").catch(() => undefined);
+    const remembered = await refusals
+        ?.match(refusalKey)
+        .then((response) => response?.json<HoldRefusal>())
+        .catch(() => undefined);
+    if (remembered?.atLimit) throw refuse(true);
+    if (remembered && amount >= remembered.needed) throw refuse(false);
+
     const db = drizzle(c.env.DB);
     let tried = false;
     for (const hold of holds) {
@@ -257,19 +293,19 @@ export async function reserveFunds(
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
     }
+    if (!tried) throw refuse(false);
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
-    if (tried && (await atRequestLimit(db, userId))) {
-        recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
-        throw requestLimitReached(c);
-    }
-    throw walletHoldRefused(c, {
-        needed: amount,
-        paidOnly,
-        balance: {
-            tierBalance: balance("tier") ?? 0,
-            packBalance: balance("pack") ?? 0,
-        },
-    });
+    const atLimit = await atRequestLimit(db, userId);
+    const refusal: HoldRefusal = { atLimit, needed: amount };
+    await refusals
+        ?.put(
+            refusalKey,
+            Response.json(refusal, {
+                headers: { "Cache-Control": `max-age=${HOLD_REFUSAL_SECONDS}` },
+            }),
+        )
+        .catch(() => undefined);
+    throw refuse(atLimit);
 }
 
 /** Runs before every provider attempt, on every route that tries models. */

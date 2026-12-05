@@ -187,6 +187,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                 "labels|descriptions|aliases|sitelinks/urls",
             );
             assert.equal(q.get("languages"), "de|en");
+            assert.equal(q.get("sitefilter"), "dewiki|enwiki");
             return Response.json({
                 entities: {
                     Q42: {
@@ -250,9 +251,12 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
 });
 
 test("Wikidata uses the base-language sitelink for language variants", async (t) => {
+    let sitefilter;
     mock.method(globalThis, "fetch", async (input) => {
-        const action = new URL(input).searchParams.get("action");
-        if (action === "wbgetentities")
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
             return Response.json({
                 entities: {
                     Q1: {
@@ -267,6 +271,7 @@ test("Wikidata uses the base-language sitelink for language variants", async (t)
                     },
                 },
             });
+        }
         return Response.json({ claims: {} });
     });
     const c = await client(t);
@@ -276,6 +281,7 @@ test("Wikidata uses the base-language sitelink for language variants", async (t)
         resolve_labels: false,
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "zh-hanswiki|zhwiki|enwiki");
     assert.equal(
         value(result).wikipedia.url,
         "https://zh.wikipedia.org/wiki/宇宙",

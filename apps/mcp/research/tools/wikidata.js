@@ -173,13 +173,25 @@ export const wikidataTools = [
             resolve_labels,
         }) => {
             const entityId = id.toUpperCase();
+            // Wikidata sitelinks use the base language, not a variant such as
+            // zh-hans or pt-br, so ask for the base language as well. Without
+            // it the response omits zhwiki entirely and the fallback below can
+            // only reach enwiki.
+            const baseLanguage = language.split("-")[0];
+            const sitefilter = [
+                ...new Set([
+                    `${language}wiki`,
+                    `${baseLanguage}wiki`,
+                    "enwiki",
+                ]),
+            ].join("|");
             const metadataUrl = new URL(`${API_ROOT}/w/api.php`);
             metadataUrl.search = new URLSearchParams({
                 action: "wbgetentities",
                 ids: entityId,
                 props: "labels|descriptions|aliases|sitelinks/urls",
                 languages: `${language}|en`,
-                sitefilter: `${language}wiki|enwiki`,
+                sitefilter,
                 format: "json",
                 origin: "*",
             });
@@ -234,9 +246,6 @@ export const wikidataTools = [
                 if (values.length > 0) claims[property] = values;
             }
 
-            // Wikidata sitelinks use the base language, not a variant such as
-            // zh-hans or pt-br, so fall back to the part before the dash.
-            const baseLanguage = language.split("-")[0];
             const sitelink =
                 entity.sitelinks?.[`${language}wiki`] ??
                 entity.sitelinks?.[`${baseLanguage}wiki`] ??

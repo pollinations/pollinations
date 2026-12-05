@@ -52,7 +52,9 @@ function formatWork(item) {
         type: item.type ?? null,
         citations: item["is-referenced-by-count"] ?? null,
         url: item.URL || (item.DOI ? `https://doi.org/${item.DOI}` : null),
-        abstract: abstract ? abstract.slice(0, ABSTRACT_LIMIT) : null,
+        abstract: abstract
+            ? [...abstract].slice(0, ABSTRACT_LIMIT).join("")
+            : null,
     };
 }
 

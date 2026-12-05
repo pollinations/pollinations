@@ -806,6 +806,25 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(workVal.work.published, "2020-01-02");
 });
 
+test("CrossRef abstracts are cut on character boundaries", async (t) => {
+    const abstract = `${"a".repeat(7999)}😀`;
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            message: {
+                DOI: "10.1000/emoji",
+                title: ["Emoji"],
+                abstract,
+            },
+        }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "crossref_work", { doi: "10.1000/emoji" }),
+    );
+    assert.equal(result.work.abstract, abstract);
+    assert.equal(result.work.abstract.isWellFormed(), true);
+});
+
 test("PubChem looks up by name, CID or InChIKey and rejects malformed identifiers before fetch", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (input, init) => {

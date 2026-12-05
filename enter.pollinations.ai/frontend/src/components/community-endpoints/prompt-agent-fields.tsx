@@ -82,7 +82,12 @@ export function PromptAgentTools({
                     <AuthAccessItem
                         key={server.id}
                         checked={form.mcpServers.includes(server.id)}
-                        disabled={disabled}
+                        disabled={
+                            disabled ||
+                            (server.id === "github-issues" &&
+                                form.visibility !== "private" &&
+                                !form.mcpServers.includes(server.id))
+                        }
                         ariaLabel={`Allow ${server.name} tools`}
                         onChange={(selected) =>
                             onChange(
@@ -96,7 +101,11 @@ export function PromptAgentTools({
                         }
                         info={
                             <InfoTip
-                                text={server.description}
+                                text={
+                                    server.id === "github-issues"
+                                        ? `${server.description} Run your private agent with your own key. The selected model receives the issue.`
+                                        : server.description
+                                }
                                 label={`${server.name} MCP information`}
                             />
                         }
@@ -105,7 +114,9 @@ export function PromptAgentTools({
                                 <InlineLink
                                     href={`${config.baseUrl}${server.accountPath}`}
                                 >
-                                    Connect apps
+                                    {server.id === "github-issues"
+                                        ? "Connect GitHub via Composio"
+                                        : "Connect apps"}
                                 </InlineLink>
                             )
                         }

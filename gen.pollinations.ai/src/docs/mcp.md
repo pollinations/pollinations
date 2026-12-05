@@ -19,6 +19,7 @@ then choose a server:
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
 | Connectors | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
+| GitHub Issues | `https://gen.pollinations.ai/mcp/github-issues` | Read a single issue through your connected GitHub account | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
 | Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
 | Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
 | Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
@@ -106,6 +107,11 @@ are left untouched.
 
 Add MCP servers to an agent in
 [My listings](https://enter.pollinations.ai/my-models).
+
+For issue triage, connect GitHub under [Connected Apps](https://enter.pollinations.ai/account#connectors),
+select **GitHub Issues** on a private prompt agent, and call the agent with your own secret key.
+For example, ask it to read `owner/repo#42`, summarize the issue and draft a reply.
+Each `get_issue` reads one issue. You review and post the reply yourself.
 
 ### Connect a client
 

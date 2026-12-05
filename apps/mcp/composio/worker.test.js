@@ -320,3 +320,71 @@ test("includes toolkit descriptions with connected accounts", async () => {
         toolkits: ["github"],
     });
 });
+
+test("GitHub Issues exposes one paid read and pins the session to the caller's GitHub account", async () => {
+    const calls = [];
+    const worker = createWorker({
+        fetchImpl: async (url, init) => {
+            calls.push({
+                path: new URL(url).pathname,
+                body: JSON.parse(init.body),
+            });
+            return Response.json(
+                calls.length === 1
+                    ? { session_id: "trs_issue" }
+                    : {
+                          result_type: "completed",
+                          data: { title: "Missing thumbnail" },
+                      },
+            );
+        },
+    });
+    const rpc = (method, params) =>
+        worker.fetch(
+            new Request("https://mcp.internal/github-issues", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    accept: "application/json, text/event-stream",
+                    [MCP_USER_ID_HEADER]: "issue-owner",
+                    "mcp-protocol-version": "2025-06-18",
+                },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            }),
+            { COMPOSIO_API_KEY: "test-key" },
+        );
+    const list = await rpc("tools/list", {});
+    assert.match(await list.text(), /get_issue/);
+    const args = { owner: "octocat", repo: "garden", issue_number: 14 };
+    for (const params of [
+        { name: "GITHUB_CREATE_AN_ISSUE", arguments: args },
+        { name: "get_issue", arguments: { ...args, account: "another-user" } },
+    ]) {
+        const refused = await rpc("tools/call", params);
+        assert.equal(refused.headers.has(MCP_USAGE_HEADERS.cost), false);
+    }
+    assert.equal(calls.length, 0);
+    const read = await rpc("tools/call", {
+        name: "get_issue",
+        arguments: args,
+    });
+    assert.match(await read.text(), /Missing thumbnail/);
+    assert.deepEqual(calls, [
+        {
+            path: "/api/v3.1/tool_router/session",
+            body: {
+                user_id: "issue-owner",
+                toolkits: { enable: ["github"] },
+                tools: { github: { enable: ["GITHUB_GET_AN_ISSUE"] } },
+                instant: false,
+                manage_connections: { enable: false },
+                workbench: { enable: false },
+            },
+        },
+        {
+            path: "/api/v3.1/tool_router/session/trs_issue/execute",
+            body: { tool_slug: "GITHUB_GET_AN_ISSUE", arguments: args },
+        },
+    ]);
+    assert.equal(read.headers.get(MCP_USAGE_HEADERS.adjustmentUnits), "1");
+});

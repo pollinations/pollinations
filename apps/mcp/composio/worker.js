@@ -1,5 +1,8 @@
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import {
+    COMPOSIO_TOOL_CALL_COST,
     COMPOSIO_TOOL_CALL_PRICE,
     MCP_USER_GITHUB_HEADER,
     MCP_USER_ID_HEADER,
@@ -136,6 +139,99 @@ function createSession(
         method: "POST",
         body: JSON.stringify(config),
     });
+}
+
+// A separate stateless MCP surface. Only the server chooses the action,
+// account scope and session. The model supplies issue coordinates.
+async function githubIssues(request, userId, env, fetchImpl) {
+    const toolSlug = "GITHUB_GET_AN_ISSUE";
+    let receipt;
+    const response = await createMcpHandler(
+        () => {
+            const server = new McpServer({
+                name: "github-issues",
+                version: "1.0.0",
+            });
+            server.registerTool(
+                "get_issue",
+                {
+                    description:
+                        "Read a GitHub issue by owner, repository and issue number.",
+                    annotations: { readOnlyHint: true },
+                    inputSchema: z.strictObject({
+                        owner: z.string().regex(/^[a-zA-Z0-9-]{1,39}$/),
+                        repo: z
+                            .string()
+                            .regex(/^[a-zA-Z0-9_.-]{1,100}$/)
+                            .refine((value) => value !== "." && value !== ".."),
+                        issue_number: z.number().int().positive(),
+                    }),
+                },
+                async (args) => {
+                    const session = await callComposio(
+                        "/tool_router/session",
+                        env,
+                        fetchImpl,
+                        {
+                            method: "POST",
+                            body: JSON.stringify({
+                                user_id: userId,
+                                toolkits: { enable: ["github"] },
+                                tools: { github: { enable: [toolSlug] } },
+                                instant: false,
+                                manage_connections: { enable: false },
+                                workbench: { enable: false },
+                            }),
+                        },
+                    );
+                    if (!session?.session_id)
+                        throw new Error("Could not start the GitHub session.");
+                    const result = await callComposio(
+                        `/tool_router/session/${encodeURIComponent(session.session_id)}/execute`,
+                        env,
+                        fetchImpl,
+                        {
+                            method: "POST",
+                            body: JSON.stringify({
+                                tool_slug: toolSlug,
+                                arguments: args,
+                            }),
+                        },
+                    );
+                    const success = result?.result_type === "completed";
+                    // Blocked and approval-required actions did not execute.
+                    if (success || result?.result_type === "failed") {
+                        receipt = {
+                            tool: "get_issue",
+                            status: success ? 200 : 422,
+                            cost: COMPOSIO_TOOL_CALL_COST,
+                            adjustmentId: COMPOSIO_TOOL_CALL_RATE,
+                            adjustmentUnits: 1,
+                        };
+                    }
+                    return {
+                        isError: !success,
+                        content: [
+                            {
+                                type: "text",
+                                text: success
+                                    ? JSON.stringify(result.data)
+                                    : "Could not read the issue. Check the issue number and your GitHub connection in Account → Connected Apps.",
+                            },
+                        ],
+                    };
+                },
+            );
+            return server;
+        },
+        { legacy: "stateless" },
+    ).fetch(request);
+    // The handler can stream. Wait for execution before attaching its receipt.
+    const body = await response.arrayBuffer();
+    return withMcpUsageHeaders(
+        new Response(body.byteLength ? body : null, response),
+        receipt,
+    );
 }
 
 async function createConnectionLink(
@@ -374,6 +470,9 @@ export function createWorker({ fetchImpl }) {
             try {
                 userId = requireUserId(request);
                 const url = new URL(request.url);
+                if (url.pathname === "/github-issues") {
+                    return await githubIssues(request, userId, env, fetchImpl);
+                }
                 if (url.pathname !== "/") {
                     return await handleManagement(
                         request,

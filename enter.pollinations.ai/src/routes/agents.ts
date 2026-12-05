@@ -38,6 +38,7 @@ import {
 import {
     BuiltinMcpServerIdSchema,
     PromptAgentInputSchema,
+    requirePrivateGithubIssues,
     serializePromptAgentConfig,
 } from "../services/prompt-agent.ts";
 import {
@@ -518,6 +519,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     input.visibility,
                 );
                 await requireValidBaseModel(db, user.id, input.baseModel);
+                requirePrivateGithubIssues(input.visibility, input.mcpServers);
                 payload = serializePromptAgentConfig(input);
             }
             let row: AgentRow;
@@ -633,6 +635,12 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     data.description === undefined
                         ? undefined
                         : data.description || null;
+                requirePrivateGithubIssues(
+                    data.visibility ??
+                        stored.pendingVisibility ??
+                        stored.visibility,
+                    data.mcpServers,
+                );
                 update.payload = serializePromptAgentConfig({
                     systemPrompt: data.systemPrompt,
                     baseModel: data.baseModel,

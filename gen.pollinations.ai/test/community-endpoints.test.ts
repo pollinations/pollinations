@@ -4796,6 +4796,181 @@ fixtureTest.each(
     },
 );
 
+fixtureTest(
+    "only the owner's direct private prompt run gets the GitHub Issues grant",
+    async () => {
+        const username = `triage-${crypto.randomUUID().slice(0, 8)}`;
+        const owner = await createTestApiKey({
+            user: {
+                githubId: nextAllowedGithubId(),
+                githubUsername: username,
+                packBalance: 1,
+            },
+        });
+        const id = crypto.randomUUID();
+        await insertCommunityEndpoints({
+            id,
+            ownerUserId: owner.userId,
+            type: "prompt_agent",
+            visibility: "private",
+            name: "triage",
+            upstreamModel: id,
+            baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+            agentConfig: {
+                baseModel: "openai-fast",
+                systemPrompt: "Summarize an issue.",
+                mcpServers: ["github-issues"],
+            },
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        await resetGenerationModelRegistryCache(env);
+        let issueReads = 0;
+        vi.stubGlobal(
+            "fetch",
+            async (input: RequestInfo | URL, init?: RequestInit) => {
+                const request = new Request(input, init);
+                if (isBillingFetch(request)) return Response.json({ data: [] });
+                const claims = await verifyAgentRunToken(
+                    (request.headers.get("authorization") ?? "").slice(7),
+                    env.BETTER_AUTH_SECRET,
+                );
+                if (new URL(request.url).pathname === "/mcp/github-issues") {
+                    expect(claims).toMatchObject({
+                        managedAgentId: id,
+                        parentApiKeyId: owner.id,
+                        githubIssueRead: true,
+                    });
+                    if (request.method !== "POST")
+                        return new Response(null, { status: 405 });
+                    const rpc = (await request.json()) as {
+                        id?: number;
+                        method: string;
+                    };
+                    if (!rpc.id && rpc.id !== 0)
+                        return new Response(null, { status: 202 });
+                    const result =
+                        rpc.method === "initialize"
+                            ? {
+                                  protocolVersion: "2025-06-18",
+                                  capabilities: { tools: {} },
+                                  serverInfo: {
+                                      name: "github-issues",
+                                      version: "1",
+                                  },
+                              }
+                            : rpc.method === "tools/list"
+                              ? {
+                                    tools: [
+                                        {
+                                            name: "get_issue",
+                                            inputSchema: { type: "object" },
+                                        },
+                                    ],
+                                }
+                              : {
+                                    content: [
+                                        {
+                                            type: "text",
+                                            text: "Missing thumbnail",
+                                        },
+                                    ],
+                                };
+                    if (rpc.method === "tools/call") issueReads++;
+                    return Response.json({
+                        jsonrpc: "2.0",
+                        id: rpc.id,
+                        result,
+                    });
+                }
+                expect(new URL(request.url).pathname).toBe(
+                    "/v1/chat/completions",
+                );
+                expect(claims.githubIssueRead).toBeUndefined();
+                const message = issueReads
+                    ? {
+                          role: "assistant",
+                          content:
+                              "Draft: I can reproduce the missing thumbnail.",
+                      }
+                    : {
+                          role: "assistant",
+                          content: null,
+                          tool_calls: [
+                              {
+                                  id: "read",
+                                  type: "function",
+                                  function: {
+                                      name: "mcp__github-issues__get_issue",
+                                      arguments: JSON.stringify({
+                                          owner: "octocat",
+                                          repo: "garden",
+                                          issue_number: 1,
+                                      }),
+                                  },
+                              },
+                          ],
+                      };
+                return Response.json({
+                    id: "completion",
+                    model: "openai-fast",
+                    object: "chat.completion",
+                    created: 1,
+                    choices: [
+                        {
+                            index: 0,
+                            message,
+                            finish_reason: issueReads ? "stop" : "tool_calls",
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: 2,
+                        completion_tokens: 2,
+                        total_tokens: 4,
+                    },
+                });
+            },
+        );
+        const run = (token: string, route: "responses" | "chat/completions") =>
+            fetchGen(`https://gen.pollinations.ai/v1/${route}`, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: communityModelId(username, "triage"),
+                    ...(route === "responses"
+                        ? { input: "Draft a reply" }
+                        : {
+                              messages: [
+                                  { role: "user", content: "Draft a reply" },
+                              ],
+                          }),
+                }),
+            });
+        const nested = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: owner.id,
+            parentRequestId: crypto.randomUUID(),
+            agentModelId: "community/someone/other",
+        });
+        const other = await createTestApiKey({ user: { packBalance: 1 } });
+        for (const token of [nested, other.key]) {
+            expect((await run(token, "responses")).ok).toBe(false);
+            expect(issueReads).toBe(0);
+        }
+        for (const route of ["responses", "chat/completions"] as const) {
+            issueReads = 0;
+            const response = await run(owner.key, route);
+            const body = await response.text();
+            expect(response.status, body).toBe(200);
+            expect(body).toContain("missing thumbnail");
+            expect(issueReads).toBe(1);
+        }
+    },
+);
+
 fixtureTest.each(
     ["responses", "chat/completions"].flatMap((route) =>
         [false, true].flatMap((stream) =>

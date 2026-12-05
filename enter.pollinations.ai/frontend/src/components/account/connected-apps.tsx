@@ -319,7 +319,7 @@ export function ConnectedApps() {
                                                         slug ===
                                                         connection.toolkit,
                                                 )?.description ||
-                                                `Use ${connection.name || readableSlug(connection.toolkit)} with Pollinations agents.`}
+                                                `Use ${connection.name || readableSlug(connection.toolkit)} with Connectors.`}
                                         </Text>
                                         {connection.alias && (
                                             <Text size="sm" tone="muted">
@@ -381,10 +381,10 @@ export function ConnectedApps() {
                         aria-hidden="true"
                     />
                     <span>
-                        Connect your apps so Pollinations agents can read Gmail,
-                        read and commit to GitHub, update Sheets, and post to
-                        Slack. Enable “Connectors” in your agent, then try
-                        “Summarize my unread Gmail.” Connections powered by{" "}
+                        Use Connectors in your MCP client to read Gmail, read
+                        and commit to GitHub, update Sheets, and post to Slack.
+                        In a private prompt agent, enable GitHub Issues to read
+                        an issue and draft a reply. Connections powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">
                             Composio
                         </InlineLink>

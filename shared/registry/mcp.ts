@@ -300,6 +300,21 @@ export const MCP_SERVERS = [
         pricing: COMPOSIO_MCP_PRICING,
     },
     {
+        id: "github-issues",
+        alpha: true,
+        name: "GitHub Issues",
+        description:
+            "Read a GitHub issue by repository and issue number through your Composio connection.",
+        binding: "COMPOSIO_MCP",
+        userScoped: true,
+        accountPath: "/account#connectors",
+        provider: "composio",
+        billing: "usage_receipt",
+        priceMultiplier: 1,
+        toolCallCosts: { get_issue: COMPOSIO_TOOL_CALL_COST },
+        pricing: { rates: COMPOSIO_MCP_PRICING.rates },
+    },
+    {
         id: "computer",
         hasGuide: true,
         alpha: true,

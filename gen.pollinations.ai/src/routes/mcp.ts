@@ -64,7 +64,9 @@ function requestForMcp(
         // account owner's.
         headers.set(
             MCP_USER_ID_HEADER,
-            agentRun ? `${user.id}:agent:${agentRun.agentModelId}` : user.id,
+            agentRun && server.id !== "github-issues"
+                ? `${user.id}:agent:${agentRun.agentModelId}`
+                : user.id,
         );
         if (user.githubId && user.githubUsername) {
             headers.set(
@@ -79,7 +81,7 @@ function requestForMcp(
     const url = new URL(request.url);
     url.protocol = "https:";
     url.host = "mcp.internal";
-    url.pathname = "/";
+    url.pathname = server.id === "github-issues" ? "/github-issues" : "/";
     url.searchParams.delete("key");
     return new Request(url, {
         method: request.method,
@@ -245,6 +247,7 @@ const bodyLimitedMcpServers = new Set([
     "computer",
     "exa",
     "ffmpeg",
+    "github-issues",
     "pollinations",
     "pollinations-code",
     "visuals",
@@ -294,7 +297,18 @@ export const mcpRoutes = new Hono<Env>()
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
         }
-        if (server.agents === false && c.var.auth.agentRun) {
+        const run = c.var.auth.agentRun;
+        if (
+            server.id === "github-issues" &&
+            (c.var.auth.apiKey?.byopClientKeyId ||
+                (run && !run.githubIssueRead))
+        ) {
+            throw new HTTPException(403, {
+                message:
+                    "Use your own key or call your private prompt agent directly to read connected GitHub issues.",
+            });
+        }
+        if (server.agents === false && run) {
             throw new HTTPException(403, {
                 message: `Agents can't use ${server.name}`,
             });

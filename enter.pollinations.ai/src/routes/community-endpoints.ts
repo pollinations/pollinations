@@ -47,6 +47,7 @@ import {
     testCommunityTranscriptionEndpoint,
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
+import { requirePrivateGithubIssues } from "../services/prompt-agent.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
@@ -1127,6 +1128,20 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 user.id,
                 input.visibility ?? currentVisibility,
             );
+            if (
+                endpoint.type === "prompt_agent" &&
+                input.visibility === "public"
+            ) {
+                const config = parseListingPayload(
+                    "prompt_agent",
+                    endpoint.payload,
+                );
+                if (!config)
+                    throw new Error(
+                        `Invalid prompt agent configuration for ${endpoint.id}`,
+                    );
+                requirePrivateGithubIssues("public", config.mcpServers);
+            }
             let nextVisibility = currentVisibility;
             if (input.visibility === "private") {
                 nextVisibility = "private";

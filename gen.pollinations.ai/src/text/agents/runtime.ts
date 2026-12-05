@@ -32,6 +32,7 @@ const log = getLogger(["gen", "prompt-agent-runtime"]);
 export type PromptAgentRuntime = {
     config: PromptAgentListingPayload;
     apiKey: string;
+    githubIssueToken?: string;
     genBaseUrl: string;
     fetcher: typeof fetch;
     finishAfterImage?: boolean;
@@ -123,7 +124,9 @@ async function createAgent(
             loadMcpTools(
                 serverId,
                 `${genBaseUrl}/mcp/${serverId}`,
-                runtime.apiKey,
+                serverId === "github-issues" && runtime.githubIssueToken
+                    ? runtime.githubIssueToken
+                    : runtime.apiKey,
                 signal,
                 runtime.fetcher,
             ).catch((error) => {

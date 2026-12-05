@@ -6,7 +6,7 @@ import {
     type Usage,
     type UsageType,
 } from "@shared/registry/registry.ts";
-import { type ImageParams, pricingInputFromParams } from "./params.ts";
+import { type MediaQuoteParams, pricingInputFromParams } from "./params.ts";
 
 /**
  * Listed price of one image or video request with these options, or undefined
@@ -19,7 +19,7 @@ import { type ImageParams, pricingInputFromParams } from "./params.ts";
 export function quoteMediaRequest(
     model: string,
     definition: ModelDefinition,
-    params: Omit<ImageParams, "model">,
+    params: MediaQuoteParams,
 ): number | undefined {
     const input = pricingInputFromParams(params);
     if (definition.billedSecondsFollowReference && input.hasReferenceVideo) {
@@ -45,7 +45,7 @@ export function quoteMediaRequest(
             case "promptImageTokens":
                 if (!input.hasImage) break;
                 if (unit === "megapixel") return undefined;
-                usage.promptImageTokens = params.image.length;
+                usage.promptImageTokens = params.image?.length ?? 0;
                 break;
             case "completionVideoSeconds":
                 if (!duration) return undefined;

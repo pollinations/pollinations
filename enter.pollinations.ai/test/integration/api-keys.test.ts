@@ -7,7 +7,11 @@ import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
-import { createApiKeyViaApi, test } from "../fixtures.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "../fixtures.ts";
 
 type ListedApiKey = {
     id: string;
@@ -117,6 +121,7 @@ describe("API Key Management", () => {
             accountToken,
         }) => {
             for (const pollenBudget of [undefined, null, 0]) {
+                await expireKeyCreationCooldown();
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
                     {
@@ -170,7 +175,7 @@ describe("API Key Management", () => {
             expect(response.status).toBe(400);
             await expect(response.json()).resolves.toMatchObject({
                 error: {
-                    message: "Publishable keys must have a pollen budget of 0",
+                    message: "Publishable keys must have a budget of 0",
                 },
             });
         });
@@ -424,6 +429,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -447,6 +453,7 @@ describe("API Key Management", () => {
 
             expect(response.status).toBe(400);
 
+            await expireKeyCreationCooldown();
             const matchingResponse = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -501,6 +508,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -549,6 +557,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
             const db = drizzle(env.DB, { schema });
             const userCode = crypto
                 .randomUUID()
@@ -664,6 +673,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
             const db = drizzle(env.DB, { schema });
             const userCode = crypto
                 .randomUUID()
@@ -811,6 +821,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             // sk_ minting must accept query + trailing slash on the redirect
             // (matches what /authorize forwards from a browser address bar).
@@ -836,6 +847,7 @@ describe("API Key Management", () => {
             expect(mint.status).toBe(200);
 
             // But mismatching host still fails.
+            await expireKeyCreationCooldown();
             const evil = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -919,6 +931,7 @@ describe("API Key Management", () => {
                     ["POST", "/api/account/keys"],
                     ["PATCH", `/api/account/keys/${created.id}`],
                 ]) {
+                    await expireKeyCreationCooldown();
                     const response = await SELF.fetch(
                         `http://localhost:3000${path}`,
                         {

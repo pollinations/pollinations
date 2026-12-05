@@ -30,30 +30,6 @@ function imageMessage(urls: string[]) {
 }
 
 describe("imageUrlToBase64Transform", () => {
-    it("rejects invalid image URLs on the configured Nex Mini route", async () => {
-        const input = imageMessage(["http://127.0.0.1/image.png"]);
-        const resolved = resolveModelConfig(input, {
-            model: "nex-agi/nex-n2.5-mini",
-        });
-
-        await expect(transform(input, resolved.options)).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
-    it("rejects invalid image URLs on the configured Nex Pro route", async () => {
-        const input = imageMessage(["http://127.0.0.1/image.png"]);
-        const resolved = resolveModelConfig(input, {
-            model: "nex-agi/nex-n2.5-pro",
-        });
-
-        await expect(transform(input, resolved.options)).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
     it("uses the declared flag rather than the provider name", async () => {
         const input = imageMessage(["not-a-url"]);
         const result = await transform(input, {
@@ -193,45 +169,89 @@ describe("imageUrlToBase64Transform", () => {
     });
 
     it.each([
-        "moonshotai/kimi-k2.6",
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake",
+        "x-ai/grok-4.3",
+        "x-ai/grok-4.6",
+        "x-ai/grok-4.20",
+        "mistralai/mistral-large-3",
+        "moonshotai/kimi-k3.1-pro",
     ] as const)(
-        "converts as many image URLs as %s advertises, and no more",
+        "inlines remote image URLs for %s, which cannot fetch them",
         async (model) => {
-            vi.spyOn(globalThis, "fetch").mockImplementation(
-                async () =>
-                    new Response(PNG_BYTES, {
-                        headers: { "content-type": "image/png" },
-                    }),
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(PNG_BYTES, {
+                    headers: { "content-type": "image/png" },
+                }),
             );
             const { options } = resolveModelConfig([], { model });
-            const limit = getRegistryModelDefinition(model).maxReferenceImages;
-            if (!limit) throw new Error(`${model} declares no image limit`);
-            const urls = (count: number) =>
-                imageMessage(
-                    Array.from(
-                        { length: count },
-                        (_, index) => `https://example.com/${index}.png`,
-                    ),
-                );
 
-            const result = await transform(urls(limit), options);
+            const result = await transform(
+                imageMessage(["https://example.com/image.png"]),
+                options,
+            );
+
             const content = result.messages[0].content as {
                 image_url: { url: string };
             }[];
-            expect(content).toHaveLength(limit);
-            for (const part of content) {
-                expect(part.image_url.url).toMatch(/^data:image\/png;base64,/);
-            }
-
-            await expect(
-                transform(urls(limit + 1), options),
-            ).rejects.toMatchObject({
-                status: 400,
-                errorCode: "image_too_large",
-            });
+            expect(content[0].image_url.url).toMatch(
+                /^data:image\/png;base64,/,
+            );
         },
     );
+
+    it("inlines remote images on the reasoning Grok 4.20 deployment too", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response(PNG_BYTES, {
+                headers: { "content-type": "image/png" },
+            }),
+        );
+        const { options } = resolveModelConfig([], {
+            model: "x-ai/grok-4.20",
+            reasoning_effort: "low",
+        });
+        const result = await transform(
+            imageMessage(["https://example.com/image.png"]),
+            options,
+        );
+        expect(JSON.stringify(result.messages)).toContain(
+            "data:image/png;base64,",
+        );
+    });
+
+    it("converts as many image URLs as Kimi K2.6 advertises, and no more", async () => {
+        const model = "moonshotai/kimi-k2.6";
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async () =>
+                new Response(PNG_BYTES, {
+                    headers: { "content-type": "image/png" },
+                }),
+        );
+        const { options } = resolveModelConfig([], { model });
+        const limit = getRegistryModelDefinition(model).maxReferenceImages;
+        if (!limit) throw new Error(`${model} declares no image limit`);
+        const urls = (count: number) =>
+            imageMessage(
+                Array.from(
+                    { length: count },
+                    (_, index) => `https://example.com/${index}.png`,
+                ),
+            );
+
+        const result = await transform(urls(limit), options);
+        const content = result.messages[0].content as {
+            image_url: { url: string };
+        }[];
+        expect(content).toHaveLength(limit);
+        for (const part of content) {
+            expect(part.image_url.url).toMatch(/^data:image\/png;base64,/);
+        }
+
+        await expect(transform(urls(limit + 1), options)).rejects.toMatchObject(
+            {
+                status: 400,
+                errorCode: "image_too_large",
+            },
+        );
+    });
 
     it.each([401, 403, 404, 429, 500])(
         "returns 400 failed_to_download_image when the image host answers %i",

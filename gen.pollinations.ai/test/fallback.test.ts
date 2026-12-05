@@ -862,6 +862,47 @@ describe("withModelFallback", () => {
                 : attempt.candidate.id,
         );
 
+    it.each([429, 503])(
+        "routes Sound Effects v2 to fal only for an upstream 429 (got %s)",
+        async (status) => {
+            const id = "elevenlabs/eleven-text-to-sound-v2";
+            const primary = await resolveModelDefinition(
+                id,
+                "generate.audio",
+                env,
+            );
+            expect(primary.definition.provider).toBe("elevenlabs");
+            const candidates = fallbackCandidates(primary);
+            const error = Object.assign(
+                new Error("upstream rejected request"),
+                {
+                    status: status === 429 ? 502 : status,
+                    upstreamStatus: status,
+                },
+            );
+            const attempts: FallbackAttempt[] = [];
+            const result = withModelFallback(
+                candidates,
+                async (candidate) => {
+                    if (candidate.id === id) throw error;
+                    return candidate.definition?.provider;
+                },
+                attempts,
+            );
+
+            if (status === 429) {
+                await expect(result).resolves.toMatchObject({
+                    result: "fal",
+                    index: 1,
+                });
+                expect(seen(attempts)).toEqual([id, `${id}:fal`]);
+            } else {
+                await expect(result).rejects.toBe(error);
+                expect(seen(attempts)).toEqual([`${id}!`]);
+            }
+        },
+    );
+
     it("reports every failure, marking the one that ended the request", async () => {
         const attempts: FallbackAttempt[] = [];
         const attempt = vi.fn(async () => {

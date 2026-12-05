@@ -21,11 +21,12 @@ mv /path/to/keys.txt $HOME/.config/sops/age/
 
 By default, sops will look for your key file in `$HOME/.config/sops/age/keys.txt`. If you want to use a different location, set `SOPS_AGE_KEY_FILE` to your preferred path.
 
-To decrypt service env files, run the command that matches the service:
+From the repository root, run the command for the service you are developing. Each writes its local `.dev.vars` file.
+
 ```bash
-sops --output-type dotenv decrypt secrets/dev.vars.json > .dev.vars   # enter.pollinations.ai
-sops --output-type dotenv decrypt secrets/env.json > .env             # generation service secrets
-``` 
+npm run decrypt-vars --workspace pollinations-enter
+npm run decrypt-vars --workspace pollinations-gen
+```
 
 The variables are kept encrypted in `**/secrets/*.json`. If you need to edit them, run `sops edit /secrets/file.json`. This will open an editor and when you save the file, write it to the encrypted file. `enter.pollinations.ai` uses `secrets/{dev,staging,prod}.vars.json` for app/runtime secrets. Economics provider access is documented in `.claude/skills/economics-provider-collection/`. Follow the repository secret-mutation approval rules before changing any credential. (hint: set the editor env variable: `export EDITOR=/path/to/your/editor` to open with your favorite editor)
 
@@ -188,7 +189,7 @@ graph TD
     GEN -->|"service binding\n(zero latency)"| ENTER
 
     subgraph CF["☁️ Cloudflare Workers"]
-        ENTER["🔐 enter.pollinations.ai · API Gateway\n─────────────────\n🔑 OAuth + API Keys (sk_) · App Keys (pk_)\n💰 Pollen wallet (Quest + Paid buckets)\n⏱️ Rate Limiting (Durable Objects)\n📊 Usage → TinyBird\n🔄 Response dedup"]:::cfWorker
+        ENTER["🔐 enter.pollinations.ai · API Gateway\n─────────────────\n🔑 OAuth + API Keys (sk_) · App Keys (pk_)\n💰 Wallet (Quest + paid balance)\n⏱️ Rate Limiting (Durable Objects)\n📊 Usage → TinyBird\n🔄 Response dedup"]:::cfWorker
         IMG_ROUTER["🎨 Image/video router\nHono routes · KV heartbeats\nProvider + GPU dispatch"]:::cfWorkerLight
         PORTKEY_W["🔀 portkey.pollinations.ai\nText routing worker"]:::cfWorkerLight
         MEDIA["📁 media.pollinations.ai\nUUID uploads · 100MB\nR2 30-day lifecycle"]:::cfWorkerLight
@@ -251,7 +252,7 @@ graph TD
     end
 
     subgraph CICD["🔧 GitHub Actions · CI/CD"]
-        GH["29 workflows\n5 deploys · 7 crons\nPolli bot · app review\nBiome · CodeQL · tests"]:::cicd
+        GH["Deployments · scheduled jobs\nPolli bot · app review\nBiome · CodeQL · tests"]:::cicd
         SOPS_S["🔒 SOPS + AGE\n28 secrets"]:::cicd
     end
 

@@ -68,6 +68,41 @@ describe("device login output", () => {
         },
     );
 
+    it("backs off for every subsequent poll after slow_down", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({
+                    verification_uri_complete: "https://example.test/authorize",
+                    user_code: "DEMO1234",
+                    device_code: "private-device-code",
+                    interval: 10,
+                    expires_in: 60,
+                });
+            }
+            polls.push(Date.now() - start);
+            return Response.json(
+                {
+                    error: [
+                        "slow_down",
+                        "authorization_pending",
+                        "access_denied",
+                    ][polls.length - 1],
+                },
+                { status: 400 },
+            );
+        });
+        const login = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toThrow(ExitSignal);
+        await vi.runAllTimersAsync();
+        await login;
+        expect(polls).toEqual([10_000, 25_000, 40_000]);
+    });
+
     it.each(["command", "helper"] as const)(
         "keeps %s JSON output separate from credentials",
         async (caller) => {
@@ -143,6 +178,33 @@ describe("auth status", () => {
             pollen: 0,
             key_budget: 4.4691,
         });
+    });
+
+    it("prints the wallet and key budget in dollars for people", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("human");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async (url: string) =>
+            Response.json(
+                url.includes("/account/balance")
+                    ? {
+                          balance: 4.4691,
+                          accountBalance: { total: 2.5, tier: 0, paid: 2.5 },
+                      }
+                    : { githubUsername: "test" },
+            ),
+        );
+
+        await authCommand.parseAsync(["status"], { from: "user" });
+
+        const printed = stdout.mock.calls
+            .map((call) => String(call[0]))
+            .join("");
+        expect(printed).toContain("balance: $2.50");
+        expect(printed).toContain("key_budget: $4.47");
+        expect(printed).not.toContain("pollen");
     });
 
     it("shows the profile name when no GitHub account is linked", async () => {
@@ -229,7 +291,8 @@ it("reports a revoked stored key as unauthenticated", async () => {
     const stdout = vi
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true);
-    await showAuthStatus();
+    // Scripts can check `polli auth status` with its exit code alone.
+    await expect(showAuthStatus()).rejects.toEqual(new ExitSignal(1));
     expect(
         JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join("")),
     ).toMatchObject({ authenticated: false });

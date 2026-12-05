@@ -1,3 +1,4 @@
+import { usesAgentRunToken } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
 import {
     type CreateChatCompletionRequest,
@@ -7,6 +8,7 @@ import {
 import { SafeSchema, type SafeValue } from "@shared/schemas/safety.ts";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { generateCommunityEmbeddings } from "@/embeddings/communityEndpoint.ts";
@@ -28,6 +30,29 @@ import {
 import { withModelFallbackResponse } from "../fallback.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
+import { textAttemptCost } from "../utils/wallet-hold.ts";
+
+/**
+ * What each text attempt sets aside, sized from the request as sent. The
+ * entry check uses the same number, so it refuses before a shared run. An
+ * agent's work is its own model calls, each set aside when it runs, so the
+ * call to the agent itself holds nothing.
+ */
+export const textRequestCost = createMiddleware<Env>(async (c, next) => {
+    const body =
+        c.req.method === "POST"
+            ? (c.req.valid("json" as never) as object)
+            : {
+                  ...(c.req.valid("query" as never) as object),
+                  messages: [{ role: "user", content: c.req.param("prompt") }],
+              };
+    c.set("attemptCost", ({ definition, communityEndpoint }) =>
+        communityEndpoint && usesAgentRunToken(communityEndpoint)
+            ? 0
+            : textAttemptCost(definition, body),
+    );
+    await next();
+});
 
 export const textBodyLimit = bodyLimit({
     maxSize: 32 * 1024 * 1024,
@@ -49,7 +74,7 @@ export const simpleAudioQuerySchema = z.object({
         .optional()
         .meta({
             description:
-                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen TTS currently returns WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, `elevenlabs/eleven-text-to-sound-v2`, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
+                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen TTS currently returns WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
             example: "mp3",
         }),
     model: z.string().optional().meta({
@@ -100,7 +125,7 @@ export const simpleAudioQuerySchema = z.object({
         .transform((v) => (v === undefined ? undefined : v === "true"))
         .meta({
             description:
-                "Loop the generated sound effect (`elevenlabs/eleven-text-to-sound-v2` only)",
+                "Loop the generated sound effect (ElevenLabs sound effects only)",
             example: "false",
         }),
     prompt_influence: z
@@ -110,7 +135,7 @@ export const simpleAudioQuerySchema = z.object({
         .pipe(z.number().min(0).max(1).optional())
         .meta({
             description:
-                "How strictly to follow the prompt, 0-1 (`elevenlabs/eleven-text-to-sound-v2` only)",
+                "How strictly to follow the prompt, 0-1 (ElevenLabs sound effects only)",
             example: "0.3",
         }),
     seed: z.coerce.number().int().min(-1).max(4294967295).optional().meta({
@@ -242,10 +267,13 @@ export async function generateSimpleText(c: Context<Env>): Promise<Response> {
     const query = c.req.valid(
         "query" as never,
     ) as GenerateTextRequestQueryParams;
+    const { prompt: rawPrompt } = c.req.valid("param" as never) as {
+        prompt: string;
+    };
     const textInputs =
         typeof query.system === "string"
-            ? [c.req.param("prompt"), query.system]
-            : [c.req.param("prompt")];
+            ? [rawPrompt, query.system]
+            : [rawPrompt];
     const [prompt, system] = await applySafetyToInput(
         c,
         textInputs,

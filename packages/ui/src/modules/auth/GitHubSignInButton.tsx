@@ -13,8 +13,8 @@ export function GitHubSignInButton({
     return (
         <ProviderSignInButton
             {...props}
-            disabled={disabled || isSigningIn}
-            aria-busy={isSigningIn}
+            disabled={disabled}
+            loading={isSigningIn}
             icon={
                 <GitHubIcon
                     aria-hidden="true"

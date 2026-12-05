@@ -85,16 +85,61 @@ describe("Button appearances", () => {
         expect(standalone).toContain('type="submit"');
     });
 
-    test("shows Polli in the icon slot of any busy button", () => {
+    test("shows Polli in the icon slot of any loading button", () => {
         for (const intent of ["commit", "neutral", undefined] as const) {
-            const busy = renderToStaticMarkup(
-                <Button intent={intent} icon={<span>i</span>} aria-busy>
-                    Working
-                </Button>,
-            );
-            expect(busy).toContain("polli-bee");
-            expect(busy).not.toContain("polli:animate-spin");
+            for (const icon of [<span key="i">i</span>, undefined]) {
+                const busy = renderToStaticMarkup(
+                    <Button intent={intent} icon={icon} loading>
+                        Working
+                    </Button>,
+                );
+                expect(busy).toContain("polli-bee");
+                expect(busy).not.toContain("polli:animate-spin");
+            }
         }
+    });
+
+    test("keeps a loading button focusable, undimmed and inert", () => {
+        const element = Button({
+            intent: "commit",
+            loading: true,
+            disabled: true,
+            onClick: vi.fn(),
+            children: "Saving",
+        });
+        const props = element.props as {
+            "aria-busy"?: boolean;
+            "aria-disabled"?: boolean;
+            className: string;
+            disabled?: boolean;
+            onClick: (event: {
+                preventDefault: () => void;
+                stopPropagation: () => void;
+            }) => void;
+        };
+        const event = {
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+        };
+
+        props.onClick(event);
+
+        expect(props.disabled).toBe(false);
+        expect(props["aria-busy"]).toBe(true);
+        expect(props["aria-disabled"]).toBe(true);
+        expect(props.className).not.toContain("polli:opacity-50");
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+    });
+
+    test("dims a button that is unavailable", () => {
+        const markup = renderToStaticMarkup(
+            <Button intent="commit" disabled>
+                Redeem
+            </Button>,
+        );
+        expect(markup).toContain('disabled=""');
+        expect(markup).toContain("polli:opacity-50");
+        expect(markup).not.toContain("aria-busy");
     });
 
     test("shows a done action with a pollen puff and keeps it undimmed", () => {

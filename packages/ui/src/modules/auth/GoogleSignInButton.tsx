@@ -13,8 +13,8 @@ export function GoogleSignInButton({
     return (
         <ProviderSignInButton
             {...props}
-            disabled={disabled || isSigningIn}
-            aria-busy={isSigningIn}
+            disabled={disabled}
+            loading={isSigningIn}
             icon={
                 <GoogleIcon
                     aria-hidden="true"

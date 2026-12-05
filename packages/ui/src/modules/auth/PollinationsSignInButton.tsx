@@ -22,8 +22,8 @@ export function PollinationsSignInButton({
         <ProviderSignInButton
             type={type}
             {...props}
-            disabled={disabled || isPending}
-            aria-busy={isPending}
+            disabled={disabled}
+            loading={isPending}
             className={className}
             icon={<BrandMark className="polli:h-5 polli:w-5" />}
         >

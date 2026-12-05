@@ -57,6 +57,7 @@ import {
     paymentsFailing,
     pings,
     renderCard,
+    signInFailing,
     snapshot,
     step,
     waiting,
@@ -257,19 +258,30 @@ export class Watch extends DurableObject {
         let data = { recent: [], last10: [], last60: [], official: new Set() };
         // gen's public catalog; null when it couldn't be read.
         let publicModels = null;
-        const [pub, up, enter, early, d1, freshness, payments, gpuPools] =
-            await Promise.all([
-                isUp(PUBLIC),
-                isUp(UPSTREAM),
-                enterHealth(this.env.COMMUNITY_PROBE_KEY),
-                // Requests that failed before any model was known, per
-                // minute over the last 30 minutes.
-                this.tinybird("infra_watch_early_errors"),
-                this.tinybird("infra_watch_d1"),
-                this.freshness(now),
-                this.tinybird("infra_watch_payments"),
-                this.gpuPools(),
-            ]);
+        const [
+            pub,
+            up,
+            enter,
+            early,
+            d1,
+            freshness,
+            payments,
+            gpuPools,
+            signIn,
+        ] = await Promise.all([
+            isUp(PUBLIC),
+            isUp(UPSTREAM),
+            enterHealth(this.env.COMMUNITY_PROBE_KEY),
+            // Requests that failed before any model was known, per
+            // minute over the last 30 minutes.
+            this.tinybird("infra_watch_early_errors"),
+            this.tinybird("infra_watch_d1"),
+            this.freshness(now),
+            this.tinybird("infra_watch_payments"),
+            this.gpuPools(),
+            // GitHub and Google sign-ins over the last 30 minutes.
+            this.tinybird("infra_watch_sign_in"),
+        ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
         const gen = pub ? PUBLIC : UPSTREAM;
@@ -301,8 +313,9 @@ export class Watch extends DurableObject {
                 console.error(`check failed: ${error.message}`);
                 found = conditions({ hosts, analyticsDown: true });
             }
-        // Enter, early errors, analytics feeds, payments and GPU pools have
-        // independent checks, so they are judged whatever gen does.
+        // Enter, early errors, analytics feeds, payments, GPU pools and
+        // sign-ins have independent checks, so they are judged whatever gen
+        // does.
         if (enter) found.enter = enter;
         const database = d1Health(d1);
         if (database) Object.assign(found, database);
@@ -310,6 +323,7 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
+        if (signIn) Object.assign(found, signInFailing(signIn));
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -364,6 +378,7 @@ export class Watch extends DurableObject {
             freshness === null && "stale:",
             payments === null && "payments",
             gpuPools === null && "gpu:",
+            signIn === null && "signin",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))

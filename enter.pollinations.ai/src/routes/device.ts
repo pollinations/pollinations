@@ -166,8 +166,9 @@ function generateUserCode(length: number): string {
  */
 export async function parseFormOrJsonBody<TEnv extends Env>(
     c: Context<TEnv>,
-    // Fields read as text whatever JSON type they arrive as (`"budget": 10`,
-    // `"models": ["a", "b"]`), so the caller can also reject `"budget": false`.
+    // Fields read as text whatever JSON type they arrive as: a list of
+    // strings as "a,b", anything else as its JSON ("10", "false", "{}"), so
+    // the caller rejects what it can't read instead of never seeing it.
     textFields: readonly string[] = [],
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
@@ -180,7 +181,16 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
         Object.entries(body).flatMap(([name, value]): [string, string][] => {
             if (typeof value === "string") return [[name, value]];
             if (value != null && textFields.includes(name))
-                return [[name, String(value)]];
+                return [
+                    [
+                        name,
+                        Array.isArray(value) &&
+                        value.length > 0 &&
+                        value.every((item) => typeof item === "string")
+                            ? value.join(",")
+                            : JSON.stringify(value),
+                    ],
+                ];
             return [];
         }),
     );

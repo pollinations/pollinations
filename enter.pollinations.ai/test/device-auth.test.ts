@@ -439,6 +439,9 @@ describe("Device Authorization Flow", () => {
             ["budget", -1],
             ["budget", "ten"],
             ["budget", false],
+            ["budget", []],
+            ["expiry", [null]],
+            ["expiry", { toString: null }],
             ["expiry", 0],
             ["expiry", "soon"],
             ["expiry", {}],
@@ -453,7 +456,7 @@ describe("Device Authorization Flow", () => {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ [field]: value }),
             });
-            expect(res.status, `${field}=${value}`).toBe(400);
+            expect(res.status, `${field}=${JSON.stringify(value)}`).toBe(400);
             const body = (await res.json()) as {
                 error: string;
                 error_description: string;

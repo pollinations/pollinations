@@ -1451,10 +1451,16 @@ describe("media.pollinations.ai", () => {
         const res = await app.fetch(
             new Request("https://media.pollinations.ai/upload", {
                 method: "POST",
-                body: withLength ? json : new Blob([json]).stream(),
+                body: new Blob([json]).stream(),
                 headers: {
                     Authorization: `Bearer ${VALID_KEY}`,
                     "Content-Type": "application/json",
+                    // Passed straight to the handler, a body sets no length.
+                    ...(withLength && {
+                        "Content-Length": String(
+                            new TextEncoder().encode(json).byteLength,
+                        ),
+                    }),
                 },
             }),
             createMediaEnv(),

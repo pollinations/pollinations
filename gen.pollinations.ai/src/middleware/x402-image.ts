@@ -59,12 +59,17 @@ function imageChallenge(header: string, url: string): string {
     );
 }
 
-// GET defaults to the pilot model; POST defaults to another model, so it
-// qualifies only when it names the pilot model.
+// GET /image/* defaults to the pilot model; POST /v1/images/generations
+// defaults to another model, so it qualifies only when it names the pilot
+// model. Any other method would settle the payment and then fail.
 async function isPilotRequest(c: Context<AuthEnv>): Promise<boolean> {
-    if (c.req.method === "GET") {
-        return PILOT_MODELS.has(c.req.query("model") ?? DEFAULT_IMAGE_MODEL);
+    if (c.req.path.startsWith("/image/")) {
+        return (
+            c.req.method === "GET" &&
+            PILOT_MODELS.has(c.req.query("model") ?? DEFAULT_IMAGE_MODEL)
+        );
     }
+    if (c.req.method !== "POST") return false;
     // A pilot body is a few hundred bytes; a clone of anything larger would
     // buffer it twice before auth. The clone leaves the body for the route.
     if (Number(c.req.header("content-length") ?? 0) > 64 * 1024) return false;

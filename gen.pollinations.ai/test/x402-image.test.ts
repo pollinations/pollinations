@@ -98,7 +98,7 @@ describe("x402 per-image payment", () => {
         );
     });
 
-    it("keeps the 401 for other models and for POST without a model", async () => {
+    it("keeps the 401 for other models, POST without a model and other methods", async () => {
         const enter = enterStub();
         const response = await fetchGen(
             "/image/a%20red%20fox?model=flux",
@@ -115,6 +115,14 @@ describe("x402 per-image payment", () => {
         });
         expect(unnamed.status).toBe(401);
         await unnamed.body?.cancel();
+
+        // Only the method each route serves can pay.
+        const wrongMethod = await fetchGen(
+            "/v1/images/generations?model=zimage",
+            enter.ENTER,
+        );
+        expect(wrongMethod.status).not.toBe(402);
+        await wrongMethod.body?.cancel();
         expect(enter.requests).toHaveLength(0);
     });
 

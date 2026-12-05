@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "poster",
+    "url": null,
+    "description": "An Agent Skill that turns a one-line brief into a poster: Pollinations generates the artwork and real HTML/CSS sets the type, so the words are spelled right and readable.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "amerra2867",
+    "githubUserId": "354302706",
+    "repositoryUrl": "https://github.com/amerra2867/poster-skill",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21192",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8462903d-9d6f-4426-b17f-2b40fb872d63"
+  },
+  {
     "emoji": "🎮",
     "name": "Dream Game",
     "url": "https://scalyxapp-jpg.github.io/dream-game",

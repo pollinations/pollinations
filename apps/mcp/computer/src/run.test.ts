@@ -34,6 +34,32 @@ test("an already-aborted signal does not start a command", async () => {
     });
 });
 
+test("a failed exec still clears /tmp", async () => {
+    let removed = false;
+    const workspace = {
+        fs: {
+            mkdir: async () => {},
+            rm: async (path: string) => {
+                if (path === "/tmp") removed = true;
+            },
+        },
+        runtime: {
+            exec: async () => {
+                throw new Error("exec failed");
+            },
+        },
+    } as unknown as Workspace;
+    const controller = new AbortController();
+    const result = await run(
+        workspace,
+        "false",
+        { cwd: "/workspace" },
+        controller.signal,
+    );
+    expect(removed).toBe(true);
+    expect(result.isError).toBe(true);
+});
+
 test("an abort after exec starts kills the command", async () => {
     let killed = false;
     let resolveResult!: (value: {

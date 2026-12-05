@@ -120,10 +120,6 @@ export async function run(
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
-            await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
-                .catch(() => undefined);
         }
     } catch (error) {
         return {
@@ -136,6 +132,12 @@ export async function run(
                 },
             ],
         };
+    } finally {
+        // /tmp does not persist: it is emptied after every call, including
+        // one whose exec failed or was cancelled before it started.
+        await workspace.fs
+            .rm(TMP_DIR, { recursive: true })
+            .catch(() => undefined);
     }
 }
 

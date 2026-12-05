@@ -1,5 +1,5 @@
 import { agentResponsesError } from "../../../shared/agents/responses.ts";
-import { readMcpResult } from "../../../shared/mcp-request.ts";
+import { readMcpResult } from "../../../shared/mcp-result.ts";
 import { createCodeAgentAI } from "./code-agent-ai.ts";
 
 function jsonError(message) {

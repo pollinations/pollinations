@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { validateCommunityEndpointUrl } from "./community-endpoint-urls.ts";
-import { readMcpResult } from "./mcp-request.ts";
+import { readMcpResult } from "./mcp-result.ts";
 import { AGENT_MCP_SERVER_IDS } from "./registry/mcp.ts";
 
 export const MY_MCP_SERVER_LIMIT = 10;

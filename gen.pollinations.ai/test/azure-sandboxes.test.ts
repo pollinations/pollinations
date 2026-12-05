@@ -321,7 +321,7 @@ test("resuming paused Azure Auto as Fixed for 10 minutes ends the keep", async (
 });
 
 test("an Azure timeout keeps the lease end it was billed for", async () => {
-    const azure = stubAzure();
+    stubAzure();
     const owner = await sandboxKey();
     const created = await post(owner.key, "/v2/sandboxes", {
         templateID: "pollinations-azure",
@@ -337,8 +337,10 @@ test("an Azure timeout keeps the lease end it was billed for", async () => {
                 .where(eq(azureSandbox.sandboxId, sandboxID))
                 .get()
         )?.endAt.getTime() ?? Number.NaN;
+    const balance = async () =>
+        (await getUserBalance(drizzle(env.DB), owner.userId)).tierBalance;
     const before = await leaseEnd();
-    const leases = azure.leases().length;
+    const balanceBefore = await balance();
 
     // A cron run passing between billing and the stored lease must not add
     // a free 5 minutes. Only the lease end is computed from Date.now(); both
@@ -353,14 +355,11 @@ test("an Azure timeout keeps the lease end it was billed for", async () => {
     later.mockRestore();
     expect(extended.status).toBe(204);
 
-    // A lease within the paid cron run bills nothing and records no event.
-    const billed = azure
-        .leases()
-        .slice(leases)
-        .reduce((sum, lease) => sum + (lease.totalCost as number), 0);
-    expect(((await leaseEnd()) - before) / 1000).toBeCloseTo(
-        billed / COST_SECOND,
-        0,
+    // The account paid for exactly the seconds the lease was extended by.
+    const paid = balanceBefore - (await balance());
+    expect((((await leaseEnd()) - before) / 1000) * PRICE_SECOND).toBeCloseTo(
+        paid,
+        5,
     );
 });
 

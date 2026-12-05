@@ -1,6 +1,5 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { getPublicOrigin } from "@shared/public-origin.ts";
 import { MCP_USER_ID_HEADER } from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -143,7 +142,7 @@ export const integrationsRoutes = new Hono<Env>()
         async (c) => {
             const callbackUrl = new URL(
                 "/account#connectors",
-                getPublicOrigin(c),
+                c.env.BETTER_AUTH_URL,
             );
             return forwardComposioResponse(
                 await composioRequest(c, "/connections", {

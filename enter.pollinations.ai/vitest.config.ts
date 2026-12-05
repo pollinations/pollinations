@@ -49,10 +49,8 @@ export default defineConfig(async ({ mode }) => {
                     const url = new URL(request.url);
                     if (url.pathname === "/connections") {
                         if (request.method === "POST") {
-                            return Response.json({
-                                redirectUrl:
-                                    "https://connect.composio.test/link",
-                            });
+                            const { callbackUrl } = await request.json();
+                            return Response.json({ redirectUrl: callbackUrl });
                         }
                         return Response.json({
                             data: [

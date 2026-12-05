@@ -175,6 +175,8 @@ describe("getGenerationModelRegistry", () => {
             ["anthropic/claude-sonnet-5", "temperature", false],
             ["anthropic/claude-sonnet-5", "response_format", false],
             ["anthropic/claude-fable-5.1", "tool_choice", false],
+            ["google/gemini-2.5-flash-lite:search", "tools", false],
+            ["google/gemini-2.5-flash-lite:search", "reasoning_effort", true],
             ["google/gemini-3.7-flash", "temperature", false],
             ["google/gemini-3.7-flash", "stop", true],
             ["google/gemini-3.7-flash:openrouter:vertex-global", "stop", true],

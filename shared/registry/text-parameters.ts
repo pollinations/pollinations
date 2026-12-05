@@ -119,6 +119,15 @@ export const CHAT_PARAMETERS = {
         "verbosity",
     ],
     gemini25: [...SAMPLED_CHAT, ...OPENROUTER_REASONING, "seed"],
+    // The web search route rejects tools: "does not support tool calling".
+    gemini25Search: [
+        ...CHAT,
+        "response_format",
+        ...SAMPLING,
+        "stop",
+        ...OPENROUTER_REASONING,
+        "seed",
+    ],
     gemini3: [
         ...SAMPLED_CHAT,
         ...OPENROUTER_REASONING,

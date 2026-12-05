@@ -60,7 +60,8 @@ export function indexable(path, text) {
     if (keyForPath(path).length > MAX_KEY_CHARS) return false;
     if (SKIP_DIRS.some((dir) => `/${path}`.includes(`/${dir}`))) return false;
     if (!text.trim() || Buffer.byteLength(text) > MAX_BYTES) return false;
-    if (extname(path) === ".json" && text.length > MAX_JSON_BYTES) return false;
+    if (extname(path) === ".json" && Buffer.byteLength(text) > MAX_JSON_BYTES)
+        return false;
     // SOPS-encrypted secrets are ciphertext, not searchable text. Every SOPS
     // document carries an encrypted `mac`; files that only mention the format
     // stay.

@@ -609,7 +609,10 @@ describe("text requests through the gateway", () => {
                     events.push(await req.json());
                     return new Response(null, { status: 202 });
                 }
-                if (!req.url.includes(".openai.azure.com"))
+                if (
+                    new URL(req.url).hostname !==
+                    "myceli-prod-eastus.openai.azure.com"
+                )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
                 const response = {

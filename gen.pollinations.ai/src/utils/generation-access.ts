@@ -3,7 +3,10 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    getFundedUserBalance,
+} from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
@@ -93,11 +96,14 @@ export async function checkBalance(
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const userId = auth.user.id;
+    const user = auth.user;
+    const loadedBalance = reservesAttempts
+        ? balanceFromAuthenticatedUser(user)
+        : undefined;
     const userBalance = await requireFunds(
         { var: vars, env },
         estimatedCost,
-        () => balance.getBalance(userId),
+        async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
             free: isFreeModel(model.definition),

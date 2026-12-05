@@ -29,6 +29,36 @@ async function fetchWorker(path: string, init: RequestInit = {}) {
     return SELF.fetch(new Request(`https://gen.pollinations.ai${path}`, init));
 }
 
+test("Lipsync requires Paid Pollen and advertises audio and video inputs", async ({
+    apiKey,
+    paidApiKey,
+}) => {
+    const model = "prunaai/p-video-2-pro-lipsync";
+    const [denied, publicCatalog, paidCatalog] = await Promise.all([
+        fetchWorker(
+            `/video/lip-sync?model=${model}&reference_videos=https%3A%2F%2Fexample.com%2Fsource.mp4&reference_audios=https%3A%2F%2Fexample.com%2Fspeech.wav`,
+            {
+                headers: { authorization: `Bearer ${apiKey}` },
+            },
+        ),
+        fetchWorker("/image/models", {
+            headers: { authorization: `Bearer ${apiKey}` },
+        }),
+        fetchWorker("/image/models", {
+            headers: { authorization: `Bearer ${paidApiKey}` },
+        }),
+    ]);
+    expect(denied.status).toBe(402);
+    const unpaidModels = (await publicCatalog.json()) as { name: string }[];
+    const paidModels = (await paidCatalog.json()) as { name: string }[];
+    expect(unpaidModels.some((item) => item.name === model)).toBe(false);
+    expect(paidModels.find((item) => item.name === model)).toMatchObject({
+        paid_only: true,
+        input_modalities: ["video", "audio"],
+        output_modalities: ["video", "audio"],
+    });
+});
+
 for (const variant of ["flare", "sunburst"]) {
     const model = `openai/gpt-image-2.6-${variant}`;
     test(`${model} requires purchased Pollen and hides its fallback`, async ({

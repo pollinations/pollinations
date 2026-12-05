@@ -36,7 +36,7 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
-import { refreshCommunityModelRegistryCache } from "./community-models.ts";
+import { communityCatalog } from "./community-models.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
@@ -63,6 +63,7 @@ import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
 
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
+export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
 export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
@@ -401,13 +402,8 @@ async function runScheduled(
 ): Promise<void> {
     if (controller.cron === "* * * * *") {
         // infra-watch reads the heartbeat's age to spot a failing refresh.
-        await refreshCommunityModelRegistryCache(env)
-            .then(() =>
-                env.KV.put(
-                    "heartbeat:community-catalog",
-                    Date.now().toString(),
-                ),
-            )
+        await communityCatalog(env)
+            .refresh()
             .catch((error) => {
                 console.error("Community model catalog refresh failed", error);
             });

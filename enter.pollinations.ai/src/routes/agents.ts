@@ -14,7 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { actionRateLimit } from "@shared/rate-limit.ts";
+import { actionRateLimit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -23,7 +23,7 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteCodeAgent,
@@ -280,6 +280,7 @@ async function syncCodeAgent(c: Context<Env>, id: string) {
                 )
         ).meta.changes === 1;
     if (!claimed) {
+        recordRateLimitRefusal(c, "AGENT_SYNC_COOLDOWN");
         throw new HTTPException(429, {
             message: "Agent sync is limited to once every 30 seconds",
         });
@@ -360,8 +361,7 @@ async function requireAgentWriteAccess(
     return owner?.githubUsername ?? null;
 }
 
-export const agentsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const agentsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({

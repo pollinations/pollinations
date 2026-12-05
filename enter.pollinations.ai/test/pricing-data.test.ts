@@ -1062,6 +1062,44 @@ test("Perplexity bills each web search it reports", () => {
     }
 });
 
+test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
+    const model = "z-ai/glm-5.2";
+    const primary = getRegistryModelDefinition(model);
+    const fallback = getRegistryModelDefinition(
+        "z-ai/glm-5.2:openrouter:z-ai-fp8",
+    );
+    const usage = {
+        promptTextTokens: 10,
+        promptCachedTokens: 20,
+        completionTextTokens: 3,
+        completionReasoningTokens: 4,
+    };
+    const quote = 0.00005275;
+    const directCost = 0.000020325;
+    const receipt = { usage: { estimated_cost: 0.000021 } };
+    for (const [servedBy, output, cost] of [
+        [
+            primary,
+            { response: { usage: { input_tokens: 30, output_tokens: 7 } } },
+            directCost,
+        ],
+        [primary, receipt, 0.000021],
+        [primary, { streamEvents: [{}, receipt] }, 0.000021],
+        [fallback, { usage: { cost: 0.00005 } }, 0.00005275],
+    ] as const) {
+        const billed = calculateUsageBilling({
+            model,
+            usage,
+            servedBy,
+            quotedBy: primary,
+            output,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(quote, 9);
+        expect(billed.priceDefinition).toEqual(getPriceDefinition(model));
+    }
+});
+
 test("search fallback bills Vercel counters once and retains the OpenRouter quote", () => {
     const model = "google/gemini-2.5-flash-lite:search";
     const metadata = { gateway: { gatewayToolCalls: { exa_search: 2 } } };

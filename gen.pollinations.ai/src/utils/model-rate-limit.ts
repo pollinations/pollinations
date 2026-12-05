@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import type { Context } from "hono";
 import type { CommunityModelRateLimiter } from "../durable-objects/CommunityModelRateLimiter.ts";
 import type { Env } from "../env.ts";
@@ -21,6 +22,7 @@ export async function enforceModelRateLimit(
     const result = await stub.check(limit);
     if (result.allowed) return;
 
+    recordRateLimitRefusal(c, "COMMUNITY_MODEL_RATE_LIMITER");
     const error = new UpstreamError(429, {
         message: `Per-user limit of ${limit} RPM exceeded for model ${candidate.id}`,
         // Kept for API compatibility and the existing model-health exclusion.

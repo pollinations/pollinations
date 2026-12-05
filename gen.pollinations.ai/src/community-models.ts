@@ -20,6 +20,7 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { AgentCatalogConfig } from "./agent-catalog.ts";
+import type { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 
 export type CommunityModelRegistryEntry = {
     id: string;
@@ -30,38 +31,67 @@ export type CommunityModelRegistryEntry = {
     agentConfig?: AgentCatalogConfig;
 };
 
-export type CommunityModelEnv = Pick<CloudflareBindings, "DB" | "KV">;
+export type CommunityModelEnv = Pick<
+    CloudflareBindings,
+    "DB" | "KV" | "COMMUNITY_CATALOG"
+>;
 
 // The minute cron refreshes this shared catalog before expiry. Request-driven
 // expiry alone fans out the full-table query across KV's cached misses.
 // Bump the version when the entry shape changes.
-const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v2";
-// Expiration overrides KV's read cache. With the registry's 30s local cache,
-// a failed refresh cannot keep bans, prices, or visibility stale beyond 2min.
-const COMMUNITY_CATALOG_CACHE_TTL_SECONDS = 90;
-
-export async function getCommunityModelRegistryEntries(
-    env: CommunityModelEnv,
-): Promise<CommunityModelRegistryEntry[]> {
-    const cached = await env.KV.get<CommunityModelRegistryEntry[]>(
-        COMMUNITY_CATALOG_CACHE_KEY,
-        { type: "json", cacheTtl: 30 },
-    ).catch(() => null);
-    if (cached) return cached;
-    // Keep cold starts and cron failures recoverable from live D1.
-    return refreshCommunityModelRegistryCache(env);
+export const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v3";
+export function communityCatalog(env: CommunityModelEnv) {
+    return env.COMMUNITY_CATALOG.getByName(
+        "catalog",
+    ) as DurableObjectStub<CommunityCatalog>;
 }
 
-export async function refreshCommunityModelRegistryCache(
+export type CommunityModelSnapshot = {
+    entries: CommunityModelRegistryEntry[];
+    expiresAt: number;
+};
+
+const CATALOG_READ_WAIT_MS = 2_000;
+
+export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
-): Promise<CommunityModelRegistryEntry[]> {
-    const entries = await queryCommunityModelRegistryEntries(env.DB);
-    await env.KV.put(COMMUNITY_CATALOG_CACHE_KEY, JSON.stringify(entries), {
-        expirationTtl: COMMUNITY_CATALOG_CACHE_TTL_SECONDS,
-    }).catch((error) => {
-        console.error("Community model catalog cache write failed", error);
-    });
-    return entries;
+): Promise<CommunityModelSnapshot | null> {
+    const deadline = Date.now() + CATALOG_READ_WAIT_MS;
+    async function read() {
+        const cached = await env.KV.get<CommunityModelSnapshot>(
+            COMMUNITY_CATALOG_CACHE_KEY,
+            { type: "json", cacheTtl: 30 },
+        ).catch(() => null);
+        if (cached && cached.expiresAt > Date.now()) return cached;
+        if (Date.now() >= deadline) return null;
+        // A location can still cache a KV miss after another one publishes.
+        const response = await communityCatalog(env).read(deadline);
+        const snapshot = await response?.json<CommunityModelSnapshot>();
+        return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
+    }
+
+    return waitForCatalogRead(read(), deadline);
+}
+
+/** The edge and the shared coordinator use the same caller deadline. */
+export async function waitForCatalogRead<T>(
+    read: Promise<T>,
+    deadline: number,
+): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            read,
+            new Promise<null>((resolve) => {
+                timer = setTimeout(
+                    () => resolve(null),
+                    Math.max(0, deadline - Date.now()),
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export async function resetCommunityModelRegistryCache(
@@ -70,7 +100,7 @@ export async function resetCommunityModelRegistryCache(
     await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
 }
 
-async function queryCommunityModelRegistryEntries(
+export async function queryCommunityModelRegistryEntries(
     dbBinding: CloudflareBindings["DB"],
 ): Promise<CommunityModelRegistryEntry[]> {
     const db = drizzle(dbBinding, { schema });

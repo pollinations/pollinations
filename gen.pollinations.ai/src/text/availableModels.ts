@@ -644,6 +644,16 @@ const models: ModelDefinition[] = [
         transform: createReasoningEffortTransform("toggle"),
     },
     {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen4-35b-a3b-alibaba"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:vercel",
+        config: portkeyConfig["qwen4-35b-a3b-vercel"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
         name: "qwen/qwen4-max",
         config: portkeyConfig["qwen4-max-alibaba"],
         transform: forcedToolWithoutReasoning,
@@ -1413,8 +1423,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "moonshotai/kimi-k2.7-code:openrouter:streamlake",
-        config: portkeyConfig["kimi-code-openrouter-streamlake"],
+        name: "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4",
+        config: portkeyConfig["kimi-code-openrouter-coreweave"],
         transform: mandatoryReasoning,
     },
     {
@@ -1437,6 +1447,16 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
     },
     {
+        name: "subquadratic/subq-savant-1.4",
+        config: portkeyConfig["subquadratic/subq-savant-1.4"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "subquadratic/subq-snap-1.2",
+        config: portkeyConfig["subquadratic/subq-snap-1.2"],
+        useSystemOneApi: true,
+    },
+    {
         name: "amazon/ergo-1.0",
         config: portkeyConfig["ergo-1.0-bedrock"],
         transform: mandatoryReasoning,
@@ -1444,6 +1464,16 @@ const models: ModelDefinition[] = [
     {
         name: "amazon/ergo-1.0:vercel",
         config: portkeyConfig["amazon/ergo-1.0:vercel"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "minimax/minimax-m4",
+        config: portkeyConfig["minimax/minimax-m4"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "minimax/minimax-m4:openrouter",
+        config: portkeyConfig["minimax/minimax-m4:openrouter"],
         transform: mandatoryReasoning,
     },
     {
@@ -1469,6 +1499,10 @@ const models: ModelDefinition[] = [
     {
         name: "tencent/hy4-preview",
         config: portkeyConfig["tencent/hy4-preview"],
+    },
+    {
+        name: "upstage/solar-mini-4-5",
+        config: portkeyConfig["upstage/solar-mini-4-5"],
     },
     {
         name: "thinkingmachines/inkling-2-mini",
@@ -1570,13 +1604,21 @@ const models: ModelDefinition[] = [
     },
     {
         name: "z-ai/glm-5.2",
+        config: portkeyConfig["zai-org/GLM-5.2"],
+        transform: fireworksThinking,
+    },
+    {
+        name: "z-ai/glm-5.2:openrouter:z-ai-fp8",
         config: portkeyConfig["glm-5.2-openrouter-zai"],
         transform: fireworksThinking,
     },
     {
-        name: "z-ai/glm-5.2:deepinfra",
-        config: portkeyConfig["zai-org/GLM-5.2"],
-        transform: fireworksThinking,
+        name: "z-ai/glm-5.4",
+        config: portkeyConfig["z-ai/glm-5.4"],
+    },
+    {
+        name: "z-ai/glm-5.4:openrouter:primeintellect",
+        config: portkeyConfig["z-ai/glm-5.4:openrouter:primeintellect"],
     },
     {
         name: "z-ai/glm-5.3",
@@ -1643,6 +1685,12 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.0-flash-vl",
         config: portkeyConfig["inclusionai/ling-3.0-flash-vl"],
+    },
+    {
+        name: "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4"
+        ],
     },
     {
         name: "minimax/minimax-m3",

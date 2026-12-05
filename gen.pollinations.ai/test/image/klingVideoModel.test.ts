@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callKlingVideoAPI } from "../../src/image/models/klingVideoModel.ts";
+import { callLtxFastVideo } from "../../src/image/models/ltxFastVideoModel.ts";
 import { callLtxVideo } from "../../src/image/models/ltxVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
@@ -212,6 +213,12 @@ describe("callKlingVideoAPI", () => {
             "lightricks/ltx-2.5",
             "image-to-video/pro",
         ],
+        [
+            "lightricks/ltx-2.5-fast",
+            "Fal-LTX-2.5-Fast",
+            "lightricks/ltx-2.5",
+            "image-to-video/fast",
+        ],
     ] as const)(
         "submits and retrieves the Azure queue for %s",
         async (model, deployment, queue, operation) => {
@@ -247,7 +254,9 @@ describe("callKlingVideoAPI", () => {
             };
             const result = kling
                 ? await callKlingVideoAPI("animate both frames", params, model)
-                : await callLtxVideo("animate both frames", params);
+                : model === "lightricks/ltx-2.5-fast"
+                  ? await callLtxFastVideo("animate both frames", params)
+                  : await callLtxVideo("animate both frames", params);
             const calls = inference.mock.calls;
             expect(calls.map(([url]) => url)).toEqual([
                 `${base}/${operation}`,

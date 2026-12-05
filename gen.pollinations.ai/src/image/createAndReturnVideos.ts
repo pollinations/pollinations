@@ -155,6 +155,7 @@ export async function createAndReturnVideo(
             break;
         case "lightricks/ltx-2.5-fast":
         case "lightricks/ltx-2.5-fast:fal":
+        case "lightricks/ltx-2.5-fast:replicate":
             result = await callLtxFastVideo(prompt, safeParams);
             break;
         case "black-forest-labs/flux-3-max":

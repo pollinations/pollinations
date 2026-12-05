@@ -5,15 +5,18 @@ import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
-import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 
-const PRIMARY = "lightricks/ltx-2.5-fast";
+const AZURE = "lightricks/ltx-2.5-fast";
 const FAL = "lightricks/ltx-2.5-fast:fal";
+// Replicate's own model id for this checkpoint; the :replicate route falls
+// through to the final branch.
+const REPLICATE_MODEL = "lightricks/ltx-2.5-fast";
 
 export async function callLtxFastVideo(
     prompt: string,
@@ -50,7 +53,30 @@ export async function callLtxFastVideo(
     let videoUrl: string | undefined;
     let seconds: number | undefined;
     let providerBilling: { units: number; unitCost: number } | undefined;
-    if (params.model === FAL) {
+    const falResolution = { "2k": "1440p", "4k": "2160p" } as const;
+    const providerResolution =
+        resolution === "2k" || resolution === "4k"
+            ? falResolution[resolution]
+            : resolution;
+    if (params.model === AZURE) {
+        // Azure bills the requested duration, as on LTX Pro.
+        const response = await runAzureFalVideo(
+            "Fal-LTX-2.5-Fast",
+            "lightricks/ltx-2.5",
+            `${start ? "image-to-video" : "text-to-video"}/fast`,
+            {
+                ...input,
+                resolution: providerResolution,
+                image_url: start,
+                end_image_url: end,
+            },
+        );
+        const result = (await response.json()) as {
+            video?: { url?: string };
+        };
+        videoUrl = result.video?.url;
+        seconds = duration;
+    } else if (params.model === FAL) {
         const apiKey = getImageEnv("FAL_KEY");
         if (!apiKey)
             throw UpstreamError.fromProvider(500, {
@@ -58,16 +84,12 @@ export async function callLtxFastVideo(
             });
         const endpoint = `lightricks/ltx-2.5/${start ? "image-to-video" : "text-to-video"}/fast`;
         const unitCost = await falUnitPrice(endpoint, apiKey);
-        const falResolution = { "2k": "1440p", "4k": "2160p" } as const;
         const response = await runFalJobResponse(
             {
                 endpoint,
                 input: {
                     ...input,
-                    resolution:
-                        resolution === "2k" || resolution === "4k"
-                            ? falResolution[resolution]
-                            : resolution,
+                    resolution: providerResolution,
                     image_url: start,
                     end_image_url: end,
                 },
@@ -90,7 +112,7 @@ export async function callLtxFastVideo(
                 Record<string, unknown>,
                 string | string[]
             >({
-                model: PRIMARY,
+                model: REPLICATE_MODEL,
                 input: {
                     ...input,
                     resolution,
@@ -111,9 +133,10 @@ export async function callLtxFastVideo(
             message: "LTX Fast returned no video or billable duration",
         });
     }
-    const video = await fetchUpstream(videoUrl, {
-        errorLabel: "Failed to download LTX Fast video",
-    });
+    const video = await fetchFalVideo(
+        videoUrl,
+        "Failed to download LTX Fast video",
+    );
     return {
         buffer: Buffer.from(await video.arrayBuffer()),
         mimeType: "video/mp4",

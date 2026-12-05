@@ -12,6 +12,9 @@ on:
       - '.github/workflows/deploy-website-cloudflare.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -23,10 +26,12 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
 
       - name: Install dependencies
-        run: npm install
-        working-directory: ./pollinations.ai
+        run: |
+          npm ci
+          npm ci --prefix pollinations.ai
 
       - name: Build and deploy to Cloudflare
         env:

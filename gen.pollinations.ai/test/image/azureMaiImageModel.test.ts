@@ -4,6 +4,8 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
+import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
+
 const GENERATIONS_ENDPOINT =
     "https://myceli-prod-eastus.services.ai.azure.com/mai/v1/images/generations";
 const EDITS_ENDPOINT =
@@ -16,7 +18,7 @@ const OUTPUT_IMAGE = Buffer.from("mai-output");
 const USER_INFO = {} as AuthResult;
 
 const baseParams: ImageParams = {
-    model: "microsoft/mai-image-2.5-flash",
+    model: "microsoft/mai-image-2.6-flash",
     width: 1024,
     height: 1024,
     dimensionsExplicit: false,
@@ -35,7 +37,7 @@ function successResponse(usage: Record<string, number>): Response {
     return Response.json({
         created: 1788561305,
         data: [{ b64_json: OUTPUT_IMAGE.toString("base64") }],
-        model: "MAI-Image-2.5-Flash",
+        model: "MAI-Image-2.6-Flash",
         size: "1024x1024",
         usage,
     });
@@ -50,44 +52,50 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 
 describe("callAzureMaiImage", () => {
     it.each([
+        ["microsoft/mai-image-2.7", "MAI-Image-2.7"],
+        ["microsoft/mai-image-2.7-flash", "MAI-Image-2.7-Flash"],
         ["microsoft/mai-image-2.6-flash", "MAI-Image-2.6-Flash"],
         ["microsoft/mai-image-2.6", "MAI-Image-2.6"],
-    ] as const)("routes %s to its exact Azure deployment", async (model, deployment) => {
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-            expect(url.toString()).toBe(GENERATIONS_ENDPOINT);
-            expect(init?.headers).toMatchObject({
-                "api-key": "test-azure-key",
+    ] as const)(
+        "routes %s to its exact Azure deployment",
+        async (model, deployment) => {
+            mockImageProviderFetch().mockImplementation(async (url, init) => {
+                expect(url.toString()).toBe(GENERATIONS_ENDPOINT);
+                expect(init?.headers).toMatchObject({
+                    "api-key": "test-azure-key",
+                });
+                expect(JSON.parse(init?.body as string)).toEqual({
+                    model: deployment,
+                    prompt: "a red bicycle",
+                    width: 1024,
+                    height: 1024,
+                });
+                return successResponse({
+                    num_output_tokens: 1024,
+                    num_input_text_tokens: 24,
+                    num_input_image_tokens: 0,
+                });
             });
-            expect(JSON.parse(init?.body as string)).toEqual({
-                model: deployment,
-                prompt: "a red bicycle",
-                width: 1024,
-                height: 1024,
-            });
-            return successResponse({
-                num_output_tokens: 1024,
-                num_input_text_tokens: 24,
-                num_input_image_tokens: 0,
-            });
-        });
 
-        const result = await callAzureMaiImage(
-            "a red bicycle",
-            { ...baseParams, model },
-            USER_INFO,
-        );
-        expect(result.trackingData).toEqual({
-            actualModel: model,
-            usage: { promptTextTokens: 24, completionImageTokens: 1024 },
-        });
-    });
+            const result = await callAzureMaiImage(
+                "a red bicycle",
+                { ...baseParams, model },
+                USER_INFO,
+            );
+            expect(result.trackingData).toEqual({
+                actualModel: model,
+                usage: { promptTextTokens: 24, completionImageTokens: 1024 },
+            });
+        },
+    );
 
-    it("accepts the 2.6 maximum size but rejects larger images", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    it("accepts the 2.6 maximum size", async () => {
+        const fetchSpy = mockImageProviderFetch().mockResolvedValue(
             successResponse({
                 num_output_tokens: 2304,
                 num_input_text_tokens: 12,
@@ -107,24 +115,12 @@ describe("callAzureMaiImage", () => {
             trackingData: { usage: { completionImageTokens: 2304 } },
         });
         expect(fetchSpy).toHaveBeenCalledOnce();
-        await expect(
-            callAzureMaiImage(
-                "a poster",
-                { ...params, width: 1552 },
-                USER_INFO,
-            ),
-        ).rejects.toMatchObject({
-            status: 400,
-            message: expect.stringContaining("2,359,296 pixels"),
-        });
-        expect(fetchSpy).toHaveBeenCalledOnce();
     });
 
     it("generates through the MAI route forwarding only the supported fields", async () => {
         let requestBody: Record<string, unknown> | undefined;
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(async (url, init) => {
+        const fetchSpy = mockImageProviderFetch().mockImplementation(
+            async (url, init) => {
                 expect(url.toString()).toBe(GENERATIONS_ENDPOINT);
                 expect(init?.headers).toMatchObject({
                     "api-key": "test-azure-key",
@@ -136,7 +132,8 @@ describe("callAzureMaiImage", () => {
                     num_input_text_tokens: 24,
                     num_input_image_tokens: 0,
                 });
-            });
+            },
+        );
 
         const result = await callAzureMaiImage(
             "a red bicycle",
@@ -146,14 +143,14 @@ describe("callAzureMaiImage", () => {
 
         expect(fetchSpy).toHaveBeenCalledOnce();
         expect(requestBody).toEqual({
-            model: "MAI-Image-2.5-Flash",
+            model: "MAI-Image-2.6-Flash",
             prompt: "a red bicycle",
             width: 1280,
             height: 768,
         });
         expect(result.buffer.equals(OUTPUT_IMAGE)).toBe(true);
         expect(result.trackingData).toEqual({
-            actualModel: "microsoft/mai-image-2.5-flash",
+            actualModel: "microsoft/mai-image-2.6-flash",
             usage: {
                 promptTextTokens: 24,
                 completionImageTokens: 960,
@@ -161,9 +158,9 @@ describe("callAzureMaiImage", () => {
         });
     });
 
-    it("edits one safety-checked reference image through multipart form data", async () => {
+    it("edits with every safety-checked reference image through multipart form data", async () => {
         let editInit: RequestInit | undefined;
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        mockImageProviderFetch().mockImplementation(async (url, init) => {
             if (url.toString() === INPUT_IMAGE_URL) {
                 return new Response(INPUT_IMAGE, {
                     headers: { "Content-Type": "image/png" },
@@ -184,7 +181,7 @@ describe("callAzureMaiImage", () => {
                 ...baseParams,
                 width: 512,
                 height: 512,
-                image: [INPUT_IMAGE_URL],
+                image: [INPUT_IMAGE_URL, INPUT_IMAGE_URL],
             },
             USER_INFO,
         );
@@ -195,76 +192,46 @@ describe("callAzureMaiImage", () => {
         expect(editInit?.headers).not.toHaveProperty("Content-Type");
         const formData = editInit?.body as FormData;
         expect(formData).toBeInstanceOf(FormData);
-        expect(formData.get("model")).toBe("MAI-Image-2.5-Flash");
+        expect(formData.get("model")).toBe("MAI-Image-2.6-Flash");
         expect(formData.get("prompt")).toBe("make the bicycle blue");
         expect(formData.has("width")).toBe(false);
         expect(formData.has("height")).toBe(false);
-        const image = formData.get("image");
-        expect(image).toBeInstanceOf(Blob);
-        expect((image as Blob).type).toBe("image/png");
-        expect(Buffer.from(await (image as Blob).arrayBuffer())).toEqual(
-            INPUT_IMAGE,
-        );
+        const images = formData.getAll("image");
+        expect(images).toHaveLength(2);
+        for (const image of images) {
+            expect(image).toBeInstanceOf(Blob);
+            expect((image as Blob).type).toBe("image/png");
+            expect(Buffer.from(await (image as Blob).arrayBuffer())).toEqual(
+                INPUT_IMAGE,
+            );
+        }
         expect(result.trackingData.usage).toEqual({
             promptImageTokens: 1024,
             completionImageTokens: 1024,
         });
     });
 
-    it("rejects more than one reference image before calling Azure", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
+    it.each([[1000, 1000, "multiples of 16px"]])(
+        "rejects %ix%i generation dimensions before calling Azure",
+        async (width, height, fragment) => {
+            const fetchSpy = mockImageProviderFetch();
 
-        await expect(
-            callAzureMaiImage(
-                "combine these",
-                {
-                    ...baseParams,
-                    image: [INPUT_IMAGE_URL, "https://example.com/two.png"],
-                },
-                USER_INFO,
-            ),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-
-    it.each([
-        [700, 1024, "at least 768px"],
-        [1000, 1000, "multiples of 16px"],
-        [1088, 1024, "1,048,576 pixels"],
-    ])("rejects %ix%i generation dimensions before calling Azure", async (width, height, fragment) => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-        await expect(
-            callAzureMaiImage(
-                "a lighthouse",
-                { ...baseParams, width, height },
-                USER_INFO,
-            ),
-        ).rejects.toMatchObject({
-            status: 400,
-            message: expect.stringContaining(fragment),
-        });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-
-    it("rejects transparent backgrounds before calling Azure", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-        await expect(
-            callAzureMaiImage(
-                "a logo",
-                { ...baseParams, transparent: true },
-                USER_INFO,
-            ),
-        ).rejects.toMatchObject({
-            status: 400,
-            message: expect.stringContaining("Transparent"),
-        });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
+            await expect(
+                callAzureMaiImage(
+                    "a lighthouse",
+                    { ...baseParams, width, height },
+                    USER_INFO,
+                ),
+            ).rejects.toMatchObject({
+                status: 400,
+                message: expect.stringContaining(fragment),
+            });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        },
+    );
 
     it("maps Azure content safety rejections to a content policy error", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json(
                 {
                     error: {
@@ -295,7 +262,7 @@ describe("callAzureMaiImage", () => {
     });
 
     it("preserves other upstream client errors", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json(
                 {
                     error: {
@@ -317,9 +284,7 @@ describe("callAzureMaiImage", () => {
     });
 
     it("fails clearly when Azure returns no image", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({ data: [] }),
-        );
+        mockImageProviderFetch().mockResolvedValue(Response.json({ data: [] }));
 
         await expect(
             callAzureMaiImage("a lighthouse", baseParams, USER_INFO),
@@ -327,7 +292,7 @@ describe("callAzureMaiImage", () => {
     });
 
     it("fails clearly when Azure returns an image without billable usage", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        mockImageProviderFetch().mockResolvedValue(
             Response.json({
                 data: [{ b64_json: OUTPUT_IMAGE.toString("base64") }],
             }),

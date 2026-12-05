@@ -9,8 +9,10 @@ import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { ModelVariables } from "@/middleware/model.ts";
 import { textCache } from "@/middleware/text-cache.ts";
 import { generateCacheKey } from "@/utils/text-cache.ts";
 
@@ -43,15 +45,18 @@ const testLog = {
 
 type TestEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & RequestIdVariables;
+    Variables: LoggerVariables &
+        RequestIdVariables &
+        Partial<ModelVariables & AuthVariables>;
 };
 
-function createTextCacheApp() {
+function createTextCacheApp(model?: ModelVariables["model"]) {
     let originHits = 0;
     const app = new Hono<TestEnv>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             c.set("requestId", "test-request");
+            if (model) c.set("model", model);
             await next();
         })
         .post(
@@ -78,6 +83,25 @@ function createTextCacheApp() {
                         },
                     },
                 );
+            },
+        )
+        .post(
+            "/v1/chat/completions/agent",
+            (c, next) => {
+                // resolveModel scopes agents; each request has its own id.
+                c.set("model", {
+                    definition: {},
+                    cacheScope: "agent:agent-id",
+                } as ModelVariables["model"]);
+                c.set("requestId", crypto.randomUUID());
+                return next();
+            },
+            textCache,
+            async () => {
+                originHits += 1;
+                return new Response(`agent-hit:${originHits}`, {
+                    headers: { "Content-Type": "text/plain" },
+                });
             },
         )
         .get("/text/:prompt", textCache, async (c) => {
@@ -136,6 +160,125 @@ function chatInit(body: unknown): RequestInit {
 }
 
 describe("text cache", () => {
+    it("misses a failed Chat completion written with the old cache key", async () => {
+        const env = createTextCacheEnv();
+        const path = "/v1/chat/completions";
+        const body = {
+            messages: [{ content: "same prompt", role: "user" }],
+            model: "openai-fast",
+        };
+        const legacyKey = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(`POST|${path}||${JSON.stringify(body)}`),
+        );
+        await env.TEXT_BUCKET.put(
+            Array.from(new Uint8Array(legacyKey), (byte) =>
+                byte.toString(16).padStart(2, "0"),
+            ).join(""),
+            JSON.stringify({ choices: [{ finish_reason: "error" }] }),
+            { customMetadata: { response_content_type: "application/json" } },
+        );
+        const { app } = createTextCacheApp();
+        const result = await dispatch(app, path, chatInit(body), env);
+        expect(result.response.headers.get("X-Cache")).toBe("MISS");
+        expect(JSON.parse(await consumeAndWait(result))).toMatchObject({
+            originHits: 1,
+        });
+    });
+
+    it.each(["key", "session"])(
+        "caches caller lists per %s while repeats by the same caller rejoin",
+        async (mode) => {
+            let originHits = 0;
+            const app = new Hono<TestEnv>()
+                .use("*", async (c, next) => {
+                    c.set("log", testLog);
+                    c.set("requestId", "same-request");
+                    c.set("model", {
+                        requested: "pruna,flux",
+                        resolved: "pruna",
+                        definition: {},
+                    } as ModelVariables["model"]);
+                    c.set("auth", {
+                        apiKey:
+                            mode === "key"
+                                ? { id: c.req.header("x-test-caller") }
+                                : undefined,
+                        user:
+                            mode === "session"
+                                ? { id: c.req.header("x-test-caller") }
+                                : undefined,
+                    } as AuthVariables["auth"]);
+                    await next();
+                })
+                .get(
+                    "/text/:prompt",
+                    textCache,
+                    () =>
+                        new Response(`origin:${++originHits}`, {
+                            headers: { "Content-Type": "text/plain" },
+                        }),
+                );
+            const env = createTextCacheEnv();
+            for (const [key, status] of [
+                ["one", "MISS"],
+                ["two", "MISS"],
+                ["one", "HIT"],
+            ]) {
+                const result = await dispatch(
+                    app,
+                    "/text/list?model=pruna,flux",
+                    {
+                        headers: { "x-test-caller": key },
+                    },
+                    env,
+                );
+                expect(
+                    result.response.status,
+                    await result.response.clone().text(),
+                ).toBe(200);
+                await consumeAndWait(result);
+                expect(result.response.headers.get("X-Cache")).toBe(status);
+                expect(result.response.headers.get("Cache-Control")).toBe(
+                    "private, no-store",
+                );
+            }
+            expect(originHits).toBe(2);
+        },
+    );
+
+    it("shares non-streaming cache identity while keeping SSE separate", async () => {
+        const base = {
+            model: "openai/gpt-5.4-nano",
+            messages: [{ role: "user", content: "cache me" }],
+            seed: 7,
+        };
+        const keyFor = async (body: Record<string, unknown>, query = "") => {
+            const request = new Request(
+                `https://gen.pollinations.ai/v1/chat/completions${query}`,
+                chatInit(body),
+            );
+            return generateCacheKey(request, await request.clone().text());
+        };
+        const omitted = await keyFor(base);
+        expect(await keyFor({ ...base, stream: false })).toBe(omitted);
+        expect(await keyFor({ ...base, stream: null })).toBe(omitted);
+        expect(await keyFor(base, "?stream=false")).toBe(omitted);
+        const streaming = await keyFor({ ...base, stream: true });
+        expect(streaming).not.toBe(omitted);
+        // POST response format comes only from the JSON body.
+        expect(await keyFor(base, "?stream=true")).toBe(omitted);
+        expect(await keyFor({ ...base, stream: false }, "?stream=true")).toBe(
+            omitted,
+        );
+        expect(await keyFor({ ...base, stream: null }, "?stream=true")).toBe(
+            omitted,
+        );
+        expect(await keyFor({ ...base, stream: true }, "?stream=false")).toBe(
+            streaming,
+        );
+    });
+
     it("partitions managed-agent cache keys by caller API key", async () => {
         const request = new Request(
             "https://gen.pollinations.ai/v1/chat/completions",
@@ -235,6 +378,47 @@ describe("text cache", () => {
         await consumeAndWait(missNoAuth);
         expect(missNoAuth.response.status).toBe(401);
         expect(originHits).toBe(1);
+    });
+
+    it("stops replaying cached text when a fallback checkpoint changes", async () => {
+        const env = createTextCacheEnv();
+        const path = "/v1/chat/completions";
+        const body = {
+            model: "openai/gpt-5-nano,qwen/qwen3.8-2.4t-a95b",
+            messages: [{ role: "user", content: "same prompt" }],
+        };
+        const model = {
+            requested: body.model,
+            resolved: "openai/gpt-5-nano",
+            definition: { paidOnly: false },
+            fallbackEntries: [
+                {
+                    id: "qwen/qwen3.8-2.4t-a95b",
+                    definition: { paidOnly: false },
+                },
+            ],
+        } as ModelVariables["model"];
+        const oldApp = createTextCacheApp(model);
+        const warm = await dispatch(oldApp.app, path, chatInit(body), env);
+        await consumeAndWait(warm);
+        const previous = await dispatch(oldApp.app, path, chatInit(body), env);
+        await consumeAndWait(previous);
+        expect(previous.response.headers.get("X-Cache")).toBe("HIT");
+
+        const newApp = createTextCacheApp({
+            ...model,
+            fallbackEntries: model.fallbackEntries?.map((entry) => ({
+                ...entry,
+                definition: {
+                    ...entry.definition,
+                    cacheVersion: "correct-checkpoint",
+                },
+            })),
+        });
+        const changed = await dispatch(newApp.app, path, chatInit(body), env);
+        await consumeAndWait(changed);
+        expect(changed.response.headers.get("X-Cache")).toBe("MISS");
+        expect(newApp.originHits).toBe(1);
     });
 
     it("caches chat completions after JSON validation consumed the body", async () => {
@@ -348,6 +532,38 @@ describe("text cache", () => {
         expect(originHits).toBe(2);
     });
 
+    it("runs an agent again when the same request repeats", async () => {
+        const cache = createTextCacheApp();
+        const { app } = cache;
+        const env = createTextCacheEnv();
+        const init = chatInit({
+            model: "owner/agent",
+            messages: [{ role: "user", content: "same question" }],
+        });
+
+        const first = await dispatch(
+            app,
+            "/v1/chat/completions/agent",
+            init,
+            env,
+        );
+        await consumeAndWait(first);
+        const second = await dispatch(
+            app,
+            "/v1/chat/completions/agent",
+            chatInit({
+                model: "owner/agent",
+                messages: [{ role: "user", content: "same question" }],
+            }),
+            env,
+        );
+        await consumeAndWait(second);
+
+        expect(first.response.headers.get("X-Cache")).toBe("MISS");
+        expect(second.response.headers.get("X-Cache")).not.toBe("HIT");
+        expect(cache.originHits).toBe(2);
+    });
+
     it("treats different POST bodies as different cache entries", async () => {
         const cache = createTextCacheApp();
         const { app } = cache;
@@ -404,6 +620,26 @@ describe("text cache", () => {
 
         expect(second.response.headers.get("X-Cache")).toBe("HIT");
         expect(body).toBe("hit:1:cache-test-prompt");
+        expect(cache.originHits).toBe(1);
+    });
+
+    it("reuses buffered text after a transient R2 failure", async () => {
+        const cache = createTextCacheApp();
+        const bucket = createTestR2Bucket();
+        const put = vi
+            .spyOn(bucket, "put")
+            .mockRejectedValueOnce(new Error("put: Internal error (10001)"))
+            .mockRejectedValueOnce(new Error("put: Too many requests (10058)"));
+        const bindings = createTextCacheEnv(bucket);
+        const path = "/text/retry-storage?model=openai-fast";
+        const first = await dispatch(cache.app, path, undefined, bindings);
+        const body = await consumeAndWait(first);
+        expect(put).toHaveBeenCalledTimes(3);
+        expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+        expect(put.mock.calls[2]).toEqual(put.mock.calls[0]);
+        const replay = await dispatch(cache.app, path, undefined, bindings);
+        expect(await consumeAndWait(replay)).toBe(body);
+        expect(replay.response.headers.get("x-cache")).toBe("HIT");
         expect(cache.originHits).toBe(1);
     });
 
@@ -517,7 +753,7 @@ describe("text cache", () => {
         expect(cache.originHits).toBe(2);
     });
 
-    it("caches seed -1 in POST bodies and GET query params", async () => {
+    it("generates fresh results for seed -1 even when request IDs repeat", async () => {
         const cache = createTextCacheApp();
         const { app } = cache;
         const env = createTextCacheEnv();
@@ -563,10 +799,15 @@ describe("text cache", () => {
         await consumeAndWait(secondGet);
 
         expect(firstPost.response.headers.get("X-Cache")).toBe("MISS");
-        expect(secondPost.response.headers.get("X-Cache")).toBe("HIT");
+        expect(secondPost.response.headers.get("X-Cache")).toBe("MISS");
         expect(firstGet.response.headers.get("X-Cache")).toBe("MISS");
-        expect(secondGet.response.headers.get("X-Cache")).toBe("HIT");
-        expect(cache.originHits).toBe(2);
+        expect(secondGet.response.headers.get("X-Cache")).toBe("MISS");
+        expect(cache.originHits).toBe(4);
+        for (const result of [firstPost, secondPost, firstGet, secondGet]) {
+            expect(result.response.headers.get("Cache-Control")).toBe(
+                "private, no-store",
+            );
+        }
     });
 
     it("does not cache SSE protocol errors", async () => {
@@ -608,6 +849,41 @@ describe("text cache", () => {
             expect(second.response.headers.get("X-Cache")).toBe("MISS");
         }
         expect(originHits).toBe(4);
+    });
+
+    it("caches chat streams without output like any other answer", async () => {
+        const body = [
+            '{"choices":[{"delta":{"role":"assistant","content":""}}]}',
+            '{"choices":[{"delta":{"reasoning_content":"thinking"}}]}',
+            '{"choices":[{"delta":{"content_blocks":[{"delta":{"thinking":"more"}}]}}]}',
+            '{"choices":[{"delta":{},"finish_reason":"length"}]}',
+            '{"choices":[],"usage":{"completion_tokens":16}}',
+            "[DONE]",
+        ]
+            .map((data) => `data: ${data}\n\n`)
+            .join("");
+        let originHits = 0;
+        const app = new Hono<TestEnv>()
+            .use("*", async (c, next) => {
+                c.set("log", testLog);
+                c.set("requestId", "test-request");
+                await next();
+            })
+            .get("/empty", textCache, () => {
+                originHits += 1;
+                return new Response(body, {
+                    headers: { "Content-Type": "text/event-stream" },
+                });
+            });
+        const env = createTextCacheEnv();
+
+        const first = await dispatch(app, "/empty", undefined, env);
+        expect(await consumeAndWait(first)).toBe(body);
+        const second = await dispatch(app, "/empty", undefined, env);
+        expect(await consumeAndWait(second)).toBe(body);
+        expect(first.response.headers.get("X-Cache")).toBe("MISS");
+        expect(second.response.headers.get("X-Cache")).toBe("HIT");
+        expect(originHits).toBe(1);
     });
 
     it("does not add text cache headers to routes without cache middleware", async () => {

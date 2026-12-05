@@ -14,14 +14,16 @@ const logOps = debug("pollinations:seedance-2.5:ops");
 const logError = debug("pollinations:seedance-2.5:error");
 const MODEL = "bytedance/seedance-2.5";
 const DURATION = 4;
+// Edits and extensions can take longer than the default 6 minutes. Stay
+// under the 15-minute Durable Object alarm limit so the result gets cached.
+const PREDICTION_DEADLINE_MINUTES = 14;
 const ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] as const;
-type Seedance25AspectRatio = (typeof ASPECT_RATIOS)[number];
 
 interface Seedance25Input {
     prompt: string;
-    duration: 4;
+    duration: 4 | -1;
     resolution: "480p" | "720p";
-    aspect_ratio: Seedance25AspectRatio;
+    aspect_ratio: string;
     generate_audio: boolean;
     seed?: number;
     image?: string;
@@ -31,19 +33,10 @@ interface Seedance25Input {
     reference_audios?: string[];
 }
 
-function resolveAspectRatio(safeParams: ImageParams): Seedance25AspectRatio {
-    if (safeParams.aspectRatio) {
-        if (
-            (ASPECT_RATIOS as readonly string[]).includes(
-                safeParams.aspectRatio,
-            )
-        ) {
-            return safeParams.aspectRatio as Seedance25AspectRatio;
-        }
-        throw UpstreamError.fromProvider(400, {
-            message: `aspectRatio "${safeParams.aspectRatio}" is not supported by Seedance 2.5. Supported: ${ASPECT_RATIOS.join(", ")}.`,
-        });
-    }
+function resolveAspectRatio(safeParams: ImageParams): string {
+    if (safeParams.aspectRatio) return safeParams.aspectRatio;
+    // Unless the caller chose a ratio, a reference video means an edit.
+    if (safeParams.reference_videos?.length) return "adaptive";
     if (!safeParams.dimensionsExplicit) return "16:9";
     return closestRatioLogSpace(
         safeParams.width,
@@ -56,27 +49,24 @@ export async function callSeedance25API(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult> {
-    if ((safeParams.duration ?? DURATION) !== DURATION) {
-        throw UpstreamError.fromProvider(400, {
-            message: "Seedance 2.5 currently supports 4-second videos",
-        });
-    }
-
-    const resolution = safeParams.resolution ?? "480p";
-    if (resolution !== "480p" && resolution !== "720p") {
-        throw UpstreamError.fromProvider(400, {
-            message: "Seedance 2.5 supports 480p or 720p resolution",
-        });
-    }
+    // params.ts limits resolution to the registry's list (480p, 720p).
+    const resolution = (safeParams.resolution ??
+        "480p") as Seedance25Input["resolution"];
 
     const images = safeParams.image ?? [];
+    const aspectRatio = resolveAspectRatio(safeParams);
+    // Replicate's video edit mode needs "adaptive" and duration -1. Edit,
+    // extension and motion transfer all look alike here, so with a reference
+    // video "adaptive" lets the model pick the length for all three.
+    const autoDuration =
+        aspectRatio === "adaptive" && !!safeParams.reference_videos?.length;
 
     const input: Seedance25Input = {
         prompt,
-        duration: DURATION,
+        duration: autoDuration ? -1 : DURATION,
         resolution,
-        aspect_ratio: resolveAspectRatio(safeParams),
-        generate_audio: safeParams.audio,
+        aspect_ratio: aspectRatio,
+        generate_audio: safeParams.audio ?? true,
     };
     if (safeParams.seed !== undefined && safeParams.seed !== -1) {
         input.seed = safeParams.seed;
@@ -99,9 +89,18 @@ export async function callSeedance25API(
         const result = await runReplicatePrediction<Seedance25Input, string>({
             model: MODEL,
             input,
+            predictionDeadlineMinutes: PREDICTION_DEADLINE_MINUTES,
         });
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
+        if (autoDuration && actualDurationSeconds === undefined) {
+            // The model picked the length, so there is no requested
+            // duration to bill instead.
+            throw UpstreamError.fromProvider(502, {
+                message:
+                    "Replicate Seedance 2.5 response is missing output video duration",
+            });
+        }
         logOps("prediction succeeded", {
             id: result.id,
             predictTimeSeconds: result.predictTimeSeconds,

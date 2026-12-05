@@ -8,17 +8,17 @@ import {
 import { getModels } from "../utils/models.js";
 
 async function listModels(params, context) {
-    let models = await getModels(
-        params.type || "all",
-        context,
-        params.community,
-    );
-    if (params.agent !== undefined) {
-        models = models.filter(
-            (model) => (model.agent === true) === params.agent,
-        );
-    }
+    const { type, capabilities, ...filters } = params;
+    const models = await getModels(type || "all", context, {
+        ...filters,
+        capabilities: capabilities?.join(","),
+    });
     return createMCPResponse([createTextContent(models, true)]);
+}
+
+async function listMcpServers(_params, context) {
+    const catalog = await fetchJsonWithAuth(buildUrl("/mcp"), {}, context);
+    return createMCPResponse([createTextContent(catalog, true)]);
 }
 
 async function getModelStatus(params, context) {
@@ -33,7 +33,7 @@ async function getModelStatus(params, context) {
 export const discoveryTools = [
     [
         "listModels",
-        "Call before claiming that a named model or agent is unavailable. Returns live canonical names, aliases, modalities, capabilities, voices, supported endpoints, agent status, and pricing in Pollen. Filter by modality, community ownership, or agents.",
+        "Call before claiming that a named model or agent is unavailable. Returns live canonical names, aliases, modalities, capabilities, voices, supported endpoints, agent status, and pricing in US dollars. Agents add no charge of their own: the caller pays for every model and tool call an agent makes, so an agent is free only when those calls are free (for example a prompt agent on a free base_model with free or no tools). An agent without base_model lists only a currency because its cost depends on those calls. Gen filters the catalog server-side, so narrow with query, capabilities, agent, community and limit instead of fetching every model.",
         {
             type: z
                 .enum([
@@ -57,6 +57,25 @@ export const discoveryTools = [
                 .boolean()
                 .optional()
                 .describe("True for agents only, false to exclude agents"),
+            query: z
+                .string()
+                .optional()
+                .describe(
+                    "Search name, aliases, title, description and publisher; every word must match",
+                ),
+            capabilities: z
+                .array(z.string())
+                .optional()
+                .describe(
+                    "Keep models with all of these capabilities, e.g. tool_calling, reasoning, web_search",
+                ),
+            limit: z
+                .number()
+                .int()
+                .min(1)
+                .max(500)
+                .optional()
+                .describe("Return at most this many models"),
         },
         listModels,
     ],
@@ -73,5 +92,11 @@ export const discoveryTools = [
                 .describe("Rolling window in minutes (default: 60)"),
         },
         getModelStatus,
+    ],
+    [
+        "listMcpServers",
+        "List the other MCP servers Pollinations hosts, with their endpoints and pricing, so the host can offer them next to this one. Fetch this before telling the user that Pollinations has no server for a task.",
+        {},
+        listMcpServers,
     ],
 ];

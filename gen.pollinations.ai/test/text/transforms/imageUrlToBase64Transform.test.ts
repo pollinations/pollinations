@@ -169,10 +169,56 @@ describe("imageUrlToBase64Transform", () => {
     });
 
     it.each([
-        "moonshotai/kimi-k2.6",
-        "moonshotai/kimi-k2.6:azure:sweden",
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake",
-    ] as const)("converts as many image URLs as %s advertises, and no more", async (model) => {
+        "x-ai/grok-4.3",
+        "x-ai/grok-4.6",
+        "x-ai/grok-4.20",
+        "mistralai/mistral-large-3",
+        "moonshotai/kimi-k3.1-pro",
+    ] as const)(
+        "inlines remote image URLs for %s, which cannot fetch them",
+        async (model) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(PNG_BYTES, {
+                    headers: { "content-type": "image/png" },
+                }),
+            );
+            const { options } = resolveModelConfig([], { model });
+
+            const result = await transform(
+                imageMessage(["https://example.com/image.png"]),
+                options,
+            );
+
+            const content = result.messages[0].content as {
+                image_url: { url: string };
+            }[];
+            expect(content[0].image_url.url).toMatch(
+                /^data:image\/png;base64,/,
+            );
+        },
+    );
+
+    it("inlines remote images on the reasoning Grok 4.20 deployment too", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response(PNG_BYTES, {
+                headers: { "content-type": "image/png" },
+            }),
+        );
+        const { options } = resolveModelConfig([], {
+            model: "x-ai/grok-4.20",
+            reasoning_effort: "low",
+        });
+        const result = await transform(
+            imageMessage(["https://example.com/image.png"]),
+            options,
+        );
+        expect(JSON.stringify(result.messages)).toContain(
+            "data:image/png;base64,",
+        );
+    });
+
+    it("converts as many image URLs as Kimi K2.6 advertises, and no more", async () => {
+        const model = "moonshotai/kimi-k2.6";
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async () =>
                 new Response(PNG_BYTES, {
@@ -200,47 +246,49 @@ describe("imageUrlToBase64Transform", () => {
         }
 
         await expect(transform(urls(limit + 1), options)).rejects.toMatchObject(
-            { status: 400, errorCode: "image_too_large" },
+            {
+                status: 400,
+                errorCode: "image_too_large",
+            },
         );
     });
 
-    it.each([
-        401, 403, 404, 429, 500,
-    ])("returns 400 failed_to_download_image when the image host answers %i", async (upstreamStatus) => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response("nope", { status: upstreamStatus }),
-        );
+    it.each([401, 403, 404, 429, 500])(
+        "returns 400 failed_to_download_image when the image host answers %i",
+        async (upstreamStatus) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response("nope", { status: upstreamStatus }),
+            );
 
-        await expect(
-            transform(
-                imageMessage(["https://example.com/image.png"]),
-                bedrockOptions,
-            ),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "failed_to_download_image",
-            upstreamStatus,
-        });
-    });
+            await expect(
+                transform(
+                    imageMessage(["https://example.com/image.png"]),
+                    bedrockOptions,
+                ),
+            ).rejects.toMatchObject({
+                status: 400,
+                errorCode: "failed_to_download_image",
+                upstreamStatus,
+            });
+        },
+    );
 
-    // Not our call to make: the type is relayed and the provider answers. It
-    // gives a better error about its own accepted formats than a guess here.
-    it("relays a non-image content type instead of refusing it", async () => {
+    it("rejects non-image content before calling the provider", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response("<html></html>", {
                 headers: { "content-type": "text/html" },
             }),
         );
 
-        const { messages } = await transform(
-            imageMessage(["https://example.com/page.html"]),
-            bedrockOptions,
-        );
-
-        const [part] = (
-            messages[0] as { content: { image_url: { url: string } }[] }
-        ).content;
-        expect(part.image_url.url).toMatch(/^data:text\/html;base64,/);
+        await expect(
+            transform(
+                imageMessage(["https://example.com/page.html"]),
+                bedrockOptions,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "unsupported_image_media_type",
+        });
     });
 
     it("rejects an image larger than the request budget", async () => {

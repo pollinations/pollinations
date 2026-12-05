@@ -15,13 +15,22 @@ account_id = "b6ec751c0862027ba269faf7029b2501"
 
 # Service binding to enter worker (zero latency - same V8 isolate)
 services = [
+    { binding = "RESEARCH_MCP", service = "pollinations-research-mcp" },
+    { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
+    { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
+    { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
+    { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
+    { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
     { binding = "COMPOSIO_MCP", service = "pollinations-composio-mcp" },
     { binding = "COMPUTER_MCP", service = "pollinations-computer-mcp" },
+    { binding = "MACHINES_MCP", service = "pollinations-machines-mcp" },
+    { binding = "CALCULATORS_MCP", service = "pollinations-calculators-mcp" },
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
 
@@ -43,8 +52,12 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[durable_objects.bindings]]
-name = "POLLEN_RATE_LIMITER"
-class_name = "PollenRateLimiter"
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -53,6 +66,10 @@ class_name = "CommunityModelRateLimiter"
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
+
+[[durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[migrations]]
 tag = "v1"
@@ -66,6 +83,22 @@ new_sqlite_classes = ["GenerationCoordinator"]
 tag = "v3"
 new_classes = ["CommunityModelRateLimiter"]
 
+[[migrations]]
+tag = "v4"
+deleted_classes = ["PollenRateLimiter"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -74,21 +107,34 @@ TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=g
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
+# Azure sandboxes: local dev uses staging's login and group (its secret is in
+# secrets/dev.vars.json), so Azure templates can be tried before they ship.
+AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
+AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
+AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-staging"
+AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 [dev]
 port = 8788
 
 [assets]
 directory = "public"
-# Static assets are only icons/images. Keep dynamic SEO routes Worker-owned:
-# `/manifest.webmanifest` is generated from src/routes/seo.ts, and `/` is the
-# docs SEO landing page. No public/index.html is intentionally shipped.
-run_worker_first = ["/", "/manifest.webmanifest"]
+binding = "ASSETS"
+# Static assets are only icons/images, served from the app's notFound handler.
+# The Worker runs first so site hosts (src/sites.ts) serve their own
+# /favicon.ico and other files with the same paths.
+run_worker_first = true
 
 # Production routes
 [env.production]
 
 [env.production.images]
 binding = "IMAGES"
+
+# Refreshes the community catalog each minute; renews sandboxes every 5 minutes.
+[env.production.triggers]
+crons = ["* * * * *", "*/5 * * * *"]
 
 [[env.production.routes]]
 pattern = "gen.myceli.ai"
@@ -100,6 +146,17 @@ pattern = "gen.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
 
+# User sites (src/sites.ts). Cloudflare picks the most specific matching
+# route, so *--staging hosts stay on staging.
+[[env.production.routes]]
+pattern = "*.pollinations.app/*"
+zone_name = "pollinations.app"
+
+# The bare domain's landing page (src/sites-landing.html).
+[[env.production.routes]]
+pattern = "pollinations.app/*"
+zone_name = "pollinations.app"
+
 [[env.production.services]]
 binding = "ENTER"
 service = "pollinations-enter-production"
@@ -107,6 +164,10 @@ service = "pollinations-enter-production"
 [[env.production.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
 
 [[env.production.services]]
 binding = "ASK_JEV_MCP"
@@ -128,6 +189,14 @@ service = "pollinations-composio-mcp"
 binding = "COMPUTER_MCP"
 service = "pollinations-computer-mcp"
 
+[[env.production.services]]
+binding = "MACHINES_MCP"
+service = "pollinations-machines-mcp"
+
+[[env.production.services]]
+binding = "CALCULATORS_MCP"
+service = "pollinations-calculators-mcp"
+
 [[env.production.dispatch_namespaces]]
 binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-production"
@@ -136,9 +205,19 @@ namespace = "pollinations-code-agents-production"
 service = "pollinations-enter-production"
 parameters = ["CODE_AGENT_CONTEXT"]
 
+# User sites (src/sites.ts): enter uploads them, gen serves their hosts.
+[[env.production.dispatch_namespaces]]
+binding = "SITES"
+namespace = "pollinations-hosting"
+
 [[env.production.vpc_networks]]
 binding = "KLEIN_VPC"
 tunnel_id = "c340d8d9-c1f3-4a13-8115-38b59faac3d5"
+remote = true
+
+[[env.production.vpc_networks]]
+binding = "ZONOS3_VPC"
+tunnel_id = "0eb4c30b-3f12-453f-ad43-f0c6e810ee72"
 remote = true
 
 [[env.production.d1_databases]]
@@ -161,14 +240,52 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1032"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1024"
+simple = { limit = 10, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
-simple = { limit = 10000, period = 10 }
+simple = { limit = 600, period = 10 }
+
+# Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
+# limit; see shared/rate-limit.ts. Oct 20-27 peaks: busiest legitimate IP
+# 472 per 10 s, the shared Workers egress IP 209 per 10 s in one colo.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.production.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1008"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 1000, period = 10 }
 
 [[env.production.durable_objects.bindings]]
-name = "POLLEN_RATE_LIMITER"
-class_name = "PollenRateLimiter"
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -177,6 +294,10 @@ class_name = "CommunityModelRateLimiter"
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
+
+[[env.production.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.production.migrations]]
 tag = "v1"
@@ -190,20 +311,64 @@ new_sqlite_classes = ["GenerationCoordinator"]
 tag = "v3"
 new_classes = ["CommunityModelRateLimiter"]
 
+[[env.production.migrations]]
+tag = "v4"
+deleted_classes = ["PollenRateLimiter"]
+
+[[env.production.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.production.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
+BEDROCK_SHIELD_INLINE = "on"
+BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
+D1_CALL_TELEMETRY = "on"
+SITES_HOST_SUFFIX = ".pollinations.app"
+SANDBOX_DOMAIN = "pollinations.app"
+# Public OAuth app identifier; user credentials stay in their browser tab.
+DOCS_APP_KEY = "pk_zM4Wvtd1rgWXRmLP"
+# Durable Object fetches get a 125 s proxy read timeout; requests through
+# this origin get the zone's 300 s (src/durable-objects/GenerationCoordinator.ts).
+GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai"
 LOG_LEVEL = "debug"
 LOG_FORMAT = "json"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
-POLLEN_REFILL_PER_HOUR = 1
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
+# Azure sandboxes (src/routes/azure-sandboxes.ts): gen's own login, whose
+# secret is AZURE_SANDBOX_CLIENT_SECRET, its sandbox group, and the image
+# operations/infrastructure/azure-sandboxes/build.mjs imported there (CI opens
+# a PR with new image ids after each image change on main).
+AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
+AZURE_SANDBOX_CLIENT_ID = "6917c58e-9b41-45bb-9685-0972f7fbd35f"
+AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-production"
+AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
 # Staging routes
 [env.staging]
 
 [env.staging.images]
 binding = "IMAGES"
+
+# Refreshes the community catalog each minute; renews sandboxes every 5 minutes.
+[env.staging.triggers]
+crons = ["* * * * *", "*/5 * * * *"]
 
 [[env.staging.routes]]
 pattern = "staging.gen.myceli.ai"
@@ -215,6 +380,11 @@ pattern = "staging.gen.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
 
+# User sites and sandbox ports (src/sites.ts and src/routes/e2b.ts).
+[[env.staging.routes]]
+pattern = "*--staging.pollinations.app/*"
+zone_name = "pollinations.app"
+
 [[env.staging.services]]
 binding = "ENTER"
 service = "pollinations-enter-staging"
@@ -222,6 +392,10 @@ service = "pollinations-enter-staging"
 [[env.staging.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
+
+[[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
 
 [[env.staging.services]]
 binding = "ASK_JEV_MCP"
@@ -243,13 +417,27 @@ service = "pollinations-composio-mcp-staging"
 binding = "COMPUTER_MCP"
 service = "pollinations-computer-mcp-staging"
 
+[[env.staging.services]]
+binding = "MACHINES_MCP"
+service = "pollinations-machines-mcp-staging"
+
+[[env.staging.services]]
+binding = "CALCULATORS_MCP"
+service = "pollinations-calculators-mcp-staging"
+
 [[env.staging.dispatch_namespaces]]
 binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-staging"
 
 [env.staging.dispatch_namespaces.outbound]
-service = "pollinations-enter-staging"
+# Keep deploying Gen's outbound bindings independent of the public staging account API.
+service = "pollinations-code-agent-outbound-staging"
 parameters = ["CODE_AGENT_CONTEXT"]
+
+# User sites (src/sites.ts): enter uploads them, gen serves their hosts.
+[[env.staging.dispatch_namespaces]]
+binding = "SITES"
+namespace = "pollinations-hosting-staging"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -270,14 +458,51 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1033"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1025"
+simple = { limit = 10, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
-simple = { limit = 10000, period = 10 }
+namespace_id = "1042"
+simple = { limit = 600, period = 10 }
+
+# Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
+# limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.staging.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1044"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "1043"
+simple = { limit = 1000, period = 10 }
 
 [[env.staging.durable_objects.bindings]]
-name = "POLLEN_RATE_LIMITER"
-class_name = "PollenRateLimiter"
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -286,6 +511,10 @@ class_name = "CommunityModelRateLimiter"
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
+
+[[env.staging.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.staging.migrations]]
 tag = "v1"
@@ -299,18 +528,61 @@ new_sqlite_classes = ["GenerationCoordinator"]
 tag = "v3"
 new_classes = ["CommunityModelRateLimiter"]
 
+[[env.staging.migrations]]
+tag = "v4"
+deleted_classes = ["PollenRateLimiter"]
+
+[[env.staging.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.staging.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
+
+# Production adds the same class as v7; staging's v7 and v8 are taken.
+[[env.staging.migrations]]
+tag = "v9"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
+BEDROCK_SHIELD_INLINE = "on"
+D1_CALL_TELEMETRY = "on"
+SITES_HOST_SUFFIX = "--staging.pollinations.app"
+SANDBOX_DOMAIN = "pollinations.app"
+GENERATION_EXECUTION_ORIGIN = "https://staging.gen.pollinations.ai"
 LOG_LEVEL = "debug"
 LOG_FORMAT = "json"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
+# Azure sandboxes: as in production, with staging's own login and group.
+AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
+AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
+AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-staging"
+AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 # Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
 # Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
-STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai"
+STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
 [env.test]
 
 [env.test.images]
@@ -323,6 +595,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"
@@ -344,6 +620,14 @@ service = "pollinations-composio-mcp"
 binding = "COMPUTER_MCP"
 service = "pollinations-computer-mcp"
 
+[[env.test.services]]
+binding = "MACHINES_MCP"
+service = "pollinations-machines-mcp"
+
+[[env.test.services]]
+binding = "CALCULATORS_MCP"
+service = "pollinations-calculators-mcp"
+
 [[env.test.d1_databases]]
 binding = "DB"
 database_name = "development-pollinations-enter-db"
@@ -364,13 +648,36 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1050"
+simple = { limit = 10, period = 60 }
+
+[[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
+simple = { limit = 10000, period = 10 }
+
+# Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
+# limit; see shared/rate-limit.ts.
+# Repo searches are free, so each account gets a fixed number per minute;
+# see the Repo check in src/routes/mcp.ts.
+[[env.test.ratelimits]]
+name = "REPO_SEARCH_RATE_LIMITER"
+namespace_id = "1049"
+simple = { limit = 3, period = 60 }
+
+[[env.test.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
 
 [[env.test.durable_objects.bindings]]
-name = "POLLEN_RATE_LIMITER"
-class_name = "PollenRateLimiter"
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -379,6 +686,10 @@ class_name = "CommunityModelRateLimiter"
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinator"
+
+[[env.test.durable_objects.bindings]]
+name = "AZURE_PORT_WAKE"
+class_name = "AzurePortWake"
 
 [[env.test.migrations]]
 tag = "v1"
@@ -392,6 +703,22 @@ new_sqlite_classes = ["GenerationCoordinator"]
 tag = "v3"
 new_classes = ["CommunityModelRateLimiter"]
 
+[[env.test.migrations]]
+tag = "v4"
+deleted_classes = ["PollenRateLimiter"]
+
+[[env.test.migrations]]
+tag = "v5"
+new_sqlite_classes = ["AzurePortWake"]
+
+[[env.test.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
 [env.test.vars]
 ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
@@ -401,6 +728,9 @@ TINYBIRD_INGEST_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_URL = "http://localhost:7181/v0/events?name=generation_event_v2"
 PORTKEY_GATEWAY_URL = "https://portkey.test"
 AI_GATEWAY_API_KEY = "not-a-secret-workers-test-only"
+E2B_API_KEY = "not-a-secret-workers-test-only"
+SITES_HOST_SUFFIX = ".pollinations.app"
+SANDBOX_DOMAIN = "pollinations.app"
 AWS_ACCESS_KEY_ID = "not-a-secret-workers-test-only"
 AWS_SECRET_ACCESS_KEY = "not-a-secret-workers-test-only"
 AWS_REGION = "us-east-1"
@@ -428,8 +758,101 @@ OPENAI_API_KEY = "not-a-secret-workers-test-only"
 PERPLEXITY_API_KEY = "not-a-secret-workers-test-only"
 PLN_ENTER_TOKEN = "not-a-secret-workers-test-only"
 PLN_GPU_TOKEN = "not-a-secret-workers-test-only"
-POLLEN_REFILL_PER_HOUR = 1
 XAI_API_KEY = "not-a-secret-workers-test-only"
 AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "test-guardrail"
 BEDROCK_GUARDRAIL_VERSION = "1"
+BEDROCK_SENSITIVE_GUARDRAIL_ID = "test-sensitive-guardrail"
+BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
+
+[[env.production.services]]
+binding = "NETWORK_MCP"
+service = "pollinations-network-mcp"
+
+
+
+
+[[env.staging.services]]
+binding = "NETWORK_MCP"
+service = "pollinations-network-mcp-staging"
+
+
+
+
+[[env.test.services]]
+binding = "NETWORK_MCP"
+service = "pollinations-network-mcp"
+
+[[env.production.services]]
+binding = "PACKAGES_MCP"
+service = "pollinations-packages-mcp"
+
+
+
+
+[[env.staging.services]]
+binding = "PACKAGES_MCP"
+service = "pollinations-packages-mcp-staging"
+
+
+
+
+[[env.test.services]]
+binding = "PACKAGES_MCP"
+service = "pollinations-packages-mcp"
+
+[[env.production.services]]
+binding = "NEWS_MCP"
+service = "pollinations-news-mcp"
+
+
+
+[[env.staging.services]]
+binding = "NEWS_MCP"
+service = "pollinations-news-mcp-staging"
+
+
+
+[[env.test.services]]
+binding = "NEWS_MCP"
+service = "pollinations-news-mcp"
+
+[[env.production.services]]
+binding = "RESEARCH_MCP"
+service = "pollinations-research-mcp"
+
+
+
+[[env.staging.services]]
+binding = "RESEARCH_MCP"
+service = "pollinations-research-mcp-staging"
+
+
+
+[[env.test.services]]
+binding = "RESEARCH_MCP"
+service = "pollinations-research-mcp"
+
+[[env.production.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.production.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"
+
+[[env.staging.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp-staging"
+
+[[env.staging.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp-staging"
+
+[[env.test.services]]
+binding = "REPO_MCP"
+service = "pollinations-repo-mcp"
+
+[[env.test.services]]
+binding = "VISUALS_MCP"
+service = "pollinations-visuals-mcp"

@@ -1,13 +1,15 @@
-import {
-    type BalanceCheckResult,
-    getUserBalance,
-    type UserBalance,
+import type {
+    BalanceCheckResult,
+    UserBalance,
 } from "@shared/billing/balance.ts";
+import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
@@ -17,6 +19,9 @@ export type ApiKeyBudgetReservation = {
 };
 
 export type BalanceVariables = {
+    walletHold?: WalletHold;
+    /** What one provider attempt is set to cost, when the route can tell before it runs. */
+    attemptCost?: (candidate: FallbackCandidate) => AttemptCost;
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
@@ -42,7 +47,11 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
         if (cached) return cached;
 
         try {
-            const userBalance = await getUserBalance(db, userId);
+            const userBalance = await getFundedUserBalance(
+                db,
+                c.env.DB,
+                userId,
+            );
             balanceCache.set(userId, userBalance);
             return userBalance;
         } catch (error) {
@@ -52,6 +61,7 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
             });
             throw new HTTPException(503, {
                 message: "Unable to verify balance. Please try again shortly.",
+                cause: error instanceof Error ? (error.cause ?? error) : error,
             });
         }
     };

@@ -5,9 +5,10 @@ import {
 } from "@shared/model-health.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
-import type {
-    ModelListHeaders,
-    ModelListQueryParams,
+import {
+    type ModelListHeaders,
+    type ModelListQueryParams,
+    splitList,
 } from "@/schemas/models.ts";
 import type { GenerationModelEntry } from "../model-registry.ts";
 import {
@@ -16,16 +17,15 @@ import {
 } from "./model-status.ts";
 
 type HealthLookup = (entry: GenerationModelEntry) => ModelHealth;
-const isCommunityProxy = (entry: GenerationModelEntry) =>
-    entry.info.community && !entry.info.agent;
+const isCommunity = (entry: GenerationModelEntry) => entry.info.community;
 
 // A missing feed must not turn discovery into a 502 or label a model
 // healthy; an empty row set makes every lookup resolve to "unknown".
 export async function getModelHealthLookup(
     entries: GenerationModelEntry[],
 ): Promise<HealthLookup> {
-    const community = entries.some(isCommunityProxy);
-    const official = entries.some((entry) => !isCommunityProxy(entry));
+    const community = entries.some(isCommunity);
+    const official = entries.some((entry) => !isCommunity(entry));
     const [catalogRows, officialRows] = await Promise.all([
         (community ? fetchCatalogHealthRows() : Promise.resolve([])).catch(
             (error) => {
@@ -43,10 +43,12 @@ export async function getModelHealthLookup(
     const communityHealth = modelHealthLookup(catalogRows);
     const officialHealth = modelHealthLookup(officialRows);
     return (entry) =>
-        (isCommunityProxy(entry) ? communityHealth : officialHealth)(
-            entry.id,
-            entry.eventType.replace("generate.", ""),
-        );
+        entry.baseModelMissing
+            ? { status: "down", requests: 0, successRate: 0 }
+            : (isCommunity(entry) ? communityHealth : officialHealth)(
+                  entry.id,
+                  entry.eventType.replace("generate.", ""),
+              );
 }
 
 // Shared by the list and single-model routes so both return identical shapes.
@@ -83,24 +85,45 @@ export async function filterCatalogEntries(
               : "official";
     const source =
         query.source ?? communitySource ?? headers["pollinations-model-source"];
-    const filtered = entries.filter(
-        (entry) =>
-            source === undefined ||
-            entry.info.community === (source === "community"),
-    );
+    const words = query.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+    const capabilities = splitList(query.capabilities ?? "");
+    const agent = query.agent === "true" || query.agent === "1";
+    const filtered = entries.filter(({ info }) => {
+        if (source !== undefined && info.community !== (source === "community"))
+            return false;
+        if (query.agent !== undefined && Boolean(info.agent) !== agent)
+            return false;
+        if (query.category !== undefined && info.category !== query.category)
+            return false;
+        const have: string[] = info.capabilities ?? [];
+        if (!capabilities.every((item) => have.includes(item))) return false;
+        const text = [
+            info.name,
+            ...info.aliases,
+            info.title,
+            info.description,
+            info.publisher,
+        ]
+            .join(" ")
+            .toLowerCase();
+        return words.every((word) => text.includes(word));
+    });
 
     const lookup = await getModelHealthLookup(filtered);
     const reliability =
         query.reliability ??
         headers["pollinations-model-reliability"] ??
         "reliable";
-    return filtered
+    const reliable = filtered
         .map((entry) => attachModelHealth(entry, lookup))
         .filter(
             (entry) =>
                 reliability === "all" ||
-                !isCommunityProxy(entry) ||
+                !isCommunity(entry) ||
                 entry.communityEndpoint?.visibility === "private" ||
                 isModelReliable(entry.info.health?.success_rate),
         );
+    return query.limit === undefined
+        ? reliable
+        : reliable.slice(0, query.limit);
 }

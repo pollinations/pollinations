@@ -1,33 +1,53 @@
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import {
     type CompletionUsage,
     CompletionUsageSchema,
 } from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
-import { messagesUsage, stopReason, toolUseInput } from "./translate.ts";
+import {
+    GEMINI_SIGNATURE_PREFIX,
+    messagesUsage,
+    stopReason,
+    toolUseBlocks,
+} from "./translate.ts";
 
 // Claude Code aborts a stream after 300 seconds without bytes.
 export const PING_INTERVAL_MS = 15_000;
 
 type ChatDelta = {
     content?: string | null;
+    refusal?: string | null;
     reasoning_content?: string | null;
     reasoning?: string | null;
     content_blocks?: { delta?: { thinking?: string; signature?: string } }[];
     tool_calls?: {
         index?: number;
         id?: string;
-        function?: { name?: string; arguments?: string };
+        function?: {
+            name?: string;
+            arguments?: string;
+            thought_signature?: string;
+        };
     }[];
 };
 
 type ChatChunk = {
     id?: string;
-    choices?: { delta?: ChatDelta; finish_reason?: string | null }[];
+    choices?: {
+        delta?: ChatDelta;
+        finish_reason?: string | null;
+        error?: unknown;
+    }[];
     usage?: CompletionUsage | null;
     error?: { message?: string };
 };
 
-type ToolCall = { id: string; name: string; arguments: string };
+type ToolCall = {
+    id: string;
+    name: string;
+    arguments: string;
+    thoughtSignature?: string;
+};
 
 /**
  * Translate a Chat Completions SSE stream into Anthropic Messages events.
@@ -103,7 +123,21 @@ export function chatToMessagesStream(
                     return;
                 }
                 closeBlock();
-                for (const call of toolCalls.values()) {
+                const thoughtSignature = [...toolCalls.values()].find(
+                    (call) => call.thoughtSignature,
+                )?.thoughtSignature;
+                if (thoughtSignature) {
+                    thinkingDelta({
+                        type: "signature_delta",
+                        signature: GEMINI_SIGNATURE_PREFIX + thoughtSignature,
+                    });
+                    closeBlock();
+                }
+                const toolUses = toolUseBlocks(
+                    [...toolCalls.values()],
+                    finishReason === "length",
+                );
+                for (const call of toolUses) {
                     startBlock({
                         type: "tool_use",
                         id: call.id,
@@ -114,9 +148,7 @@ export function chatToMessagesStream(
                         index: blockIndex,
                         delta: {
                             type: "input_json_delta",
-                            partial_json: JSON.stringify(
-                                toolUseInput(call.arguments),
-                            ),
+                            partial_json: JSON.stringify(call.input),
                         },
                     });
                     send("content_block_stop", { index: blockIndex });
@@ -125,7 +157,7 @@ export function chatToMessagesStream(
                     delta: {
                         stop_reason: stopReason(
                             finishReason,
-                            toolCalls.size > 0,
+                            toolUses.length > 0,
                         ),
                         stop_sequence: null,
                     },
@@ -137,6 +169,11 @@ export function chatToMessagesStream(
             const onChunk = (chunk: ChatChunk) => {
                 if (chunk.error) {
                     fail(chunk.error.message ?? "Provider stream failed");
+                    return;
+                }
+                const finishError = chatCompletionChoiceError(chunk);
+                if (finishError) {
+                    fail(finishError);
                     return;
                 }
                 if (chunk.usage) usage = chunk.usage;
@@ -165,14 +202,15 @@ export function chatToMessagesStream(
                         });
                     }
                 }
-                if (delta.content) {
+                for (const text of [delta.content, delta.refusal]) {
+                    if (!text) continue;
                     if (openBlock !== "text") {
                         startBlock({ type: "text", text: "" });
                         openBlock = "text";
                     }
                     send("content_block_delta", {
                         index: blockIndex,
-                        delta: { type: "text_delta", text: delta.content },
+                        delta: { type: "text_delta", text },
                     });
                 }
                 for (const call of delta.tool_calls ?? []) {
@@ -184,6 +222,8 @@ export function chatToMessagesStream(
                     };
                     existing.name += call.function?.name ?? "";
                     existing.arguments += call.function?.arguments ?? "";
+                    existing.thoughtSignature ??=
+                        call.function?.thought_signature;
                     toolCalls.set(index, existing);
                 }
             };
@@ -234,9 +274,13 @@ export function chatToMessagesStream(
                     }
                     if (!ended) fail("Provider stream ended before completion");
                 } catch (error) {
-                    fail(
-                        error instanceof Error ? error.message : String(error),
-                    );
+                    if (!ended) {
+                        fail(
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                        );
+                    }
                 }
             })();
         },

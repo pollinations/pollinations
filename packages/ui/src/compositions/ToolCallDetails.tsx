@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { cn } from "../lib/cn.ts";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { InlineLink } from "../primitives/InlineLink.tsx";
@@ -42,15 +42,31 @@ function linkedValue(value: unknown): ReactNode[] {
     const formatted = formattedValue(value);
     const segments = formatted.split(/(https:\/\/[^\s"\\]+)/g);
     let offset = 0;
-    return segments.map((segment) => {
+    return segments.map((segment, index) => {
         const key = `${offset}:${segment}`;
         offset += segment.length;
-        return segment.startsWith("https://") ? (
-            <InlineLink key={key} href={segment}>
-                {segment}
-            </InlineLink>
-        ) : (
-            segment
+        if (!segment.startsWith("https://")) return segment;
+
+        let href = segment;
+        const quotedUrl =
+            segments[index - 1]?.endsWith('"') &&
+            segments[index + 1]?.startsWith('"');
+        let extraClosingParens =
+            (href.match(/\)/g)?.length ?? 0) - (href.match(/\(/g)?.length ?? 0);
+        // Keep balanced URL parentheses, but leave prose delimiters outside the link.
+        while (
+            !quotedUrl &&
+            (/[.,!?;:]$/.test(href) ||
+                (href.endsWith(")") && extraClosingParens > 0))
+        ) {
+            if (href.endsWith(")")) extraClosingParens--;
+            href = href.slice(0, -1);
+        }
+        return (
+            <Fragment key={key}>
+                <InlineLink href={href}>{href}</InlineLink>
+                {segment.slice(href.length)}
+            </Fragment>
         );
     });
 }
@@ -142,7 +158,7 @@ export function ToolCallDetails({
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen((current) => !current)}
-                className="polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:gap-2 polli:px-3 polli:py-2.5 polli:text-left polli:hover:bg-theme-bg-hover/50"
+                className="polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:gap-2 polli:px-3 polli:py-2.5 polli:text-left polli:hover:bg-theme-fill-wash"
             >
                 <span className="polli:flex polli:size-7 polli:shrink-0 polli:items-center polli:justify-center polli:rounded-lg polli:bg-theme-bg-active polli:text-theme-text-strong">
                     <ToolIcon className="polli:size-3.5" />

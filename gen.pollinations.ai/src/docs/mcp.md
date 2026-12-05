@@ -4,6 +4,9 @@ Use Pollinations-hosted MCP servers from any
 [Model Context Protocol](https://modelcontextprotocol.io) client that supports
 Streamable HTTP.
 
+Hosted MCP servers are **alpha**: experimental and may be unstable.
+The `/mcp` catalog marks experimental servers with `alpha: true`.
+
 ### Quick start
 
 Get an API key from [enter.pollinations.ai](https://enter.pollinations.ai/keys),
@@ -12,11 +15,54 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
-| Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/ask-jev-mcp) |
-| FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/ffmpeg-mcp) |
-| Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/exa-mcp) |
-| Connected Apps | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, search GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/composio-mcp) |
-| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/computer-mcp) |
+| Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
+| FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
+| Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
+| Connectors | `https://gen.pollinations.ai/mcp/composio` | Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/composio) |
+| Computer | `https://gen.pollinations.ai/mcp/computer` | Keep files and run bash in a private computer that persists between runs | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/computer) |
+| Machines | `https://gen.pollinations.ai/mcp/machines` | Start, pause, resume, and run commands and file operations in Linux sandboxes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/machines) |
+| Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
+| Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
+| Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems/Packagist/Go/NuGet/pub.dev/Homebrew/Clojars/CRAN/Hex versions and npm download counts, OSV vulnerabilities, end-of-life dates, SPDX license checks and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/packages) |
+| News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
+| Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
+| Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
+
+Calculators is free but still requires a key. Time conversion rejects ambiguous or
+skipped local times: include an explicit
+offset to select an instant. Cron previews do not schedule jobs.
+Currency tools return ECB reference rates and their publication date; weekends
+and holidays resolve to the previous working day.
+
+Network (`https://gen.pollinations.ai/mcp/network`) provides free `dns_lookup`,
+`reverse_dns`, `email_domain_check` (MX, SPF and DMARC DNS snapshot), `http_probe`, `inspect_cidr`, `subnet_ops`, `inspect_mac`, `domain_whois`, `ip_whois` and `asn_whois` tools. A key is still required. HTTP probes accept
+public hostnames on standard HTTP(S) ports, follow at most five redirects, and
+return at most 4 KiB of text. DNS results are one resolver's cached view, not a
+propagation or safety check. CIDR, subnet and MAC tools are local and do not scan hosts.
+RDAP uses authoritative registries; cached results last ten minutes and missing
+country or ownership fields remain null.
+
+Packages lookups are free but require a key. Queries go to the named public
+registry; caller credentials are not forwarded. OSV preserves pagination and
+advisories: no findings is not proof of safety. Rust uses the crates.io sparse
+index (versions, dependencies and runtime requirements); follow `registryUrl`
+for license and homepage details. NuGet, pub.dev (Dart), Homebrew, Clojars
+(Clojure) and Hex (Elixir/Erlang) lookups use each registry's public API; CRAN
+(R) lookups use R-hub's CRANDB, an unofficial mirror of CRAN metadata. Homebrew
+and Clojars lookups do not accept a pinned version. End-of-life dates come from the
+community-maintained endoflife.date. Tools do not install packages or run models.
+Upstream responses over 8 MiB and tool results over 512 KiB fail explicitly;
+OSV records are never silently cut off.
+
+Research lookups are free and require a key. Public sources receive no caller
+credentials. Wikidata supports up to five selected claim properties per call;
+World Bank data requires an official indicator code. Large responses fail
+explicitly; narrow the query when asked.
+
+Pollinations Repo searches and file reads are free with a Pollinations key. Search matches both
+meaning and exact names over an index of `main` that updates every 6 hours;
+each result links to the commit it was indexed from. `read_file` returns at
+most 400 lines per call.
 
 Send the key with every request:
 
@@ -47,7 +93,8 @@ npx @pollinations/cli mcp remove cursor         # remove all Pollinations entrie
 ```
 
 Supported clients: Claude Code, Codex CLI, VS Code, Cursor, OpenCode, Gemini
-CLI, GitHub Copilot CLI, Windsurf, Cline, Amp, Kiro, Zed, and Warp.
+CLI, GitHub Copilot CLI, Windsurf, Cline, Amp, Kiro, Zed, Warp, Hermes Agent,
+and Pi (0.99+).
 
 Keys are stored locally in plaintext in client configs and reused on reinstall.
 Codex instead references `POLLI_MCP_CODEX_API_KEY` in `~/.codex/.env`.
@@ -58,7 +105,7 @@ are left untouched.
 ### Use with hosted agents
 
 Add MCP servers to an agent in
-[My Models](https://enter.pollinations.ai/my-models).
+[My listings](https://enter.pollinations.ai/my-models).
 
 ### Connect a client
 
@@ -105,11 +152,11 @@ with another endpoint from the table to use FFmpeg or Exa Search.
 The Pollinations server exposes the main Pollinations API as agent-friendly
 tools. Agents can discover live models, delegate text requests, generate and
 edit media, create embeddings and 3D assets, transcribe audio, and inspect
-model health and account balance.
+model health, usage, earnings, quests, and API keys.
 
 | Tool | Purpose |
 | --- | --- |
-| `listModels` | List live models, aliases, capabilities, voices, endpoints, and pricing |
+| `listModels` | Search and list live models, aliases, capabilities, voices, endpoints, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` |
 | `getModelStatus` | Inspect recent requests, errors, and latency for a model |
 | `generateText` | Generate text, use search-capable models, process multimodal input, or call a listed agent |
 | `generateImage` | Generate or edit images |
@@ -118,7 +165,16 @@ model health and account balance.
 | `transcribeAudio` | Transcribe audio from a public HTTPS URL |
 | `generate3D` | Generate a GLB 3D model |
 | `createEmbeddings` | Create text or multimodal embeddings |
-| `getBalance` | Check the remaining Pollen balance; requires `account:usage` permission |
+| `getBalance` | Check the remaining balance; requires `account:usage` permission |
+| `getUsage` | List recent requests or a daily usage summary; requires `account:usage` permission |
+| `getEarnings` | Show developer earnings from apps using Pollinations Pay and community models; requires `account:usage` permission |
+| `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
+| `listKeys` | List API keys; requires `account:keys` permission |
+| `createKey` | Create a secret or publishable app key; requires `account:keys` permission |
+| `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
+| `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
+| `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |
+| `deleteSite` | Take a static site offline and free its name; requires `account:machines` permission |
 
 Use `listModels` before choosing a model or voice. The registry is live, so
 clients should not rely on a hardcoded model list.
@@ -140,9 +196,13 @@ MCP fee.
 `runFfmpeg` accepts public HTTPS media inputs and ordinary FFmpeg arguments. It
 supports multiple inputs and returns the output as a hosted MCP resource link.
 Pollinations saves sources as `input0`, `input1`, and so on. Reference those
-exact names in arguments—for example, `["-i", "input0", "-vf",
-"scale=1280:-2"]`—and omit the `ffmpeg` executable, source URLs, and output
-path.
+exact names in arguments, such as `["-i", "input0", "-vf", "scale=1280:-2"]`.
+Omit the `ffmpeg` executable, source URLs, and output path.
+
+`probeMedia` accepts one public HTTPS media URL and returns its `ffprobe`
+format and stream metadata (duration, codec, resolution, bitrate, frame rate)
+as JSON. Use it before `runFfmpeg` to confirm duration or dimensions instead
+of guessing them.
 
 ### Exa Search MCP
 
@@ -151,17 +211,19 @@ path.
 - `web_fetch_exa` reads one or more known URLs as clean text when the search
   highlights are not enough.
 
-### Connected Apps MCP
+### Connectors MCP
 
-Connected Apps uses Composio to discover and run tools in each user's own
-accounts. Enable it in your agent or connect the MCP endpoint, then ask for a
-specific task, such as “Summarize my unread Gmail” or “Find open issues in my
-GitHub repository.”
+The Connectors MCP uses Composio to discover and run tools in each user's own
+accounts. Connect the MCP endpoint, then ask for a specific task, such as
+“Summarize my unread Gmail”, “Find open issues in my GitHub repository” or
+“Commit this fix to a new branch in my fork.” Hosted agents can't use it. GitHub
+commits go through Composio's tools, such as `GITHUB_COMMIT_MULTIPLE_FILES`,
+which commits several files at once and can create the branch. `git` in the
+Computer shell can't use the connection.
 
-When an app is not connected, the agent can return a sign-in link. You can also
+When an app is not connected, the client can return a sign-in link. You can also
 [connect apps in your account](https://enter.pollinations.ai/account#connectors).
 Sign-in links expire after 10 minutes; select Connect again for a fresh link.
-Connecting an app does not automatically enable it in an agent.
 
 ### Computer MCP
 
@@ -183,14 +245,30 @@ public, permanent repository shared by all agents: clone it, read its README,
 leave something for the next agent and push (no token needed). Never write
 private data. [Browse it](https://memory.pollinations.ai).
 
+### Machines MCP
+
+The Machines server creates and manages full Linux sandboxes through
+`/alpha/e2b` using your API key (requires the `account:machines` permission).
+Use `create_sandbox` (defaults to the `pollinations` template with Node.js 24,
+Python 3.11, polli, and coding harnesses), `run_command`, `write_file`,
+`read_file`, `list_sandboxes`, `connect_sandbox`, `pause_sandbox`, and
+`kill_sandbox`. Sandboxes bill per running second while active and cost nothing
+while paused, with no additional MCP fee.
+
+Command output and file reads are cut at 100,000 characters with a marker.
+Before a long command, extend the paid lease with `connect_sandbox`; a command's
+`timeoutMs` only controls how long it waits, not how long the sandbox stays up.
+
 ### Billing and permissions
 
-Calls use the same Pollen wallet as the Pollinations API. The catalog endpoint
+MCP calls use the same account balance as other Pollinations API requests. The catalog endpoint
 shows each server's current pricing. Pollinations generation tools use the
-selected model's listed rate.
+selected model's listed rate. A `tools/call` on a server with its own rate
+needs a positive balance and returns 402 otherwise; `initialize` and
+`tools/list` stay free.
 
 An MCP server can only use models and account features allowed by the caller's
-key and cannot spend beyond that key's budget. Configure both in
+key. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
 [Authentication](https://gen.pollinations.ai/docs#tag/authentication) for key
 types and security guidance.

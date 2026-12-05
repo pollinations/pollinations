@@ -1,13 +1,39 @@
 import type { Logger } from "@logtape/logtape";
 import {
+    hasAccountPermission,
+    requireAccountPermission,
+} from "@shared/auth/account-permissions.ts";
+import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
+import {
+    type AuthenticatedApiKey,
+    extractApiKey,
+} from "@shared/auth/api-key.ts";
+import {
     type ApiKeyType,
     createApiKeyForUser,
+    validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
+import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
 import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
 import {
-    getAvailableBalance,
-    getUserBalance,
-} from "@shared/billing/balance.ts";
+    CONSENT_PERMISSIONS,
+    sanitizeAuthorizeAccountPermissions,
+} from "@shared/auth/authorize-config.ts";
+import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
+import { getAvailableBalance } from "@shared/billing/balance.ts";
+import {
+    atomicAdjustApiKeyBalance,
+    atomicReserveApiKeyBalance,
+} from "@shared/billing/deduction.ts";
+import {
+    balanceFromAuthenticatedUser,
+    getFundedUserBalance,
+} from "@shared/billing/internal-automation.ts";
+import { claimReward } from "@shared/billing/rewards.ts";
+import {
+    hasBoughtPack,
+    UNPAID_REQUESTS_AT_ONCE,
+} from "@shared/billing/wallet-holds.ts";
 import { isCommunityEndpointOwnerAllowed } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import {
@@ -15,33 +41,58 @@ import {
     rewards as rewardsTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
-import { validator } from "@shared/middleware/validator.ts";
+import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import {
-    filterPermissionsToVisibleModels,
-    getVisibleModelIdsForUser,
-} from "@shared/registry/visible-model-ids.ts";
-import { and, desc, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
+    PermissionRequiredError,
+    permissionRequired,
+} from "@shared/http/permission-required-error.ts";
+import { validator } from "@shared/middleware/validator.ts";
+import { actionRateLimit } from "@shared/rate-limit.ts";
+import {
+    keyAllowsModelPermissions,
+    toModelPermissions,
+} from "@shared/registry/model-permissions.ts";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import {
+    accountRateLimit,
+    auth,
+    sessionTokenRateLimit,
+} from "../middleware/auth.ts";
+import {
+    claimActionCooldown,
+    limitAccountAction,
+} from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
+import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
+import { checkQuestsForUser } from "../services/quest-checker.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
-import { listQuestCards } from "../services/quests/index.ts";
+import { attributeAppSignup } from "../services/quests/groups/referrals.ts";
+import {
+    ACCOUNT_SETUP_QUEST_GROUP,
+    listQuestCards,
+} from "../services/quests/index.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
+    TinybirdRateLimitError,
 } from "../services/tinybird.ts";
-import {
-    hasAccountPermission,
-    requireAccountPermission,
-} from "./account-permissions.ts";
+import { captureFromRequest } from "../utils/product-analytics.ts";
 import { agentsRoutes } from "./agents.ts";
 import { communityEndpointsRoutes } from "./community-endpoints.ts";
+import { promoCodeRedeemRoutes } from "./promo-codes.ts";
+import { sitesRoutes } from "./sites.ts";
+
+const listedAppsResponseSchema = z.object({
+    apps: z.array(listedAppSchema).describe("The caller's listed apps"),
+});
 
 const DEFAULT_USAGE_DAYS = 30;
 const DEFAULT_DAILY_USAGE_DAYS = 90;
@@ -60,7 +111,7 @@ type UsageDebugBindings = CloudflareBindings & {
     USAGE_DEBUG_USER_ID?: string;
 };
 
-export function resolveUsageTargetUserId(
+function resolveUsageTargetUserId(
     env: CloudflareBindings,
     currentUserId: string,
     apiKey?: {
@@ -103,37 +154,36 @@ const CreateKeySchema = z.object({
         .describe(
             "Key type: secret (sk_) or publishable app key (pk_). Use publishable to create an app key.",
         ),
-    expiresIn: z
-        .number()
-        .int()
-        .positive()
-        .refine(
-            (seconds) =>
-                Number.isFinite(
-                    new Date(Date.now() + seconds * 1000).getTime(),
-                ),
-            "Expiry is outside the supported date range",
-        )
+    expiresIn: apiKeyExpiresInSchema
         .optional()
         .describe("Expiry in seconds from now"),
     allowedModels: z
         .array(z.string())
         .nullable()
         .optional()
-        .describe("Model IDs this key can access. null = all models"),
+        .describe(
+            "Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models",
+        ),
     pollenBudget: z
         .number()
+        .min(0)
         .nullable()
         .optional()
         .describe(
-            "Pollen budget cap. Publishable keys accept only null, omission, or 0 and always use 0; secret keys use null for unlimited",
+            "Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0.",
+        ),
+    questPollenOnly: z
+        .boolean()
+        .optional()
+        .describe(
+            "Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction.",
         ),
     accountPermissions: z
-        .array(z.string())
+        .array(z.enum(CONSENT_PERMISSIONS))
         .nullable()
         .optional()
         .describe(
-            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too.',
+            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes.',
         ),
     redirectUris: z
         .array(z.string())
@@ -147,7 +197,200 @@ const CreateKeySchema = z.object({
         .describe(
             "Enable developer earnings for publishable app keys. Defaults to false; send true to opt in.",
         ),
+    description: z.string().optional().describe("Note shown with the key"),
+    consent: z
+        .object({
+            requestedClientId: z.string().optional(),
+            redirectUri: z.string().optional(),
+            redirectOrigin: z.string().optional(),
+            deviceUserCode: z.string().optional(),
+        })
+        .optional()
+        .describe(
+            "Set by the consent screen when a user authorizes an app: binds the key to the app's publishable key and verifies the redirect URI or device code against it.",
+        ),
 });
+
+// Same fields as creation; omitted fields stay unchanged and null clears.
+const UpdateKeySchema = CreateKeySchema.pick({
+    allowedModels: true,
+    pollenBudget: true,
+    questPollenOnly: true,
+    accountPermissions: true,
+    redirectUris: true,
+    earningsEnabled: true,
+    description: true,
+}).extend({
+    name: CreateKeySchema.shape.name.optional(),
+    expiresAt: z
+        .string()
+        .datetime({ offset: true })
+        .nullable()
+        .optional()
+        .transform((val) => (val == null ? val : new Date(val)))
+        .describe("Expiry as an ISO 8601 timestamp. null = never expires"),
+});
+
+// A grant link from an agent run names the agent, signed by gen over the key
+// and the one category, model or account permission it asks for.
+const GrantAgentSchema = z.intersection(
+    z.union([
+        z.object({ category: z.string().min(1) }),
+        z.object({ model: z.string().min(1) }),
+        z.object({ permission: z.string().min(1) }),
+    ]),
+    z.object({ agent: z.string().min(1), sig: z.string().min(1) }),
+);
+
+/**
+ * A key can't give another key more than it has itself: the key it creates or
+ * edits ends up with account permissions, models and lifetime within its own
+ * (null is no limit), and a key with a budget can only hand out budget taken
+ * from its own, so its keys can't outspend it together. The account owner (no
+ * key) can grant anything. Returns the budget taken from the calling key.
+ */
+async function grantFromCallerKey(
+    db: D1Database,
+    callerKey: AuthenticatedApiKey | undefined,
+    grant: {
+        accountPermissions?: string[] | null;
+        allowedModels: string[] | null;
+        expiresAt: Date | null;
+        pollenBudget: number | null;
+    },
+    budgetToReserve = grant.pollenBudget ?? 0,
+): Promise<number> {
+    if (!callerKey) return 0;
+    const deny = (message: string): never => {
+        throw new HTTPException(403, { message });
+    };
+
+    const accountPermissions = callerKey.permissions?.account ?? [];
+    if (
+        sanitizeAuthorizeAccountPermissions(grant.accountPermissions)?.some(
+            (permission) => !accountPermissions.includes(permission),
+        )
+    ) {
+        deny("An API key can only grant account permissions it has");
+    }
+
+    const models = callerKey.permissions?.models;
+    if (
+        models &&
+        !(
+            grant.allowedModels &&
+            (await keyAllowsModelPermissions(db, models, grant.allowedModels))
+        )
+    ) {
+        deny("An API key can only grant models it can use");
+    }
+
+    if (
+        callerKey.expiresAt &&
+        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
+    ) {
+        deny("An API key can't grant a key that outlives it");
+    }
+
+    if (typeof callerKey.pollenBalance !== "number") return 0;
+    if (grant.pollenBudget === null) {
+        deny(
+            "An API key with a budget can only grant a budget, taken from its own",
+        );
+    }
+    if (budgetToReserve <= 0) return 0;
+    const { ok } = await atomicReserveApiKeyBalance(
+        drizzle(db),
+        callerKey.id,
+        budgetToReserve,
+    );
+    if (!ok) deny("This API key's budget is too low to grant that budget");
+    return budgetToReserve;
+}
+
+function parsePermissions(
+    raw: string | null | undefined,
+): Record<string, string[]> | null {
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * A key can only edit or revoke keys that are already within its own limits,
+ * so it can't cut down or remove a key that can do more than it can. Budgets
+ * aren't compared by amount: a key with a budget can't manage a key without
+ * one, but still manages the keys it funded after spending its own down. The
+ * account owner (no key) can manage every key.
+ */
+async function requireKeyWithinCallerKey(
+    c: RefusalContext & { env: { DB: D1Database } },
+    callerKey: AuthenticatedApiKey | undefined,
+    key: typeof apikeyTable.$inferSelect,
+): Promise<void> {
+    if (!callerKey) return;
+    const db = c.env.DB;
+    const permissions = parsePermissions(key.permissions);
+    const within =
+        !(callerKey.questPollenOnly && !key.questPollenOnly) &&
+        (await grantFromCallerKey(
+            db,
+            callerKey,
+            {
+                accountPermissions: permissions?.account ?? null,
+                allowedModels: permissions?.models ?? null,
+                expiresAt: key.expiresAt,
+                // Publishable keys never have a budget.
+                pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
+            },
+            0,
+        ).then(
+            () => true,
+            (error) => {
+                if (error instanceof HTTPException && error.status === 403)
+                    return false;
+                throw error;
+            },
+        ));
+    if (!within) {
+        throw signInToManage(
+            c,
+            key.id,
+            "An API key can only edit or revoke keys within its own account permissions, models, expiry and budget.",
+        );
+    }
+}
+
+/** A refusal only the signed-in owner can fix, on that key's own page. */
+function signInToManage(c: RefusalContext, id: string, reason: string) {
+    const fixUrl = fixLink(c, "/edit-key", { id });
+    return new PermissionRequiredError(
+        `${reason} Sign in to manage this key at ${fixUrl}`,
+        fixUrl,
+    );
+}
+
+// The JSON shape of a key in the list and update responses; never the hash.
+function formatKey(key: typeof apikeyTable.$inferSelect) {
+    return {
+        id: key.id,
+        name: key.name,
+        start: key.start,
+        prefix: key.prefix,
+        createdAt: key.createdAt,
+        expiresAt: key.expiresAt,
+        lastRequest: key.lastRequest,
+        permissions: parsePermissions(key.permissions),
+        metadata: parseMetadata(key.metadata),
+        pollenBalance: key.pollenBalance,
+        questPollenOnly: key.questPollenOnly,
+        enabled: key.enabled,
+        byopClientKeyId: key.byopClientKeyId,
+    };
+}
 
 // CSV escape helper
 const escapeCSV = (val: string | number | boolean | null) => {
@@ -283,7 +526,14 @@ function buildUsageWindowFromPeriod({
     return null;
 }
 
-function resolveUsageWindow(days: number, period: UsagePeriod): UsageWindow {
+const toTinybirdDateTime = (date: Date) =>
+    date.toISOString().slice(0, 19).replace("T", " ");
+
+function resolveUsageWindow(
+    days: number,
+    period: UsagePeriod,
+    timezone = "UTC",
+): UsageWindow {
     const hasPeriodParam = period.granularity || period.period;
     const periodWindow = buildUsageWindowFromPeriod(period);
     if (hasPeriodParam && !periodWindow) {
@@ -293,11 +543,22 @@ function resolveUsageWindow(days: number, period: UsagePeriod): UsageWindow {
         });
     }
 
-    const now = new Date();
+    // These dates carry wall-calendar values; Tinybird interprets the bounds
+    // in the requested zone, including its offset at each midnight.
+    const calendar = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+            timeZone: timezone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+        })
+            .formatToParts(new Date())
+            .map(({ type, value }) => [type, value]),
+    );
     const today = startOfUtcDay(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
+        Number(calendar.year),
+        Number(calendar.month) - 1,
+        Number(calendar.day),
     );
     if (periodWindow) {
         const minDate = new Date(`${USAGE_MIN_DATE}T00:00:00.000Z`);
@@ -315,8 +576,6 @@ function resolveUsageWindow(days: number, period: UsagePeriod): UsageWindow {
         sinceDate: addUtcDays(today, 1 - days),
         untilDate: addUtcDays(today, 1),
     };
-    const toTinybirdDateTime = (date: Date) =>
-        date.toISOString().slice(0, 19).replace("T", " ");
 
     return {
         since: toTinybirdDateTime(sinceDate),
@@ -345,16 +604,51 @@ const commaSeparatedQueryList = z
     .string()
     .optional()
     .transform(parseCommaSeparatedQueryList);
+
+const timezoneQuerySchema = z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_./+-]*$/)
+    .refine((timezone) => {
+        try {
+            new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+            return true;
+        } catch {
+            return false;
+        }
+    }, "Invalid IANA time zone")
+    .transform(
+        (timezone) =>
+            new Intl.DateTimeFormat("en-US", {
+                timeZone: timezone,
+            }).resolvedOptions().timeZone,
+    )
+    .default("UTC")
+    .describe(
+        "IANA time zone for calendar windows and date buckets. Defaults to UTC. Request timestamps remain UTC.",
+    );
+
 // Query params schema for usage
 const usageQuerySchema = z.object({
     format: z.enum(["json", "csv"]).optional().default("json"),
     limit: z.coerce
         .number()
+        .int()
         .min(1)
         .max(MAX_USAGE_EXPORT_ROWS)
         .optional()
         .default(100),
-    before: z.string().optional(), // ISO timestamp cursor for pagination
+    // Pagination cursor: the last row's `timestamp` as returned (UTC
+    // "YYYY-MM-DD HH:MM:SS") or as ISO 8601. Tinybird's DateTime() rejects
+    // ISO, so convert it; the column has second precision, so dropping
+    // milliseconds loses nothing.
+    before: z
+        .union([
+            z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+            z.iso
+                .datetime({ offset: true })
+                .transform((value) => toTinybirdDateTime(new Date(value))),
+        ])
+        .optional(),
     before_event_id: z.string().optional(), // Stable tie-breaker for same-second timestamps
     days: z.coerce
         .number()
@@ -365,6 +659,7 @@ const usageQuerySchema = z.object({
         .default(DEFAULT_USAGE_DAYS),
     granularity: z.enum(PERIOD_GRANULARITIES).optional(),
     period: z.string().optional(),
+    timezone: timezoneQuerySchema,
     api_key_ids: commaSeparatedQueryList,
     models: commaSeparatedQueryList,
 });
@@ -381,6 +676,7 @@ const usageDailyQuerySchema = z.object({
         .default(DEFAULT_DAILY_USAGE_DAYS),
     granularity: z.enum(PERIOD_GRANULARITIES).optional(),
     period: z.string().optional(),
+    timezone: timezoneQuerySchema,
     api_key_ids: commaSeparatedQueryList,
 });
 
@@ -399,10 +695,15 @@ const earningsQuerySchema = usageDailyQuerySchema
 const earningsTransactionsQuerySchema = usageQuerySchema
     .pick({
         limit: true,
+        before: true,
+        before_event_id: true,
         granularity: true,
         period: true,
+        timezone: true,
     })
     .extend({
+        before_source: z.string().optional(),
+        before_entity_id: z.string().optional(),
         days: z.coerce
             .number()
             .int()
@@ -410,11 +711,33 @@ const earningsTransactionsQuerySchema = usageQuerySchema
             .max(MAX_EARNINGS_DAYS)
             .optional()
             .default(DEFAULT_USAGE_DAYS),
-    });
+    })
+    .refine(
+        ({ before, before_event_id, before_source, before_entity_id }) => {
+            const cursor = [
+                before,
+                before_event_id,
+                before_source,
+                before_entity_id,
+            ];
+            return (
+                cursor.every((value) => value === undefined) ||
+                cursor.every((value) => value !== undefined)
+            );
+        },
+        {
+            message:
+                "Earnings pagination requires before, before_event_id, before_source, and before_entity_id together",
+        },
+    );
 
 // Response schema for daily usage OpenAPI documentation
 const dailyUsageRecordSchema = z.object({
-    date: z.string().describe("Date (YYYY-MM-DD format)"),
+    date: z
+        .string()
+        .describe(
+            "Date bucket in the requested timezone: YYYY-MM-DD, or the hour YYYY-MM-DD HH:00:00 when `granularity=day`",
+        ),
     api_key_id: z.string().describe("API key id used for these requests"),
     api_key: z
         .string()
@@ -425,7 +748,7 @@ const dailyUsageRecordSchema = z.object({
         .string()
         .nullable()
         .describe(
-            "Billing source: 'tier' = Quest Pollen balance, 'pack' = paid balance",
+            "Billing source: 'tier' = Quest balance, 'pack' = paid balance",
         ),
     requests: z.number().describe("Number of requests"),
     cost_usd: z.number().describe("Total cost in USD"),
@@ -449,6 +772,7 @@ const USAGE_CSV_COLUMNS = [
     "meter_source",
     "input_text_tokens",
     "input_cached_tokens",
+    "input_cache_write_tokens",
     "input_audio_tokens",
     "input_audio_seconds",
     "input_image_tokens",
@@ -490,11 +814,11 @@ const developerEarningsRowSchema = z.object({
     date: z
         .string()
         .describe(
-            "Date bucket (YYYY-MM-DD or hourly); empty string on rollup rows",
+            "Date bucket in the requested timezone: YYYY-MM-DD, or the hour YYYY-MM-DD HH:00:00 when `granularity=day`; empty string on rollup rows",
         ),
     entity_id: z
         .string()
-        .describe("Earning entity id (BYOP app key or community model)"),
+        .describe("Earning entity ID (App Key or community model)"),
     entity_name: z.string().describe("Earning entity display name"),
     source: z
         .enum(["byop_markup", "community_model"])
@@ -517,11 +841,11 @@ const developerEarningsRowSchema = z.object({
         .describe("Developer credit earned from paid-balance spend"),
     tier_earned: z
         .number()
-        .describe("Developer credit earned from Quest Pollen spend"),
+        .describe("Developer credit earned from Quest balance spend"),
     cost_usd: z
         .number()
         .describe(
-            "Reward basis total for the bucket; BYOP rows use payer charge, community model rows use model price",
+            "Reward basis total for the bucket. App earnings use the charge to the user. Community model earnings use the model price.",
         ),
     reward_rate: z.number().describe("Average reward or markup rate applied"),
 });
@@ -540,8 +864,12 @@ const developerEarningsResponseSchema = z.object({
 const developerEarningsTransactionSchema = z.object({
     timestamp: z
         .string()
-        .describe("Request timestamp (YYYY-MM-DD HH:mm:ss format)"),
+        .describe("Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format)"),
     cursor_event_id: z.string().describe("Stable event id"),
+    cursor_source: z.string().describe("Earning source used for pagination"),
+    cursor_entity_id: z
+        .string()
+        .describe("Earning entity id used for pagination"),
     entity_name: z.string().describe("Earning entity display name"),
     model: z.string().nullable().describe("Model used for generation"),
     meter_source: z
@@ -620,6 +948,7 @@ async function respondDetailedUsage(
         until: string;
         before?: string;
         beforeEventId?: string;
+        timezone: string;
     },
 ): Promise<Response> {
     const tinybirdOrigin = new URL(c.env.TINYBIRD_INGEST_URL).origin;
@@ -643,6 +972,7 @@ async function respondDetailedUsage(
                 limit: params.limit.toString(),
                 since: params.since,
                 until: params.until,
+                timezone: params.timezone,
                 before: params.before,
                 before_event_id: params.beforeEventId,
             },
@@ -660,6 +990,7 @@ async function respondDetailedUsage(
 
         return c.json({ usage, count: usage.length });
     } catch (error) {
+        if (error instanceof HTTPException) throw error;
         log.error("Error fetching usage: {error}", { error });
         return c.json({ error: "Failed to fetch usage data" }, 500);
     }
@@ -685,14 +1016,14 @@ const profileResponseSchema = z.object({
         .nullable()
         .optional()
         .describe(
-            "User's display name (only returned when the key has `account:profile` or `account:keys`)",
+            "User's display name (only returned when the key has `account:profile`)",
         ),
     email: z
         .email()
         .nullable()
         .optional()
         .describe(
-            "User's email address (only returned when the key has `account:profile` or `account:keys`)",
+            "User's email address (only returned when the key has `account:profile`)",
         ),
 });
 
@@ -700,22 +1031,42 @@ const accountBalanceSchema = z.object({
     total: z
         .number()
         .describe(
-            "Quest Pollen + paid Pollen the account can spend on a regular model. Paid-only models spend `paid` alone, so use that field for them rather than this total.",
+            "Sum of the available Quest and paid balances. For a regular model, one eligible balance must cover the request estimate on its own. Paid-only models use only the paid balance.",
         ),
-    tier: z.number().describe("Quest Pollen remaining, never below 0"),
-    paid: z.number().describe("Paid Pollen remaining, never below 0"),
+    tier: z
+        .number()
+        .describe(
+            "Spendable Quest balance, never below 0; zero while restricted",
+        ),
+    paid: z.number().describe("Paid balance remaining, never below 0"),
+    heldTier: z
+        .number()
+        .optional()
+        .describe("Locked Quest balance, excluded from total and tier"),
+    questPollenRestricted: z
+        .boolean()
+        .optional()
+        .describe(
+            "Whether Quest balance spending is locked until a purchase or account review",
+        ),
+    requestLimit: z
+        .number()
+        .optional()
+        .describe(
+            "Maximum concurrent paid requests. Omitted after a credit pack purchase of $2 or more through Stripe.",
+        ),
 });
 
 const balanceResponseSchema = z.object({
     balance: z
         .number()
         .describe(
-            "Pollen remaining for this caller. Budgeted API keys see the key's remaining budget here, not the account total. Sessions and unbudgeted keys see the account total (Quest Pollen + paid).",
+            "Balance remaining for this caller, in US dollars. Budgeted API keys see the key's remaining budget here, not the account total. Sessions and unbudgeted keys see the account total (Quest balance + paid balance).",
         ),
     accountBalance: accountBalanceSchema
         .optional()
         .describe(
-            "Full account balances. Included only when the caller can view account usage (dashboard session or `account:usage`). Omitted for budgeted keys that lack that permission so the account wallet is not leaked.",
+            "Quest and paid balances. Visible to dashboard sessions and keys with `account:usage`.",
         ),
 });
 
@@ -746,16 +1097,55 @@ const accountQuestsResponseSchema = z.object({
     quests: z.array(accountQuestSchema),
 });
 
-function formatRewardTimestamp(value: Date | number | string): string {
-    return value instanceof Date
-        ? value.toISOString()
-        : new Date(value).toISOString();
+const accountQuestRewardsResponseSchema = z.object({
+    rewards: z.array(
+        accountQuestRewardSchema.extend({ url: z.string().nullable() }),
+    ),
+});
+
+// Per Worker isolate. Only confirmed purchases are remembered, so a first
+// purchase is visible immediately. Eviction just causes a fresh D1 lookup.
+const knownPackBuyers = new Set<string>();
+async function boughtPackForBalance(db: DrizzleD1Database, userId: string) {
+    if (knownPackBuyers.has(userId)) return true;
+    if (!(await hasBoughtPack(db, userId))) return false;
+    if (knownPackBuyers.size >= 4096) knownPackBuyers.clear();
+    knownPackBuyers.add(userId);
+    return true;
+}
+
+const KEY_CREATION_COOLDOWN_SECONDS = 10;
+const QUEST_CHECK_THROTTLE_SECONDS = 60;
+
+function formatReward(
+    reward: Pick<
+        typeof rewardsTable.$inferSelect,
+        | "id"
+        | "questId"
+        | "title"
+        | "pollenAmount"
+        | "balanceBucket"
+        | "earnedAt"
+        | "claimedAt"
+    >,
+) {
+    return {
+        id: reward.id,
+        questId: reward.questId,
+        title: reward.title,
+        pollenAmount: reward.pollenAmount,
+        balanceBucket: reward.balanceBucket,
+        earnedAt: new Date(reward.earnedAt).toISOString(),
+        claimedAt: reward.claimedAt
+            ? new Date(reward.claimedAt).toISOString()
+            : null,
+    };
 }
 
 const usageRecordSchema = z.object({
     timestamp: z
         .string()
-        .describe("Request timestamp (YYYY-MM-DD HH:mm:ss format)"),
+        .describe("Request timestamp in UTC (YYYY-MM-DD HH:mm:ss format)"),
     cursor_event_id: z
         .string()
         .describe("Event id used with `before_event_id` for stable pagination"),
@@ -776,15 +1166,26 @@ const usageRecordSchema = z.object({
         .string()
         .nullable()
         .describe(
-            "Billing source: 'tier' = Quest Pollen balance, 'pack' = paid balance",
+            "Billing source: 'tier' = Quest balance, 'pack' = paid balance",
         ),
     input_text_tokens: z.number().describe("Number of input text tokens"),
-    input_cached_tokens: z.number().describe("Number of cached input tokens"),
+    input_cached_tokens: z
+        .number()
+        .describe("Number of input tokens read from the prompt cache"),
+    input_cache_write_tokens: z
+        .number()
+        .describe(
+            "Number of input tokens written to the prompt cache (billed at the cache-write rate)",
+        ),
     input_audio_tokens: z.number().describe("Number of input audio tokens"),
     input_audio_seconds: z
         .number()
         .describe("Duration of input audio in seconds (for transcription/STT)"),
-    input_image_tokens: z.number().describe("Number of input image tokens"),
+    input_image_tokens: z
+        .number()
+        .describe(
+            "Input image usage quantity (provider-specific tokens, images, or megapixels)",
+        ),
     output_text_tokens: z.number().describe("Number of output text tokens"),
     output_reasoning_tokens: z
         .number()
@@ -799,7 +1200,9 @@ const usageRecordSchema = z.object({
         ),
     output_image_tokens: z
         .number()
-        .describe("Number of output image tokens (1 per image)"),
+        .describe(
+            "Output image usage quantity (provider-specific tokens, images, or megapixels)",
+        ),
     output_video_seconds: z
         .number()
         .describe("Duration of output video in seconds"),
@@ -818,11 +1221,76 @@ const usageResponseSchema = z.object({
 });
 
 /**
- * Account routes - profile, balance and usage endpoints.
- * Supports both session cookies and API keys with permission checks.
+ * Account routes - profile, balance and usage endpoints, served publicly as
+ * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
+ * checks; the dashboard uses a session token minted from its cookie.
  */
+/**
+ * Reads that clients poll with a secret key. They may reuse a key lookup from
+ * the last 2 seconds at one location. Everything else stays live, including
+ * GET /key (media checks it before every upload and deletion) and GET /balance
+ * (it reads the wallet from the lookup, and must show changes at once).
+ */
+const CACHED_KEY_READS = new Set([
+    "/api/account/profile",
+    "/api/account/usage",
+    "/api/account/usage/daily",
+]);
+
 export const accountRoutes = new Hono<Env>()
-    .use(auth({ allowApiKey: true, allowSessionCookie: true }))
+    .on(
+        "POST",
+        ["/keys", "/keys/"],
+        createMiddleware<Env>(async (c, next) => {
+            // Session-token auth below verifies the signature before its first D1 lookup.
+            if (
+                c.env.KEY_CREATION_SESSION_ONLY === "on" &&
+                !extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
+            ) {
+                return c.json(
+                    {
+                        error: "session_required",
+                        message:
+                            "Create keys in the dashboard or use polli auth login to sign in through your browser.",
+                    },
+                    403,
+                );
+            }
+            return next();
+        }),
+    )
+    .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
+    .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
+    .on("POST", "/quests/check", actionRateLimit("quest-check"))
+    .on(
+        "POST",
+        ["/my-models/models", "/my-models/test", "/my-models/:id/test"],
+        actionRateLimit("community-probe"),
+    )
+    .on(
+        "POST",
+        ["/agents", "/my-models", "/my-models/endpoint-agents"],
+        actionRateLimit("community-create"),
+    )
+    .on("POST", "/sites/:name/upload", actionRateLimit("site-upload"))
+    .on("PUT", "/sites/:name", actionRateLimit("site-publish"))
+    .on(
+        "DELETE",
+        ["/sites/:name", "/agents/:id", "/my-models/:id"],
+        actionRateLimit("deployment-delete"),
+    )
+    .use(sessionTokenRateLimit)
+    .use(
+        auth({
+            allowSessionCookie: false,
+            allowApiKey: true,
+            rememberValidKey: (c) =>
+                c.req.method === "GET" && CACHED_KEY_READS.has(c.req.path),
+        }),
+    )
+    .use(accountRateLimit)
     // Account responses are per-user and must never be cached by browsers or
     // intermediary proxies. Applied once here so nested routes (agents,
     // my-models, keys, ...) inherit it without repeating it per handler.
@@ -832,7 +1300,9 @@ export const accountRoutes = new Hono<Env>()
         c.header("Pragma", "no-cache");
     })
     .route("/agents", agentsRoutes)
+    .route("/sites", sitesRoutes)
     .route("/my-models", communityEndpointsRoutes)
+    .route("/promo-codes", promoCodeRedeemRoutes)
     .get(
         "/profile",
         describeRoute({
@@ -858,35 +1328,75 @@ export const accountRoutes = new Hono<Env>()
             const apiKey = c.var.auth.apiKey;
             const includeProfilePII = hasAccountPermission(apiKey, "profile");
 
-            const db = drizzle(c.env.DB);
-            const users = await db
-                .select({
-                    githubId: userTable.githubId,
-                    githubUsername: userTable.githubUsername,
-                    image: userTable.image,
-                    name: userTable.name,
-                    email: userTable.email,
-                })
-                .from(userTable)
-                .where(eq(userTable.id, user.id))
-                .limit(1);
-
-            const profile = users[0];
-            if (!profile) {
-                throw new HTTPException(404, { message: "User not found" });
-            }
-
             return c.json({
-                githubUsername: profile.githubUsername ?? null,
-                image: profile.image ?? null,
+                githubUsername: user.githubUsername ?? null,
+                image: user.image ?? null,
                 communityEndpointsAllowed:
-                    isCommunityEndpointOwnerAllowed(profile),
+                    isCommunityEndpointOwnerAllowed(user),
                 discordAvailable: Boolean(discordConfigFromEnv(c.env)),
                 ...(includeProfilePII && {
-                    name: profile.name ?? null,
-                    email: profile.email ?? null,
+                    name: user.name ?? null,
+                    email: user.email ?? null,
                 }),
             });
+        },
+    )
+    .get(
+        "/apps",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "List My Apps",
+            description:
+                "Community app directory listings owned by the account's linked GitHub user, newest approval first. The directory is public, so no extra permission is required (same as `/account/profile`). Returns an empty list when the account has no linked GitHub user or has not listed an app.",
+            responses: {
+                200: {
+                    description: "The caller's listed apps",
+                    content: {
+                        "application/json": {
+                            schema: resolver(listedAppsResponseSchema),
+                        },
+                    },
+                },
+                401: { description: "Unauthorized" },
+                503: {
+                    description:
+                        "The app directory is temporarily unavailable; retry after the `Retry-After` delay",
+                },
+            },
+        }),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+
+            // githubId is written by the OAuth callback only, so read it from
+            // the row instead of trusting the session user.
+            const account = await drizzle(c.env.DB)
+                .select({ githubId: userTable.githubId })
+                .from(userTable)
+                .where(eq(userTable.id, user.id))
+                .limit(1)
+                .then((rows) => rows[0]);
+
+            try {
+                return c.json({
+                    apps: await listListedApps(
+                        c.env,
+                        account?.githubId ?? null,
+                    ),
+                });
+            } catch (error) {
+                // A rate-limited read must not look like "you have no apps",
+                // so the dashboard gets a retry signal instead of an empty list.
+                if (!(error instanceof TinybirdRateLimitError)) throw error;
+                c.header("Retry-After", "60");
+                return c.json(
+                    {
+                        apps: [],
+                        error: "The app directory is temporarily unavailable. Please try again.",
+                    },
+                    503,
+                );
+            }
         },
     )
     .get(
@@ -915,21 +1425,13 @@ export const accountRoutes = new Hono<Env>()
         async (c) => {
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "usage");
+            requireAccountPermission(c, "usage");
 
             const db = drizzle(c.env.DB, { schema });
             const [cards, rewardRows] = await Promise.all([
                 listQuestCards({ db, env: c.env }),
                 db
-                    .select({
-                        id: rewardsTable.id,
-                        questId: rewardsTable.questId,
-                        title: rewardsTable.title,
-                        pollenAmount: rewardsTable.pollenAmount,
-                        balanceBucket: rewardsTable.balanceBucket,
-                        earnedAt: rewardsTable.earnedAt,
-                        claimedAt: rewardsTable.claimedAt,
-                    })
+                    .select()
                     .from(rewardsTable)
                     .where(eq(rewardsTable.userId, user.id))
                     .orderBy(desc(rewardsTable.earnedAt)),
@@ -957,19 +1459,7 @@ export const accountRoutes = new Hono<Env>()
                 return {
                     ...card,
                     status,
-                    reward: reward
-                        ? {
-                              id: reward.id,
-                              questId: reward.questId,
-                              title: reward.title,
-                              pollenAmount: reward.pollenAmount,
-                              balanceBucket: reward.balanceBucket,
-                              earnedAt: formatRewardTimestamp(reward.earnedAt),
-                              claimedAt: reward.claimedAt
-                                  ? formatRewardTimestamp(reward.claimedAt)
-                                  : null,
-                          }
-                        : null,
+                    reward: reward ? formatReward(reward) : null,
                 };
             });
 
@@ -977,15 +1467,118 @@ export const accountRoutes = new Hono<Env>()
         },
     )
     .get(
+        "/quests/rewards",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Get Quest Rewards",
+            description:
+                "Returns every reward the account has earned, newest first, including claim state. API keys require the read-only `account:usage` permission.",
+            responses: {
+                200: {
+                    description: "Quest rewards",
+                    content: {
+                        "application/json": {
+                            schema: resolver(accountQuestRewardsResponseSchema),
+                        },
+                    },
+                },
+                401: { description: "Unauthorized" },
+                403: {
+                    description:
+                        "Permission denied - API key missing `account:usage` permission",
+                },
+            },
+        }),
+        async (c) => {
+            await c.var.auth.requireAuthorization({
+                message: "Authentication required to view quest rewards",
+            });
+            const user = c.var.auth.requireUser();
+            requireAccountPermission(c, "usage");
+
+            const db = drizzle(c.env.DB, { schema });
+            const rows = await db
+                .select()
+                .from(rewardsTable)
+                .where(eq(rewardsTable.userId, user.id))
+                .orderBy(desc(rewardsTable.earnedAt));
+            return c.json({
+                rewards: rows.map((row) => ({
+                    ...formatReward(row),
+                    url: row.url,
+                })),
+            });
+        },
+    )
+    .post("/quests/check", async (c) => {
+        await c.var.auth.requireAuthorization({
+            message: "Authentication required to check quest rewards",
+        });
+        if (c.var.auth.apiKey) {
+            throw new HTTPException(403, {
+                message: "Quest checks require a dashboard session",
+            });
+        }
+
+        const user = c.var.auth.requireUser();
+        await limitAccountAction(c, "quest-check", user.id);
+        if (
+            !(await claimActionCooldown(
+                c,
+                user.id,
+                "quest-check",
+                QUEST_CHECK_THROTTLE_SECONDS,
+            ))
+        ) {
+            return c.json(
+                {
+                    error: "rate_limited",
+                    message:
+                        "Quest checks are limited to once per minute. Try again shortly.",
+                },
+                429,
+                { "Retry-After": String(QUEST_CHECK_THROTTLE_SECONDS) },
+            );
+        }
+
+        return c.json(await checkQuestsForUser(c.env, user.id));
+    })
+    .post("/quests/rewards/:rewardId/claim", async (c) => {
+        await c.var.auth.requireAuthorization({
+            message: "Authentication required to claim quest rewards",
+        });
+        if (c.var.auth.apiKey) {
+            throw new HTTPException(403, {
+                message: "Reward claims require a dashboard session",
+            });
+        }
+
+        const user = c.var.auth.requireUser();
+        const db = drizzle(c.env.DB, { schema });
+        const result = await claimReward(db, {
+            rewardId: c.req.param("rewardId"),
+            userId: user.id,
+        });
+        if (!result.reward) {
+            throw new HTTPException(404, { message: "Reward not found" });
+        }
+
+        return c.json({
+            claimed: result.claimed,
+            newBalance: result.newBalance,
+            reward: formatReward(result.reward),
+        });
+    })
+    .get(
         "/balance",
         describeRoute({
             tags: ["👤 Account"],
             summary: "Get Balance",
             description:
-                "Returns the pollen balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
+                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
             responses: {
                 200: {
-                    description: "Pollen balance",
+                    description: "Balance",
                     content: {
                         "application/json": {
                             schema: resolver(balanceResponseSchema),
@@ -1008,28 +1601,37 @@ export const accountRoutes = new Hono<Env>()
 
             // Unbudgeted keys cannot see any balance without account:usage.
             if (keyBudget == null && !canViewAccount) {
-                throw new HTTPException(403, {
-                    message:
-                        "API key does not have 'account:usage' permission and no budget of its own. Add `account:usage` or set a budget on the key.",
-                });
+                throw permissionRequired(
+                    c,
+                    { permission: "usage" },
+                    "API key does not have 'account:usage' permission and no budget of its own to show instead.",
+                );
             }
 
             let accountBalance:
-                | { total: number; tier: number; paid: number }
+                | z.infer<typeof accountBalanceSchema>
                 | undefined;
             if (canViewAccount) {
-                // Same helper the billing path uses, so a bucket that has gone
-                // negative is clamped here exactly as it is when spending is
-                // authorized — a raw tier + pack sum would under-report the
-                // Pollen the account can actually spend.
-                const balances = await getUserBalance(
-                    drizzle(c.env.DB),
-                    user.id,
-                );
+                const db = drizzle(c.env.DB);
+                const balances =
+                    balanceFromAuthenticatedUser(user) ??
+                    (await getFundedUserBalance(db, c.env.DB, user.id));
+                const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),
-                    tier: Math.max(0, balances.tierBalance),
+                    tier: balances.questPollenRestricted
+                        ? 0
+                        : Math.max(0, balances.tierBalance),
                     paid: Math.max(0, balances.packBalance),
+                    ...(balances.questPollenRestricted
+                        ? {
+                              heldTier: Math.max(0, balances.tierBalance),
+                              questPollenRestricted: true,
+                          }
+                        : {}),
+                    ...(boughtPack
+                        ? {}
+                        : { requestLimit: UNPAID_REQUESTS_AT_ONCE }),
                 };
             }
 
@@ -1076,7 +1678,7 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
 
-            requireAccountPermission(apiKey, "usage");
+            requireAccountPermission(c, "usage");
 
             const {
                 format,
@@ -1086,15 +1688,17 @@ export const accountRoutes = new Hono<Env>()
                 days,
                 granularity,
                 period,
+                timezone,
                 api_key_ids: apiKeyIds,
                 models,
             } = c.req.valid("query");
             const { userId: usageUserId, overridden: usageUserOverridden } =
                 resolveUsageTargetUserId(c.env, user.id, apiKey);
-            const usageWindow = resolveUsageWindow(days, {
-                granularity,
-                period,
-            });
+            const usageWindow = resolveUsageWindow(
+                days,
+                { granularity, period },
+                timezone,
+            );
 
             log.debug(
                 "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} before={before} beforeEventId={beforeEventId} days={days}",
@@ -1120,6 +1724,7 @@ export const accountRoutes = new Hono<Env>()
                 models,
                 since: usageWindow.since,
                 until: usageWindow.until,
+                timezone,
                 before,
                 beforeEventId,
             });
@@ -1160,13 +1765,14 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
 
-            requireAccountPermission(apiKey, "usage");
+            requireAccountPermission(c, "usage");
 
             const {
                 format,
                 days,
                 granularity,
                 period,
+                timezone,
                 api_key_ids: apiKeyIds,
             } = c.req.valid("query");
             const grain = granularity === "day" ? "hour" : "day";
@@ -1174,7 +1780,11 @@ export const accountRoutes = new Hono<Env>()
                 resolveUsageTargetUserId(c.env, user.id, apiKey);
             const tinybirdOrigin = new URL(c.env.TINYBIRD_INGEST_URL).origin;
             const tinybirdToken = requireTinybirdReadToken(c.env);
-            const window = resolveUsageWindow(days, { granularity, period });
+            const window = resolveUsageWindow(
+                days,
+                { granularity, period },
+                timezone,
+            );
 
             try {
                 const usage = await fetchTinybirdRows<DailyUsageRecord>(
@@ -1185,6 +1795,7 @@ export const accountRoutes = new Hono<Env>()
                         user_id: usageUserId,
                         since: window.since,
                         until: window.until,
+                        timezone,
                         grain,
                         api_key_ids:
                             apiKeyIds.length > 0
@@ -1221,6 +1832,7 @@ export const accountRoutes = new Hono<Env>()
                     count: usage.length,
                 });
             } catch (error) {
+                if (error instanceof HTTPException) throw error;
                 log.error("Error fetching daily usage: {error}", { error });
                 return c.json({ error: "Failed to fetch usage data" }, 500);
             }
@@ -1232,7 +1844,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Earnings Transactions",
             description:
-                "Returns recent per-request earnings transactions, newest first. Requires `account:usage` permission when using API keys.",
+                "Returns recent per-request earnings transactions, newest first. Pass the last row's timestamp and cursor fields as `before`, `before_event_id`, `before_source`, and `before_entity_id` together to fetch the next page. Requires `account:usage` permission when using API keys.",
             responses: {
                 200: {
                     description: "Earnings transaction records",
@@ -1262,15 +1874,29 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
 
-            requireAccountPermission(apiKey, "usage");
+            requireAccountPermission(c, "usage");
 
-            const { limit, days, granularity, period } = c.req.valid("query");
+            const {
+                limit,
+                days,
+                granularity,
+                period,
+                timezone,
+                before,
+                before_event_id,
+                before_source,
+                before_entity_id,
+            } = c.req.valid("query");
             const { userId: devUserId } = resolveUsageTargetUserId(
                 c.env,
                 user.id,
                 apiKey,
             );
-            const window = resolveUsageWindow(days, { granularity, period });
+            const window = resolveUsageWindow(
+                days,
+                { granularity, period },
+                timezone,
+            );
             const tinybirdOrigin = new URL(c.env.TINYBIRD_INGEST_URL).origin;
             const tinybirdToken = requireTinybirdReadToken(c.env);
 
@@ -1283,13 +1909,19 @@ export const accountRoutes = new Hono<Env>()
                         {
                             dev_user_id: devUserId,
                             limit: limit.toString(),
+                            before,
+                            before_event_id,
+                            before_source,
+                            before_entity_id,
                             since: window.since,
                             until: window.until,
+                            timezone,
                         },
                     );
 
                 return c.json({ transactions, count: transactions.length });
             } catch (error) {
+                if (error instanceof HTTPException) throw error;
                 log.error("Error fetching earnings transactions: {error}", {
                     error,
                 });
@@ -1306,7 +1938,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Developer Earnings",
             description:
-                "Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups across BYOP apps and community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.",
+                "Returns developer earnings in one response: per-(date, entity) buckets and per-entity rollups for apps using Pollinations Pay and for community models. Rows include `requests`, `baseline_price`, reward basis `cost_usd`, and `reward_rate`. Use `days` for rolling windows or `granularity` and `period` for exact day/week/month periods. API keys require the read-only `account:usage` permission.",
             responses: {
                 200: {
                     description: "Earnings buckets and additive totals",
@@ -1334,15 +1966,20 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
 
-            requireAccountPermission(apiKey, "usage");
+            requireAccountPermission(c, "usage");
 
-            const { format, days, granularity, period } = c.req.valid("query");
+            const { format, days, granularity, period, timezone } =
+                c.req.valid("query");
             const grain = granularity === "day" ? "hour" : "day";
             const { userId: devUserId, overridden: devUserOverridden } =
                 resolveUsageTargetUserId(c.env, user.id, apiKey);
             const tinybirdOrigin = new URL(c.env.TINYBIRD_INGEST_URL).origin;
             const tinybirdToken = requireTinybirdReadToken(c.env);
-            const window = resolveUsageWindow(days, { granularity, period });
+            const window = resolveUsageWindow(
+                days,
+                { granularity, period },
+                timezone,
+            );
 
             try {
                 const daily = await fetchTinybirdRows<DeveloperEarningsRow>(
@@ -1353,6 +1990,7 @@ export const accountRoutes = new Hono<Env>()
                         dev_user_id: devUserId,
                         since: window.since,
                         until: window.until,
+                        timezone,
                         grain,
                     },
                 );
@@ -1383,6 +2021,7 @@ export const accountRoutes = new Hono<Env>()
 
                 return c.json({ daily, perEntity });
             } catch (error) {
+                if (error instanceof HTTPException) throw error;
                 log.error("Error fetching earnings: {error}", { error });
                 return c.json({ error: "Failed to fetch earnings data" }, 500);
             }
@@ -1404,61 +2043,14 @@ export const accountRoutes = new Hono<Env>()
         async (c) => {
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
 
-            const db = drizzle(c.env.DB);
-            const keys = await db
-                .select({
-                    id: apikeyTable.id,
-                    name: apikeyTable.name,
-                    start: apikeyTable.start,
-                    prefix: apikeyTable.prefix,
-                    createdAt: apikeyTable.createdAt,
-                    expiresAt: apikeyTable.expiresAt,
-                    lastRequest: apikeyTable.lastRequest,
-                    permissions: apikeyTable.permissions,
-                    metadata: apikeyTable.metadata,
-                    pollenBalance: apikeyTable.pollenBalance,
-                    enabled: apikeyTable.enabled,
-                })
+            const keys = await drizzle(c.env.DB)
+                .select()
                 .from(apikeyTable)
                 .where(eq(apikeyTable.referenceId, user.id))
                 .all();
-            const parsedPermissions = keys.map((key) => {
-                if (!key.permissions) return null;
-                try {
-                    return JSON.parse(key.permissions);
-                } catch {
-                    return null;
-                }
-            });
-            const hasModelRestrictions = parsedPermissions.some((permissions) =>
-                Array.isArray(permissions?.models),
-            );
-            const visibleModelIds = hasModelRestrictions
-                ? await getVisibleModelIdsForUser(c.env.DB, user.id)
-                : null;
-
-            return c.json({
-                data: keys.map((key, index) => ({
-                    id: key.id,
-                    name: key.name,
-                    start: key.start,
-                    prefix: key.prefix,
-                    createdAt: key.createdAt,
-                    expiresAt: key.expiresAt,
-                    lastRequest: key.lastRequest,
-                    permissions: visibleModelIds
-                        ? filterPermissionsToVisibleModels(
-                              parsedPermissions[index],
-                              visibleModelIds,
-                          )
-                        : parsedPermissions[index],
-                    metadata: parseMetadata(key.metadata),
-                    pollenBalance: key.pollenBalance,
-                    enabled: key.enabled,
-                })),
-            });
+            return c.json({ data: keys.map(formatKey) });
         },
     )
     .post(
@@ -1467,18 +2059,40 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it.',
+                'Create a new API key. Each account can create one key every 10 seconds across clients. Key creation currently requires a signed dashboard or browser consent session. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
+                429: {
+                    description:
+                        "Too many key creation requests. Retry after the indicated delay.",
+                },
             },
         }),
         validator("json", CreateKeySchema),
         async (c) => {
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c.var.auth.apiKey, "keys");
+            requireAccountPermission(c, "keys");
+            if (
+                !(await claimActionCooldown(
+                    c,
+                    user.id,
+                    "key-create",
+                    KEY_CREATION_COOLDOWN_SECONDS,
+                ))
+            ) {
+                return c.json(
+                    {
+                        error: "rate_limited",
+                        message:
+                            "You can create one key every 10 seconds. Please retry.",
+                    },
+                    429,
+                    { "Retry-After": String(KEY_CREATION_COOLDOWN_SECONDS) },
+                );
+            }
 
             const {
                 name,
@@ -1486,20 +2100,53 @@ export const accountRoutes = new Hono<Env>()
                 expiresIn,
                 allowedModels,
                 pollenBudget,
+                questPollenOnly,
                 accountPermissions,
                 redirectUris,
                 earningsEnabled,
+                description,
+                consent,
             } = c.req.valid("json");
 
-            const metadata =
-                type === "publishable"
-                    ? {
-                          ...(redirectUris?.length ? { redirectUris } : {}),
-                          ...(earningsEnabled !== undefined
-                              ? { earningsEnabled }
-                              : {}),
-                      }
-                    : undefined;
+            // createApiKeyForUser keeps redirectUris and earningsEnabled only
+            // on publishable keys.
+            const metadata = {
+                description,
+                earningsEnabled,
+                redirectUris,
+                ...consent,
+            };
+            const createdVia = consent
+                ? "redirect-auth"
+                : c.var.auth.apiKey
+                  ? "api"
+                  : "dashboard";
+
+            // The calling key's model and expiry limits carry over unless the
+            // request sets narrower ones.
+            const callerKey = c.var.auth.apiKey;
+            const keyModels =
+                allowedModels === undefined
+                    ? callerKey?.permissions?.models
+                    : allowedModels;
+            const keyExpiresIn =
+                expiresIn ??
+                (callerKey?.expiresAt
+                    ? Math.floor(
+                          (callerKey.expiresAt.getTime() - Date.now()) / 1000,
+                      )
+                    : undefined);
+            const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
+                accountPermissions,
+                allowedModels: keyModels ?? null,
+                expiresAt:
+                    keyExpiresIn === undefined
+                        ? null
+                        : new Date(Date.now() + keyExpiresIn * 1000),
+                // Publishable keys never have a budget.
+                pollenBudget:
+                    type === "publishable" ? 0 : (pollenBudget ?? null),
+            });
 
             const created = await createApiKeyForUser({
                 authClient: c.var.auth.client,
@@ -1507,14 +2154,319 @@ export const accountRoutes = new Hono<Env>()
                 userId: user.id,
                 name,
                 type,
-                expiresIn,
-                allowedModels,
+                expiresIn: keyExpiresIn,
+                allowedModels: keyModels,
                 pollenBudget,
+                // A child key can't spend what its creator can't.
+                questPollenOnly:
+                    questPollenOnly ||
+                    (c.var.auth.apiKey?.questPollenOnly ?? false),
                 accountPermissions,
                 metadata,
-                defaultCreatedVia: "api",
+                defaultCreatedVia: createdVia,
+                createdByApiKeyId: c.var.auth.apiKey?.id,
+                originAppKeyId:
+                    c.var.auth.apiKey?.byopClientKeyId ??
+                    (c.var.auth.apiKey?.metadata?.originAppKeyId as
+                        | string
+                        | undefined),
+            }).catch(async (error) => {
+                // Give back the budget taken for a key that wasn't created.
+                if (callerKey && budgetTaken) {
+                    await atomicAdjustApiKeyBalance(
+                        drizzle(c.env.DB),
+                        callerKey.id,
+                        -budgetTaken,
+                    );
+                }
+                throw error;
             });
+            if (created.byopClientKeyId) {
+                await attributeAppSignup(
+                    drizzle(c.env.DB, { schema }),
+                    user.id,
+                    created.byopClientKeyId,
+                ).catch((error) =>
+                    c.get("log").warn("App sign-up referral failed: {error}", {
+                        error,
+                    }),
+                );
+            }
+
+            // Awarding the first-key quest is a few D1 queries; awaiting it
+            // means the balance and quests the caller reads next include it.
+            await checkQuestsForUser(c.env, user.id, [
+                ACCOUNT_SETUP_QUEST_GROUP,
+            ]).catch((error) =>
+                c.get("log").warn("API key quest check failed: {error}", {
+                    error,
+                }),
+            );
             return c.json(created);
+        },
+    )
+    .patch(
+        "/keys/:id",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Update API Key",
+            description:
+                "Update an API key's name, model access, budget, account permissions, expiry, description, or app settings. Omitted fields are unchanged. Requires `account:keys` permission when using API keys. An API key can't update itself, can only edit keys that are within its own account permissions, models, expiry and budget and stay within them, and can't change an app key's `redirectUris`. Raising a budget deducts the increase from a budgeted API key's own budget; extending or removing an expiry deducts the entire resulting budget instead.",
+            responses: {
+                200: { description: "Updated API key" },
+                400: { description: "Invalid update" },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Key not found" },
+                409: { description: "Key changed during the update" },
+                429: {
+                    description:
+                        "Too many key update requests. Retry after the indicated delay.",
+                },
+            },
+        }),
+        validator("json", UpdateKeySchema),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+            const callerKey = c.var.auth.apiKey;
+            requireAccountPermission(c, "keys");
+
+            const { id } = c.req.param();
+            // As with revoking, a key can't change itself.
+            if (callerKey?.id === id) {
+                throw new HTTPException(403, {
+                    message:
+                        "Cannot update the API key used to authenticate this request",
+                });
+            }
+            const {
+                name,
+                allowedModels,
+                pollenBudget,
+                questPollenOnly,
+                accountPermissions,
+                expiresAt,
+                description,
+                redirectUris,
+                earningsEnabled,
+            } = c.req.valid("json");
+
+            const db = drizzle(c.env.DB);
+            const readKey = () =>
+                db
+                    .select()
+                    .from(apikeyTable)
+                    .where(
+                        and(
+                            eq(apikeyTable.id, id),
+                            eq(apikeyTable.referenceId, user.id),
+                        ),
+                    )
+                    .get();
+            let key = await readKey();
+            if (!key) {
+                throw new HTTPException(404, { message: "API key not found" });
+            }
+            if (earningsEnabled !== undefined && key.prefix !== "pk") {
+                throw new HTTPException(400, {
+                    message:
+                        "Developer earnings can only be enabled on App Keys",
+                });
+            }
+            for (const uri of redirectUris ?? []) {
+                validateRedirectUriFormat(uri);
+            }
+            // Redirect URLs decide where an app's sign-ins send users, so
+            // only the account owner changes them once the app key exists.
+            if (callerKey && redirectUris !== undefined) {
+                throw signInToManage(
+                    c,
+                    id,
+                    "An API key can't change an app key's redirect URLs.",
+                );
+            }
+            // As on creation: a key can't grant spending it doesn't have.
+            if (
+                callerKey?.questPollenOnly &&
+                !(questPollenOnly ?? key.questPollenOnly)
+            ) {
+                throw new HTTPException(403, {
+                    message:
+                        "A Quest-balance-only key can only edit Quest-balance-only keys",
+                });
+            }
+
+            // Only the columns a request names are written, so concurrent
+            // edits of different fields can't undo each other. null clears a
+            // restriction; omitted leaves it unchanged.
+            const permissions = parsePermissions(key.permissions) ?? {};
+            if (allowedModels !== undefined) {
+                if (allowedModels) {
+                    permissions.models = await toModelPermissions(
+                        c.env.DB,
+                        allowedModels,
+                    );
+                } else delete permissions.models;
+            }
+            if (accountPermissions !== undefined) {
+                const account =
+                    accountPermissions &&
+                    sanitizeAuthorizeAccountPermissions(accountPermissions);
+                if (account) permissions.account = account;
+                else delete permissions.account;
+            }
+            const metadataPatch = Object.fromEntries(
+                Object.entries({
+                    description,
+                    redirectUris,
+                    earningsEnabled,
+                }).filter(([, value]) => value !== undefined),
+            );
+            // A budgeted key works out its payment from the key as read, so
+            // its update only lands while the key's balance and expiry are
+            // unchanged; otherwise it could pay twice, or refill for free what
+            // the key spent meanwhile. If a concurrent update or the key's
+            // spending changed them, the payment goes back and the update
+            // starts over from the key as it is now.
+            for (let attempt = 1; ; attempt++) {
+                await requireKeyWithinCallerKey(c, callerKey, key);
+                // Raising a budget takes the difference; an unlimited key
+                // counts as having none.
+                const budgetChange =
+                    pollenBudget != null
+                        ? pollenBudget - (key.pollenBalance ?? 0)
+                        : 0;
+                const updatedBudget =
+                    pollenBudget === undefined
+                        ? key.pollenBalance
+                        : pollenBudget;
+                // Renewing a grant authorizes all its remaining spending
+                // again, even when its budget is unchanged or reduced.
+                const extendsExpiry =
+                    key.expiresAt !== null &&
+                    expiresAt !== undefined &&
+                    (expiresAt === null || expiresAt > key.expiresAt);
+                // A key can only edit keys that end up within its own limits.
+                const budgetTaken = await grantFromCallerKey(
+                    c.env.DB,
+                    callerKey,
+                    {
+                        accountPermissions: permissions.account ?? null,
+                        allowedModels: permissions.models ?? null,
+                        expiresAt:
+                            expiresAt === undefined ? key.expiresAt : expiresAt,
+                        pollenBudget: updatedBudget,
+                    },
+                    extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
+                );
+                const unchangedSinceRead = and(
+                    key.pollenBalance === null
+                        ? isNull(apikeyTable.pollenBalance)
+                        : eq(apikeyTable.pollenBalance, key.pollenBalance),
+                    key.expiresAt === null
+                        ? isNull(apikeyTable.expiresAt)
+                        : eq(apikeyTable.expiresAt, key.expiresAt),
+                );
+
+                const [updated] = await db
+                    .update(apikeyTable)
+                    .set({
+                        ...(name !== undefined && { name }),
+                        ...(pollenBudget !== undefined && {
+                            pollenBalance: pollenBudget,
+                        }),
+                        ...(questPollenOnly !== undefined && {
+                            questPollenOnly,
+                        }),
+                        ...(expiresAt !== undefined && { expiresAt }),
+                        ...((allowedModels !== undefined ||
+                            accountPermissions !== undefined) && {
+                            permissions: Object.keys(permissions).length
+                                ? JSON.stringify(permissions)
+                                : null,
+                        }),
+                        ...(Object.keys(metadataPatch).length > 0 && {
+                            metadata: JSON.stringify({
+                                ...parseMetadata(key.metadata),
+                                ...metadataPatch,
+                            }),
+                        }),
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        typeof callerKey?.pollenBalance === "number"
+                            ? and(eq(apikeyTable.id, id), unchangedSinceRead)
+                            : eq(apikeyTable.id, id),
+                    )
+                    .returning();
+                if (updated) return c.json(formatKey(updated));
+
+                if (callerKey && budgetTaken) {
+                    await atomicAdjustApiKeyBalance(
+                        db,
+                        callerKey.id,
+                        -budgetTaken,
+                    );
+                }
+                if (attempt === 3) {
+                    throw new HTTPException(409, {
+                        message: "The key changed during the update; try again",
+                    });
+                }
+                key = await readKey();
+                if (!key) {
+                    throw new HTTPException(404, {
+                        message: "API key not found",
+                    });
+                }
+            }
+        },
+    )
+    .get(
+        "/keys/:id/grant-agent",
+        describeRoute({
+            tags: ["👤 Account"],
+            description:
+                "Confirm which agent a grant link says asked for the grant.",
+            hide: ({ c }) => c?.env.ENVIRONMENT !== "development",
+        }),
+        validator("query", GrantAgentSchema),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            c.var.auth.requireUser();
+            const { agent, sig, ...grant } = c.req.valid("query");
+            // The link reached the owner through the agent, so only gen's
+            // signature makes the name trustworthy. This reads nothing from
+            // the key, so it needs no ownership check.
+            const signed = verifyGrantAgent({
+                secret: c.env.BETTER_AUTH_SECRET,
+                apiKeyId: c.req.param("id"),
+                grant,
+                agent,
+                sig,
+            });
+            return c.json({ agent: signed ? agent : null });
+        },
+    )
+    .post(
+        "/polli/harness-on",
+        validator(
+            "json",
+            z.object({
+                harness: z
+                    .string()
+                    .regex(/^[a-z0-9-]{1,32}$/)
+                    .meta({ example: "opencode" }),
+            }),
+        ),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+            captureFromRequest(c, "polli_harness_on", user.id, {
+                harness: c.req.valid("json").harness,
+            });
+            return c.json({ ok: true });
         },
     )
     .delete(
@@ -1523,20 +2475,24 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Revoke API Key",
             description:
-                "Delete/revoke an API key. Requires `account:keys` permission when using API keys. Cannot revoke the key used to authenticate the request.",
+                "Delete/revoke an API key. Requires `account:keys` permission when using API keys. An API key can't revoke itself, and can only revoke keys within its own account permissions, models, expiry and budget.",
             responses: {
                 200: { description: "Key revoked" },
                 400: { description: "Cannot revoke self" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Key not found" },
+                429: {
+                    description:
+                        "Too many key revocation requests. Retry after the indicated delay.",
+                },
             },
         }),
         async (c) => {
             await c.var.auth.requireAuthorization();
             const user = c.var.auth.requireUser();
             const callerKey = c.var.auth.apiKey;
-            requireAccountPermission(callerKey, "keys");
+            requireAccountPermission(c, "keys");
 
             const { id } = c.req.param();
 
@@ -1563,6 +2519,7 @@ export const accountRoutes = new Hono<Env>()
             if (!key) {
                 throw new HTTPException(404, { message: "API key not found" });
             }
+            await requireKeyWithinCallerKey(c, callerKey, key);
 
             await db.delete(apikeyTable).where(eq(apikeyTable.id, id));
 
@@ -1620,7 +2577,7 @@ export const accountRoutes = new Hono<Env>()
                                                 .array(z.string())
                                                 .nullable()
                                                 .describe(
-                                                    "List of allowed model IDs, null = all models allowed",
+                                                    "Model categories (text, image, video, audio, 3d, embedding, realtime, decision) and model IDs this key can use, null = all models allowed",
                                                 ),
                                             account: z
                                                 .array(z.string())
@@ -1634,12 +2591,12 @@ export const accountRoutes = new Hono<Env>()
                                         .number()
                                         .nullable()
                                         .describe(
-                                            "Remaining pollen budget for this key, null = unlimited (uses user balance)",
+                                            "Remaining budget for this key in US dollars, null = unlimited (uses user balance)",
                                         ),
-                                    rateLimitEnabled: z
+                                    questPollenOnly: z
                                         .boolean()
                                         .describe(
-                                            "Whether rate limiting is enabled for this key",
+                                            "Whether this key spends only the Quest balance, never the paid balance",
                                         ),
                                     userId: z
                                         .string()
@@ -1652,24 +2609,24 @@ export const accountRoutes = new Hono<Env>()
                                             clientKeyId: z
                                                 .string()
                                                 .describe(
-                                                    "Publishable app key (client id) that minted this key via the BYOP authorize flow.",
+                                                    "App Key ID associated with this user-authorized key.",
                                                 ),
                                             name: z
                                                 .string()
                                                 .nullable()
                                                 .describe(
-                                                    "Display name of the BYOP app.",
+                                                    "Display name of the app.",
                                                 ),
                                             appUser: z
                                                 .string()
                                                 .nullable()
                                                 .describe(
-                                                    "User id of the app account that owns the BYOP app key.",
+                                                    "User ID of the account that owns the App Key.",
                                                 ),
                                         })
                                         .nullable()
                                         .describe(
-                                            "BYOP app attribution for keys minted through the BYOP authorize flow. Server-attested; null for non-BYOP keys.",
+                                            "Server-attested app attribution for user-authorized keys. Null when the key has no associated App Key.",
                                         ),
                                 }),
                             ),
@@ -1702,51 +2659,18 @@ export const accountRoutes = new Hono<Env>()
             const keyType: ApiKeyType =
                 (apiKey.metadata?.keyType as ApiKeyType) || "secret";
 
-            // Fetch additional key details from DB
-            const db = drizzle(c.env.DB);
-            const keyDetails = await db
-                .select({
-                    expiresAt: apikeyTable.expiresAt,
-                })
-                .from(apikeyTable)
-                .where(eq(apikeyTable.id, apiKey.id))
-                .get();
-
-            let expiresAt: string | null = null;
-            let expiresIn: number | null = null;
-
-            if (keyDetails?.expiresAt) {
-                // Convert timestamp to ISO string
-                const expiryDate = new Date(keyDetails.expiresAt);
-                expiresAt = expiryDate.toISOString();
-
-                // Calculate seconds until expiry
-                const now = Date.now();
-                const msUntilExpiry = expiryDate.getTime() - now;
-
-                if (msUntilExpiry > 0) {
-                    expiresIn = Math.floor(msUntilExpiry / 1000);
-                } else {
-                    // Key is already expired
-                    expiresIn = 0;
-                }
-            }
-
-            // Format permissions for response
-            const userId = c.var.auth.user?.id;
-            const visibleModelIds =
-                userId && Array.isArray(apiKey.permissions?.models)
-                    ? await getVisibleModelIdsForUser(c.env.DB, userId)
-                    : null;
-            const effectivePermissions = visibleModelIds
-                ? filterPermissionsToVisibleModels(
-                      apiKey.permissions ?? null,
-                      visibleModelIds,
+            const expiry = apiKey.expiresAt;
+            const expiresAt = expiry?.toISOString() ?? null;
+            const expiresIn = expiry
+                ? Math.max(
+                      0,
+                      Math.floor((expiry.getTime() - Date.now()) / 1000),
                   )
-                : (apiKey.permissions ?? null);
+                : null;
+
             const permissions = {
-                models: effectivePermissions?.models ?? null,
-                account: effectivePermissions?.account ?? null,
+                models: apiKey.permissions?.models ?? null,
+                account: apiKey.permissions?.account ?? null,
             };
 
             const byopApp = apiKey.byopClientKeyId
@@ -1766,8 +2690,7 @@ export const accountRoutes = new Hono<Env>()
                 expiresIn,
                 permissions,
                 pollenBudget: apiKey.pollenBalance ?? null,
-                // Generation rate limiting applies to publishable keys only.
-                rateLimitEnabled: keyType === "publishable",
+                questPollenOnly: apiKey.questPollenOnly ?? false,
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
@@ -1818,12 +2741,14 @@ export const accountRoutes = new Hono<Env>()
                 days,
                 granularity,
                 period,
+                timezone,
                 models,
             } = c.req.valid("query");
-            const usageWindow = resolveUsageWindow(days, {
-                granularity,
-                period,
-            });
+            const usageWindow = resolveUsageWindow(
+                days,
+                { granularity, period },
+                timezone,
+            );
 
             log.debug(
                 "Fetching key usage: userId={userId} keyId={keyId} days={days}",
@@ -1840,6 +2765,7 @@ export const accountRoutes = new Hono<Env>()
                 models,
                 since: usageWindow.since,
                 until: usageWindow.until,
+                timezone,
                 before,
                 beforeEventId,
             });

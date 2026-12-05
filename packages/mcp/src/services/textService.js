@@ -80,10 +80,18 @@ async function generateText(params, context) {
         const choice = result.choices?.[0];
         const assistantMessage = choice?.message;
 
+        // The gateway returns 200 with finish_reason "error" when generation
+        // fails part way; don't hand the partial text back as a success.
+        if (result.choices?.some((c) => c?.finish_reason === "error")) {
+            throw new Error("Chat completion failed");
+        }
+
         const responseContent = [];
 
         if (assistantMessage?.content) {
             responseContent.push(createTextContent(assistantMessage.content));
+        } else if (assistantMessage?.refusal) {
+            responseContent.push(createTextContent(assistantMessage.refusal));
         }
 
         if (assistantMessage?.reasoning_content) {
@@ -120,10 +128,11 @@ async function generateText(params, context) {
         }
 
         if (assistantMessage?.audio) {
+            const format = audio?.format || "mp3";
             responseContent.push({
                 type: "audio",
                 data: assistantMessage.audio.data,
-                mimeType: `audio/${audio?.format || "mp3"}`,
+                mimeType: format === "mp3" ? "audio/mpeg" : `audio/${format}`,
             });
             if (assistantMessage.audio.transcript) {
                 responseContent.push(
@@ -154,6 +163,7 @@ async function generateText(params, context) {
                     model: result.model,
                     finish_reason: choice?.finish_reason,
                     usage: result.usage,
+                    logprobs: choice?.logprobs,
                 },
                 true,
             ),
@@ -174,13 +184,20 @@ const messageSchema = z.object({
         ),
     content: z
         .union([z.string(), z.array(z.any())])
+        .nullish()
         .describe(
-            "Message content. String for text, or array for multimodal (images, audio, video)",
+            "Message content. String for text, or array for multimodal (images, audio, video). May be null or omitted for assistant tool calls",
         ),
     name: z
         .string()
         .optional()
         .describe("Participant name for multi-user conversations"),
+    function_call: z
+        .object({ name: z.string(), arguments: z.string() })
+        .optional()
+        .describe(
+            "Legacy function call from assistant (for continuing function use)",
+        ),
     tool_call_id: z
         .string()
         .optional()

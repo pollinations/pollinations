@@ -1,8 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 type BalanceBody = {
@@ -14,12 +16,25 @@ const TIER = 10.5;
 const PAID = 25.25;
 const TOTAL = TIER + PAID;
 
+/** A completed Stripe pack purchase, as the checkout webhook records it. */
+async function buyPack(userId: string, usd: number) {
+    await env.DB.prepare(
+        `INSERT INTO stripe_checkout_credits
+            (session_id, event_id, event_type, user_id, pollen_credited)
+        VALUES (?, ?, 'checkout.session.completed', ?, ?)`,
+    )
+        .bind(crypto.randomUUID(), crypto.randomUUID(), userId, usd)
+        .run();
+}
+
+/** A paid balance bought with a pack, which also lifts the request limit. */
 async function setAccountBalances(userId: string) {
     const db = drizzle(env.DB);
     await db
         .update(userTable)
         .set({ tierBalance: TIER, packBalance: PAID })
         .where(eq(userTable.id, userId));
+    await buyPack(userId, 50);
 }
 
 async function sessionUserId(sessionToken: string): Promise<string> {
@@ -31,31 +46,6 @@ async function sessionUserId(sessionToken: string): Promise<string> {
     return session.user.id;
 }
 
-async function createKey(
-    sessionToken: string,
-    options: {
-        name: string;
-        pollenBudget?: number | null;
-        accountPermissions?: string[] | null;
-    },
-) {
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/account/keys",
-        {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Cookie: `better-auth.session_token=${sessionToken}`,
-            },
-            body: JSON.stringify(options),
-        },
-    );
-    if (!response.ok) {
-        throw new Error(`Failed to create API key: ${await response.text()}`);
-    }
-    return (await response.json()) as { id: string; key: string };
-}
-
 async function getBalance(headers: Record<string, string>) {
     return SELF.fetch("http://localhost:3000/api/account/balance", {
         headers,
@@ -63,16 +53,98 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
+    test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        const id = await sessionUserId(sessionToken);
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "balance-reader",
+            accountPermissions: ["usage"],
+        });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const read = async () => {
+            prepare.mockClear();
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/balance", {
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+                env,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(200);
+            return prepare.mock.calls
+                .map(([sql]) => sql)
+                .filter((sql) => /^select/i.test(sql));
+        };
+        try {
+            const unpaid = await read();
+            expect(unpaid.join("\n")).toContain("stripe_checkout_credits");
+            expect(unpaid.join("\n")).not.toContain('from "user"');
+            await buyPack(id, 2);
+            expect((await read()).join("\n")).toContain(
+                "stripe_checkout_credits",
+            );
+            const warm = (await read()).join("\n");
+            expect(warm).toContain('from "apikey"');
+            expect(warm).not.toContain('from "user"');
+            expect(warm).not.toContain("stripe_checkout_credits");
+        } finally {
+            prepare.mockRestore();
+        }
+    });
+
+    test("an existing key immediately sees frozen Quest Pollen separately from spendable funds", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const userId = await sessionUserId(sessionToken);
+        const created = await createApiKeyViaApi(accountToken, {
+            name: "existing",
+            accountPermissions: ["usage"],
+        });
+        await setAccountBalances(userId);
+        await drizzle(env.DB)
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const response = await getBalance({
+            Authorization: `Bearer ${created.key}`,
+        });
+        expect(await response.json()).toEqual({
+            balance: PAID,
+            accountBalance: {
+                total: PAID,
+                tier: 0,
+                paid: PAID,
+                heldTier: TIER,
+                questPollenRestricted: true,
+            },
+        });
+        await drizzle(env.DB)
+            .update(userTable)
+            .set({ questPollenRestricted: false })
+            .where(eq(userTable.id, userId));
+        const cleared = await getBalance({
+            Authorization: `Bearer ${created.key}`,
+        });
+        expect(await cleared.json()).toEqual({
+            balance: TOTAL,
+            accountBalance: { total: TOTAL, tier: TIER, paid: PAID },
+        });
+    });
+
     test("session sees account total in balance plus accountBalance breakdown", async ({
         sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
         await setAccountBalances(userId);
 
         const res = await getBalance({
-            Cookie: `better-auth.session_token=${sessionToken}`,
+            Authorization: `Bearer ${accountToken}`,
         });
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({
@@ -84,12 +156,13 @@ describe("GET /api/account/balance", () => {
     test("budgeted key without account:usage sees only the key budget", async ({
         sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
         await setAccountBalances(userId);
 
-        const created = await createKey(sessionToken, {
+        const created = await createApiKeyViaApi(accountToken, {
             name: "budget-only",
             pollenBudget: 7,
         });
@@ -105,16 +178,17 @@ describe("GET /api/account/balance", () => {
     test("budgeted key with account:usage keeps key budget and adds accountBalance", async ({
         sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
-        await setAccountBalances(userId);
-
-        const created = await createKey(sessionToken, {
+        const created = await createApiKeyViaApi(accountToken, {
             name: "budget-and-usage",
             pollenBudget: 7,
             accountPermissions: ["usage"],
         });
+        // After creation: the first key earns a Quest Pollen reward.
+        await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
         });
@@ -128,15 +202,16 @@ describe("GET /api/account/balance", () => {
     test("unbudgeted key with account:usage sees the account total", async ({
         sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
-        await setAccountBalances(userId);
-
-        const created = await createKey(sessionToken, {
+        const created = await createApiKeyViaApi(accountToken, {
             name: "usage-only",
             accountPermissions: ["usage"],
         });
+        // After creation: the first key earns a Quest Pollen reward.
+        await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
         });
@@ -148,45 +223,31 @@ describe("GET /api/account/balance", () => {
     });
 
     test("unbudgeted key without account:usage is 403", async ({
-        sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
-        const created = await createApiKeyViaApi(sessionToken, {
+        const created = await createApiKeyViaApi(accountToken, {
             name: "no-scope-no-budget",
         });
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
         });
         expect(res.status).toBe(403);
+        const { error } = await res.json<{ error: { fixUrl: string } }>();
+        const fix = new URL(error.fixUrl);
+        expect(fix.pathname).toBe("/grant");
+        expect(fix.searchParams.get("permission")).toBe("usage");
+        expect(fix.searchParams.get("id")).toBe(created.id);
     });
 
-    test("publishable key with a zero budget does not leak accountBalance", async ({
-        sessionToken,
-        mocks,
-    }) => {
-        await mocks.enable("tinybird");
-        const userId = await sessionUserId(sessionToken);
-        await setAccountBalances(userId);
-
-        const created = await createApiKeyViaApi(sessionToken, {
-            name: "raw-pk",
-            type: "publishable",
-        });
-        const res = await getBalance({
-            Authorization: `Bearer ${created.key}`,
-        });
-        expect(res.status).toBe(200);
-        const body = (await res.json()) as BalanceBody;
-        expect(body.balance).toBe(0);
-        expect(body.accountBalance).toBeUndefined();
-    });
     // A pack balance can go negative after a settlement overshoots. Spending
     // still draws on Quest Pollen in that state, so the reported total must
     // not be reduced by the overdraft.
     test("an overdrawn pack balance does not eat the reported total", async ({
         sessionToken,
         mocks,
+        accountToken,
     }) => {
         await mocks.enable("tinybird");
         const userId = await sessionUserId(sessionToken);
@@ -197,12 +258,40 @@ describe("GET /api/account/balance", () => {
             .where(eq(userTable.id, userId));
 
         const res = await getBalance({
-            Cookie: `better-auth.session_token=${sessionToken}`,
+            Authorization: `Bearer ${accountToken}`,
         });
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({
             balance: 10,
-            accountBalance: { total: 10, tier: 10, paid: 0 },
+            accountBalance: {
+                total: 10,
+                tier: 10,
+                paid: 0,
+                requestLimit: UNPAID_REQUESTS_AT_ONCE,
+            },
         });
+    });
+
+    test("shows the request limit until the first pack of $2 or more", async ({
+        sessionToken,
+        mocks,
+        accountToken,
+    }) => {
+        await mocks.enable("tinybird");
+        const userId = await sessionUserId(sessionToken);
+        const requestLimit = async () => {
+            const res = await getBalance({
+                Authorization: `Bearer ${accountToken}`,
+            });
+            const body = (await res.json()) as {
+                accountBalance: { requestLimit?: number };
+            };
+            return body.accountBalance.requestLimit;
+        };
+        expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
+        await buyPack(userId, 1);
+        expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
+        await buyPack(userId, 2);
+        expect(await requestLimit()).toBeUndefined();
     });
 });

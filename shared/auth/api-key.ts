@@ -1,9 +1,18 @@
-import { apiKey } from "@better-auth/api-key";
+import { apiKey, defaultKeyHasher } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { eq, getTableColumns } from "drizzle-orm";
+import {
+    and,
+    eq,
+    getTableColumns,
+    isNull,
+    lt,
+    or,
+    type SQL,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
+import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
 import * as schema from "../db/better-auth.ts";
 import {
@@ -14,8 +23,11 @@ import {
 import { parseMetadata } from "./api-key-metadata.ts";
 import { isUserBanned } from "./ban.ts";
 import { parseGithubIdList } from "./github-id-list.ts";
+import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
+const PUBLISHABLE_KEY_REFUSAL =
+    "Publishable keys (pk_) only identify your app and can't authenticate requests. Let users pay through Pollinations Pay: https://gen.pollinations.ai/docs#tag/pollinations-pay. On a server, use a secret key (sk_) from https://enter.pollinations.ai/keys.";
 
 export type AuthUser = typeof schema.user.$inferSelect;
 
@@ -25,6 +37,9 @@ export interface AuthenticatedApiKey {
     permissions?: Record<string, string[]>;
     metadata?: Record<string, unknown>;
     pollenBalance?: number | null;
+    expiresAt?: Date | null;
+    /** Charges never fall through to the owner's paid balance. */
+    questPollenOnly?: boolean;
     byopClientKeyId?: string | null;
     byopClientName?: string | null;
     byopClientUserId?: string | null;
@@ -35,7 +50,8 @@ export interface AuthenticatedApiKey {
 
 export interface ApiKeyAuthResult {
     user?: AuthUser;
-    apiKey: AuthenticatedApiKey;
+    /** Absent for a session token: the account owner, with no key restrictions. */
+    apiKey?: AuthenticatedApiKey;
     rawApiKey: string;
     agentRun?: AgentRunClaims;
 }
@@ -46,6 +62,8 @@ export interface ApiKeyAuthBindings {
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
     BETTER_AUTH_SECRET?: string;
+    INVALID_KEY_RATE_LIMITER?: RateLimit;
+    KEY_LOOKUP_BUDGET?: RateLimit;
 }
 
 export class BannedAccountError extends Error {
@@ -109,21 +127,6 @@ function normalizeEmail(value: string | null | undefined): string | null {
     return normalized?.includes("@") ? normalized : null;
 }
 
-type VerifyApiKeyResponse = {
-    valid: boolean;
-    key?: {
-        id?: unknown;
-    } | null;
-};
-
-export type VerifyApiKeyClient = {
-    api: {
-        verifyApiKey: (args: {
-            body: { key: string };
-        }) => Promise<VerifyApiKeyResponse>;
-    };
-};
-
 export function createApiKeyPlugin() {
     return apiKey({
         enableMetadata: true,
@@ -165,7 +168,7 @@ export function createApiKeyPlugin() {
 
 export function createApiKeyAuth(
     env: ApiKeyAuthBindings,
-    ctx?: ExecutionContext,
+    ctx?: Pick<ExecutionContext, "waitUntil">,
 ) {
     const db = drizzle(env.DB);
     return betterAuth({
@@ -193,11 +196,18 @@ export function extractApiKey(request: Request): string | null {
     const match = auth?.match(/^Bearer (.+)$/);
     if (match?.[1]) return match[1];
 
+    // E2B's SDKs send the key in X-API-KEY.
+    const headerKey = request.headers.get("x-api-key");
+    if (headerKey) return headerKey;
+
     // Query keys end up in access logs, referrers and browser history. Their
-    // owner can rotate them; an agent run token is handed to a third party
-    // mid-run and cannot be, so it is Bearer-only.
+    // owner can rotate them; agent run and session tokens cannot be revoked,
+    // so they are Bearer-only.
     const queryKey = new URL(request.url).searchParams.get("key");
-    return queryKey?.startsWith(AGENT_RUN_TOKEN_PREFIX) ? null : queryKey;
+    return queryKey?.startsWith(AGENT_RUN_TOKEN_PREFIX) ||
+        queryKey?.startsWith(SESSION_TOKEN_PREFIX)
+        ? null
+        : queryKey;
 }
 
 export function assertNotBanned(user: {
@@ -211,36 +221,267 @@ export function assertNotBanned(user: {
     );
 }
 
+// A key that is unknown, disabled or expired stays rejected from the cache for
+// this long, so a flood repeating bad keys stops reaching D1.
+const INVALID_KEY_CACHE_SECONDS = 300;
+// Let manual unbans take effect quickly, and never cache past a temporary ban.
+const BANNED_KEY_CACHE_SECONDS = 30;
+// A key that just passed is trusted this long at one location, so a client
+// repeating requests, refused or served, reaches D1 once per window instead of
+// hundreds of times a second. A top-up, budget change, revocation or ban is
+// seen this much later; money is still set aside against the live balance.
+const VALID_KEY_CACHE_SECONDS = 2;
+// "Last used" is shown to the owner; minute precision is not needed, and a
+// write per request was most of D1's load during the 2026-10-27 floods.
+const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
+// Each made-up key costs D1 one lookup. An address that sent more of them than
+// INVALID_KEY_RATE_LIMITER allows (120 a minute) is refused this long before D1; a
+// working key already remembered at this location is still served.
+const KEY_GUESSING_BLOCK_SECONDS = 60;
+
+export type KeyLookupOutcome = "valid" | "rejected" | "error";
+
 export async function authenticateApiKeyRequest(opts: {
+    /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
+    rememberValid?: boolean;
+    onKeyGuessingBlock?: () => void;
+    /**
+     * Called with the lookup's outcome when KEY_LOOKUP_BUDGET would have
+     * refused it. The budget only measures for now: the lookup still runs.
+     */
+    onKeyLookupOverBudget?: (outcome: KeyLookupOutcome) => void;
     request: Request;
     env: ApiKeyAuthBindings;
-    client?: VerifyApiKeyClient;
-    ctx?: ExecutionContext;
+    ctx?: Pick<ExecutionContext, "waitUntil">;
 }): Promise<ApiKeyAuthResult | null> {
     const rawApiKey = extractApiKey(opts.request);
     if (!rawApiKey) return null;
 
+    // pk_ keys are App Keys: public OAuth client IDs, never credentials.
+    if (rawApiKey.startsWith(`${PUBLISHABLE_KEY_PREFIX}_`)) {
+        throw new HTTPException(401, { message: PUBLISHABLE_KEY_REFUSAL });
+    }
+
     if (rawApiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
         return authenticateAgentRunToken(rawApiKey, opts.env);
     }
+    if (rawApiKey.startsWith(SESSION_TOKEN_PREFIX)) {
+        return authenticateSessionToken(rawApiKey, opts.env);
+    }
 
-    const client: VerifyApiKeyClient =
-        opts.client ??
-        (createApiKeyAuth(opts.env, opts.ctx) as unknown as VerifyApiKeyClient);
-    const keyResult = await client.api.verifyApiKey({
-        body: { key: rawApiKey },
+    // Better Auth's verifyApiKey does this lookup plus two awaited writes per
+    // call (last_request and updated_at). Our keys use none of its quota or
+    // rate-limit features, so look the key up by hash directly.
+    const keyHash = await defaultKeyHasher(rawApiKey);
+    const invalidKeyCacheKey = new Request(
+        new URL(`/__invalid-api-key/${keyHash}`, opts.request.url),
+    );
+    const invalidKeys = await caches.open("invalid-api-keys");
+    const cached = await invalidKeys.match(invalidKeyCacheKey);
+    if (cached) {
+        // Invalid keys have an empty entry; banned keys preserve the refusal.
+        const message = await cached.text();
+        if (message) throw new BannedAccountError(message);
+        return null;
+    }
+
+    const validKeyCacheKey = new Request(
+        new URL(`/__valid-api-key/${keyHash}`, opts.request.url),
+    );
+    const validKeys = opts.rememberValid
+        ? await caches.open("valid-api-keys")
+        : undefined;
+    const remembered = await validKeys?.match(validKeyCacheKey);
+    if (remembered) {
+        // Dates were stored as { $date }. A key that expired meanwhile falls
+        // through to the live lookup, which remembers the refusal.
+        const row: ApiKeyRow = JSON.parse(
+            await remembered.text(),
+            (_, value) =>
+                value?.$date === undefined ? value : new Date(value.$date),
+        );
+        const result = toActiveAuthResult(row, rawApiKey, opts.env);
+        if (result) return result;
+    }
+
+    // Internal calls between Workers carry no client address and are not counted.
+    const ip = opts.request.headers.get("cf-connecting-ip");
+    const guessingKey = new Request(
+        new URL(
+            `/__key-guessing/${encodeURIComponent(ip ?? "")}`,
+            opts.request.url,
+        ),
+    );
+    if (ip && (await invalidKeys.match(guessingKey))) {
+        opts.onKeyGuessingBlock?.();
+        throw new HTTPException(429, {
+            message:
+                "Too many invalid API keys from this address. Retry in a minute.",
+        });
+    }
+
+    // Counted per location, just before the D1 lookup nothing above served.
+    let overBudget = false;
+    try {
+        const counted = await opts.env.KEY_LOOKUP_BUDGET?.limit({
+            key: "key-lookup",
+        });
+        overBudget = counted?.success === false;
+    } catch {
+        // Only measures: a failing counter must not stop authentication.
+    }
+    const report = (outcome: KeyLookupOutcome) => {
+        if (overBudget) opts.onKeyLookupOverBudget?.(outcome);
+    };
+    let row: Awaited<ReturnType<typeof selectApiKeyRow>>;
+    try {
+        row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    } catch (error) {
+        report("error");
+        throw error;
+    }
+    let result: ReturnType<typeof toActiveAuthResult>;
+    try {
+        result = toActiveAuthResult(row, rawApiKey, opts.env);
+    } catch (error) {
+        report("rejected");
+        // BYOP users regain access as soon as the app owner's ban is lifted.
+        if (
+            error instanceof BannedAccountError &&
+            row &&
+            isUserBanned(row.user)
+        ) {
+            const remainingSeconds = row.user.banExpires
+                ? Math.floor(
+                      (row.user.banExpires.getTime() - Date.now()) / 1000,
+                  )
+                : BANNED_KEY_CACHE_SECONDS;
+            const seconds = Math.min(
+                BANNED_KEY_CACHE_SECONDS,
+                remainingSeconds,
+            );
+            if (seconds > 0) {
+                runInBackground(
+                    invalidKeys.put(
+                        invalidKeyCacheKey,
+                        new Response(error.message, {
+                            headers: { "Cache-Control": `max-age=${seconds}` },
+                        }),
+                    ),
+                    opts.ctx,
+                );
+            }
+        }
+        throw error;
+    }
+    report(result && row ? "valid" : "rejected");
+    if (!result || !row) {
+        const remember = invalidKeys.put(
+            invalidKeyCacheKey,
+            new Response(null, {
+                headers: {
+                    "Cache-Control": `max-age=${INVALID_KEY_CACHE_SECONDS}`,
+                },
+            }),
+        );
+        runInBackground(remember, opts.ctx);
+        const guesses = ip
+            ? await opts.env.INVALID_KEY_RATE_LIMITER?.limit({
+                  key: `invalid-key:ip:${ip}`,
+              })
+            : undefined;
+        if (guesses && !guesses.success) {
+            runInBackground(
+                invalidKeys.put(
+                    guessingKey,
+                    new Response(null, {
+                        headers: {
+                            "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
+                        },
+                    }),
+                ),
+                opts.ctx,
+            );
+        }
+        return null;
+    }
+
+    if (validKeys) {
+        const body = JSON.stringify(
+            row,
+            function (
+                this: Record<string, unknown>,
+                key: string,
+                value: unknown,
+            ) {
+                const date = this[key];
+                return date instanceof Date ? { $date: date.getTime() } : value;
+            },
+        );
+        runInBackground(
+            validKeys.put(
+                validKeyCacheKey,
+                new Response(body, {
+                    headers: {
+                        "Cache-Control": `max-age=${VALID_KEY_CACHE_SECONDS}`,
+                    },
+                }),
+            ),
+            opts.ctx,
+        );
+    }
+
+    const lastRequest = row.apiKey.lastRequest;
+    const staleBefore = new Date(Date.now() - LAST_REQUEST_WRITE_INTERVAL_MS);
+    if (!lastRequest || lastRequest < staleBefore) {
+        const touch = drizzle(opts.env.DB)
+            .update(schema.apikey)
+            .set({ lastRequest: new Date() })
+            .where(
+                and(
+                    eq(schema.apikey.id, row.apiKey.id),
+                    or(
+                        isNull(schema.apikey.lastRequest),
+                        lt(schema.apikey.lastRequest, staleBefore),
+                    ),
+                ),
+            )
+            .run();
+        runInBackground(touch, opts.ctx);
+    }
+    return result;
+}
+
+function runInBackground(
+    promise: Promise<unknown>,
+    ctx?: Pick<ExecutionContext, "waitUntil">,
+): void {
+    const settled = promise.catch(() => undefined);
+    ctx?.waitUntil(settled);
+}
+
+/**
+ * The key row that a raw key hashes to, if it can be used: Better Auth's
+ * verifyApiKey checks without its per-call writes.
+ */
+export async function findUsableApiKey(
+    env: Pick<ApiKeyAuthBindings, "DB">,
+    rawKey: string,
+): Promise<typeof schema.apikey.$inferSelect | null> {
+    const row = await drizzle(env.DB, { schema }).query.apikey.findFirst({
+        where: eq(schema.apikey.key, await defaultKeyHasher(rawKey)),
     });
+    if (!row || !isUsable(row)) return null;
+    return row;
+}
 
-    if (!keyResult.valid || !keyResult.key) return null;
-
-    const key = keyResult.key;
-    const keyId = typeof key.id === "string" ? key.id : undefined;
-    if (!keyId) return null;
-    return loadActiveApiKeyAuthResult({
-        apiKeyId: keyId,
-        rawApiKey,
-        env: opts.env,
-    });
+function isUsable(key: {
+    enabled: boolean | null;
+    expiresAt: Date | null;
+}): boolean {
+    return (
+        key.enabled !== false && !(key.expiresAt && key.expiresAt <= new Date())
+    );
 }
 
 async function authenticateAgentRunToken(
@@ -263,11 +504,9 @@ async function authenticateAgentRunToken(
     });
     if (!parent) return null;
 
-    // The token inherits the parent's model access but never its account scope:
-    // it is a generation credential held by a third party, so it must not be
-    // able to manage the owner's keys, endpoints or account.
+    // Agent-run tokens leave our control. Keep the parent's generation limits,
+    // but never let an agent manage the owner's account or keys.
     const models = parent.apiKey.permissions?.models;
-
     return {
         ...parent,
         apiKey: {
@@ -278,20 +517,55 @@ async function authenticateAgentRunToken(
     };
 }
 
+async function authenticateSessionToken(
+    rawToken: string,
+    env: ApiKeyAuthBindings,
+): Promise<ApiKeyAuthResult | null> {
+    if (!env.BETTER_AUTH_SECRET) return null;
+
+    let userId: string;
+    try {
+        userId = await verifySessionToken(rawToken, env.BETTER_AUTH_SECRET);
+    } catch {
+        return null;
+    }
+
+    const user = await drizzle(env.DB)
+        .select()
+        .from(schema.user)
+        .where(eq(schema.user.id, userId))
+        .get();
+    if (!user) return null;
+
+    assertNotBanned(user);
+    assertStagingAccess(env, user);
+    return { user, rawApiKey: rawToken };
+}
+
 /**
  * Loads an active API key by ID after another credential has authenticated it.
  * This deliberately does not accept the parent key's raw value so delegated
  * credentials never need to contain or recover that secret.
  */
-async function loadActiveApiKeyAuthResult(opts: {
+export async function loadActiveApiKeyAuthResult(opts: {
     apiKeyId: string;
     rawApiKey: string;
     env: ApiKeyAuthBindings;
-}): Promise<ApiKeyAuthResult | null> {
-    const db = drizzle(opts.env.DB, { schema });
+}): Promise<(ApiKeyAuthResult & { apiKey: AuthenticatedApiKey }) | null> {
+    const row = await selectApiKeyRow(
+        opts.env,
+        eq(schema.apikey.id, opts.apiKeyId),
+    );
+    return toActiveAuthResult(row, opts.rawApiKey, opts.env);
+}
+
+type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
+
+async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
+    const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");
-    const row = await db
+    return db
         .select({
             apiKey: getTableColumns(schema.apikey),
             user: getTableColumns(schema.user),
@@ -312,21 +586,26 @@ async function loadActiveApiKeyAuthResult(opts: {
             byopClientKey,
             eq(byopClientKey.id, schema.apikey.byopClientKeyId),
         )
-        .where(eq(schema.apikey.id, opts.apiKeyId))
+        .where(where)
         .leftJoin(byopOwner, eq(byopOwner.id, byopClientKey.referenceId))
         .get();
+}
 
-    if (
-        !row ||
-        row.apiKey.enabled === false ||
-        (row.apiKey.expiresAt && row.apiKey.expiresAt <= new Date())
-    ) {
-        return null;
+function toActiveAuthResult(
+    row: ApiKeyRow,
+    rawApiKey: string,
+    env: ApiKeyAuthBindings,
+): (ApiKeyAuthResult & { apiKey: AuthenticatedApiKey }) | null {
+    if (!row || !isUsable(row.apiKey)) return null;
+    // The stored type, not the prefix: older App Keys look like plln_pk_….
+    const metadata = normalizeMetadata(parseMetadata(row.apiKey.metadata));
+    if (metadata?.keyType === "publishable") {
+        throw new HTTPException(401, { message: PUBLISHABLE_KEY_REFUSAL });
     }
 
     assertNotBanned(row.user);
     if (row.byopOwner) assertNotBanned(row.byopOwner);
-    assertStagingAccess(opts.env, row.user);
+    assertStagingAccess(env, row.user);
 
     return {
         user: row.user,
@@ -336,8 +615,10 @@ async function loadActiveApiKeyAuthResult(opts: {
             permissions: normalizePermissions(
                 parseMetadata(row.apiKey.permissions),
             ),
-            metadata: normalizeMetadata(parseMetadata(row.apiKey.metadata)),
+            metadata,
             pollenBalance: row.apiKey.pollenBalance ?? null,
+            expiresAt: row.apiKey.expiresAt,
+            questPollenOnly: row.apiKey.questPollenOnly,
             byopClientKeyId: row.apiKey.byopClientKeyId ?? null,
             byopClientName: row.byopClientName ?? null,
             byopClientUserId: row.byopClientUserId ?? null,
@@ -351,9 +632,9 @@ async function loadActiveApiKeyAuthResult(opts: {
                 },
                 row.user.id,
             ),
-            rawKey: opts.rawApiKey,
+            rawKey: rawApiKey,
         },
-        rawApiKey: opts.rawApiKey,
+        rawApiKey,
     };
 }
 

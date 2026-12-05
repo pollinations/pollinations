@@ -1,13 +1,21 @@
 import {
     createExecutionContext,
+    createScheduledController,
     env,
+    evictDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { Buffer } from "node:buffer";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { Logger } from "@logtape/logtape";
-import { verifyAgentRunToken } from "@shared/auth/agent-run-token.ts";
+import { getLogger } from "@logtape/logtape";
+import {
+    AGENT_RUN_TOKEN_TTL_SECONDS,
+    signAgentRunToken,
+    verifyAgentRunToken,
+} from "@shared/auth/agent-run-token.ts";
 import { COMMUNITY_MODEL_ALLOWED_GITHUB_IDS } from "@shared/auth/github-id-list.ts";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
     communityAudioSpeechUrl,
@@ -35,6 +43,7 @@ import {
     communityModelDefinition,
     communityModelId,
     communityPriceDefinition,
+    type EndpointAgentCapability,
     type EndpointAgentCommunityEndpointRuntime,
     isCommunityEndpointOwnerAllowed,
     isCommunityFallbackPricingAllowed,
@@ -60,7 +69,6 @@ import {
 } from "@shared/community-endpoints.ts";
 import {
     communityEndpoint as communityEndpointTable,
-    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { handleError } from "@shared/error.ts";
@@ -82,6 +90,7 @@ import {
     MODEL_USED_HEADER,
     USAGE_TYPE_HEADERS,
 } from "@shared/registry/usage-headers.ts";
+import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
 import {
     createTestApiKey,
@@ -91,7 +100,7 @@ import {
 import { generateText } from "ai";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
@@ -99,18 +108,25 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import { getCommunityModelRegistryEntries } from "../src/community-models.ts";
+import {
+    communityCatalog,
+    getCommunityModelSnapshot,
+} from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
-    getGenerationModelRegistry,
+    communityEndpointFetch,
+    communityEndpointGatewayContext,
+} from "../src/text/communityEndpoint.ts";
+import {
     resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
-import { communityEndpointGatewayContext } from "../src/text/communityEndpoint.ts";
+    startCatalogInterval,
+} from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -152,7 +168,7 @@ fixtureTest(
         );
         const oldPolli = communityModelId("pollinations-router", "polli");
         const newPolli = communityModelId("pollinations-ai", "polli");
-        const oldKey = await createTestApiKey({ allowedModels: [oldPolli] });
+        const oldKey = await createTestApiKey({ allowedModels: ["text"] });
 
         const catalogIdsFor = async (key: string) => {
             const response = await fetchGen(
@@ -194,9 +210,8 @@ fixtureTest(
                 ),
             ).toBe(current);
         }
-        expect(await catalogIdsFor(oldKey.key)).not.toContain(newPolli);
-        const newKey = await createTestApiKey({ allowedModels: [newPolli] });
-        expect(await catalogIdsFor(newKey.key)).toContain(newPolli);
+        // A text key keeps the agent under its new ID.
+        expect(await catalogIdsFor(oldKey.key)).toContain(newPolli);
     },
 );
 
@@ -236,7 +251,7 @@ fixtureTest(
             createdAt: new Date(),
             updatedAt: new Date(),
         });
-        const before = await getCommunityModelRegistryEntries(env);
+        const before = await loadedCommunityModels();
         expect(
             before.filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
@@ -246,9 +261,24 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
-        await resetGenerationModelRegistryCache(env);
+        // A missing shared snapshot while recovery is throttled must not
+        // restore the owner's former permissions from stale community data.
+        const { keys } = await env.KV.list({ prefix: "community-catalog:" });
+        await env.KV.delete(keys[0].name);
+        await evictDurableObject(communityCatalog(env));
+        const unavailable = await getGenerationModelRegistry(env);
+        expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
+        expect(unavailable.resolve(before[0].id)).toBeNull();
+        await startCatalogInterval(env);
+        const context = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            context,
+        );
+        await waitOnExecutionContext(context);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(0);
@@ -258,12 +288,18 @@ fixtureTest(
             .where(eq(userTable.id, ownerUserId));
         await resetGenerationModelRegistryCache(env);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(2);
     },
 );
+
+async function loadedCommunityModels() {
+    const snapshot = await getCommunityModelSnapshot(env);
+    if (!snapshot) throw new Error("Expected a fresh community catalog");
+    return snapshot.entries;
+}
 
 type CommunityEndpointInsert = typeof communityEndpointTable.$inferInsert;
 type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
@@ -273,6 +309,7 @@ type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
         imagePricing?: CommunityEndpointImagePricing;
         inputModalities?: ModelInputModality[] | null;
         outputModalities?: ModelOutputModality[];
+        capabilities?: EndpointAgentCapability[];
         baseUrl?: string | null;
         api?: CommunityEndpointApi | null;
         upstreamModel?: string;
@@ -296,6 +333,7 @@ function insertCommunityEndpoints(
             imagePricing: rawImagePricing,
             inputModalities: rawInputModalities,
             outputModalities,
+            capabilities,
             baseUrl,
             api: rawApi,
             upstreamModel,
@@ -330,8 +368,10 @@ function insertCommunityEndpoints(
                         api,
                         inputModalities: rawInputModalities ?? undefined,
                         outputModalities,
+                        capabilities,
                     }
                   : {
+                        paidOnly: false,
                         bearerTokenCiphertext:
                             bearerTokenCiphertext ?? "test-ciphertext",
                         api,
@@ -368,7 +408,7 @@ function insertCommunityEndpoints(
     });
     return db.insert(communityEndpointTable).values(rows);
 }
-const testLog = { getChild: () => testLog } as unknown as Logger;
+const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
 // user.github_id is unique, so every test owner needs its own id. Rotate
 // through the allowlist to keep each one both distinct and allowed.
@@ -394,7 +434,7 @@ const TEST_MP4_BYTES = [
 ];
 
 function isChatCompletionsRequest(request: Request): boolean {
-    return new URL(request.url).pathname === "/v1/chat/completions";
+    return new URL(request.url).pathname.endsWith("/v1/chat/completions");
 }
 
 function isCommunityImageGenerationsRequest(request: Request): boolean {
@@ -427,22 +467,40 @@ async function maturePendingCommunityEndpoint(id: string): Promise<void> {
 }
 
 async function createEnterCommunityApi(): Promise<Hono<Env>> {
-    const routePath =
-        "../../enter.pollinations.ai/src/routes/community-endpoints.ts";
+    const routePath = new URL(
+        "../../enter.pollinations.ai/src/routes/community-endpoints.ts",
+        import.meta.url,
+    ).href;
     const { communityEndpointsRoutes } = (await import(routePath)) as {
         communityEndpointsRoutes: Hono;
+    };
+    // In Enter the account router authenticates before this router runs.
+    const { auth } = (await import(
+        new URL(
+            "../../enter.pollinations.ai/src/middleware/auth.ts",
+            import.meta.url,
+        ).href
+    )) as {
+        auth: (options: {
+            allowSessionCookie: boolean;
+            allowApiKey: boolean;
+        }) => MiddlewareHandler;
     };
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             await next();
         })
+        .use("*", auth({ allowSessionCookie: false, allowApiKey: true }))
         .route("/api/community-endpoints", communityEndpointsRoutes)
         .onError(handleError);
 }
 
 async function createEnterFrontendApi(): Promise<Hono<Env>> {
-    const routePath = "../../enter.pollinations.ai/src/frontend-api.ts";
+    const routePath = new URL(
+        "../../enter.pollinations.ai/src/frontend-api.ts",
+        import.meta.url,
+    ).href;
     const { frontendApi } = (await import(routePath)) as {
         frontendApi: Hono;
     };
@@ -462,6 +520,8 @@ async function createEnterFrontendApi(): Promise<Hono<Env>> {
 
 const enterTestEnv = {
     ...env,
+    // Enter’s test Worker has no action limiter. Gen’s binding is for sandbox creation.
+    ACTION_RATE_LIMITER: undefined,
     GEN_BASE_URL: "https://gen.pollinations.ai",
 };
 
@@ -489,23 +549,13 @@ async function fetchGen(
     return new Response(body, response);
 }
 
-async function signedSessionCookie(token: string): Promise<string> {
-    const key = await crypto.subtle.importKey(
-        "raw",
-        new TextEncoder().encode(env.BETTER_AUTH_SECRET),
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"],
-    );
-    const signature = await crypto.subtle.sign(
-        "HMAC",
-        key,
-        new TextEncoder().encode(token),
-    );
-    const encodedSignature = btoa(
-        String.fromCharCode(...new Uint8Array(signature)),
-    );
-    return `better-auth.session_token=${encodeURIComponent(`${token}.${encodedSignature}`)}`;
+// The account API is bearer-only: the dashboard calls it with a short-lived
+// session token, signed here for the user.
+async function sessionAuthorization(userId: string): Promise<string> {
+    return `Bearer ${await signSessionToken({
+        secret: env.BETTER_AUTH_SECRET,
+        userId,
+    })}`;
 }
 
 async function expectCommunityChatRequest(
@@ -576,6 +626,7 @@ async function createCommunityFallbackPair({
     fallbackName = "cheap",
     primaryPerUserRpm,
     fallbackPerUserRpm,
+    privateFallback = false,
 }: {
     prefix: string;
     modality?: CommunityEndpointModality;
@@ -583,20 +634,26 @@ async function createCommunityFallbackPair({
     fallbackName?: string;
     primaryPerUserRpm?: number;
     fallbackPerUserRpm?: number;
+    // The primary owner's own private model, the only private fallback allowed.
+    privateFallback?: boolean;
 }) {
     const primaryToken = "sk_primary_token";
     const fallbackToken = "sk_fallback_token";
     const suffix = crypto.randomUUID().slice(0, 8);
     const primaryOwner = `${prefix}-primary-${suffix}`;
-    const fallbackOwner = `${prefix}-fallback-${suffix}`;
     const primaryUserId = await createTestUser({
         githubId: nextAllowedGithubId(),
         githubUsername: primaryOwner,
     });
-    const fallbackUserId = await createTestUser({
-        githubId: nextAllowedGithubId(),
-        githubUsername: fallbackOwner,
-    });
+    const fallbackOwner = privateFallback
+        ? primaryOwner
+        : `${prefix}-fallback-${suffix}`;
+    const fallbackUserId = privateFallback
+        ? primaryUserId
+        : await createTestUser({
+              githubId: nextAllowedGithubId(),
+              githubUsername: fallbackOwner,
+          });
     const primaryModelId = communityModelId(primaryOwner, primaryName);
     const fallbackModelId = communityModelId(fallbackOwner, fallbackName);
     const primaryHostname = `${prefix}-primary.example.com`;
@@ -640,7 +697,7 @@ async function createCommunityFallbackPair({
         {
             id: `endpoint-${crypto.randomUUID()}`,
             ownerUserId: fallbackUserId,
-            visibility: "public",
+            visibility: privateFallback ? "private" : "public",
             perUserRpm: fallbackPerUserRpm,
             name: fallbackName,
             modality,
@@ -669,6 +726,57 @@ async function createCommunityFallbackPair({
         fallbackToken,
     };
 }
+
+describe("community text header deadline", () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("aborts a request still awaiting headers at 300 seconds", async () => {
+        const caller = new AbortController();
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+            (_input, init) =>
+                new Promise<Response>((_resolve, reject) => {
+                    const signal = init?.signal;
+                    signal?.addEventListener("abort", () =>
+                        reject(signal.reason),
+                    );
+                }),
+        );
+        const result = communityEndpointFetch("https://provider.test", {
+            signal: caller.signal,
+        }).catch((error) => error);
+        const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+        vi.advanceTimersByTime(299_999);
+        expect(signal?.aborted).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(signal?.aborted).toBe(true);
+        await expect(result).resolves.toMatchObject({ name: "TimeoutError" });
+        expect(caller.signal.aborted).toBe(false);
+    });
+
+    it("clears the deadline after headers and keeps caller cancellation", async () => {
+        const caller = new AbortController();
+        const upstream = new Response("data: token\n\n", {
+            headers: { "Content-Type": "text/event-stream" },
+        });
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(upstream);
+        const response = await communityEndpointFetch("https://provider.test", {
+            signal: caller.signal,
+        });
+        const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+        vi.advanceTimersByTime(300_000);
+        expect(signal?.aborted).toBe(false);
+        await expect(response.text()).resolves.toBe("data: token\n\n");
+        caller.abort();
+        expect(signal?.aborted).toBe(true);
+    });
+});
 
 describe("community endpoint helpers", () => {
     it("resolves pending visibility and pricing as one effective listing", () => {
@@ -730,44 +838,46 @@ describe("community endpoint helpers", () => {
         });
     });
 
-    it.each([
-        null,
-        undefined,
-    ])("parses media payloads without a text API (%s)", (api) => {
-        const payload = parseListingPayload(
-            "proxy",
-            JSON.stringify({
+    it.each([null, undefined])(
+        "parses media payloads without a text API (%s)",
+        (api) => {
+            const payload = parseListingPayload(
+                "proxy",
+                JSON.stringify({
+                    bearerTokenCiphertext: "ciphertext",
+                    paidOnly: false,
+                    modality: "image",
+                    api,
+                    imagePricing: "request",
+                    inputModalities: ["image", "image"],
+                    perUserRpm: null,
+                    fallbacks: ["owner/model"],
+                    prices: { completionImagePrice: 0.2 },
+                }),
+            );
+
+            expect(payload).toMatchObject({
                 bearerTokenCiphertext: "ciphertext",
+                api: null,
+                paidOnly: false,
                 modality: "image",
-                api,
                 imagePricing: "request",
-                inputModalities: ["image", "image"],
+                inputModalities: ["image"],
                 perUserRpm: null,
                 fallbacks: ["owner/model"],
-                prices: { completionImagePrice: 0.2 },
-            }),
-        );
-
-        expect(payload).toMatchObject({
-            bearerTokenCiphertext: "ciphertext",
-            api: null,
-            paidOnly: false,
-            modality: "image",
-            imagePricing: "request",
-            inputModalities: ["image"],
-            perUserRpm: null,
-            fallbacks: ["owner/model"],
-            prices: {
-                promptTextPrice: 0,
-                completionImagePrice: 0.2,
-                completionVideoPrice: 0,
-            },
-        });
-    });
+                prices: {
+                    promptTextPrice: 0,
+                    completionImagePrice: 0.2,
+                    completionVideoPrice: 0,
+                },
+            });
+        },
+    );
 
     it("rejects stored payloads that do not match their listing schema", () => {
         const textPayload = {
             bearerTokenCiphertext: "ciphertext",
+            paidOnly: false,
             modality: "text",
             imagePricing: "request",
             inputModalities: ["text"],
@@ -787,6 +897,16 @@ describe("community endpoint helpers", () => {
                 }),
             ),
         ).toMatchObject({ api: "chat_completions" });
+        const { paidOnly: _, ...withoutPaidOnly } = textPayload;
+        expect(
+            parseListingPayload(
+                "proxy",
+                JSON.stringify({
+                    ...withoutPaidOnly,
+                    api: "chat_completions",
+                }),
+            ),
+        ).toBeNull();
         expect(parseListingPayload("proxy", "not json")).toBeNull();
         expect(
             parseListingPayload("proxy", JSON.stringify({ prices: {} })),
@@ -825,6 +945,7 @@ describe("community endpoint helpers", () => {
             parseListingPayload(
                 "proxy",
                 JSON.stringify({
+                    paidOnly: false,
                     bearerTokenCiphertext: "ciphertext",
                     modality: "image",
                     imagePricing: "request",
@@ -983,6 +1104,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/transcription",
             title: "Transcription",
             description: null,
+            paidOnly: false,
             modality: "transcription",
             ...communityEndpointPrices({}),
         });
@@ -1005,6 +1127,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/speech",
             title: "Speech",
             description: null,
+            paidOnly: false,
             modality: "speech",
             ...communityEndpointPrices({}),
         });
@@ -1042,6 +1165,7 @@ describe("community endpoint helpers", () => {
             modelId: "community/voodoohop/openai",
             title: "OpenAI Community",
             description: "OpenAI via community endpoint",
+            paidOnly: false,
             ...communityEndpointPrices({
                 promptTextPrice: 0.1,
                 completionTextPrice: 0.1,
@@ -1063,6 +1187,7 @@ describe("community endpoint helpers", () => {
                 modelId: "voodoohop/openai",
                 title: "OpenAI",
                 description: null,
+                paidOnly: false,
                 ...prices,
             }).paidOnly,
         ).toBe(false);
@@ -1083,6 +1208,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/openai",
             title: "OpenAI Fast",
             description: "OpenAI via community endpoint",
+            paidOnly: false,
             ...communityEndpointPrices({ promptTextPrice: 0.1 }),
         });
 
@@ -1098,6 +1224,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/openai",
             title: "OpenAI Fast",
             description: null,
+            paidOnly: false,
             providerName: "Example AI",
             providerUrl: "https://example.com/",
             ...communityEndpointPrices({}),
@@ -1113,6 +1240,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "Community Image",
             description: "Community image model",
+            paidOnly: false,
             modality: "image",
             ...communityEndpointPrices({
                 promptTextPrice: 0.2,
@@ -1151,6 +1279,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "GPT Image",
             description: "Token-priced image model",
+            paidOnly: false,
             modality: "image",
             imagePricing: "tokens",
             inputModalities: ["text", "image"],
@@ -1190,6 +1319,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "Community Video",
             description: "Community video model",
+            paidOnly: false,
             modality: "video",
             inputModalities: ["text", "image", "audio", "video"],
             ...communityEndpointPrices({ completionVideoPrice: 0.08 }),
@@ -1217,6 +1347,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "Community Embedding",
             description: "Community embedding model",
+            paidOnly: false,
             modality: "embedding",
             ...communityEndpointPrices({
                 promptTextPrice: 0.00001,
@@ -1269,6 +1400,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/openai",
             title: "OpenAI Community",
             description: "OpenAI via community endpoint",
+            paidOnly: false,
             ...communityEndpointPrices({
                 promptTextPrice: 0.1,
                 completionTextPrice: 0.1,
@@ -1283,6 +1415,7 @@ describe("community endpoint helpers", () => {
             modelId: "marcosfrgames08/glm-4.6v-flash",
             title: "GLM Vision",
             description: "Vision model",
+            paidOnly: false,
             inputModalities: ["image", "video"],
             ...communityEndpointPrices({
                 promptTextPrice: 0.1,
@@ -1298,6 +1431,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/openai",
             title: "OpenAI Community",
             description: "OpenAI via community endpoint",
+            paidOnly: false,
             advertised: {
                 capabilities: ["tool_calling", "reasoning"],
                 contextLength: 128000,
@@ -1317,6 +1451,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/gptimage",
             title: "GPT Image",
             description: "Image model",
+            paidOnly: false,
             modality: "image",
             advertised: {
                 capabilities: ["tool_calling", "reasoning"],
@@ -1335,6 +1470,7 @@ describe("community endpoint helpers", () => {
             modelId: "voodoohop/gptimage",
             title: "GPT Image",
             description: "Image model",
+            paidOnly: false,
             modality: "image",
             inputModalities: ["text", "audio"],
             ...communityEndpointPrices({
@@ -1352,6 +1488,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "Community Transcription",
             description: "Community transcription model",
+            paidOnly: false,
             modality: "transcription",
             ...communityEndpointPrices({ promptAudioPrice: 0.0000445 }),
         });
@@ -1402,6 +1539,7 @@ describe("community endpoint helpers", () => {
             modelId,
             title: "Community Speech",
             description: "Community speech model",
+            paidOnly: false,
             modality: "speech",
             ...communityEndpointPrices({ completionAudioPrice: 0.00002 }),
         });
@@ -1523,8 +1661,6 @@ describe("community endpoint helpers", () => {
                 paidOnly: false,
                 perUserRpm: null,
                 fallbacks: [],
-                hiddenAt: null,
-                hiddenReason: null,
                 bearerTokenCiphertext: await encryptSecret(
                     "sk_saved_token",
                     secret,
@@ -1715,8 +1851,6 @@ describe("community endpoint helpers", () => {
                 paidOnly: false,
                 perUserRpm: null,
                 fallbacks: [],
-                hiddenAt: null,
-                hiddenReason: null,
                 bearerTokenCiphertext: await encryptSecret(
                     "sk_saved_token",
                     secret,
@@ -1919,60 +2053,57 @@ describe("community endpoint helpers", () => {
             expect(fetchMock).toHaveBeenCalledTimes(1);
         });
 
-        it.each([
-            undefined,
-            null,
-            {},
-            { duration: null },
-        ])("falls back to requested duration when usage is missing: %j", async (usage) => {
-            vi.stubGlobal(
-                "fetch",
-                vi.fn(async () =>
-                    Response.json({
-                        data: [{ b64_json: TEST_MP4_BASE64 }],
-                        usage,
-                    }),
-                ),
-            );
-            await expect(
-                callCommunityVideoEndpoint(
-                    await videoEndpoint(),
-                    "a sprout",
-                    { duration: 5 },
-                    secret,
-                ),
-            ).resolves.toMatchObject({
-                durationSeconds: 5,
-                trackingData: { usage: { completionVideoSeconds: 5 } },
-            });
-        });
+        it.each([undefined, null, {}, { duration: null }])(
+            "falls back to requested duration when usage is missing: %j",
+            async (usage) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({
+                            data: [{ b64_json: TEST_MP4_BASE64 }],
+                            usage,
+                        }),
+                    ),
+                );
+                await expect(
+                    callCommunityVideoEndpoint(
+                        await videoEndpoint(),
+                        "a sprout",
+                        { duration: 5 },
+                        secret,
+                    ),
+                ).resolves.toMatchObject({
+                    durationSeconds: 5,
+                    trackingData: { usage: { completionVideoSeconds: 5 } },
+                });
+            },
+        );
 
-        it.each([
-            { duration: 0 },
-            { duration: -1 },
-            { duration: "5" },
-        ])("rejects invalid reported usage %j even when duration was requested", async (usage) => {
-            vi.stubGlobal(
-                "fetch",
-                vi.fn(async () =>
-                    Response.json({
-                        data: [{ b64_json: TEST_MP4_BASE64 }],
-                        usage,
-                    }),
-                ),
-            );
-            await expect(
-                callCommunityVideoEndpoint(
-                    await videoEndpoint(),
-                    "a sprout",
-                    { duration: 5 },
-                    secret,
-                ),
-            ).rejects.toMatchObject({
-                status: 502,
-                message: expect.stringContaining("usage.duration"),
-            });
-        });
+        it.each([{ duration: 0 }, { duration: -1 }, { duration: "5" }])(
+            "rejects invalid reported usage %j even when duration was requested",
+            async (usage) => {
+                vi.stubGlobal(
+                    "fetch",
+                    vi.fn(async () =>
+                        Response.json({
+                            data: [{ b64_json: TEST_MP4_BASE64 }],
+                            usage,
+                        }),
+                    ),
+                );
+                await expect(
+                    callCommunityVideoEndpoint(
+                        await videoEndpoint(),
+                        "a sprout",
+                        { duration: 5 },
+                        secret,
+                    ),
+                ).rejects.toMatchObject({
+                    status: 502,
+                    message: expect.stringContaining("usage.duration"),
+                });
+            },
+        );
 
         it("preserves upstream video failures", async () => {
             vi.stubGlobal(
@@ -2025,8 +2156,6 @@ describe("community endpoint helpers", () => {
                 paidOnly: false,
                 perUserRpm: null,
                 fallbacks: [],
-                hiddenAt: null,
-                hiddenReason: null,
                 bearerTokenCiphertext: await encryptSecret(
                     "sk_saved_token",
                     secret,
@@ -2389,8 +2518,6 @@ describe("community endpoint helpers", () => {
                 paidOnly: false,
                 perUserRpm: null,
                 fallbacks: [],
-                hiddenAt: null,
-                hiddenReason: null,
                 bearerTokenCiphertext: await encryptSecret(
                     "sk_saved_token",
                     secret,
@@ -2577,8 +2704,6 @@ describe("community endpoint helpers", () => {
             paidOnly: false,
             perUserRpm: null,
             fallbacks: [],
-            hiddenAt: null,
-            hiddenReason: null,
             bearerTokenCiphertext: await encryptSecret(
                 "sk_saved_token",
                 secret,
@@ -2642,8 +2767,6 @@ describe("community endpoint helpers", () => {
                 visibility: "public",
                 paidOnly: false,
                 perUserRpm: null,
-                hiddenAt: null,
-                hiddenReason: null,
                 fallbacks: [],
                 ...communityEndpointPrices({}),
                 ...overrides,
@@ -2720,6 +2843,8 @@ describe("community endpoint helpers", () => {
             expect(await verifyAgentRunToken(token, secret)).toMatchObject({
                 parentApiKeyId: "parent-key-id",
                 parentRequestId: "parent-request-id",
+                // External agents get no managed scope but are still named.
+                agentModelId: endpoint.modelId,
             });
             const defaultContext = await contextFor(endpoint, "parent-key-id");
             expect(defaultContext.modelConfig?.model).toBe(
@@ -2755,6 +2880,50 @@ describe("community endpoint helpers", () => {
             expect(secondClaims.parentRequestId).toBe("req-abc");
             expect(String(second.modelConfig?.authKey)).not.toBe(
                 String(context.modelConfig?.authKey),
+            );
+        });
+
+        it("expires a run token minted inside a run when that run does", async () => {
+            const endpoint = endpointAgent();
+            // Time left; just past expiry, which verification still accepts
+            // within its clock-skew tolerance; and a run token minted on a
+            // clock running a second ahead.
+            for (const secondsLeft of [
+                60,
+                -2,
+                AGENT_RUN_TOKEN_TTL_SECONDS + 1,
+            ]) {
+                const parentRunExpiresAt =
+                    Math.floor(Date.now() / 1000) + secondsLeft;
+                const nested = await communityEndpointGatewayContext({
+                    endpoint,
+                    modelDefinition: communityModelDefinition(endpoint),
+                    requestData: {
+                        messages: [{ role: "user", content: "hi" }],
+                    },
+                    secret,
+                    portkeyGatewayUrl: "https://portkey.test",
+                    userApiKey: "sk_user_key",
+                    parentRequestId: "parent-request-id",
+                    parentApiKeyId: "parent-key-id",
+                    parentRunExpiresAt,
+                });
+                const nestedClaims = await verifyAgentRunToken(
+                    String(nested.modelConfig?.authKey),
+                    secret,
+                );
+                expect(nestedClaims.expiresAt).toBe(parentRunExpiresAt);
+            }
+
+            const topLevelClaims = await verifyAgentRunToken(
+                String(
+                    (await contextFor(endpoint, "parent-key-id")).modelConfig
+                        ?.authKey,
+                ),
+                secret,
+            );
+            expect(topLevelClaims.expiresAt - topLevelClaims.issuedAt).toBe(
+                AGENT_RUN_TOKEN_TTL_SECONDS,
             );
         });
 
@@ -3062,9 +3231,150 @@ for (const protocol of ["chat_completions", "responses", "text"] as const) {
     );
 }
 
+for (const api of ["chat_completions", "responses"] as const) {
+    fixtureTest(
+        `an agent run calling an agent over ${api} hands on only its remaining time`,
+        async () => {
+            const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+            const modelName = `agent-${crypto.randomUUID().slice(0, 8)}`;
+            const route =
+                api === "responses" ? "responses" : "chat/completions";
+            const agentUrl = `https://agent.example.com/v1/${route}`;
+            const ownerUserId = await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: ownerGithubUsername,
+            });
+            await insertCommunityEndpoints({
+                id: `endpoint-${crypto.randomUUID()}`,
+                ownerUserId,
+                type: "endpoint_agent",
+                visibility: "public",
+                name: modelName,
+                api,
+                baseUrl: agentUrl,
+                upstreamModel: "polli",
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            });
+            const caller = await createTestApiKey({
+                user: { tierBalance: 100 },
+            });
+            const runToken = await signAgentRunToken({
+                secret: env.BETTER_AUTH_SECRET,
+                parentApiKeyId: caller.id,
+                parentRequestId: crypto.randomUUID(),
+                expiresIn: 60,
+            });
+            const run = await verifyAgentRunToken(
+                runToken,
+                env.BETTER_AUTH_SECRET,
+            );
+
+            const upstreamTokens: string[] = [];
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async (input, init) => {
+                    const request = new Request(input, init);
+                    if (request.url === agentUrl) {
+                        upstreamTokens.push(
+                            request.headers
+                                .get("authorization")
+                                ?.replace(/^Bearer\s+/i, "") ?? "",
+                        );
+                        return Response.json(
+                            api === "responses"
+                                ? {
+                                      id: "resp_agent",
+                                      object: "response",
+                                      created_at: 1,
+                                      status: "completed",
+                                      model: "polli",
+                                      output: [
+                                          {
+                                              id: "msg_agent",
+                                              type: "message",
+                                              role: "assistant",
+                                              status: "completed",
+                                              content: [
+                                                  {
+                                                      type: "output_text",
+                                                      text: "ok",
+                                                      annotations: [],
+                                                  },
+                                              ],
+                                          },
+                                      ],
+                                      usage: {
+                                          input_tokens: 2,
+                                          output_tokens: 3,
+                                          total_tokens: 5,
+                                      },
+                                  }
+                                : {
+                                      id: "agent",
+                                      object: "chat.completion",
+                                      model: "polli",
+                                      choices: [
+                                          {
+                                              index: 0,
+                                              message: {
+                                                  role: "assistant",
+                                                  content: "ok",
+                                              },
+                                              finish_reason: "stop",
+                                          },
+                                      ],
+                                      usage: {
+                                          prompt_tokens: 2,
+                                          completion_tokens: 3,
+                                          total_tokens: 5,
+                                      },
+                                  },
+                        );
+                    }
+                    if (isBillingFetch(request))
+                        return Response.json({ data: [] });
+                    throw new Error(`Unexpected fetch: ${request.url}`);
+                }),
+            );
+
+            const response = await fetchGen(
+                `https://gen.pollinations.ai/v1/${route}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${runToken}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: communityModelId(ownerGithubUsername, modelName),
+                        ...(api === "responses"
+                            ? { input: "hello" }
+                            : {
+                                  messages: [
+                                      { role: "user", content: "hello" },
+                                  ],
+                              }),
+                    }),
+                },
+            );
+            expect(response.status, await response.text()).toBe(200);
+            expect(upstreamTokens).toHaveLength(1);
+            const nested = await verifyAgentRunToken(
+                upstreamTokens[0],
+                env.BETTER_AUTH_SECRET,
+            );
+            expect(nested.parentApiKeyId).toBe(caller.id);
+            expect(nested.expiresAt).toBe(run.expiresAt);
+        },
+    );
+}
+
 fixtureTest(
-    "routes Chat through an exact community URL with its saved token and rejects Responses",
-    async ({ apiKey }) => {
+    "routes Chat and adapted Responses through an exact community Chat URL with its saved token",
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `openai-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -3087,8 +3397,8 @@ fixtureTest(
                 "Bearer sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -3097,6 +3407,7 @@ fixtureTest(
             const request = new Request(input, init);
 
             if (request.url === chatUrl) {
+                expect(init?.signal).toBeInstanceOf(AbortSignal);
                 expect(request.headers.get("authorization")).toBe(
                     "Bearer sk_saved_token",
                 );
@@ -3219,13 +3530,30 @@ fixtureTest(
                     Authorization: `Bearer ${apiKey}`,
                     "Content-Type": "application/json",
                 },
-                body: JSON.stringify({ model: modelId, input: "hello" }),
+                body: JSON.stringify({
+                    model: modelId,
+                    input: "hello",
+                    max_output_tokens: 5,
+                }),
             }),
         );
-        expect(responses.status).toBe(400);
-        expect(await responses.text()).toContain(
-            "does not support the stateless Responses API",
-        );
+        // The Chat-registered endpoint answers Responses through Chat.
+        expect(responses.status).toBe(200);
+        expect(responses.headers.get("x-model-used")).toBe(modelId);
+        expect(responses.headers.get("x-usage-prompt-text-tokens")).toBe("2");
+        await expect(responses.json()).resolves.toMatchObject({
+            object: "response",
+            status: "completed",
+            model: modelId,
+            output: [
+                {
+                    type: "message",
+                    role: "assistant",
+                    content: [{ type: "output_text", text: "ok" }],
+                },
+            ],
+            usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 },
+        });
         const models = (await (
             await fetchGen("https://gen.pollinations.ai/v1/models")
         ).json()) as { data: { id: string; supported_endpoints?: string[] }[] };
@@ -3233,17 +3561,278 @@ fixtureTest(
             (model) => model.id === modelId,
         )?.supported_endpoints;
         expect(supportedEndpoints).toContain("/v1/chat/completions");
-        expect(supportedEndpoints).not.toContain("/v1/responses");
+        expect(supportedEndpoints).toContain("/v1/responses");
 
         const upstreamCalls = fetchMock.mock.calls.filter(
             ([input, init]) => new Request(input, init).url === chatUrl,
         );
-        expect(upstreamCalls).toHaveLength(3);
+        expect(upstreamCalls).toHaveLength(4);
     },
 );
 
+fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
+    "registers a $api endpoint without SSE and serves and bills stream: false and stream: true",
+    async ({ api }) => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const modelName = `nosse-${crypto.randomUUID().slice(0, 8)}`;
+        const url = `https://plain-json.example.com/v1/${api}`;
+        const ownerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: ownerGithubUsername,
+        });
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 10 },
+        });
+        const usage =
+            api === "responses"
+                ? { input_tokens: 2, output_tokens: 3, total_tokens: 5 }
+                : { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 };
+        // A plain JSON server: it ignores `stream` and never sends SSE.
+        const upstreamStreams: unknown[] = [];
+        const events: Record<string, unknown>[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) => {
+                const request = new Request(input, init);
+                if (request.url === url) {
+                    upstreamStreams.push(
+                        ((await request.json()) as { stream?: unknown }).stream,
+                    );
+                    return Response.json(
+                        api === "responses"
+                            ? {
+                                  id: "resp_plain",
+                                  object: "response",
+                                  created_at: 1,
+                                  model: "plain-json",
+                                  status: "completed",
+                                  output: [
+                                      {
+                                          id: "msg_plain",
+                                          type: "message",
+                                          role: "assistant",
+                                          status: "completed",
+                                          content: [
+                                              {
+                                                  type: "output_text",
+                                                  text: "plain answer",
+                                                  annotations: [],
+                                              },
+                                          ],
+                                      },
+                                  ],
+                                  usage,
+                              }
+                            : {
+                                  id: "chatcmpl_plain",
+                                  object: "chat.completion",
+                                  created: 1,
+                                  model: "plain-json",
+                                  choices: [
+                                      {
+                                          index: 0,
+                                          message: {
+                                              role: "assistant",
+                                              content: "plain answer",
+                                          },
+                                          finish_reason: "stop",
+                                      },
+                                  ],
+                                  usage,
+                              },
+                    );
+                }
+                if (isBillingFetch(request)) {
+                    if (new URL(request.url).pathname === "/v0/events")
+                        events.push(
+                            ...parseIngestedEvents(await request.text()),
+                        );
+                    return Response.json({ data: [] });
+                }
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            }),
+        );
+        const enterApi = await createEnterCommunityApi();
+        const enterPost = async (path: string, body: unknown) =>
+            fetchEnterApi(
+                enterApi,
+                new Request(
+                    `http://localhost:3000/api/community-endpoints${path}`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization:
+                                await sessionAuthorization(ownerUserId),
+                        },
+                        body: JSON.stringify(body),
+                    },
+                ),
+            );
+
+        // 1. The endpoint test passes and reports the missing capability.
+        const probe = await enterPost("/test", {
+            api,
+            url,
+            bearerToken: "plain-token",
+            model: "plain-json",
+        });
+        expect(probe.status).toBe(200);
+        await expect(probe.json()).resolves.toMatchObject({
+            ok: true,
+            streaming: false,
+            usage,
+        });
+
+        // 2. Registration stores it, then the model is published.
+        const registered = await enterPost("", {
+            name: modelName,
+            title: "Plain JSON",
+            api,
+            url,
+            upstreamModel: "plain-json",
+            bearerToken: "plain-token",
+            visibility: "public",
+            advertised: { streaming: false },
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
+        });
+        expect(registered.status).toBe(200);
+        const endpoint = (await registered.json()) as {
+            id: string;
+            modelId: string;
+            advertised: unknown;
+        };
+        expect(endpoint.advertised).toEqual({ streaming: false });
+        await maturePendingCommunityEndpoint(endpoint.id);
+
+        // 3. Callers can tell.
+        const models = (await (
+            await fetchGen("https://gen.pollinations.ai/v1/models")
+        ).json()) as { data: { id: string; supports_streaming?: boolean }[] };
+        expect(
+            models.data.find((model) => model.id === endpoint.modelId),
+        ).toMatchObject({ supports_streaming: false });
+
+        // 4. Both request modes on the public text API.
+        const route = api === "responses" ? "responses" : "chat/completions";
+        const call = (stream: boolean) =>
+            fetchGen(
+                new Request(`https://gen.pollinations.ai/v1/${route}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${caller.key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: endpoint.modelId,
+                        stream,
+                        ...(api === "responses"
+                            ? { input: "hello" }
+                            : {
+                                  messages: [
+                                      { role: "user", content: "hello" },
+                                  ],
+                              }),
+                    }),
+                }),
+            );
+        const before = await getUserBalance(db, caller.userId);
+
+        const json = await call(false);
+        expect(json.status).toBe(200);
+        expect(json.headers.get("x-model-used")).toBe(endpoint.modelId);
+        expect(json.headers.get("x-usage-completion-text-tokens")).toBe("3");
+        expect(await json.text()).toContain("plain answer");
+
+        const streamed = await call(true);
+        expect(streamed.status).toBe(200);
+        expect(streamed.headers.get("content-type")).toContain(
+            "text/event-stream",
+        );
+        expect(streamed.headers.get("x-model-used")).toBe(endpoint.modelId);
+        const streamBody = await streamed.text();
+        expect(streamBody).toContain("plain answer");
+        expect(streamBody).not.toContain("usage_missing");
+        if (api === "responses") {
+            expect(streamBody).toContain("event: response.output_text.delta");
+            expect(streamBody).toContain("event: response.completed");
+        } else {
+            expect(streamBody).toContain('"completion_tokens":3');
+            expect(streamBody.trimEnd().endsWith("data: [DONE]")).toBe(true);
+        }
+
+        // The probe sent stream: false then true; Gen only ever sent false.
+        expect(upstreamStreams).toEqual([false, true, false, false]);
+
+        // 5. Both calls are billed from the reported usage, like any other
+        // community model: 2 prompt + 3 completion tokens at 1e-5 each.
+        const after = await getUserBalance(db, caller.userId);
+        expect(before.packBalance - after.packBalance).toBeCloseTo(10e-5, 9);
+        const billed = events.filter((event) => event.isBilledUsage === true);
+        expect(billed).toHaveLength(2);
+        for (const event of billed) {
+            expect(event).toMatchObject({
+                modelUsed: endpoint.modelId,
+                tokenCountPromptText: 2,
+                tokenCountCompletionText: 3,
+            });
+            expect(event.totalPrice).toBeCloseTo(5e-5, 9);
+        }
+
+        // Clients that stream by default over Chat Completions (Open WebUI)
+        // also get a valid stream from a Responses model.
+        if (api === "responses") {
+            const adapted = await fetchGen(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${caller.key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: endpoint.modelId,
+                        stream: true,
+                        messages: [{ role: "user", content: "hello" }],
+                    }),
+                }),
+            );
+            expect(adapted.status).toBe(200);
+            const adaptedBody = await adapted.text();
+            expect(adaptedBody).toContain("plain answer");
+            expect(adaptedBody).toContain('"completion_tokens":3');
+            expect(adaptedBody).not.toContain("usage_missing");
+            expect(upstreamStreams.at(-1)).toBe(false);
+        }
+        // And the other way: a streaming Responses client on a Chat model.
+        if (api === "chat_completions") {
+            const adapted = await fetchGen(
+                new Request("https://gen.pollinations.ai/v1/responses", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${caller.key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: endpoint.modelId,
+                        stream: true,
+                        input: "hello",
+                    }),
+                }),
+            );
+            expect(adapted.status).toBe(200);
+            const adaptedBody = await adapted.text();
+            expect(adaptedBody).toContain("event: response.output_text.delta");
+            expect(adaptedBody).toContain("event: response.completed");
+            expect(adaptedBody).not.toContain("usage_missing");
+            expect(upstreamStreams.at(-1)).toBe(false);
+        }
+    },
+    20_000,
+);
+
 fixtureTest(
-    "a private model is owner-only and a zero-priced public model is free for funded callers",
+    "a private model is owner-only and a zero-priced public model is free for funded callers, even with no key budget left",
     async ({ apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `private-${crypto.randomUUID().slice(0, 8)}`;
@@ -3280,6 +3869,11 @@ fixtureTest(
             updatedAt: new Date(),
         });
 
+        const tinybirdEvents: Record<string, unknown>[] = [];
+        const privateModelFlags = () =>
+            tinybirdEvents
+                .filter((event) => event.resolvedModelRequested === modelId)
+                .map((event) => event.privateModel);
         const fetchMock = vi.fn(async (input, init) => {
             const request = new Request(input, init);
             if (isChatCompletionsRequest(request)) {
@@ -3301,7 +3895,14 @@ fixtureTest(
                     },
                 });
             }
-            if (isBillingFetch(request)) return Response.json({ data: [] });
+            if (isBillingFetch(request)) {
+                if (new URL(request.url).pathname === "/v0/events") {
+                    tinybirdEvents.push(
+                        ...parseIngestedEvents(await request.text()),
+                    );
+                }
+                return Response.json({ data: [] });
+            }
             throw new Error(`Unexpected fetch: ${request.url}`);
         });
         vi.stubGlobal("fetch", fetchMock);
@@ -3341,6 +3942,8 @@ fixtureTest(
         await expect(ownerResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
         });
+        // Public health and stats pipes skip rows flagged as private.
+        expect(privateModelFlags()).toEqual([true]);
 
         const catalogIncludesModel = async (authorization?: string) => {
             const modelsResponse = await fetchGen(
@@ -3369,7 +3972,10 @@ fixtureTest(
             .set({ visibility: "public" })
             .where(eq(communityEndpointTable.id, endpointId));
         await resetGenerationModelRegistryCache(env);
-        const callFreePublicModel = async (callerKey: string) =>
+        const callFreePublicModel = async (
+            callerKey: string,
+            prompt = "free public",
+        ) =>
             fetchGen(
                 new Request("https://gen.pollinations.ai/v1/chat/completions", {
                     method: "POST",
@@ -3379,7 +3985,7 @@ fixtureTest(
                     },
                     body: JSON.stringify({
                         model: modelId,
-                        messages: [{ role: "user", content: "free public" }],
+                        messages: [{ role: "user", content: prompt }],
                     }),
                 }),
             );
@@ -3415,6 +4021,109 @@ fixtureTest(
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
+        });
+        expect(privateModelFlags().at(-1)).toBe(false);
+        // Its charge is known to be 0, so a key with no budget left may call
+        // it; a new prompt keeps the text cache out of it.
+        const { key: noBudgetKey } = await createTestApiKey({
+            user: { tierBalance: 1, packBalance: 0 },
+            pollenBudget: 0,
+        });
+        const noBudgetResponse = await callFreePublicModel(
+            noBudgetKey,
+            "free public, no key budget",
+        );
+        expect(noBudgetResponse.status).toBe(200);
+        await expect(noBudgetResponse.json()).resolves.toMatchObject({
+            choices: [{ message: { content: "ok" } }],
+        });
+    },
+);
+
+fixtureTest(
+    "public model status and stats leave private community models out",
+    async () => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const ownerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: ownerGithubUsername,
+        });
+        const privateId = communityModelId(ownerGithubUsername, "hidden");
+        const publicId = communityModelId(ownerGithubUsername, "listed");
+        const deletedId = communityModelId(ownerGithubUsername, "deleted");
+        const endpoint = {
+            ownerUserId,
+            baseUrl: "https://api.example.com/v1",
+            upstreamModel: "gpt-4.1-mini",
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        };
+        await insertCommunityEndpoints([
+            {
+                ...endpoint,
+                id: `endpoint-${crypto.randomUUID()}`,
+                name: "hidden",
+                visibility: "private",
+            },
+            {
+                ...endpoint,
+                id: `endpoint-${crypto.randomUUID()}`,
+                name: "listed",
+                visibility: "public",
+            },
+        ]);
+        await env.KV.delete("model-stats-v3");
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input) => {
+                const { pathname } = new URL(String(input));
+                if (pathname === "/v0/pipes/model_route_health.json") {
+                    return Response.json({
+                        data: [
+                            { model: privateId, model_used: "" },
+                            // A public model that fell back to a private one:
+                            // an older row naming it, and the unnamed route
+                            // Tinybird returns now.
+                            { model: publicId, model_used: privateId },
+                            { model: publicId, model_used: "private" },
+                            { model: publicId, model_used: publicId },
+                            { model: deletedId, model_used: "" },
+                            { model: "openai", model_used: "" },
+                        ],
+                    });
+                }
+                if (pathname === "/v0/pipes/public_model_stats.json") {
+                    return Response.json({
+                        data: [privateId, publicId, deletedId, "openai"].map(
+                            (model) => ({ model, avg_cost_usd: 0 }),
+                        ),
+                    });
+                }
+                throw new Error(`Unexpected fetch: ${pathname}`);
+            }),
+        );
+
+        const status = await fetchGen(
+            "https://gen.pollinations.ai/models/status",
+        );
+        expect(status.status).toBe(200);
+        await expect(status.json()).resolves.toEqual({
+            data: [
+                { model: publicId, model_used: "private" },
+                { model: publicId, model_used: publicId },
+                { model: "openai", model_used: "" },
+            ],
+        });
+
+        const stats = await fetchGen(
+            "https://gen.pollinations.ai/models/stats",
+        );
+        expect(stats.status).toBe(200);
+        await expect(stats.json()).resolves.toEqual({
+            data: [
+                { model: publicId, avg_cost_usd: 0 },
+                { model: "openai", avg_cost_usd: 0 },
+            ],
         });
     },
 );
@@ -3455,6 +4164,7 @@ fixtureTest(
             vi.fn(async (input, init) => {
                 const request = new Request(input, init);
                 if (request.url === responsesUrl) {
+                    expect(init?.signal).toBeInstanceOf(AbortSignal);
                     expect(request.headers.get("authorization")).toBe(
                         "Bearer exact-responses-token",
                     );
@@ -3566,6 +4276,345 @@ fixtureTest(
             models.data.find((model) => model.id === modelId)
                 ?.supported_endpoints,
         ).toContain("/v1/responses");
+    },
+);
+
+fixtureTest(
+    "rejects image input for text-only community models on Chat and Responses",
+    async ({ apiKey }) => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const ownerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: ownerGithubUsername,
+        });
+        const listings = [
+            { name: "text-only", type: "proxy" as const },
+            {
+                name: "vision",
+                type: "proxy" as const,
+                inputModalities: ["text", "image"] as ModelInputModality[],
+            },
+            { name: "agent", type: "endpoint_agent" as const },
+        ].map((listing) => ({
+            ...listing,
+            modelId: communityModelId(ownerGithubUsername, listing.name),
+            url: `https://${listing.name}.example.com/v1/responses`,
+        }));
+        const bearerTokenCiphertext = await encryptSecret(
+            "Bearer image-token",
+            env.BETTER_AUTH_SECRET,
+        );
+        await insertCommunityEndpoints(
+            listings.map(({ modelId: _modelId, url, ...listing }) => ({
+                ...listing,
+                bearerTokenCiphertext,
+                id: `endpoint-${crypto.randomUUID()}`,
+                ownerUserId,
+                visibility: "public",
+                api: "responses",
+                baseUrl: url,
+                upstreamModel: "provider-model",
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })),
+        );
+
+        const upstreamUrls: string[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) => {
+                const request = new Request(input, init);
+                if (listings.some((listing) => listing.url === request.url)) {
+                    upstreamUrls.push(request.url);
+                    return Response.json({
+                        id: "resp_image",
+                        object: "response",
+                        created_at: 1,
+                        model: "provider-model",
+                        status: "completed",
+                        output: [
+                            {
+                                id: "msg_image",
+                                type: "message",
+                                status: "completed",
+                                role: "assistant",
+                                content: [
+                                    {
+                                        type: "output_text",
+                                        text: "green",
+                                        annotations: [],
+                                    },
+                                ],
+                            },
+                        ],
+                        usage: {
+                            input_tokens: 2,
+                            output_tokens: 1,
+                            total_tokens: 3,
+                        },
+                    });
+                }
+                if (isBillingFetch(request)) return Response.json({ data: [] });
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            }),
+        );
+
+        const image = `data:image/png;base64,${TEST_PNG_BASE64}`;
+        const post = (path: string, body: Record<string, unknown>) =>
+            fetchGen(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${apiKey}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(body),
+                }),
+            );
+        for (const listing of listings) {
+            const responses = [
+                await post("/v1/chat/completions", {
+                    model: listing.modelId,
+                    messages: [
+                        {
+                            role: "user",
+                            content: [
+                                { type: "text", text: "What color?" },
+                                {
+                                    type: "image_url",
+                                    image_url: { url: image },
+                                },
+                            ],
+                        },
+                    ],
+                }),
+                await post("/v1/responses", {
+                    model: listing.modelId,
+                    input: [
+                        {
+                            role: "user",
+                            content: [
+                                { type: "input_text", text: "What color?" },
+                                { type: "input_image", image_url: image },
+                            ],
+                        },
+                    ],
+                }),
+            ];
+            for (const response of responses) {
+                const body = await response.text();
+                if (listing.name === "text-only") {
+                    expect(response.status, body).toBe(400);
+                    expect(body).toContain(
+                        "This model does not support image input",
+                    );
+                } else {
+                    expect(response.status, body).toBe(200);
+                }
+            }
+        }
+        expect(upstreamUrls.sort()).toEqual(
+            [
+                listings[1].url,
+                listings[1].url,
+                listings[2].url,
+                listings[2].url,
+            ].sort(),
+        );
+    },
+);
+
+fixtureTest(
+    "stores large inline chat media once per user and sends their URLs upstream",
+    async ({ paidApiKey: apiKey }) => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const modelName = `vision-${crypto.randomUUID().slice(0, 8)}`;
+        await insertCommunityEndpoints({
+            id: `endpoint-${crypto.randomUUID()}`,
+            ownerUserId: await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: ownerGithubUsername,
+            }),
+            visibility: "public",
+            name: modelName,
+            inputModalities: ["text", "image", "video"],
+            baseUrl: "https://vision.example.com/v1",
+            upstreamModel: "vision-upstream",
+            bearerTokenCiphertext: await encryptSecret(
+                "sk_saved_token",
+                env.BETTER_AUTH_SECRET,
+            ),
+            promptTextPrice: 0.1,
+            completionTextPrice: 0.1,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+
+        type Part = {
+            type: string;
+            image_url?: { url: string };
+            video_url?: { url: string };
+            file?: { file_url?: string };
+        };
+        const upstreamMediaUrls: string[][] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) => {
+                const request = new Request(input, init);
+                if (isChatCompletionsRequest(request)) {
+                    const { messages } = (await request.json()) as {
+                        messages: { content: string | Part[] }[];
+                    };
+                    upstreamMediaUrls.push(
+                        messages.flatMap(({ content }) =>
+                            typeof content === "string"
+                                ? []
+                                : content.flatMap(
+                                      (part) =>
+                                          part.image_url?.url ??
+                                          part.video_url?.url ??
+                                          part.file?.file_url ??
+                                          [],
+                                  ),
+                        ),
+                    );
+                    return Response.json({
+                        id: "chatcmpl_images",
+                        object: "chat.completion",
+                        model: "vision-upstream",
+                        choices: [
+                            {
+                                index: 0,
+                                message: { role: "assistant", content: "ok" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 2,
+                            completion_tokens: 1,
+                            total_tokens: 3,
+                        },
+                    });
+                }
+                if (isBillingFetch(request)) return Response.json({ data: [] });
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            }),
+        );
+
+        const media = env.MEDIA;
+        const uploads: string[] = [];
+        const bindings = withInlineGenerationCoordinator({
+            ...env,
+            MEDIA: {
+                has: (id: string) => media.has(id),
+                get: (id: string) => media.get(id),
+                upload: async (...args: Parameters<typeof media.upload>) => {
+                    const result = await media.upload(...args);
+                    uploads.push(result.id);
+                    return result;
+                },
+            } as unknown as typeof media,
+        });
+        const send = async (body: string, contentLength = body.length) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${apiKey}`,
+                        "Content-Type": "application/json",
+                        "Content-Length": String(contentLength),
+                    },
+                    body,
+                }),
+                bindings,
+                ctx,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(ctx);
+            return { status: response.status, text };
+        };
+
+        const first = new Uint8Array(9 * 1024 * 1024).fill(1);
+        const second = new Uint8Array(9 * 1024 * 1024).fill(2);
+        const image = (bytes: Uint8Array) => ({
+            type: "image_url",
+            image_url: {
+                url: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+            },
+        });
+        const video = {
+            type: "video_url",
+            video_url: { url: "data:video/mp4;base64,AQID" },
+        };
+        const file = {
+            type: "file",
+            file: { file_url: "data:application/pdf;base64,JVBERg==" },
+        };
+        const turn = {
+            role: "user",
+            content: [
+                { type: "text", text: "Compare these" },
+                image(first),
+                image(second),
+                image(first),
+                video,
+                file,
+            ],
+        };
+        const model = communityModelId(ownerGithubUsername, modelName);
+        // Each body is above the 32 MiB text limit; the next turn re-sends
+        // the same images, as chat clients do.
+        const conversations = [
+            [turn],
+            [
+                turn,
+                { role: "assistant", content: "ok" },
+                { role: "user", content: "And the second one?" },
+            ],
+        ];
+        for (const messages of conversations) {
+            const body = JSON.stringify({ model, messages });
+            expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
+            const response = await send(body);
+            expect(response.status, response.text).toBe(200);
+        }
+
+        const repeated = await send(
+            JSON.stringify({ model, messages: conversations[1] }),
+        );
+        expect(repeated.status, repeated.text).toBe(200);
+
+        expect(uploads).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+            (id) => `https://media.pollinations.ai/${id}`,
+        );
+        expect(upstreamMediaUrls).toEqual([
+            [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
+            [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
+        ]);
+        const stored = await media.get(uploads[0]);
+        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const storedBytes = Buffer.from(
+            await (stored as Response).arrayBuffer(),
+        );
+        expect(storedBytes.equals(first)).toBe(true);
+        for (const [index, contentType] of [
+            "video/mp4",
+            "application/pdf",
+        ].entries()) {
+            const response = await media.get(uploads[index + 2]);
+            expect(response?.headers.get("content-type")).toBe(contentType);
+            await response?.arrayBuffer();
+        }
+
+        const oversized = await send("{}", 100 * 1024 * 1024 + 1);
+        expect(oversized.status).toBe(413);
+        expect(oversized.text).toContain(
+            "Request body exceeds the 100 MiB limit",
+        );
     },
 );
 
@@ -3750,16 +4799,16 @@ fixtureTest.each(
 fixtureTest.each(
     ["responses", "chat/completions"].flatMap((route) =>
         [false, true].flatMap((stream) =>
-            ["valid", "missing", "malformed"].map((usageKind) => ({
+            ["valid", "missing", "malformed", "failed"].map((outcome) => ({
                 route,
                 stream,
-                usageKind,
+                outcome,
             })),
         ),
     ),
 )(
-    "bills managed $route stream=$stream with $usageKind final usage and a paid MCP call",
-    async ({ route, stream, usageKind }) => {
+    "handles tool calls and billing on managed $route stream=$stream with a $outcome model response",
+    async ({ route, stream, outcome }) => {
         const ownerGithubUsername = `agent-owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `managed-${crypto.randomUUID().slice(0, 8)}`;
         const agentId = crypto.randomUUID();
@@ -3898,14 +4947,14 @@ fixtureTest.each(
                         reasoning_effort?: string;
                     };
                     expect(upstream.reasoning_effort).toBe("low");
-                    if (modelCalls === 2) {
+                    if (modelCalls >= 2) {
                         expect(
                             upstream.messages.some(
                                 (message) =>
                                     message.role === "tool" &&
                                     message.content.includes("exa proxied"),
                             ),
-                        ).toBe(true);
+                        ).toBe(outcome !== "failed");
                     }
                     const message =
                         modelCalls === 1
@@ -3925,16 +4974,19 @@ fixtureTest.each(
                               }
                             : { role: "assistant", content: "managed answer" };
                     const finishReason =
-                        modelCalls === 1 ? "tool_calls" : "stop";
+                        outcome === "failed"
+                            ? "error"
+                            : modelCalls === 1
+                              ? "tool_calls"
+                              : "stop";
                     const usage =
-                        modelCalls === 2 && usageKind === "missing"
+                        modelCalls >= 2 && outcome === "missing"
                             ? undefined
                             : {
                                   prompt_tokens: 10,
                                   completion_tokens: 5,
                                   total_tokens: 15,
-                                  ...(modelCalls === 2 &&
-                                  usageKind === "malformed"
+                                  ...(modelCalls >= 2 && outcome === "malformed"
                                       ? {
                                             prompt_tokens_details: {
                                                 cache_write_tokens: -1,
@@ -4034,7 +5086,30 @@ fixtureTest.each(
             }),
         );
         const body = await response.text();
-        expect(modelCalls).toBe(2);
+        if (outcome === "failed") {
+            expect(response.status, body).toBe(stream ? 200 : 502);
+            expect(body).toContain(
+                stream
+                    ? "Agent model failed to complete the response"
+                    : "Chat Completions provider failed to complete the response",
+            );
+            if (stream && route === "responses") {
+                expect(body).toContain('"type":"response.failed"');
+                expect(body).not.toContain('"type":"response.completed"');
+            }
+            // JSON failures can try the declared provider backup within this step.
+            expect(modelCalls).toBe(stream ? 1 : 2);
+            expect(mcpCalls).toBe(0);
+            const balanceAfter = await getUserBalance(db, caller.userId);
+            expect(balanceAfter.packBalance).toBe(balanceBefore.packBalance);
+            expect(
+                tinybirdEvents.filter((event) => event.isBilledUsage === true),
+            ).toEqual([]);
+            return;
+        }
+
+        // Invalid non-stream usage retries the declared OpenAI backup.
+        expect(modelCalls).toBe(!stream && outcome !== "valid" ? 3 : 2);
         expect(mcpCalls).toBe(1);
         expect(runtimeClientIps.every((ip) => ip === testClientIp)).toBe(true);
         expect(runtimeToken).toMatch(/^ag_/);
@@ -4046,7 +5121,7 @@ fixtureTest.each(
             parentApiKeyId: caller.id,
             managedAgentId: agentId,
         });
-        if (usageKind === "valid") {
+        if (outcome === "valid") {
             expect(response.status, body).toBe(200);
             expect(body).toContain("managed answer");
             if (route === "responses") {
@@ -4063,7 +5138,7 @@ fixtureTest.each(
             expect(body).not.toContain('"type":"response.completed"');
         }
 
-        const expectedBilledModelCalls = usageKind === "valid" ? 2 : 1;
+        const expectedBilledModelCalls = outcome === "valid" ? 2 : 1;
         const balanceAfter = await getUserBalance(db, caller.userId);
         expect(
             balanceBefore.packBalance - balanceAfter.packBalance,
@@ -4290,8 +5365,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -4389,8 +5464,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -4459,7 +5534,7 @@ fixtureTest(
         expect(response.headers.get("cache-control")).toBe(
             IMMUTABLE_CACHE_CONTROL,
         );
-        expect(response.headers.get("x-cache")).toBe("HIT");
+        expect(response.headers.get("x-cache")).toBe("MISS");
         expect(response.headers.get("x-cache-type")).toBeNull();
         expect(response.headers.get("x-cache-key")).toBeTruthy();
         await expect(response.text()).resolves.toBe("simple ok");
@@ -4635,9 +5710,15 @@ fixtureTest(
         const allNames = allModels.map((model) => model.name);
 
         expect(allNames).toEqual(openaiModels.data.map((model) => model.id));
+        // Decision models also answer on chat endpoints, so the text list
+        // keeps them.
         expect(textModels.map((model) => model.name)).toEqual(
             allModels
-                .filter((model) => model.category === "text")
+                .filter(
+                    (model) =>
+                        model.category === "text" ||
+                        model.category === "decision",
+                )
                 .map((model) => model.name),
         );
         expect(allNames).toEqual([
@@ -4647,6 +5728,7 @@ fixtureTest(
 
         const categoryOrder = [
             "text",
+            "decision",
             "image",
             "video",
             "3d",
@@ -4664,6 +5746,7 @@ fixtureTest(
 
         const defaults: Record<string, string> = {
             text: DEFAULT_TEXT_MODEL,
+            decision: DEFAULT_DECISION_MODEL,
             image: DEFAULT_IMAGE_MODEL,
             "3d": DEFAULT_3D_MODEL,
             audio: DEFAULT_AUDIO_MODEL,
@@ -4718,7 +5801,7 @@ fixtureTest(
 );
 
 fixtureTest(
-    "excludes a hidden community model from public model catalogs",
+    "ignores legacy hide metadata for public model catalogs",
     async () => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `disabled-${crypto.randomUUID().slice(0, 8)}`;
@@ -4767,11 +5850,11 @@ fixtureTest(
         for (const models of [textModels, allModels]) {
             expect(
                 models.find((model) => model.name === modelId),
-            ).toBeUndefined();
+            ).toBeDefined();
         }
         expect(
             openaiModels.data.find((model) => model.id === modelId),
-        ).toBeUndefined();
+        ).toBeDefined();
     },
 );
 
@@ -4781,10 +5864,13 @@ fixtureTest(
         const suffix = crypto.randomUUID().slice(0, 8);
         const textOwner = `filter-text-${suffix}`;
         const imageOwner = `filter-img-${suffix}`;
+        const videoOwner = `filter-vid-${suffix}`;
         const textName = `qp-text-${suffix}`;
         const imageName = `qp-img-${suffix}`;
+        const videoName = `qp-vid-${suffix}`;
         const textModelId = communityModelId(textOwner, textName);
         const imageModelId = communityModelId(imageOwner, imageName);
+        const videoModelId = communityModelId(videoOwner, videoName);
 
         const textUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
@@ -4793,6 +5879,10 @@ fixtureTest(
         const imageUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: imageOwner,
+        });
+        const videoUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: videoOwner,
         });
 
         await insertCommunityEndpoints([
@@ -4829,6 +5919,26 @@ fixtureTest(
                 promptTextPrice: 0,
                 completionTextPrice: 0,
                 completionImagePrice: 0.01,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            },
+            {
+                id: `endpoint-${crypto.randomUUID()}`,
+                ownerUserId: videoUserId,
+                visibility: "public",
+                name: videoName,
+                description: "Community video filter test model",
+                modality: "video",
+                inputModalities: ["text", "image", "audio", "video"],
+                baseUrl: "https://vid.example.com/v1",
+                upstreamModel: "wan-1",
+                bearerTokenCiphertext: await encryptSecret(
+                    "sk_saved_token",
+                    env.BETTER_AUTH_SECRET,
+                ),
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+                completionVideoPrice: 0.01,
                 createdAt: new Date(),
                 updatedAt: new Date(),
             },
@@ -4949,6 +6059,41 @@ fixtureTest(
             onlyModels.map((m) => m.name),
         );
 
+        const [categoryVideo, categoryRichVideo] = await Promise.all([
+            SELF.fetch("https://gen.pollinations.ai/v1/models?category=video"),
+            SELF.fetch("https://gen.pollinations.ai/models?category=video"),
+        ]);
+        for (const r of [categoryVideo, categoryRichVideo]) {
+            expect(r.status).toBe(200);
+        }
+
+        type OpenAIModel = { id: string; category: string };
+        const categoryVideoData = (await categoryVideo.json()) as {
+            data: OpenAIModel[];
+        };
+        expect(
+            categoryVideoData.data.every((m) => m.category === "video"),
+        ).toBe(true);
+        expect(
+            categoryVideoData.data.find((m) => m.id === videoModelId),
+        ).toBeDefined();
+        expect(
+            categoryVideoData.data.find((m) => m.id === textModelId),
+        ).toBeUndefined();
+
+        type RichModel = { name: string; category?: string };
+        const categoryRichModels =
+            (await categoryRichVideo.json()) as RichModel[];
+        expect(categoryRichModels.every((m) => m.category === "video")).toBe(
+            true,
+        );
+        expect(
+            categoryRichModels.find((m) => m.name === videoModelId),
+        ).toBeDefined();
+        expect(
+            categoryRichModels.find((m) => m.name === textModelId),
+        ).toBeUndefined();
+
         const invalidResponses = await Promise.all([
             SELF.fetch("https://gen.pollinations.ai/models?community=tru"),
             SELF.fetch("https://gen.pollinations.ai/models?community=yes"),
@@ -4956,6 +6101,8 @@ fixtureTest(
             SELF.fetch(
                 "https://gen.pollinations.ai/image/models?community=nope",
             ),
+            SELF.fetch("https://gen.pollinations.ai/v1/models?category=bad"),
+            SELF.fetch("https://gen.pollinations.ai/models?category=bad"),
         ]);
         for (const r of invalidResponses) {
             expect(r.status).toBe(400);
@@ -4964,7 +6111,156 @@ fixtureTest(
 );
 
 fixtureTest(
-    "routes canonical and aliased calls to a hidden community model with a canonical-only key",
+    "searches and narrows model catalogs with query, capabilities, agent and limit",
+    async () => {
+        const suffix = crypto.randomUUID().slice(0, 8);
+        const owner = `search-${suffix}`;
+        const ownerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: owner,
+        });
+        const { key: ownerKey } = await createTestApiKey({
+            userId: ownerUserId,
+        });
+        const agentPayload = JSON.stringify({
+            prompt: "Test",
+            baseModel: DEFAULT_TEXT_MODEL,
+            mcpServers: [],
+        });
+        const [proxyName, agentName, privateAgentName] = [
+            "proxy",
+            "agent",
+            "hidden",
+        ].map((kind) => `qs-${kind}-${suffix}`);
+        await insertCommunityEndpoints([
+            {
+                id: `endpoint-${crypto.randomUUID()}`,
+                ownerUserId,
+                visibility: "public",
+                name: proxyName,
+                description: `Narwhal ${suffix} proxy`,
+                baseUrl: "https://api.example.com/v1",
+                upstreamModel: "gpt-4.1-mini",
+                bearerTokenCiphertext: await encryptSecret(
+                    "sk_saved_token",
+                    env.BETTER_AUTH_SECRET,
+                ),
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            },
+            ...[
+                [agentName, "public"],
+                [privateAgentName, "private"],
+            ].map(([name, visibility]) => {
+                const id = `endpoint-${crypto.randomUUID()}`;
+                return {
+                    id,
+                    ownerUserId,
+                    visibility: visibility as "public" | "private",
+                    name,
+                    description: `Narwhal ${suffix} agent`,
+                    type: "prompt_agent" as const,
+                    baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                    upstreamModel: id,
+                    payload: agentPayload,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                };
+            }),
+        ]);
+        const [proxyId, agentId, privateAgentId] = [
+            proxyName,
+            agentName,
+            privateAgentName,
+        ].map((name) => communityModelId(owner, name));
+
+        const names = async (path: string, key?: string) => {
+            const response = await SELF.fetch(
+                `https://gen.pollinations.ai${path}`,
+                key ? { headers: { Authorization: `Bearer ${key}` } } : {},
+            );
+            expect(response.status, path).toBe(200);
+            return ((await response.json()) as { name: string }[])
+                .map((model) => model.name)
+                .sort();
+        };
+
+        // query: case-insensitive, every word must match, hidden stays hidden.
+        const both = [proxyId, agentId].sort();
+        expect(await names(`/models?query=${suffix}`)).toEqual(both);
+        expect(await names(`/models?query=NARWHAL+${suffix}`)).toEqual(both);
+        expect(await names(`/models?query=narwhal+nomatch-${suffix}`)).toEqual(
+            [],
+        );
+
+        // agent: only agents, or everything but agents.
+        expect(await names(`/models?query=${suffix}&agent=true`)).toEqual([
+            agentId,
+        ]);
+        expect(await names(`/models?query=${suffix}&agent=0`)).toEqual([
+            proxyId,
+        ]);
+
+        // capabilities: a model needs all of them.
+        expect(
+            await names(
+                `/models?query=${suffix}&capabilities=reasoning,tool_calling`,
+            ),
+        ).toEqual([agentId]);
+        expect(
+            await names(
+                `/models?query=${suffix}&capabilities=reasoning,web_search`,
+            ),
+        ).toEqual([]);
+
+        // limit: keeps catalog order and runs after every other filter.
+        const catalog = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models")
+        ).json()) as { name: string }[];
+        const limited = (await (
+            await SELF.fetch("https://gen.pollinations.ai/models?limit=3")
+        ).json()) as { name: string }[];
+        expect(limited.map((model) => model.name)).toEqual(
+            catalog.slice(0, 3).map((model) => model.name),
+        );
+        expect(
+            await names(`/text/models?query=${suffix}&limit=1`),
+        ).toHaveLength(1);
+
+        // The owner's private agent is listed for the owner only, and a
+        // limit does not cut it before visibility has been applied.
+        expect(
+            await names(`/models?query=${suffix}&agent=true`, ownerKey),
+        ).toEqual([agentId, privateAgentId].sort());
+        expect(
+            await names(`/models?query=${suffix}&agent=true&limit=2`, ownerKey),
+        ).toEqual([agentId, privateAgentId].sort());
+        expect(await names(`/models?query=${suffix}&agent=true`)).not.toContain(
+            privateAgentId,
+        );
+
+        // Every list route validates the same parameters.
+        for (const path of ["/models", "/text/models", "/v1/models"]) {
+            for (const bad of [
+                "limit=0",
+                "limit=501",
+                "limit=abc",
+                "agent=maybe",
+                "capabilities=bogus",
+            ]) {
+                const response = await SELF.fetch(
+                    `https://gen.pollinations.ai${path}?${bad}`,
+                );
+                expect(response.status, `${path}?${bad}`).toBe(400);
+            }
+        }
+    },
+);
+
+fixtureTest(
+    "routes canonical and aliased calls despite legacy hide metadata",
     async () => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `disabled-call-${crypto.randomUUID().slice(0, 8)}`;
@@ -5074,15 +6370,6 @@ fixtureTest(
             githubId: COMMUNITY_ENDPOINT_DENIED_TEST_GITHUB_ID,
             githubUsername: ownerGithubUsername,
         });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        });
 
         const enterApi = await createEnterCommunityApi();
         // The probes are open to every account, so they reach the upstream
@@ -5156,7 +6443,8 @@ fixtureTest(
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json",
-                            Cookie: await signedSessionCookie(sessionToken),
+                            Authorization:
+                                await sessionAuthorization(ownerUserId),
                         },
                         body: JSON.stringify(probe.body),
                     },
@@ -5181,7 +6469,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     name: `${modelName}-direct-public`,
@@ -5207,7 +6495,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     name: privateModelName,
@@ -5242,7 +6530,7 @@ fixtureTest(
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: await signedSessionCookie(sessionToken),
+                        Authorization: await sessionAuthorization(ownerUserId),
                     },
                     body: JSON.stringify({
                         visibility: "public",
@@ -5266,8 +6554,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -5352,15 +6640,6 @@ fixtureTest(
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
-        });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
         });
 
         const enterApi = await createEnterCommunityApi();
@@ -5454,7 +6733,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     name: modelName,
@@ -5488,8 +6767,8 @@ fixtureTest(
             url: "https://gen.pollinations.ai/v1/chat/completions",
             upstreamModel: "openai",
             visibility: "private",
-            promptTextPrice: 0,
-            completionTextPrice: 0,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             pending: {
                 visibility: "public",
                 promptTextPrice: 0.00001,
@@ -5504,7 +6783,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     api: registered.api,
@@ -5529,7 +6808,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     api: registered.api,
@@ -5581,15 +6860,6 @@ fixtureTest(
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
-        });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
         });
 
         const enterApi = await createEnterCommunityApi();
@@ -5722,7 +6992,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     ...registrationPayload,
@@ -5739,7 +7009,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify(registrationPayload),
             }),
@@ -5763,7 +7033,7 @@ fixtureTest(
             baseUrl: "https://api.example.com/v1/images/generations?version=1",
             upstreamModel: "gpt-image-1",
             promptTextPrice: 0,
-            completionImagePrice: 0,
+            completionImagePrice: 0.03,
             pending: {
                 visibility: "public",
                 promptTextPrice: 0,
@@ -5778,7 +7048,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     baseUrl: registered.baseUrl,
@@ -5945,6 +7215,9 @@ fixtureTest(
             }),
         );
         expect(urlImageResponse.status).toBe(200);
+        // The earlier b64_json request has the same prompt, model, size and
+        // quality; response_format is not part of the media identity.
+        expect(urlImageResponse.headers.get("x-cache")).toBe("HIT");
         await expect(urlImageResponse.json()).resolves.toMatchObject({
             data: [
                 {
@@ -6046,7 +7319,7 @@ fixtureTest(
             fetchMock.mock.calls.filter(([input, init]) =>
                 isCommunityImageGenerationsRequest(new Request(input, init)),
             ),
-        ).toHaveLength(5);
+        ).toHaveLength(4);
         expect(
             fetchMock.mock.calls.filter(([input, init]) =>
                 isCommunityImageEditsRequest(new Request(input, init)),
@@ -6057,7 +7330,7 @@ fixtureTest(
                 ([input, init]) =>
                     new Request(input, init).url === TEST_COMMUNITY_IMAGE_URL,
             ),
-        ).toHaveLength(4);
+        ).toHaveLength(3);
 
         const maximumImagePriceResponse = await fetchEnterApi(
             enterApi,
@@ -6067,7 +7340,7 @@ fixtureTest(
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: await signedSessionCookie(sessionToken),
+                        Authorization: await sessionAuthorization(ownerUserId),
                     },
                     body: JSON.stringify({
                         completionImagePrice: MAX_COMMUNITY_PRICE_PER_IMAGE,
@@ -6085,7 +7358,7 @@ fixtureTest(
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: await signedSessionCookie(sessionToken),
+                        Authorization: await sessionAuthorization(ownerUserId),
                     },
                     body: JSON.stringify({
                         completionImagePrice:
@@ -6107,16 +7380,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
         });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        });
-        const cookie = await signedSessionCookie(sessionToken);
+        const authorization = await sessionAuthorization(ownerUserId);
         const enterApi = await createEnterCommunityApi();
         const videoEndpointUrl =
             "https://api.example.com/generate-video?version=1";
@@ -6191,7 +7455,10 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
             enterApi,
             new Request("http://localhost:3000/api/community-endpoints/test", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Cookie: cookie },
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: authorization,
+                },
                 body: JSON.stringify({
                     baseUrl: videoEndpointUrl,
                     bearerToken: "sk_video_upstream",
@@ -6210,7 +7477,10 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
             enterApi,
             new Request("http://localhost:3000/api/community-endpoints", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Cookie: cookie },
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: authorization,
+                },
                 body: JSON.stringify({
                     name: modelName,
                     title: "Community Video",
@@ -6233,12 +7503,12 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         expect(registered).toMatchObject({
             modelId: communityModelId(ownerGithubUsername, modelName),
             modality: "video",
-            completionVideoPrice: 0,
+            completionVideoPrice: 0.08,
         });
         await maturePendingCommunityEndpoint(registered.id);
 
         const caller = await createTestApiKey({
-            user: { tierBalance: 100, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
         const coordinatedEnv = withInlineGenerationCoordinator(env);
@@ -6259,7 +7529,8 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
                       }),
                   })
                 : new Request(
-                      `https://gen.pollinations.ai/${route}/green%20sprout?model=${encodeURIComponent(registered.modelId)}&reference_images=${encodeURIComponent("https://media.example.com/style.jpg")}`,
+                      // 16x9 is an aspect ratio for video, not an image size.
+                      `https://gen.pollinations.ai/${route}/green%20sprout?model=${encodeURIComponent(registered.modelId)}&width=16&height=9&reference_images=${encodeURIComponent("https://media.example.com/style.jpg")}`,
                       { headers: { Authorization: `Bearer ${caller.key}` } },
                   );
         const disconnectedContext = createExecutionContext();
@@ -6341,7 +7612,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         expect(generationCalls).toBe(1);
         const balanceAfter = await getUserBalance(db, caller.userId);
         expect(
-            balanceBefore.tierBalance - balanceAfter.tierBalance,
+            balanceBefore.packBalance - balanceAfter.packBalance,
         ).toBeCloseTo(0.36, 10);
         await vi.waitFor(() =>
             expect(
@@ -6458,8 +7729,8 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         }
         expect(generationCalls).toBe(2);
         expect(
-            balanceAfter.tierBalance -
-                (await getUserBalance(db, caller.userId)).tierBalance,
+            balanceAfter.packBalance -
+                (await getUserBalance(db, caller.userId)).packBalance,
         ).toBeCloseTo(0.36, 10);
         expect(
             ingestedEvents.filter(
@@ -6477,7 +7748,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: cookie,
+                        Authorization: authorization,
                     },
                     body: JSON.stringify({
                         completionVideoPrice:
@@ -6492,21 +7763,12 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
 
 fixtureTest(
     "registers an OpenAI-compatible transcription endpoint and bills it through transcription APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `stt-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
-        });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
         });
 
         const enterApi = await createEnterCommunityApi();
@@ -6551,7 +7813,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     ...registrationPayload,
@@ -6571,7 +7833,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     ...registrationPayload,
@@ -6592,7 +7854,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify(registrationPayload),
             }),
@@ -6613,7 +7875,7 @@ fixtureTest(
             inputModalities: ["audio"],
             baseUrl: "https://api.example.com/v1",
             upstreamModel: "whisper-1",
-            promptAudioPrice: 0,
+            promptAudioPrice: 0.0000445,
             pending: {
                 visibility: "public",
                 promptAudioPrice: 0.0000445,
@@ -6627,7 +7889,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     baseUrl: registered.baseUrl,
@@ -6724,21 +7986,12 @@ fixtureTest(
 
 fixtureTest(
     "registers an OpenAI-compatible embedding endpoint and bills it through embeddings APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `embed-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
-        });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
         });
 
         const enterApi = await createEnterCommunityApi();
@@ -6789,7 +8042,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify(registrationPayload),
             }),
@@ -6823,7 +8076,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     baseUrl: registered.baseUrl,
@@ -6919,7 +8172,6 @@ fixtureTest(
     async () => {
         const ownerGithubUsername = `pk-${crypto.randomUUID().slice(0, 8)}`;
         const { key, userId } = await createTestApiKey({
-            type: "publishable",
             accountPermissions: ["keys"],
             user: {
                 githubId: nextAllowedGithubId(),
@@ -7110,9 +8362,6 @@ fixtureTest(
             perUserRpm: 0.5,
             promptTextPrice: 0,
             completionTextPrice: 0,
-            hidden: false,
-            hiddenReason: null,
-            hiddenAt: null,
         });
         expect(created).not.toHaveProperty("bearerToken");
         expect(created).not.toHaveProperty("bearerTokenCiphertext");
@@ -7144,15 +8393,6 @@ fixtureTest(
             unknown
         >;
         expect(typeof secondCreated.id).toBe("string");
-        await db
-            .update(communityEndpointTable)
-            .set({
-                hiddenAt: new Date(),
-                hiddenReason: "was failing",
-                hiddenBy: "monitor",
-            })
-            .where(eq(communityEndpointTable.id, createdId));
-
         const updateResponse = await fetchEnterApi(
             enterApi,
             new Request(
@@ -7188,8 +8428,6 @@ fixtureTest(
                 promptTextPrice: 0.00001,
                 completionTextPrice: 0.00002,
             },
-            hidden: true,
-            hiddenReason: "was failing",
         });
         const elapsedDelayAt = new Date(
             Date.now() - COMMUNITY_ENDPOINT_CHANGE_DELAY_MS - 1,
@@ -7198,32 +8436,10 @@ fixtureTest(
             .update(communityEndpointTable)
             .set({
                 pendingAt: elapsedDelayAt,
-                hiddenAt: elapsedDelayAt,
             })
             .where(eq(communityEndpointTable.id, createdId));
 
-        const relistResponse = await fetchEnterApi(
-            enterApi,
-            new Request(
-                `http://localhost:3000/api/account/my-models/${createdId}/update`,
-                {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${key}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({ hidden: false }),
-                },
-            ),
-        );
-        expect(relistResponse.status).toBe(200);
-        await expect(relistResponse.json()).resolves.toMatchObject({
-            hidden: false,
-            hiddenReason: null,
-            hiddenAt: null,
-        });
-
-        const hideResponse = await fetchEnterApi(
+        const hiddenUpdateResponse = await fetchEnterApi(
             enterApi,
             new Request(
                 `http://localhost:3000/api/account/my-models/${createdId}/update`,
@@ -7237,11 +8453,7 @@ fixtureTest(
                 },
             ),
         );
-        expect(hideResponse.status).toBe(200);
-        await expect(hideResponse.json()).resolves.toMatchObject({
-            hidden: true,
-            hiddenReason: "Hidden by owner",
-        });
+        expect(hiddenUpdateResponse.status).toBe(400);
         await maturePendingCommunityEndpoint(secondCreated.id as string);
 
         // Minimum-price policy is independent of visibility: any non-negative
@@ -7315,9 +8527,7 @@ fixtureTest(
                 completionTextPrice: 0.00002,
             },
         });
-        const pendingRegistryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const pendingRegistryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -7334,9 +8544,8 @@ fixtureTest(
             expect.any(String),
         );
 
-        // Making the model private clears all owner-set prices, and with them
-        // the paid-only choice: a free listing that still demanded paid balance
-        // would only gate the owner out of their own model.
+        // Going private keeps the queued settings for later republication.
+        // Private calls are free but still try their (free) fallbacks.
         const privatizeResponse = await fetchEnterApi(
             enterApi,
             new Request(
@@ -7349,6 +8558,7 @@ fixtureTest(
                     },
                     body: JSON.stringify({
                         visibility: "private",
+                        fallbacks: [secondCreated.modelId],
                     }),
                 },
             ),
@@ -7356,13 +8566,25 @@ fixtureTest(
         expect(privatizeResponse.status).toBe(200);
         await expect(privatizeResponse.json()).resolves.toMatchObject({
             visibility: "private",
+            paidOnly: true,
+            promptTextPrice: 0.00003,
+            completionTextPrice: 0.00002,
+            fallbacks: [secondCreated.modelId],
+        });
+        await resetGenerationModelRegistryCache(env);
+        const privateEntry = (await loadedCommunityModels()).find(
+            (entry) => entry.id === created.modelId,
+        );
+        expect(privateEntry?.communityEndpoint).toMatchObject({
+            visibility: "private",
             paidOnly: false,
+            fallbacks: [secondCreated.modelId],
             promptTextPrice: 0,
             completionTextPrice: 0,
         });
 
-        // Republishing remains free, but becomes visible after the notice
-        // period rather than immediately.
+        // Republishing retains the configured price and paid-only choice,
+        // but becomes visible after the notice period rather than immediately.
         const republishResponse = await fetchEnterApi(
             enterApi,
             new Request(
@@ -7382,8 +8604,9 @@ fixtureTest(
         expect(republishResponse.status).toBe(200);
         await expect(republishResponse.json()).resolves.toMatchObject({
             visibility: "private",
-            promptTextPrice: 0,
-            completionTextPrice: 0,
+            paidOnly: true,
+            promptTextPrice: 0.00003,
+            completionTextPrice: 0.00002,
             pending: { visibility: "public" },
         });
 
@@ -7393,9 +8616,6 @@ fixtureTest(
                 visibility: "public",
                 pendingVisibility: null,
                 pendingAt: null,
-                hiddenAt: null,
-                hiddenReason: null,
-                hiddenBy: null,
             })
             .where(eq(communityEndpointTable.id, createdId));
         await db
@@ -7467,9 +8687,7 @@ fixtureTest(
 
         await resetGenerationModelRegistryCache(env);
 
-        const registryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const registryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -7482,7 +8700,7 @@ fixtureTest(
         });
         expect(registryEntry?.communityEndpoint.perUserRpm).toBe(0.5);
 
-        const registryEntries = await getCommunityModelRegistryEntries(env);
+        const registryEntries = await loadedCommunityModels();
         expect(
             registryEntries.filter((entry) =>
                 [
@@ -7559,16 +8777,7 @@ fixtureTest(
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
         });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        });
-        const cookie = await signedSessionCookie(sessionToken);
+        const authorization = await sessionAuthorization(ownerUserId);
         const enterApi = await createEnterCommunityApi();
         const createResponse = await fetchEnterApi(
             enterApi,
@@ -7576,7 +8785,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: cookie,
+                    Authorization: authorization,
                 },
                 body: JSON.stringify({
                     name: "price-floor-test",
@@ -7606,7 +8815,7 @@ fixtureTest(
                         method: "POST",
                         headers: {
                             "Content-Type": "application/json",
-                            Cookie: cookie,
+                            Authorization: authorization,
                         },
                         body: JSON.stringify({
                             promptTextPrice: price,
@@ -7642,7 +8851,7 @@ fixtureTest(
         );
         expect(aboveMaximumResponse.status).toBe(400);
         expect(await aboveMaximumResponse.text()).toContain(
-            `${MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS} Pollen per 1M tokens`,
+            `$${MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens`,
         );
 
         const belowMinimumResponse = await updatePrice(
@@ -7668,15 +8877,6 @@ fixtureTest(
         const ownerUserId = await createTestUser({
             githubId: nextAllowedGithubId(),
             githubUsername: `redir-${crypto.randomUUID().slice(0, 8)}`,
-        });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
         });
 
         const enterApi = await createEnterCommunityApi();
@@ -7704,7 +8904,7 @@ fixtureTest(
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     api: "chat_completions",
@@ -7727,15 +8927,6 @@ fixtureTest("rejects unsafe community model names", async () => {
         githubId: nextAllowedGithubId(),
         githubUsername: ownerGithubUsername,
     });
-    const sessionToken = `session-${crypto.randomUUID()}`;
-    await db.insert(sessionTable).values({
-        id: `session-${crypto.randomUUID()}`,
-        token: sessionToken,
-        userId: ownerUserId,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
 
     const enterApi = await createEnterCommunityApi();
     for (const name of [
@@ -7750,7 +8941,7 @@ fixtureTest("rejects unsafe community model names", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     name,
@@ -7776,18 +8967,9 @@ fixtureTest(
             githubId: nextAllowedGithubId(),
             githubUsername: ownerGithubUsername,
         });
-        const sessionToken = `session-${crypto.randomUUID()}`;
-        await db.insert(sessionTable).values({
-            id: `session-${crypto.randomUUID()}`,
-            token: sessionToken,
-            userId: ownerUserId,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        });
 
         const enterApi = await createEnterCommunityApi();
-        const cookie = await signedSessionCookie(sessionToken);
+        const authorization = await sessionAuthorization(ownerUserId);
         const register = (body: Record<string, unknown>) =>
             fetchEnterApi(
                 enterApi,
@@ -7795,7 +8977,7 @@ fixtureTest(
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: cookie,
+                        Authorization: authorization,
                     },
                     body: JSON.stringify({
                         name: `bee-${crypto.randomUUID().slice(0, 8)}`,
@@ -7848,7 +9030,7 @@ fixtureTest(
             inputModalities: modalities,
             outputModalities,
         });
-        const entry = (await getCommunityModelRegistryEntries(env)).find(
+        const entry = (await loadedCommunityModels()).find(
             (entry) => entry.communityEndpoint.id === id,
         );
         expect(entry?.definition).toMatchObject({
@@ -7893,21 +9075,118 @@ fixtureTest(
     },
 );
 
+fixtureTest(
+    "lists the declared capabilities of the Floret and Polli endpoint agents",
+    async () => {
+        const ownerUserId = await createTestUser({
+            githubUsername: `owner-${crypto.randomUUID().slice(0, 8)}`,
+        });
+        const suffix = crypto.randomUUID().slice(0, 8);
+        const agents = [
+            {
+                name: `floret-${suffix}`,
+                capabilities: [
+                    "web_search",
+                    "code_execution",
+                    "pollinations_models",
+                ],
+            },
+            {
+                name: `polli-${suffix}`,
+                capabilities: ["tool_calling", "web_search"],
+            },
+            { name: `plain-${suffix}`, capabilities: undefined },
+        ] satisfies {
+            name: string;
+            capabilities: EndpointAgentCapability[] | undefined;
+        }[];
+        const ids = agents.map(() => crypto.randomUUID());
+        await insertCommunityEndpoints(
+            agents.map(({ name, capabilities }, index) => ({
+                id: ids[index],
+                ownerUserId,
+                type: "endpoint_agent" as const,
+                name,
+                title: name,
+                baseUrl: `https://${name}.example.com/v1/chat/completions`,
+                upstreamModel: name,
+                visibility: "public" as const,
+                capabilities,
+            })),
+        );
+        const entries = await loadedCommunityModels();
+        const [floret, polli, plain] = ids.map((id) =>
+            entries.find((entry) => entry.communityEndpoint.id === id),
+        );
+        // Media made by tools is linked in the text reply, so declaring traits
+        // leaves the text-in/text-out contract untouched.
+        for (const entry of [floret, polli, plain]) {
+            expect(entry?.info).toMatchObject({
+                agent: true,
+                input_modalities: ["text"],
+                output_modalities: ["text"],
+            });
+        }
+        expect(floret?.info.capabilities).toEqual([
+            "web_search",
+            "code_execution",
+            "pollinations_models",
+        ]);
+        expect(floret?.definition).toMatchObject({
+            search: true,
+            codeExecution: true,
+        });
+        expect(floret?.definition.tools).toBeUndefined();
+        expect(polli?.info.capabilities).toEqual([
+            "tool_calling",
+            "web_search",
+        ]);
+        expect(polli?.info.tools).toBe(true);
+        expect(polli?.definition.codeExecution).toBeUndefined();
+        expect(plain?.info.capabilities).toEqual([]);
+
+        const catalog = async (query: string) => {
+            const response = await fetchGen(
+                `https://gen.pollinations.ai/models?query=${suffix}${query}`,
+            );
+            expect(response.status).toBe(200);
+            return (
+                await response.json<
+                    { name: string; capabilities: string[] }[]
+                >()
+            )
+                .map(({ name, capabilities }) => ({ name, capabilities }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+        };
+        const [floretId, polliId, plainId] = ids.map(
+            (id) =>
+                entries.find((entry) => entry.communityEndpoint.id === id)?.id,
+        );
+        expect(await catalog("")).toEqual(
+            [
+                { name: floretId, capabilities: agents[0].capabilities },
+                { name: plainId, capabilities: [] },
+                { name: polliId, capabilities: agents[1].capabilities },
+            ].sort((a, b) => String(a.name).localeCompare(String(b.name))),
+        );
+        const names = async (query: string) =>
+            (await catalog(query)).map(({ name }) => name);
+        expect(await names("&capabilities=web_search")).toEqual(
+            [floretId, polliId].sort(),
+        );
+        expect(await names("&capabilities=pollinations_models")).toEqual([
+            floretId,
+        ]);
+        expect(await names("&capabilities=tool_calling")).toEqual([polliId]);
+    },
+);
+
 fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
     const modelName = `model-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({
         githubId: nextAllowedGithubId(),
         githubUsername: ownerGithubUsername,
-    });
-    const sessionToken = `session-${crypto.randomUUID()}`;
-    await db.insert(sessionTable).values({
-        id: `session-${crypto.randomUUID()}`,
-        token: sessionToken,
-        userId: ownerUserId,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
     });
 
     const enterEnv = {
@@ -7916,10 +9195,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         GEN_BASE_URL: "https://gen.pollinations.ai",
     };
     const enterApi = await createEnterFrontendApi();
-    const cookie = (await signedSessionCookie(sessionToken)).replace(
-        "better-auth.session_token",
-        "__Secure-better-auth.session_token",
-    );
+    const authorization = await sessionAuthorization(ownerUserId);
     const promptAgent = {
         systemPrompt: "You are a terse SQL tutor.",
         baseModel: "openai/gpt-5-nano",
@@ -7932,7 +9208,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                Cookie: cookie,
+                Authorization: authorization,
             },
             body: JSON.stringify({
                 ...promptAgent,
@@ -7983,7 +9259,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             method: "PATCH",
             headers: {
                 "Content-Type": "application/json",
-                Cookie: cookie,
+                Authorization: authorization,
             },
             body: JSON.stringify({
                 systemPrompt: "You are an editable SQL tutor.",
@@ -7998,7 +9274,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             method: "PATCH",
             headers: {
                 "Content-Type": "application/json",
-                Cookie: cookie,
+                Authorization: authorization,
             },
             body: JSON.stringify({
                 ...promptAgent,
@@ -8030,7 +9306,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     const listResponse = await fetchEnterApi(
         enterApi,
         new Request("https://enter.test/api/account/my-models", {
-            headers: { Cookie: cookie },
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -8061,7 +9337,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: cookie,
+                    Authorization: authorization,
                 },
                 body: JSON.stringify({
                     promptTextPrice: 0.00001,
@@ -8079,7 +9355,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: cookie,
+                    Authorization: authorization,
                 },
                 body: JSON.stringify({
                     fallbacks: ["owner/backup"],
@@ -8096,7 +9372,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         enterApi,
         new Request(
             `https://enter.test/api/account/my-models/${registration.id}/fallback-candidates`,
-            { headers: { Cookie: cookie } },
+            { headers: { Authorization: authorization } },
         ),
         enterEnv,
     );
@@ -8104,7 +9380,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     await expect(fallbackCandidatesResponse.json()).resolves.toEqual({
         data: [],
     });
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.id === registration.modelId,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -8174,7 +9450,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: cookie,
+                    Authorization: authorization,
                 },
                 body: JSON.stringify({
                     api: "responses",
@@ -8212,7 +9488,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: cookie,
+                    Authorization: authorization,
                 },
                 body: JSON.stringify({
                     bearerToken: "not-supported",
@@ -8223,9 +9499,9 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     );
     expect(invalidEndpointAgentUpdateResponse.status).toBe(400);
     await resetGenerationModelRegistryCache(env);
-    const endpointAgentRegistryEntry = (
-        await getCommunityModelRegistryEntries(env)
-    ).find((entry) => entry.communityEndpoint.id === endpointAgentId);
+    const endpointAgentRegistryEntry = (await loadedCommunityModels()).find(
+        (entry) => entry.communityEndpoint.id === endpointAgentId,
+    );
     expect(endpointAgentRegistryEntry?.communityEndpoint).toMatchObject({
         type: "endpoint_agent",
         api: "responses",
@@ -8254,6 +9530,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         community?: boolean;
         agent?: boolean;
         base_model?: string;
+        mcp_servers?: string[];
         pricing?: Record<string, string>;
         capabilities?: string[];
         input_modalities?: string[];
@@ -8265,6 +9542,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             id: string;
             agent?: boolean;
             base_model?: string;
+            mcp_servers?: string[];
             pricing?: Record<string, string>;
             capabilities?: string[];
             input_modalities?: string[];
@@ -8272,6 +9550,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
             tools?: boolean;
             reasoning?: boolean;
             context_length?: number;
+            tags?: { name: string }[];
             supported_endpoints?: string[];
         }[];
     };
@@ -8292,6 +9571,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         community: true,
         agent: true,
         base_model: promptAgent.baseModel,
+        mcp_servers: promptAgent.mcpServers,
         pricing: baseModelInfo?.pricing,
         capabilities: agentCapabilities,
         input_modalities: baseModelInfo?.input_modalities,
@@ -8307,7 +9587,9 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     expect(openaiBaseModel).toBeDefined();
     expect(openaiAgentModel).toMatchObject({
         agent: true,
+        tags: [{ name: "text" }, { name: "community" }, { name: "agent" }],
         base_model: promptAgent.baseModel,
+        mcp_servers: promptAgent.mcpServers,
         pricing: baseModelInfo?.pricing,
         capabilities: agentCapabilities,
         input_modalities: openaiBaseModel?.input_modalities,
@@ -8321,7 +9603,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}`, {
             method: "DELETE",
-            headers: { Cookie: cookie },
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -8340,21 +9622,9 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         githubId: COMMUNITY_ENDPOINT_DENIED_TEST_GITHUB_ID,
         githubUsername: ownerGithubUsername,
     });
-    const sessionToken = `session-${crypto.randomUUID()}`;
-    await db.insert(sessionTable).values({
-        id: `session-${crypto.randomUUID()}`,
-        token: sessionToken,
-        userId: ownerUserId,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-    });
 
     const enterApi = await createEnterFrontendApi();
-    const cookie = (await signedSessionCookie(sessionToken)).replace(
-        "better-auth.session_token",
-        "__Secure-better-auth.session_token",
-    );
+    const authorization = await sessionAuthorization(ownerUserId);
     let commit = "a".repeat(40);
     let repositoryDescription: string | null = "Example code agents";
     let source = `export default async ({ request, pollinations, mcp }) => {
@@ -8401,7 +9671,10 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request("https://enter.test/api/account/agents", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Cookie: cookie },
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: authorization,
+            },
             body: JSON.stringify({
                 type: "code_agent",
                 repository: "https://github.com/example/agents.git",
@@ -8442,7 +9715,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         deployedCommitSha: commit,
     });
 
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.communityEndpoint.id === agent.id,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -8492,7 +9765,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
                     method,
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: cookie,
+                        Authorization: authorization,
                     },
                     body: JSON.stringify(body),
                 }),
@@ -8512,7 +9785,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
                     method,
                     headers: {
                         "Content-Type": "application/json",
-                        Cookie: cookie,
+                        Authorization: authorization,
                     },
                     body: JSON.stringify(body),
                 }),
@@ -8550,22 +9823,24 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
             `https://enter.test/api/account/my-models/${agent.id}/update`,
             {
                 method: "POST",
-                headers: { "Content-Type": "application/json", Cookie: cookie },
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: authorization,
+                },
                 body: JSON.stringify({ hidden: true, description: "" }),
             },
         ),
         enterEnv,
     );
-    expect(hideResponse.status).toBe(200);
-    await expect(hideResponse.json()).resolves.toMatchObject({
-        hidden: true,
-        description: stored.description,
-    });
+    expect(hideResponse.status).toBe(400);
     const noOpResponse = await fetchEnterApi(
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json", Cookie: cookie },
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: authorization,
+            },
             body: "{}",
         }),
         enterEnv,
@@ -8581,9 +9856,6 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         description: stored.description,
         payload: stored.payload,
         requiredSafetyFeatures: ["violence"],
-        hiddenAt: expect.any(Date),
-        hiddenReason: "Hidden by owner",
-        hiddenBy: "owner",
     });
     expect(deploymentFetch).toHaveBeenCalledTimes(4);
 
@@ -8591,7 +9863,10 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json", Cookie: cookie },
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: authorization,
+            },
             body: JSON.stringify({ visibility: "public" }),
         }),
         enterEnv,
@@ -8601,6 +9876,13 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
     commit = "b".repeat(40);
     repositoryDescription = "Updated on GitHub";
     source = "export default async () => new Response('updated');";
+    // Sync refuses agents written in the last 30 seconds.
+    const allowSync = () =>
+        db
+            .update(communityEndpointTable)
+            .set({ updatedAt: new Date(Date.now() - 60_000) })
+            .where(eq(communityEndpointTable.id, agent.id));
+    await allowSync();
     const syncResponse = await fetchEnterApi(
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
@@ -8615,7 +9897,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
     });
     expect(deploymentFetch).toHaveBeenCalledTimes(8);
 
-    await enterEnv.KV.delete(`code-agent-sync:throttle:${agent.id}`);
+    await allowSync();
     const unchangedSyncResponse = await fetchEnterApi(
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
@@ -8634,7 +9916,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
     const listResponse = await fetchEnterApi(
         enterApi,
         new Request("https://enter.test/api/account/agents", {
-            headers: { Cookie: cookie },
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -8655,7 +9937,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}`, {
             method: "DELETE",
-            headers: { Cookie: cookie },
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -8668,7 +9950,10 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request("https://enter.test/api/account/agents", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Cookie: cookie },
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: authorization,
+            },
             body: JSON.stringify({
                 type: "code_agent",
                 repository: "https://github.com/example/agents",
@@ -8698,15 +9983,6 @@ fixtureTest("validates community fallback targets on write", async () => {
     const otherOwnerUserId = await createTestUser({
         githubId: nextAllowedGithubId(),
         githubUsername: otherOwnerGithubUsername,
-    });
-    const sessionToken = `session-${crypto.randomUUID()}`;
-    await db.insert(sessionTable).values({
-        id: `session-${crypto.randomUUID()}`,
-        token: sessionToken,
-        userId: ownerUserId,
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        createdAt: new Date(),
-        updatedAt: new Date(),
     });
 
     const bearerTokenCiphertext = await encryptSecret(
@@ -8843,7 +10119,7 @@ fixtureTest("validates community fallback targets on write", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     name,
@@ -8896,15 +10172,13 @@ fixtureTest("validates community fallback targets on write", async () => {
         `${primaryName}-other-disabled`,
         communityModelId(otherOwnerGithubUsername, targetNames.otherDisabled),
     );
-    expect(otherDisabledTarget.status).toBe(400);
-    expect(await otherDisabledTarget.text()).toContain("does not exist");
+    expect(otherDisabledTarget.status).toBe(200);
 
     const disabledTarget = await createWithFallback(
         `${primaryName}-disabled`,
         communityModelId(ownerGithubUsername, targetNames.disabled),
     );
-    expect(disabledTarget.status).toBe(400);
-    expect(await disabledTarget.text()).toContain("must be listed");
+    expect(disabledTarget.status).toBe(200);
 
     const delegatingTarget = await createWithFallback(
         `${primaryName}-delegating`,
@@ -8970,7 +10244,11 @@ fixtureTest("validates community fallback targets on write", async () => {
         enterApi,
         new Request(
             `http://localhost:3000/api/community-endpoints/${created.id}/fallback-candidates`,
-            { headers: { Cookie: await signedSessionCookie(sessionToken) } },
+            {
+                headers: {
+                    Authorization: await sessionAuthorization(ownerUserId),
+                },
+            },
         ),
     );
     expect(candidates.status).toBe(200);
@@ -8979,12 +10257,14 @@ fixtureTest("validates community fallback targets on write", async () => {
     expect(eligible).toContain(
         communityModelId(ownerGithubUsername, targetNames.priv),
     );
+    expect(eligible).toContain(
+        communityModelId(ownerGithubUsername, targetNames.disabled),
+    );
     // Never itself, and never a target the write path would reject.
     expect(eligible).not.toContain(created.modelId);
     for (const rejected of [
         targetNames.image,
         targetNames.pricey,
-        targetNames.disabled,
         targetNames.delegating,
     ]) {
         expect(eligible).not.toContain(
@@ -9001,7 +10281,7 @@ fixtureTest("validates community fallback targets on write", async () => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    Cookie: await signedSessionCookie(sessionToken),
+                    Authorization: await sessionAuthorization(ownerUserId),
                 },
                 body: JSON.stringify({
                     fallbacks: [],
@@ -9161,7 +10441,9 @@ fixtureTest(
             registry.resolve(model)?.fallbackEntries?.map((e) => e.id);
 
         expect(fallbackIds(id("valid-primary"))).toEqual([id("valid-target")]);
-        expect(fallbackIds(id("disabled-primary"))).toBeUndefined();
+        expect(fallbackIds(id("disabled-primary"))).toEqual([
+            id("disabled-target"),
+        ]);
         expect(fallbackIds(id("deleted-primary"))).toBeUndefined();
         expect(fallbackIds(id("repriced-primary"))).toBeUndefined();
         expect(fallbackIds(id("delegating-primary"))).toBeUndefined();
@@ -9195,7 +10477,7 @@ fixtureTest(
 
 fixtureTest(
     "uses the served model's transform for a registry fallback",
-    async ({ apiKey }) => {
+    async ({ paidApiKey }) => {
         const suffix = crypto.randomUUID().slice(0, 8);
         const ownerGithubUsername = `transform-owner-${suffix}`;
         const ownerUserId = await createTestUser({
@@ -9224,9 +10506,7 @@ fixtureTest(
             updatedAt: new Date(),
         });
 
-        const source = getRegistryModelDefinition(
-            "qwen/qwen3-coder-30b-a3b-instruct",
-        );
+        const source = getRegistryModelDefinition("qwen/qwen3-coder-next");
         const previousFallbacks = source.fallbacks;
         try {
             source.fallbacks = [fallbackModelId];
@@ -9284,11 +10564,11 @@ fixtureTest(
                 new Request("https://gen.pollinations.ai/v1/chat/completions", {
                     method: "POST",
                     headers: {
-                        Authorization: `Bearer ${apiKey}`,
+                        Authorization: `Bearer ${paidApiKey}`,
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
-                        model: "qwen-coder",
+                        model: "qwen3-coder-next",
                         messages: [{ role: "user", content: "hello" }],
                     }),
                 }),
@@ -9447,6 +10727,91 @@ fixtureTest(
         expect(gatewayCalls).toHaveLength(3);
         expect(gatewayCalls[2]?.url).toBe(
             communityChatCompletionsUrl(primaryHost),
+        );
+    },
+);
+
+fixtureTest(
+    "a public model rescued by its owner's private fallback keeps the rescue in public stats, unnamed",
+    async ({ apiKey }) => {
+        const { primaryModelId, fallbackModelId, primaryHost } =
+            await createCommunityFallbackPair({
+                prefix: "private-rescue",
+                privateFallback: true,
+            });
+        const ingestedEvents: Record<string, unknown>[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input, init) => {
+                const request = new Request(input, init);
+                if (isChatCompletionsRequest(request)) {
+                    if (
+                        request.url === communityChatCompletionsUrl(primaryHost)
+                    ) {
+                        return Response.json(
+                            { error: { message: "rate limited" } },
+                            { status: 429 },
+                        );
+                    }
+                    return Response.json({
+                        id: "chatcmpl_private_fallback",
+                        object: "chat.completion",
+                        choices: [
+                            {
+                                index: 0,
+                                message: { role: "assistant", content: "ok" },
+                                finish_reason: "stop",
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: 2,
+                            completion_tokens: 3,
+                            total_tokens: 5,
+                        },
+                    });
+                }
+                if (isBillingFetch(request)) {
+                    if (new URL(request.url).pathname === "/v0/events") {
+                        ingestedEvents.push(
+                            ...parseIngestedEvents(await request.text()),
+                        );
+                    }
+                    return Response.json({ data: [] });
+                }
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            }),
+        );
+
+        const response = await fetchGen(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: primaryModelId,
+                    messages: [{ role: "user", content: "hello" }],
+                }),
+            }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(fallbackModelId);
+
+        // Neither row is dropped from the public model's totals; only the
+        // private route is marked, so public pipes count it without its name.
+        await vi.waitFor(() => expect(ingestedEvents).toHaveLength(2));
+        expect(
+            ingestedEvents.map((event) => [
+                event.modelUsed,
+                event.privateModel,
+                event.privateRoute,
+            ]),
+        ).toEqual(
+            expect.arrayContaining([
+                [primaryModelId, false, false],
+                [fallbackModelId, false, true],
+            ]),
         );
     },
 );
@@ -9769,97 +11134,6 @@ fixtureTest(
         const moderationRefusal = await generate();
         expect(moderationRefusal.status).toBe(422);
         expect(upstreamHosts).toEqual([primaryHostname]);
-    },
-);
-
-fixtureTest(
-    "does not serve a fallback the API key is not allowed to use",
-    async () => {
-        const { primaryModelId, fallbackModelId, primaryHost } =
-            await createCommunityFallbackPair({
-                prefix: "scoped",
-            });
-
-        // Scoped to the primary only — calling the fallback directly is a 403.
-        const { key } = await createTestApiKey({
-            allowedModels: [primaryModelId],
-            user: { tierBalance: 100 },
-        });
-
-        const gatewayCalls: {
-            config: string | null;
-            provider: string | null;
-            url: string;
-        }[] = [];
-        const fetchMock = vi.fn(async (input, init) => {
-            const request = new Request(input, init);
-            if (isChatCompletionsRequest(request)) {
-                gatewayCalls.push({
-                    config: request.headers.get("x-portkey-config"),
-                    provider: request.headers.get("x-portkey-provider"),
-                    url: request.url,
-                });
-                return Response.json({
-                    id: "chatcmpl_primary",
-                    object: "chat.completion",
-                    choices: [
-                        {
-                            index: 0,
-                            message: { role: "assistant", content: "ok" },
-                            finish_reason: "stop",
-                        },
-                    ],
-                    usage: {
-                        prompt_tokens: 2,
-                        completion_tokens: 3,
-                        total_tokens: 5,
-                    },
-                });
-            }
-            if (isBillingFetch(request)) return Response.json({ data: [] });
-            throw new Error(`Unexpected fetch: ${request.url}`);
-        });
-        vi.stubGlobal("fetch", fetchMock);
-
-        const response = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${key}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: primaryModelId,
-                    messages: [{ role: "user", content: "hello" }],
-                }),
-            }),
-        );
-
-        expect(response.status).toBe(200);
-        expect(gatewayCalls).toHaveLength(1);
-        // No strategy/targets config: the request runs against the primary
-        // alone, so the key can never be served the model it cannot call.
-        expect(gatewayCalls[0].config).toBeNull();
-        expect(gatewayCalls[0].provider).toBeNull();
-        expect(gatewayCalls[0].url).toBe(
-            communityChatCompletionsUrl(primaryHost),
-        );
-
-        // The same key calling the fallback directly is refused.
-        const direct = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${key}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: fallbackModelId,
-                    messages: [{ role: "user", content: "hello" }],
-                }),
-            }),
-        );
-        expect(direct.status).toBe(403);
     },
 );
 

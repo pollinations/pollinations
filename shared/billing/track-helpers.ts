@@ -18,6 +18,7 @@ import {
     MARKUP_PCT,
 } from "./markup.ts";
 import { roundPollenLedgerAmount } from "./precision.ts";
+import { settleWalletHold } from "./wallet-holds.ts";
 
 const log = getLogger(["track", "helpers"]);
 
@@ -84,7 +85,11 @@ interface DeductionParams {
     apiKeyReservedAmount?: number;
     byopClientKeyId?: string | null;
     modelPaidOnly?: boolean;
+    /** The key can spend only from the Quest balance. */
+    questPollenOnly?: boolean;
     communityModelReward?: CommunityModelRewardInput | null;
+    /** The served attempt's reserved funds; settling it is the payer debit. */
+    walletHoldId?: string;
 }
 
 export async function resolveDevMarkup(
@@ -172,6 +177,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     communityModelReward: CommunityModelRewardResolution | null;
     payerBucket: Bucket | null;
     postDeductionPackBalance: number | null;
+    lastPackPollen: number | null;
     billedPrice: number;
 }> {
     const {
@@ -184,7 +190,9 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         apiKeyReservedAmount,
         byopClientKeyId,
         modelPaidOnly,
+        questPollenOnly,
         communityModelReward: communityModelRewardInput,
+        walletHoldId,
     } = params;
 
     if (
@@ -210,6 +218,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
             communityModelReward: null,
             payerBucket: null,
             postDeductionPackBalance: null,
+            lastPackPollen: null,
             billedPrice: 0,
         };
     }
@@ -231,6 +240,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
             communityModelReward: null,
             payerBucket: null,
             postDeductionPackBalance: null,
+            lastPackPollen: null,
             billedPrice: 0,
         };
     }
@@ -268,18 +278,34 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     //    payer drew from, so they are only possible once that bucket is known.
     let payerBucket: Bucket | null = null;
     let postDeductionPackBalance: number | null = null;
+    let lastPackPollen: number | null = null;
     let payerDeducted = !userId;
 
     try {
         if (userId) {
-            const deduction = await deductUserBalance(
-                db,
-                userId,
-                billedPrice,
-                modelPaidOnly,
-            );
+            const deduction = walletHoldId
+                ? await settleHeldDebit(db, userId, walletHoldId, billedPrice)
+                : await deductUserBalance(
+                      db,
+                      userId,
+                      billedPrice,
+                      modelPaidOnly,
+                      questPollenOnly,
+                  );
+            if (!deduction) {
+                // Already settled: never debit, reconcile the key, or pay credits twice.
+                return {
+                    markup: null,
+                    communityModelReward: null,
+                    payerBucket: null,
+                    postDeductionPackBalance: null,
+                    lastPackPollen: null,
+                    billedPrice: 0,
+                };
+            }
             payerBucket = deduction.bucket;
             postDeductionPackBalance = deduction.postDeductionPackBalance;
+            lastPackPollen = deduction.lastPackPollen;
             payerDeducted = true;
             if (
                 deduction.postDeductionBalance != null &&
@@ -388,6 +414,7 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         communityModelReward,
         payerBucket,
         postDeductionPackBalance,
+        lastPackPollen,
         billedPrice,
     };
 }
@@ -510,24 +537,57 @@ async function reconcileApiKeyBalance(
     }
 }
 
+async function settleHeldDebit(
+    db: DrizzleD1Database,
+    userId: string,
+    holdId: string,
+    amount: number,
+): Promise<Awaited<ReturnType<typeof deductUserBalance>> | undefined> {
+    const settled = await settleWalletHold(db, userId, holdId, amount);
+    if (!settled) return undefined;
+    // Holds are estimates. An account that overruns them repeatedly, or by
+    // a lot, is the abuse signal.
+    if (amount > settled.held) {
+        log.warn(
+            "Wallet hold of {held} overrun by user {userId}: charged {amount}",
+            { userId, amount, held: settled.held },
+        );
+    }
+    const pack = settled.bucket === "pack";
+    return {
+        bucket: settled.bucket,
+        postDeductionPackBalance: pack ? settled.packBalance : null,
+        lastPackPollen: settled.lastPackPollen,
+        postDeductionBalance: pack ? settled.packBalance : settled.tierBalance,
+    };
+}
+
 async function deductUserBalance(
     db: DrizzleD1Database,
     userId: string,
     amount: number,
     modelPaidOnly?: boolean,
+    questPollenOnly?: boolean,
 ): Promise<{
     bucket: Bucket | null;
     postDeductionPackBalance: number | null;
+    lastPackPollen: number | null;
     postDeductionBalance: number | null;
 }> {
     try {
-        const { ok, bucket, packBalance, postDeductionBalance } =
-            await atomicDeductUserBalance(
-                db,
-                userId,
-                amount,
-                modelPaidOnly ?? false,
-            );
+        const {
+            ok,
+            bucket,
+            packBalance,
+            lastPackPollen,
+            postDeductionBalance,
+        } = await atomicDeductUserBalance(
+            db,
+            userId,
+            amount,
+            modelPaidOnly ?? false,
+            questPollenOnly ?? false,
+        );
         if (!ok) {
             throw new Error(
                 `User balance deduction affected 0 rows for ${userId}`,
@@ -549,6 +609,7 @@ async function deductUserBalance(
         return {
             bucket,
             postDeductionPackBalance: bucket === "pack" ? packBalance : null,
+            lastPackPollen,
             postDeductionBalance,
         };
     } catch (error) {

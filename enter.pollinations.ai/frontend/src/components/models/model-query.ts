@@ -212,11 +212,23 @@ export function getModelQueryVisibleSearch(
         .join(" ");
 }
 
-export function getModelQueryDraftSuggestionValue(option: string): string {
+/** The search text after picking `option`: typed words stay, the draft value is replaced. */
+export function getModelQueryDraftSuggestionValue(
+    option: string,
+    visibleSearch = "",
+    draftValue = "",
+): string {
     const trimmedOption = option.trimEnd();
     const token = trimmedOption.slice(trimmedOption.lastIndexOf(" ") + 1);
     const trailingSpace = option.endsWith(" ") ? " " : "";
-    return `${token.slice(token.indexOf(":") + 1)}${trailingSpace}`;
+    const prefix = visibleSearch
+        .slice(0, visibleSearch.length - draftValue.length)
+        .trim();
+    return (
+        [prefix, token.slice(token.indexOf(":") + 1)]
+            .filter(Boolean)
+            .join(" ") + trailingSpace
+    );
 }
 
 function getModelAccess(model: ModelPrice): ModelAccess {
@@ -306,7 +318,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
             return Boolean(model.community) === (filter.value === "community");
         case "status":
             if (filter.value === "all") return true;
-            if (filter.value === "reliable" && model.community && !model.agent)
+            if (filter.value === "reliable" && model.community)
                 return isModelReliable(model.health?.success_rate);
             return model.health?.status === "healthy";
         case "publisher": {

@@ -3,11 +3,11 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
-import economicsApp from "../../operations/economics/web/worker/index";
-import kpiApp from "../../operations/kpi/worker/index";
-import { createObservabilityApp } from "../../operations/observability/src/app";
+import economicsApp from "../../operations/dashboards/economics/web/worker/index";
+import kpiApp from "../../operations/dashboards/kpi/worker/index";
+import { createObservabilityApp } from "../../operations/dashboards/observability/src/app";
 import { createPollinationsAuth } from "../../packages/auth/src/server";
-import { test } from "./fixtures.ts";
+import { confirmDashboardAccount, test } from "./fixtures.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -75,8 +75,12 @@ function cookie(response: Response, name: string) {
 }
 async function login(app: (typeof apps)[number], enterCookie: string) {
     const auth = createPollinationsAuth(app.config);
-    const login = await auth.handle(new Request(`${app.origin}/auth/login`));
-    if (!login) throw new Error("Missing login response");
+    const login = await app.app.request(
+        `${app.origin}/auth/login`,
+        undefined,
+        bindings(app),
+    );
+    expect(login.status).toBe(302);
     const authorization = await SELF.fetch(
         login.headers.get("Location") || "",
         {
@@ -84,9 +88,14 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
             headers: { Cookie: enterCookie, Accept: "text/html" },
         },
     );
-    expect(authorization.status).toBe(302);
+    const callbackUrl = await confirmDashboardAccount(
+        authorization,
+        enterCookie,
+    );
+    expect(callbackUrl.origin).toBe(app.origin);
+    expect(callbackUrl.pathname).toBe("/auth/callback");
     const callback = await auth.handle(
-        new Request(authorization.headers.get("Location") || "", {
+        new Request(callbackUrl, {
             headers: { Cookie: cookie(login, "pollinations_oauth_flow") },
         }),
     );
@@ -94,7 +103,7 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
     return callback;
 }
 
-test("all three apps use real identity OAuth and keep sign-out independent", async ({
+test("all three apps confirm the account and keep sign-out independent", async ({
     sessionToken,
     mocks,
 }) => {
@@ -121,12 +130,17 @@ test("all three apps use real identity OAuth and keep sign-out independent", asy
         Response.json({ data: [] });
     await mocks.enable("tinybird");
     const upstream = globalThis.fetch;
-    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-        const request = new Request(input, init);
-        return request.url.startsWith(`${ENTER}/api/auth/`)
-            ? SELF.fetch(request)
-            : upstream(input, init);
-    });
+    // A new mock, not vi.spyOn: spying on the fixture's fetch mock returns
+    // that same mock, so `upstream` would call itself.
+    vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>((input, init) => {
+            const request = new Request(input, init);
+            return request.url.startsWith(`${ENTER}/api/auth/`)
+                ? SELF.fetch(request)
+                : upstream(input, init);
+        }),
+    );
     const sessions = new Map<string, string>();
     for (const app of apps) {
         const response = await login(app, enterCookie);
@@ -212,7 +226,6 @@ test("all three apps use real identity OAuth and keep sign-out independent", asy
         "economics_bank_ledger_api",
         "economics_vendor_ledger_api",
         "economics_pollen_usage_api",
-        "economics_private_config_api",
         "economics_revenue_share_api",
         "economics_stripe_sales_api",
         "economics_user_balances_api",

@@ -14,6 +14,10 @@ Must run from the `pollinations` repo root.
 
 ---
 
+For changes to providers, fallbacks, regions, GPU hosts, or data handling, follow
+[Data-processing documentation maintenance](../../../AGENTS.md#data-processing-documentation-maintenance)
+and update the legal register with the operational change.
+
 # Architecture Overview
 
 | Environment | Gateway (Cloudflare Worker) | Generation |
@@ -24,9 +28,8 @@ Must run from the `pollinations` repo root.
 The former `enter-services` / `enter-services-staging` EC2 boxes
 (`text-pollinations.service`, `image-pollinations.service`) are decommissioned;
 text and image generation run inside the `gen.pollinations.ai` Worker. The
-Discord bots that lived on `enter-services` now run on the `monitoring-agents`
-EC2 box — see `apps/discord-bot-family/README.md` and
-`operations/infrastructure/gpu/GPU_INSTANCES.md`.
+CatGPT and Opposite Prompt run on Azure. See the
+[bot deployment guide](../../../apps/discord-bots/family/README.md).
 
 ---
 

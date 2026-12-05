@@ -2,7 +2,6 @@ import {
     calculateServiceFeeCents,
     describePollenPack,
     formatPollenPackValue,
-    formatUsdCentsCompact,
     getPollenPackByAmount,
     getPollenPackByKey,
     isPollenPackKey,
@@ -42,11 +41,6 @@ test("service fee matches the expected pack-size table", () => {
     });
 });
 
-test("compact USD formatter keeps whole-dollar badges short", () => {
-    expect(formatUsdCentsCompact(2100)).toBe("$21");
-    expect(formatUsdCentsCompact(1065)).toBe("$10.65");
-});
-
 test("pack lookup validates supported USD amounts", () => {
     for (const pack of POLLEN_PACKS) {
         expect(getPollenPackByAmount(pack.amountUsd)).toBe(pack);
@@ -77,8 +71,6 @@ test("pack descriptions stay aligned with the shared catalog", () => {
         expect(pack.checkoutDescription).not.toHaveLength(0);
         expect(() => new URL(pack.checkoutImageUrl)).not.toThrow();
         expect(pack.taxCode).not.toHaveLength(0);
-        expect(describePollenPack(pack)).toBe(
-            `$${pack.amountUsd} -> ${formattedAmount} pollen`,
-        );
+        expect(describePollenPack(pack)).toBe(`Top up $${formattedAmount}`);
     }
 });

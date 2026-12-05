@@ -242,31 +242,31 @@ describe("runReplicatePrediction", () => {
         });
     });
 
-    it.each([
-        "aborted",
-        "canceled",
-    ] as const)("classifies deadline terminal status %s as 504", async (status) => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(
-                JSON.stringify({
-                    id: `pred_${status}`,
-                    status,
-                    error: `Prediction ${status}`,
-                }),
-                { status: 201 },
-            ),
-        );
+    it.each(["aborted", "canceled"] as const)(
+        "classifies deadline terminal status %s as 504",
+        async (status) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(
+                    JSON.stringify({
+                        id: `pred_${status}`,
+                        status,
+                        error: `Prediction ${status}`,
+                    }),
+                    { status: 201 },
+                ),
+            );
 
-        await expect(
-            runReplicatePrediction({
-                model: MODEL,
-                input: { prompt: "x" },
-            }),
-        ).rejects.toMatchObject({
-            name: "ReplicateError",
-            status: 504,
-        });
-    });
+            await expect(
+                runReplicatePrediction({
+                    model: MODEL,
+                    input: { prompt: "x" },
+                }),
+            ).rejects.toMatchObject({
+                name: "ReplicateError",
+                status: 504,
+            });
+        },
+    );
 
     it("classifies deadline failure messages as 504", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -580,6 +580,21 @@ describe("toReplicateUpstreamError", () => {
             status: 502,
             upstreamStatus: 429,
             requestUrl: new URL("https://api.replicate.com/v1/predictions/123"),
+        });
+    });
+
+    it("explains Seedance's minimum reference video size", () => {
+        const providerMessage =
+            'Prediction failed: Async prediction failed: ModelError: The input was invalid. Please try again with different inputs. (E006) (uIJ6l3ruRD): Failed to generate video: {"error":{"code":"InvalidParameter","message":"The parameter `content[1]` specified in the request is not valid: the parameter video pixel count specified in the request must be greater than or equal to 407696 for model dreamina-seedance-2-5 in r2v."}}';
+        expect(
+            toReplicateUpstreamError(
+                new ReplicateError(providerMessage, 400),
+                "Seedance 2.5 generation failed",
+            ),
+        ).toMatchObject({
+            message:
+                "Seedance 2.5 generation failed: Reference video is too small: each frame needs at least 407696 pixels (854x480 or larger). Upscale the clip and try again.",
+            upstreamStatus: 400,
         });
     });
 

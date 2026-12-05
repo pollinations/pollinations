@@ -22,6 +22,13 @@
     --color-brand-dark: var(--polli-color-brand-dark);
     --color-brand-accent: var(--polli-color-brand-accent);
 
+    --color-social-discord: var(--polli-color-social-discord);
+    --color-social-discord-text: var(--polli-color-social-discord-text);
+    --color-social-github: var(--polli-color-social-github);
+    --color-social-github-hover: var(--polli-color-social-github-hover);
+    --color-social-github-text: var(--polli-color-social-github-text);
+    --color-social-github-border: var(--polli-color-social-github-border);
+
     --color-app-bg: var(--polli-color-app-bg);
     --color-divider: var(--polli-color-divider);
 
@@ -40,12 +47,17 @@
     --color-theme-text-base: var(--polli-color-text-base);
     --color-theme-text-strong: var(--polli-color-text-strong);
     --color-theme-text-soft: var(--polli-color-text-soft);
+    --color-theme-text-display: var(--polli-color-text-display);
     --color-theme-text-muted: var(--polli-color-text-muted);
     --color-theme-text-hover: var(--polli-color-text-hover);
     --color-theme-border: var(--polli-color-border);
     --color-theme-bg-subtle: var(--polli-color-bg-subtle);
     --color-theme-bg-active: var(--polli-color-bg-active);
     --color-theme-bg-hover: var(--polli-color-bg-hover);
+    --color-theme-fill: var(--polli-color-fill);
+    --color-theme-fill-hover: var(--polli-color-fill-hover);
+    --color-theme-fill-wash: var(--polli-color-fill-wash);
+    --color-theme-on-fill: var(--polli-color-on-fill);
     --color-theme-bg-pale: var(--polli-color-bg-pale);
 
     --color-paid-pale: var(--polli-color-paid-pale);
@@ -78,11 +90,6 @@
 
     --color-outcome-positive-text: var(--polli-color-outcome-positive-text);
     --color-outcome-negative-text: var(--polli-color-outcome-negative-text);
-
-    --color-switch-thumb: var(--polli-color-switch-thumb);
-    --color-switch-track-off: var(--polli-color-switch-track-off);
-    --color-switch-track-on: var(--polli-color-switch-track-on);
-    --color-switch-track-invalid: var(--polli-color-switch-track-invalid);
 
     --color-surface-block: var(--polli-color-surface-block);
     --color-surface-opaque: var(--polli-color-surface-opaque);

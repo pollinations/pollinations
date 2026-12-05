@@ -1221,7 +1221,13 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
 });
 
 test("numeric entities do not create lone surrogates", () => {
-    for (const entity of ["&#xD800;", "&#55296;", "&#x110000;"])
+    for (const entity of [
+        "&#xD800;",
+        "&#55296;",
+        "&#x110000;",
+        "&#0;",
+        "&#x0;",
+    ])
         assert.equal(decodeEntities(entity), entity);
     assert.equal(decodeEntities("&#x1F600;"), "😀");
 });

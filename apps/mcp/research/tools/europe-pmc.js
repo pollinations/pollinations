@@ -24,7 +24,7 @@ const ENTITIES = {
 
 const validCodePoint = (code) =>
     Number.isInteger(code) &&
-    code >= 0 &&
+    code > 0 &&
     code <= 0x10ffff &&
     !(code >= 0xd800 && code <= 0xdfff);
 

@@ -479,6 +479,12 @@ export const TEXT_FALLBACKS = {
         },
     },
     "x-ai/grok-4.7": {
+        "x-ai/grok-4.7:aws": {
+            provider: "aws",
+            // AWS meters both context tiers at the base rate.
+            costVariants: { long_context: {} },
+            priceMultiplierVariants: { long_context: 2 },
+        },
         "x-ai/grok-4.7:xai": {
             provider: "xai",
             priceMultiplierVariants: undefined,

@@ -57,7 +57,7 @@ describe("long-context cost variants", () => {
         [199_001, "long_context", 0.399702, 0.799404],
     ] as const)(
         "Grok reprices all billed tokens at %s uncached prompt tokens",
-        (prompt, variant, cost, price) => {
+        (prompt, variant, awsCost, price) => {
             const usage = {
                 promptTextTokens: prompt - 100,
                 promptImageTokens: 100,
@@ -67,8 +67,15 @@ describe("long-context cost variants", () => {
             };
             const billing = bill("x-ai/grok-4.7", usage);
             expect(billing.costVariant).toBe(variant);
-            expect(billing.cost.totalCost).toBeCloseTo(cost, 10);
+            expect(billing.cost.totalCost).toBeCloseTo(price, 10);
             expect(billing.price.totalPrice).toBeCloseTo(price, 8);
+            const aws = fallbackBill(
+                "x-ai/grok-4.7",
+                "x-ai/grok-4.7:aws",
+                usage,
+            );
+            expect(aws.cost.totalCost).toBeCloseTo(awsCost, 10);
+            expect(aws.price).toEqual(billing.price);
             const fallback = fallbackBill(
                 "x-ai/grok-4.7",
                 "x-ai/grok-4.7:xai",

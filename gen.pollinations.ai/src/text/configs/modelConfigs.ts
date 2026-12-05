@@ -632,6 +632,23 @@ export const portkeyConfig: PortkeyConfigMap = {
         responsesStreamUpstream: true,
     }),
 
+    "grok-4.7-azure": () => ({
+        provider: "openai",
+        directEndpoint:
+            "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7/chat/completions?api-version=2024-12-01-preview",
+        directAuthHeader: "api-key",
+        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
+        model: "grok-4.7",
+        requiresBase64ImageUrls: true,
+        supportsMaxCompletionTokens: true,
+        supportsStreamOptions: true,
+        serviceTier: "default",
+        responsesEndpoint:
+            "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+        responsesAuthHeader: "api-key",
+        responsesStreamUpstream: true,
+    }),
+
     // -- Grok: AWS global and direct xAI --------------------------------------
     "grok-4.6-bedrock": () => createBedrockChatConfig("global.xai.grok-4.6"),
     "grok-4.7-bedrock": () => createBedrockChatConfig("global.xai.grok-4.7"),

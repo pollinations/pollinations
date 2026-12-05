@@ -4,6 +4,13 @@ import { z } from "zod";
 const API_ROOT = "https://rest.uniprot.org/uniprotkb/search";
 const FUNCTION_LIMIT = 1_500;
 
+function truncateCodePoints(text, limit) {
+    const characters = [...text];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : text;
+}
+
 function proteinName(description) {
     return (
         description?.recommendedName?.fullName?.value ??
@@ -59,8 +66,10 @@ export const uniProtTools = [
                         organism: entry.organism?.scientificName ?? null,
                         taxonId: entry.organism?.taxonId ?? null,
                         length: entry.sequence?.length ?? null,
-                        function: fn ? fn.slice(0, FUNCTION_LIMIT) : null,
-                        functionTruncated: fn.length > FUNCTION_LIMIT,
+                        function: fn
+                            ? truncateCodePoints(fn, FUNCTION_LIMIT)
+                            : null,
+                        functionTruncated: [...fn].length > FUNCTION_LIMIT,
                         url: `https://www.uniprot.org/uniprotkb/${entry.primaryAccession}`,
                     };
                 }),

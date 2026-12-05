@@ -1,10 +1,6 @@
-import { isUserBanned } from "@shared/auth/ban.ts";
-import { user as userTable } from "@shared/db/better-auth.ts";
 import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
 import { weftPaymentMiddlewareHono } from "@weftlabs/sdk/facilitator/middleware";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute } from "hono-openapi";
@@ -76,7 +72,7 @@ export const x402KeysRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Choose an x402 prepaid API key amount",
             description:
-                "Buy a new secret API key without a Pollinations login. GET or POST to /api/x402/keys/0.50 for a $0.50 key, or use one of the existing pack URLs below. Choose any amount from $0.01 to $10,000 in cents.",
+                "Buy a new secret API key without a Pollinations login. GET or POST to /api/x402/keys/1.50 for a $1.50 key, or use one of the existing pack URLs below. Choose any amount from $1 to $10,000 in cents.",
             // OpenAPI requires at least one response code per operation.
             responses: {
                 200: {
@@ -110,7 +106,7 @@ export const x402KeysRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Buy a prepaid API key with x402",
             description:
-                "GET or POST to /api/x402/keys/{amountUsd} to pay that amount in USDC and receive a new secret API key with that budget. Existing pack keys also work. Returns 402 with exact payment terms; retry with PAYMENT-SIGNATURE. Each payment returns its key once; any later request with it gets 409.",
+                "GET or POST to /api/x402/keys/{amountUsd} to pay that amount in USDC and receive a new secret API key whose own account holds that credit. The key generates with every model except Realtime; it has no account, media or workspace access. Existing pack keys also work. Returns 402 with exact payment terms; retry with PAYMENT-SIGNATURE. Each payment returns its key once; any later request with it gets 409.",
             responses: {
                 200: { description: "Prepaid API key" },
                 400: { description: "Invalid x402 payment signature" },
@@ -130,26 +126,14 @@ export const x402KeysRoutes = new Hono<Env>()
                 });
 
             const { WEFT_SELLER_API_KEY, WEFT_PAY_TO, WEFT_NETWORK } = c.env;
-            const holdingUserId = c.env.X402_HOLDING_USER_ID;
             if (
                 !WEFT_SELLER_API_KEY ||
                 !WEFT_PAY_TO ||
                 !WEFT_NETWORK ||
-                !holdingUserId ||
                 !c.env.WEFT_FACILITATOR_URL
             ) {
                 throw new HTTPException(503, {
                     message: "x402 prepaid keys are not configured",
-                });
-            }
-            const [holdingUser] = await drizzle(c.env.DB)
-                .select()
-                .from(userTable)
-                .where(eq(userTable.id, holdingUserId))
-                .limit(1);
-            if (!holdingUser || isUserBanned(holdingUser)) {
-                throw new HTTPException(503, {
-                    message: "x402 prepaid keys are unavailable",
                 });
             }
 
@@ -175,7 +159,7 @@ export const x402KeysRoutes = new Hono<Env>()
                     throw new HTTPException(409, { message: PAYMENT_USED });
             }
 
-            let issued: { id: string; key: string } | undefined;
+            let issued: { id: string; key: string; userId: string } | undefined;
             const paymentRoute = {
                 accepts: [
                     {
@@ -219,7 +203,6 @@ export const x402KeysRoutes = new Hono<Env>()
                     c.env,
                     c.executionCtx,
                     id,
-                    holdingUserId,
                     purchaseKey,
                 );
                 c.res = c.json({
@@ -237,7 +220,7 @@ export const x402KeysRoutes = new Hono<Env>()
                 await creditPurchase(
                     c.env.DB,
                     id as string,
-                    holdingUserId,
+                    issued.userId,
                     issued.id,
                 );
             } catch (error) {

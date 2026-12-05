@@ -9,6 +9,8 @@ import {
     API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
     generateApiKey,
+    isPrepaidKey,
+    PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
@@ -1224,6 +1226,14 @@ const usageResponseSchema = z.object({
     count: z.number().describe("Number of records returned"),
 });
 
+// Prepaid keys only generate. Other account routes include ones such as
+// /profile which ordinary keys can read without a permission grant.
+const prepaidAccountReads = new Set([
+    "/api/account/balance",
+    "/api/account/key",
+    "/api/account/key/usage",
+]);
+
 /**
  * Account routes - profile, balance and usage endpoints, served publicly as
  * gen.pollinations.ai/account. Bearer-only: apps use API keys with permission
@@ -1284,6 +1294,19 @@ export const accountRoutes = new Hono<Env>()
         await next();
         c.header("Cache-Control", "private, no-store, max-age=0");
         c.header("Pragma", "no-cache");
+    })
+    .use("*", async (c, next) => {
+        if (isPrepaidKey(c.var.auth.apiKey)) {
+            if (
+                (c.req.method !== "GET" && c.req.method !== "HEAD") ||
+                !prepaidAccountReads.has(c.req.path)
+            ) {
+                throw new HTTPException(403, {
+                    message: PREPAID_KEY_REFUSAL,
+                });
+            }
+        }
+        await next();
     })
     .route("/agents", agentsRoutes)
     .route("/sites", sitesRoutes)
@@ -1561,7 +1584,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get Balance",
             description:
-                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage` or a dashboard session), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
+                "Returns the balance visible to the caller. API keys with a budget always see their remaining budget in `balance` (no scope needed). When the caller can view account usage (`account:usage`, a dashboard session or an x402 prepaid key, whose account is its own), the response also includes `accountBalance: { total, tier, paid }`. Unbudgeted keys without `account:usage` get 403. Key-scoped usage is `GET /account/key/usage`; account-wide usage is `GET /account/usage`.",
             responses: {
                 200: {
                     description: "Balance",
@@ -1583,11 +1606,14 @@ export const accountRoutes = new Hono<Env>()
             const user = c.var.auth.requireUser();
             const apiKey = c.var.auth.apiKey;
             const keyBudget = apiKey?.pollenBalance ?? null;
-            const canViewAccount = hasAccountPermission(apiKey, "usage");
+            // A prepaid key is the only key on its own account.
+            const prepaid = isPrepaidKey(apiKey);
+            const canViewAccount =
+                prepaid || hasAccountPermission(apiKey, "usage");
 
             // Unbudgeted keys cannot see any balance without account:usage.
             // Agent runs never get it, but they see their parent key's budget.
-            if (keyBudget == null) {
+            if (keyBudget == null && !prepaid) {
                 if (c.var.auth.agentRun) {
                     throw new HTTPException(403, {
                         message:

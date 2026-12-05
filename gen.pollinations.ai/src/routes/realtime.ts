@@ -1,3 +1,4 @@
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -1671,7 +1672,14 @@ async function releaseSessionHold(
     );
 }
 
+// A session bills as it runs, with no hold to stop it, so it can overdraw
+// far more than one request.
+const PREPAID_REALTIME_REFUSAL =
+    "Prepaid keys can't open Realtime sessions. Sign in at https://enter.pollinations.ai and create a key there to use Realtime.";
+
 async function authorizeRealtimeSession(c: Context<Env>): Promise<string> {
+    if (isPrepaidKey(c.var.auth.apiKey))
+        throw new HTTPException(403, { message: PREPAID_REALTIME_REFUSAL });
     // Same user, key model and estimated-price balance gates as every other
     // generation route (paidOnly handled by the resolved model definition).
     await requireGenerationAccess(c.var, c.env);

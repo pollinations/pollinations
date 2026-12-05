@@ -37,7 +37,7 @@ const VIDEO_FRAME_LIMITS = [
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
-    ["kwaivgi/kling-v3.0-pro:azure", 2],
+    ["kwaivgi/kling-v3.0-pro:fal", 2],
     ["kwaivgi/kling-v4.0-flash", 1],
     ["lightricks/ltx-2.5-fast", 2],
     ["lightricks/ltx-2.5-fast:fal", 2],

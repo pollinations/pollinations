@@ -145,9 +145,7 @@ async function generateFalKling(
 export async function callKlingVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-    model:
-        | KlingModel
-        | "kwaivgi/kling-v3.0-pro:azure" = "kwaivgi/kling-v3.0-std",
+    model: KlingModel | "kwaivgi/kling-v3.0-pro:fal" = "kwaivgi/kling-v3.0-std",
 ): Promise<VideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const isFlash = model === "kwaivgi/kling-v4.0-flash";
@@ -189,7 +187,12 @@ export async function callKlingVideoAPI(
     }
 
     const operation = isImageToVideo ? "image-to-video" : "text-to-video";
-    const azure = model === "kwaivgi/kling-v3.0-pro:azure";
+    // Pro is served by Azure; its fal fallback is named :fal.
+    const azure = model === "kwaivgi/kling-v3.0-pro";
+    const falModel: KlingModel =
+        model === "kwaivgi/kling-v3.0-pro:fal"
+            ? "kwaivgi/kling-v3.0-pro"
+            : model;
     const resultResponse = azure
         ? await runAzureFalVideo(
               "Fal-Kling-V3-Pro",
@@ -197,7 +200,7 @@ export async function callKlingVideoAPI(
               operation,
               requestBody,
           )
-        : await generateFalKling(model, operation, requestBody);
+        : await generateFalKling(falModel, operation, requestBody);
     const result = await readJson<KlingResult>(
         resultResponse,
         "Kling returned an invalid result",
@@ -209,15 +212,22 @@ export async function callKlingVideoAPI(
     // Azure's queue can omit usage. Prefer reported duration when available.
     let billedSeconds = result.video.duration ?? duration;
     if (!azure || resultResponse.headers.has("x-fal-billable-units")) {
-        const baseModel = azure ? "kwaivgi/kling-v3.0-pro" : model;
-        const rates = IMAGE_SERVICES[baseModel].cost;
+        // Provider units convert to seconds at fal's rate. Pro's registry rate
+        // is Azure's, so read fal's route for it.
+        const rateModel =
+            model === "kwaivgi/kling-v3.0-pro" ||
+            model === "kwaivgi/kling-v3.0-pro:fal"
+                ? "kwaivgi/kling-v3.0-pro:fal"
+                : model;
+        const rates = IMAGE_SERVICES[rateModel].cost;
         const audioRate =
             generateAudio && "completionAudioSeconds" in rates
                 ? Number(rates.completionAudioSeconds ?? 0)
                 : 0;
-        const rate = rates.completionVideoSeconds + audioRate;
-        const unitPrice =
-            KLING_UNIT_PRICES[azure ? "kwaivgi/kling-v3.0-pro" : model];
+        const videoRate = rates.completionVideoSeconds;
+        if (!videoRate) throw new Error(`Missing Kling rate for ${rateModel}`);
+        const rate = videoRate + audioRate;
+        const unitPrice = KLING_UNIT_PRICES[falModel];
         billedSeconds = Number(
             ((falBillableUnits(resultResponse) * unitPrice) / rate).toFixed(9),
         );

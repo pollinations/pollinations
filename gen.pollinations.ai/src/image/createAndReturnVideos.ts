@@ -142,7 +142,7 @@ export async function createAndReturnVideo(
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
         case "kwaivgi/kling-v4.0-flash":
-        case "kwaivgi/kling-v3.0-pro:azure":
+        case "kwaivgi/kling-v3.0-pro:fal":
             result = await callKlingVideoAPI(
                 prompt,
                 safeParams,

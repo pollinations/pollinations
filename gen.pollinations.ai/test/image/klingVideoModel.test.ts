@@ -201,7 +201,7 @@ describe("callKlingVideoAPI", () => {
 
     it.each([
         [
-            "kwaivgi/kling-v3.0-pro:azure",
+            "kwaivgi/kling-v3.0-pro",
             "Fal-Kling-V3-Pro",
             "kling/v3/pro",
             "image-to-video",
@@ -224,7 +224,7 @@ describe("callKlingVideoAPI", () => {
             const origin =
                 "https://myceli-prod-img-2-eastus2.services.ai.azure.com";
             const base = `${origin}/providers/falai/v1/${queue}`;
-            const kling = model === "kwaivgi/kling-v3.0-pro:azure";
+            const kling = model === "kwaivgi/kling-v3.0-pro";
             const output = kling ? VIDEO_URL : `${origin}/file/test.mp4`;
             const inference = vi
                 .spyOn(globalThis, "fetch")

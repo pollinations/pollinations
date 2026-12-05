@@ -48,11 +48,11 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "kwaivgi/kling-v3.0-pro": {
-        "kwaivgi/kling-v3.0-pro:azure": {
-            provider: "azure",
+        "kwaivgi/kling-v3.0-pro:fal": {
+            provider: "fal",
             cost: {
-                completionVideoSeconds: 0.1232,
-                completionAudioSeconds: 0.0616,
+                completionVideoSeconds: 0.112,
+                completionAudioSeconds: 0.056,
             },
         },
     },

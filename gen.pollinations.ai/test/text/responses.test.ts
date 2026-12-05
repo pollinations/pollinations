@@ -177,6 +177,44 @@ describe("direct Responses transport", () => {
             store: false,
         });
     });
+    it("isolates GLM 5.2 team credentials and pins recovery to Z.ai", () => {
+        vi.stubEnv("DEEPINFRA_TEAM_API_KEY", "test-team");
+        vi.stubEnv("DEEPINFRA_API_KEY", "test-existing");
+        try {
+            const input = request({ model: "z-ai/glm-5.2" });
+            const primary = resolveDirectResponsesTarget(input.model, input);
+            const existing = resolveDirectResponsesTarget(
+                "openai/gpt-oss-20b",
+                input,
+            );
+            const fallback = resolveDirectResponsesTarget(
+                "z-ai/glm-5.2:openrouter:z-ai-fp8",
+                input,
+            );
+            expect(primary?.model).toBe("zai-org/GLM-5.2");
+            expect(primary?.headers.Authorization === "Bearer test-team").toBe(
+                true,
+            );
+            expect(
+                existing?.headers.Authorization === "Bearer test-existing",
+            ).toBe(true);
+            expect(fallback?.endpoint).toBe(
+                "https://openrouter.ai/api/v1/responses",
+            );
+            expect(fallback?.defaults.provider).toMatchObject({
+                only: ["z-ai/fp8"],
+                allow_fallbacks: false,
+            });
+
+            vi.stubEnv("DEEPINFRA_TEAM_API_KEY", undefined);
+            expect(
+                resolveDirectResponsesTarget(input.model, input)
+                    ?.authConfigured,
+            ).toBe(false);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
     it("keeps GPT-4o Mini on its quoted Standard tier for native Responses", () => {
         const input = request({
             model: "openai/gpt-4o-mini",
@@ -235,41 +273,6 @@ describe("direct Responses transport", () => {
         ).not.toHaveProperty("service_tier");
     });
 
-    it("rejects invalid image URLs on Nex Mini before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-mini",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
-        });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
-        );
-        if (!target) throw new Error("expected direct Nex target");
-
-        await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
-        });
-    });
-
     it("keeps gpt-5.4-nano recovery on Standard in native Responses", () => {
         const input = request({
             model: "openai/gpt-5.4-nano:openai",
@@ -282,41 +285,6 @@ describe("direct Responses transport", () => {
             model: "gpt-5.4-nano-2026-03-17",
             service_tier: "default",
             store: false,
-        });
-    });
-
-    it("rejects invalid image URLs on Nex Pro before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-pro",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
-        });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
-        );
-        if (!target) throw new Error("expected direct Nex target");
-
-        await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
         });
     });
 

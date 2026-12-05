@@ -3093,6 +3093,7 @@
       "id": "deepinfra",
       "aliases": [],
       "modelLabels": {
+        "inclusionAI/Ling-3.0-flash-VL": "inclusionai/ling-3.0-flash-vl",
         "ByteDance/Seedance-2.0": null,
         "deepseek-ai/DeepSeek-V4-Flash": "deepseek",
         "deepseek-ai/DeepSeek-V4-Pro": "deepseek-pro",
@@ -3614,6 +3615,8 @@
             "model": "black-forest-labs/flux-3-image-klein"
           }
         ],
+        "blackforestlabs/flux-3.1/fast/edit-image": "black-forest-labs/flux-3-1-image",
+        "blackforestlabs/flux-3.1/fast/text-to-image": "black-forest-labs/flux-3-1-image",
         "blackforestlabs/flux-3/klein/edit-image": [
           {
             "from": "2026-10",
@@ -6736,6 +6739,16 @@
     {
       "id": "space-berlin",
       "aliases": []
+    },
+    {
+      "id": "bfl",
+      "aliases": [
+        "black forest labs"
+      ],
+      "modelLabels": {
+        "flux-3-1-image-fast": "black-forest-labs/flux-3-1-image",
+        "flux-3.1-image": "black-forest-labs/flux-3-1-image"
+      }
     },
     {
       "id": "stability",

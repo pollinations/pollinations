@@ -13,14 +13,16 @@ export class PaymentRequiredError extends HTTPException {
             | "KEY_BUDGET_EXHAUSTED"
             | "INSUFFICIENT_BALANCE"
             | "QUEST_POLLEN_RESTRICTED"
-            | "QUEST_POLLEN_ONLY",
+            | "QUEST_POLLEN_ONLY"
+            | "CONCURRENCY_LIMIT",
         message: string | RefusalMessage,
         /** The page where the key's owner fixes this. */
         readonly fixUrl: string,
         /** Quest earnings alone cannot resolve this refusal. */
         readonly paidOnly = false,
+        status: 402 | 429 = 402,
     ) {
-        super(402, {
+        super(status, {
             message:
                 typeof message === "string"
                     ? message

@@ -51,6 +51,8 @@ async function loadPromptAgentRuntime(
         apiKey,
         genBaseUrl: new URL(c.req.url).origin,
         fetcher,
+        finishAfterImage:
+            endpoint.modelId === "community/pollinations-ai/catgpt",
     };
 }
 

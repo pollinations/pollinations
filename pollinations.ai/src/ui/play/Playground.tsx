@@ -1558,11 +1558,16 @@ export function Playground({
     const MediaUploadIcon = isAudioTranscription
         ? MicIcon
         : CATEGORY_ICON[uploadMedia[0] ?? "audio"];
-    const showPromptInput = formatInfo
-        ? formatInfo.input_modalities.includes("text")
-        : currentModel?.category !== "audio" ||
-          (transcription?.prompt ??
-              currentModel.inputModalities.includes("text"));
+    const videoWithoutPrompt =
+        currentModel?.category === "video" &&
+        !currentModel.inputModalities.includes("text");
+    const showPromptInput =
+        !videoWithoutPrompt &&
+        (formatInfo
+            ? formatInfo.input_modalities.includes("text")
+            : currentModel?.category !== "audio" ||
+              (transcription?.prompt ??
+                  currentModel.inputModalities.includes("text")));
     const promptLabel = isDecide
         ? "Context"
         : isAudioTranscription
@@ -1732,11 +1737,12 @@ export function Playground({
         : currentAudioEndpoint === "/audio/{text}"
           ? "/v1/audio/speech"
           : currentAudioEndpoint;
+    const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
             : `${API_BASE_URL}/${currentModel.category}/${encodeURIComponent(
-                  prompt.trim() || "your-prompt-here",
+                  routePrompt || "your-prompt-here",
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
@@ -1911,7 +1917,7 @@ export function Playground({
     }
 
     async function generate() {
-        const trimmedPrompt = prompt.trim();
+        const trimmedPrompt = routePrompt;
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
@@ -2082,9 +2088,18 @@ export function Playground({
     // Signed out is a step, not a fault — handled by the button itself.
     const needsSignIn = isHydrated && !apiKey;
     const needsEditImage = requiresImage && referenceImages.length === 0;
-    const missingInput = requiresMediaUpload
-        ? audioFiles.length === 0
-        : !prompt.trim();
+    const missingVideoReference = videoWithoutPrompt
+        ? videoReferenceMedia.find(
+              (media) => videoReferences[media].length === 0,
+          )
+        : undefined;
+    const missingInput = videoWithoutPrompt
+        ? missingVideoReference && `Upload ${missingVideoReference} first`
+        : requiresMediaUpload && audioFiles.length === 0
+          ? `Upload ${mediaUploadLabel} first`
+          : !requiresMediaUpload && !routePrompt
+            ? `Add ${promptLabel.toLowerCase()} first`
+            : undefined;
 
     /** Why the button cannot fire, or null when it can. Shown beside the button. */
     const blockedReason = recording
@@ -2096,9 +2111,7 @@ export function Playground({
             : needsEditImage
               ? "Add an image to edit"
               : missingInput
-                ? requiresMediaUpload
-                    ? `Upload ${mediaUploadLabel} first`
-                    : `Add ${promptLabel.toLowerCase()} first`
+                ? missingInput
                 : !selectedModelAllowed
                   ? isLoading
                       ? "Models are loading"

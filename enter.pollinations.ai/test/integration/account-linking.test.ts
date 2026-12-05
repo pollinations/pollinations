@@ -221,8 +221,12 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
         code: "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
     });
 
+    const [githubAccount] = await drizzle(env.DB)
+        .select({ id: accountTable.id })
+        .from(accountTable)
+        .where(eq(accountTable.providerId, "github"));
     const unlink = await postWithSession(sessionCookie, "/unlink-account", {
-        providerId: "github",
+        accountId: githubAccount.id,
     });
     expect(unlink.status).toBe(400);
     await expect(unlink.json()).resolves.toMatchObject({
@@ -288,7 +292,7 @@ test("never joins a second GitHub account on sign-in", async ({
 
     const callback = await signIn("github");
     expect(callback.headers.get("Location")).toContain(
-        "error=unable_to_link_account",
+        "error=GITHUB_ACCOUNT_ALREADY_CONNECTED",
     );
 
     const [user] = await drizzle(env.DB).select().from(userTable);
@@ -468,9 +472,10 @@ test("links a Discord identity to the signed-in GitHub account", async ({
             ),
         );
     expect(discordAccounts).toHaveLength(1);
+    const [connectedDiscordAccount] = discordAccounts;
 
     const accountInfoResponse = await SELF.fetch(
-        `http://localhost:3000/api/auth/account-info?accountId=${discordAccount?.accountId}`,
+        `http://localhost:3000/api/auth/account-info?accountId=${connectedDiscordAccount.id}`,
         {
             headers: {
                 Cookie: `better-auth.session_token=${sessionToken}`,
@@ -479,11 +484,13 @@ test("links a Discord identity to the signed-in GitHub account", async ({
     );
     expect(accountInfoResponse.status).toBe(200);
     await expect(accountInfoResponse.json()).resolves.toMatchObject({
-        data: { username: "discord-test-user" },
-        user: {
-            id: mocks.discord.state.userId,
-            name: "Discord Test User",
+        account: {
+            id: connectedDiscordAccount.id,
+            accountId: mocks.discord.state.userId,
+            providerId: "discord",
         },
+        data: { username: "discord-test-user" },
+        user: { name: "Discord Test User" },
     });
 
     await checkQuestsForUser(env, user.id);
@@ -494,6 +501,18 @@ test("links a Discord identity to the signed-in GitHub account", async ({
         questId: "join_discord",
         pollenAmount: 1,
     });
+
+    const unlink = await postWithSession(
+        `better-auth.session_token=${sessionToken}`,
+        "/unlink-account",
+        { accountId: connectedDiscordAccount.id },
+    );
+    expect(unlink.status).toBe(200);
+    const linkedAccounts = await db
+        .select({ providerId: accountTable.providerId })
+        .from(accountTable)
+        .where(eq(accountTable.userId, user.id));
+    expect(linkedAccounts).toEqual([{ providerId: "github" }]);
 });
 
 test("treats Discord error 10007 as a missing member", async ({
@@ -591,7 +610,6 @@ test("pays Discord quests once per Discord account", async ({
             )
             .orderBy(rewardsTable.questId);
     expect(await discordRewards(firstUserId)).toEqual([
-        { questId: "discord_boost", pollenAmount: 20 },
         { questId: "discord_level_10", pollenAmount: 2 },
         { questId: "discord_level_20", pollenAmount: 5 },
         { questId: "join_discord", pollenAmount: 1 },

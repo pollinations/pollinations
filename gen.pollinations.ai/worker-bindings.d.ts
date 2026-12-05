@@ -28,6 +28,7 @@ interface CloudflareBindings {
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;
+    DEEPINFRA_TEAM_API_KEY?: string;
     FAL_KEY: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;
@@ -44,6 +45,7 @@ interface CloudflareBindings {
     KV: KVNamespace;
     MEDIA: Service<import("../media.pollinations.ai/src/media-upload.ts").MediaUpload>;
     TEXT_BUCKET: R2Bucket;
+    SANDBOX_CAPACITY: DurableObjectNamespace<import("./src/durable-objects/SandboxCapacity.ts").SandboxCapacity>;
     AZURE_PORT_WAKE: DurableObjectNamespace<
         import("./src/durable-objects/AzurePortWake.ts").AzurePortWake
     >;
@@ -51,7 +53,6 @@ interface CloudflareBindings {
         import("./src/durable-objects/GenerationCoordinator.ts").GenerationCoordinator
     >;
     DB: D1Database;
-    QUEST_SPENDING_PAUSED?: string;
     ENVIRONMENT:
         | "local"
         | "production"
@@ -112,14 +113,20 @@ interface CloudflareBindings {
     NOVITA_API_KEY?: string;
     NOVA_REEL_S3_BUCKET: string;
     OPENAI_API_KEY: string;
+    BFL_API_KEY?: string;
     OPENROUTER_API_KEY: string;
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
+    COMMUNITY_CATALOG: DurableObjectNamespace;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
+    ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;
     EDGE_IP_RATE_LIMITER?: RateLimit;
+    REFUSAL_METRICS?: AnalyticsEngineDataset;
+    REFUSAL_SERVICE?: string;
     REPO_SEARCH_RATE_LIMITER?: RateLimit;
+    UNKNOWN_SANDBOX_RATE_LIMITER?: RateLimit;
 }
 
 declare namespace Cloudflare {

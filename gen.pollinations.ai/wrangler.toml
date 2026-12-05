@@ -51,6 +51,14 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -81,6 +89,14 @@ deleted_classes = ["PollenRateLimiter"]
 [[migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -219,6 +235,25 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.production.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1036"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.production.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1032"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1024"
+simple = { limit = 10, period = 60 }
+
 [[env.production.ratelimits]]
 name = "EDGE_RATE_LIMITER"
 namespace_id = "1001"
@@ -238,6 +273,14 @@ simple = { limit = 30, period = 60 }
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
+
+[[env.production.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -271,8 +314,20 @@ deleted_classes = ["PollenRateLimiter"]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
+[[env.production.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
-QUEST_SPENDING_PAUSED = "on"
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
 BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
@@ -394,9 +449,28 @@ entrypoint = "MediaUpload"
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
+# Requests to port hosts of sandboxes that do not exist, in total at one
+# location; see forwardPort in src/routes/e2b.ts.
+[[env.staging.ratelimits]]
+name = "UNKNOWN_SANDBOX_RATE_LIMITER"
+namespace_id = "1037"
+simple = { limit = 120, period = 60 }
+
+# Made-up API keys from one address, counted after the lookup refuses one;
+# see KEY_GUESSING_BLOCK_SECONDS in shared/auth/api-key.ts.
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1033"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1025"
+simple = { limit = 10, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1042"
 simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -405,13 +479,21 @@ simple = { limit = 600, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.staging.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1044"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
+
+[[env.staging.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -445,8 +527,30 @@ deleted_classes = ["PollenRateLimiter"]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
 
+[[env.staging.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+# Staging ran the closed #21244, which created this class. Staging only.
+[[env.staging.migrations]]
+tag = "v7"
+new_sqlite_classes = ["GenerationAuthAdmission"]
+
+[[env.staging.migrations]]
+tag = "v8"
+deleted_classes = ["GenerationAuthAdmission"]
+
+# Production adds the same class as v7; staging's v7 and v8 are taken.
+[[env.staging.migrations]]
+tag = "v9"
+new_sqlite_classes = ["CommunityCatalog"]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
-QUEST_SPENDING_PAUSED = "on"
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"
@@ -531,8 +635,13 @@ binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
+name = "ACTION_RATE_LIMITER"
+namespace_id = "1050"
+simple = { limit = 10, period = 60 }
+
+[[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -541,13 +650,21 @@ simple = { limit = 10000, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.test.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1049"
 simple = { limit = 3, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
+
+[[env.test.durable_objects.bindings]]
+name = "SANDBOX_CAPACITY"
+class_name = "SandboxCapacity"
+
+[[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
 
 [[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
@@ -580,6 +697,14 @@ deleted_classes = ["PollenRateLimiter"]
 [[env.test.migrations]]
 tag = "v5"
 new_sqlite_classes = ["AzurePortWake"]
+
+[[env.test.migrations]]
+tag = "v6"
+new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

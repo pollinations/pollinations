@@ -1489,7 +1489,7 @@ describe("POST /v1/messages", () => {
     });
 
     it("sends a PDF document to Azure OpenAI as a Chat file part", async () => {
-        const caller = await createTestApiKey({ user: { tierBalance: 100 } });
+        const caller = await createTestApiKey({ user: { packBalance: 100 } });
         const { providerBodies } = mockUpstream();
         const { response, text } = await call(
             "/v1/messages",
@@ -1535,7 +1535,7 @@ describe("POST /v1/messages", () => {
     });
 
     it("replaces the oldest images over the model's limit, tool results included", async () => {
-        const caller = await createTestApiKey({ user: { tierBalance: 100 } });
+        const caller = await createTestApiKey({ user: { packBalance: 100 } });
         const { providerBodies } = mockUpstream();
         const limit = TEXT_SERVICES[model].maxReferenceImages as number;
         const image = (n: number) => ({

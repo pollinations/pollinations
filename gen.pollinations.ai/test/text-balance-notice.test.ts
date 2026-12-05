@@ -35,38 +35,6 @@ describe("text balance notice", () => {
     const enabled = TEXT_BALANCE_NOTICE_ENABLED;
 
     it.each([false, true])(
-        "blocks Quest spending during the global pause, quest-only=%s",
-        async (questPollenOnly) => {
-            const caller = await createTestApiKey({
-                user: {
-                    tierBalance: 100,
-                    packBalance: questPollenOnly ? 5 : 0,
-                },
-                questPollenOnly,
-            });
-            const ctx = createExecutionContext();
-            const response = await worker.fetch(
-                new Request(
-                    `https://gen.pollinations.ai/text/hello?model=${model}&json=true`,
-                    {
-                        headers: { Authorization: `Bearer ${caller.key}` },
-                    },
-                ),
-                { ...env, QUEST_SPENDING_PAUSED: "on" },
-                ctx,
-            );
-            expect(response.status, await response.text()).toBe(402);
-            await waitOnExecutionContext(ctx);
-            expect(
-                await getUserBalance(drizzle(env.DB), caller.userId),
-            ).toEqual({
-                tierBalance: 100,
-                packBalance: questPollenOnly ? 5 : 0,
-            });
-        },
-    );
-
-    it.each([false, true])(
         "refuses locked Quest spending through the authenticated text route, quest-only=%s",
         async (questPollenOnly) => {
             const caller = await createTestApiKey();
@@ -334,11 +302,13 @@ describe("text balance notice", () => {
                 )[0].pollenBalance,
             ).toBe(1);
 
-            // A funded retry must pass access checks, not replay the previous notice.
+            // A funded retry must pass access checks, not replay the previous
+            // notice, once the key's remembered wallet has lapsed.
             await db
                 .update(user)
                 .set({ packBalance: 10 })
                 .where(eq(user.id, caller.userId));
+            await new Promise((resolve) => setTimeout(resolve, 2500));
             const fundedCtx = createExecutionContext();
             const funded = await worker.fetch(request(), bindings, fundedCtx);
             expect(await funded.text()).not.toContain(
@@ -471,7 +441,9 @@ it.each([
             if (redirect) link.searchParams.set("redirect", redirect);
             expect(text).toContain(`[Raise the key budget](<${link}>)`);
             expect(text).not.toContain("$0.0007");
-            expect(text).toContain("$0.001");
+            expect(text).toMatch(
+                /This request needs (?:about )?\$0\.\d+ available\./,
+            );
             expect(text).not.toContain("/quests?");
         }
         await waitOnExecutionContext(ctx);

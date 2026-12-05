@@ -62,9 +62,9 @@ async function pollForToken(
     expiresIn: number,
 ): Promise<DeviceTokenResponse> {
     const deadline = Date.now() + expiresIn * 1000;
-    const pollMs = Math.max(interval, 5) * 1000;
+    let pollMs = Math.max(interval, 5) * 1000;
 
-    while (Date.now() < deadline) {
+    while (Date.now() + pollMs < deadline) {
         await new Promise((r) => setTimeout(r, pollMs));
 
         const res = await fetch(`${ENTER_URL}/api/device/token`, {
@@ -78,11 +78,11 @@ async function pollForToken(
 
         const body = (await res.json()) as DeviceTokenResponse;
         if (res.ok && body.access_token) return body;
-        if (
-            body.error === "authorization_pending" ||
-            body.error === "slow_down"
-        )
+        if (body.error === "slow_down") {
+            pollMs += 5_000;
             continue;
+        }
+        if (body.error === "authorization_pending") continue;
         return body;
     }
 

@@ -853,7 +853,12 @@ export interface DecisionResponse {
 // ============================================================================
 
 /** Account permission scopes */
-export type AccountPermission = "profile" | "usage" | "keys" | "machines";
+export type AccountPermission =
+    | "profile"
+    | "usage"
+    | "agents"
+    | "keys"
+    | "machines";
 
 /** Options for building a BYOP authorization URL */
 export interface AuthorizeOptions {

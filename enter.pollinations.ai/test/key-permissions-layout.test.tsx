@@ -222,6 +222,7 @@ describe("key permissions layout", () => {
     it("groups sandbox execution with generation and keeps administration in account access", () => {
         const html = renderToStaticMarkup(<Editor />);
         const [, account, models, sandboxes] = lists(html);
+        expect(account.body).toContain("Manage your agents");
         expect(account.body).toContain("Manage keys, agents and models");
         expect(account.body).not.toContain("Run hosted sandboxes");
         expect(models.body).toContain("Generate");

@@ -77,6 +77,7 @@ describe("OAuth authorization server metadata", () => {
             "generate",
             "profile",
             "usage",
+            "agents",
             "keys",
             "machines",
         ]);

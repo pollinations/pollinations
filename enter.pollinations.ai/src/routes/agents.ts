@@ -372,7 +372,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "List Agents",
             description:
-                "List managed agents owned by the authenticated account. API keys require `account:keys`.",
+                "List managed agents owned by the authenticated account. API keys require `account:agents` (or `account:keys`).",
             responses: {
                 200: {
                     description: "Owned agents",
@@ -388,7 +388,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "agents", ["keys"]);
             const db = drizzle(c.env.DB, { schema });
             const rows = await db.query.communityEndpoint.findMany({
                 where: and(
@@ -415,7 +415,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Get Agent",
             description:
-                "Get an agent owned by the authenticated account. API keys require `account:keys`.",
+                "Get an agent owned by the authenticated account. API keys require `account:agents` (or `account:keys`).",
             responses: {
                 200: {
                     description: "Owned agent",
@@ -432,7 +432,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "agents", ["keys"]);
             const db = drizzle(c.env.DB, { schema });
             const row = await requireOwnedAgent(db, c.req.param("id"), user.id);
             const ownerGithubUsername = await lookupOwnerGithubUsername(
@@ -448,7 +448,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Create Agent",
             description:
-                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository, and public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
+                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository, and public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:agents` (or `account:keys`).",
             responses: {
                 429: {
                     description:
@@ -471,7 +471,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "agents", ["keys"]);
             await limitAccountAction(c, "community-create", user.id);
             const db = drizzle(c.env.DB, { schema });
             const id = crypto.randomUUID();
@@ -555,7 +555,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Update Agent",
             description:
-                "Update a prompt agent's configuration or a code agent's visibility and safety policy. Send only the fields to change; the rest keep their current values. A code agent's identity and repository are fixed after creation. API keys require `account:keys`.",
+                "Update a prompt agent's configuration or a code agent's visibility and safety policy. Send only the fields to change; the rest keep their current values. A code agent's identity and repository are fixed after creation. API keys require `account:agents` (or `account:keys`).",
             responses: {
                 200: {
                     description: "Updated agent",
@@ -579,7 +579,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "agents", ["keys"]);
             const db = drizzle(c.env.DB, { schema });
             const id = c.req.param("id");
             const stored = await requireOwnedAgent(db, id, user.id);
@@ -666,7 +666,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Delete Agent",
             description:
-                "Delete an agent and its model listing. API keys require `account:keys`.",
+                "Delete an agent and its model listing. API keys require `account:agents` (or `account:keys`).",
             responses: {
                 429: {
                     description:
@@ -687,7 +687,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "agents", ["keys"]);
             await limitAccountAction(c, "deployment-delete", user.id);
             const db = drizzle(c.env.DB, { schema });
             const id = c.req.param("id");

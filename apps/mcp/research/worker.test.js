@@ -249,6 +249,39 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     assert.equal(actions.length, 3);
 });
 
+test("Wikidata uses the base-language sitelink for language variants", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const action = new URL(input).searchParams.get("action");
+        if (action === "wbgetentities")
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: { en: { value: "Universe" } },
+                        sitelinks: {
+                            zhwiki: {
+                                title: "宇宙",
+                                url: "https://zh.wikipedia.org/wiki/宇宙",
+                            },
+                        },
+                    },
+                },
+            });
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "zh-hans",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://zh.wikipedia.org/wiki/宇宙",
+    );
+});
+
 test("Europe PMC keeps core journal titles, PMID source, abstract text and search filters", async (t) => {
     const queries = [];
     mock.method(globalThis, "fetch", async (input) => {

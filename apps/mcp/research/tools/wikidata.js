@@ -234,8 +234,12 @@ export const wikidataTools = [
                 if (values.length > 0) claims[property] = values;
             }
 
+            // Wikidata sitelinks use the base language, not a variant such as
+            // zh-hans or pt-br, so fall back to the part before the dash.
+            const baseLanguage = language.split("-")[0];
             const sitelink =
                 entity.sitelinks?.[`${language}wiki`] ??
+                entity.sitelinks?.[`${baseLanguage}wiki`] ??
                 entity.sitelinks?.enwiki;
             const referenced_labels = resolve_labels
                 ? await fetchLabels(

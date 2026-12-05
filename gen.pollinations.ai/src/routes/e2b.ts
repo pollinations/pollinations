@@ -552,7 +552,9 @@ async function extendLease(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
             timeout,
-            ...(azure && { idleTimeout }),
+            // Azure stores the end it was billed for, not one it works out
+            // later: a cron boundary passing in between would add 5 free minutes.
+            ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
         if (hold) await releaseHold(c, hold);

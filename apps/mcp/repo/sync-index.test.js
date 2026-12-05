@@ -70,3 +70,13 @@ test("stores code types AI Search rejects as text and maps them back", () => {
     assert.equal(keyForPath("x/usage.pipe"), "x/usage.pipe.repo.txt");
     assert.equal(pathForKey("notes.txt"), "notes.txt");
 });
+
+test("keeps a real .repo.txt file distinct from the generated suffix", () => {
+    const source = "a/run.mjs";
+    const real = "a/run.mjs.repo.txt";
+    // Without the extra suffix both paths map to the same AI Search key, so
+    // the real file overwrites the source and searches report the wrong path.
+    assert.notEqual(keyForPath(source), keyForPath(real));
+    assert.equal(pathForKey(keyForPath(source)), source);
+    assert.equal(pathForKey(keyForPath(real)), real);
+});

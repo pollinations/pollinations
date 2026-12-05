@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Dream Game",
+    "url": "https://scalyxapp-jpg.github.io/dream-game",
+    "description": "Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay from their own Pollen.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/dream-game",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21025",
+    "approvedDate": "2026-12-05",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/252bcc5b-df72-47d8-8aaf-98a6635a1fea"
+  },
+  {
     "emoji": "📚",
     "name": "Song Coach",
     "url": "https://scalyxapp-jpg.github.io/song-coach",

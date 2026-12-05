@@ -56,10 +56,13 @@ export function parseFeed(xml, base, limit) {
         );
     }
     const parsed = parser.parse(xml);
-    const root = parsed.rss?.channel ?? parsed.feed;
-    if (!root) throw new Error("Response is not an RSS 2.0 or Atom feed.");
+    // RSS 1.0 (RDF) keeps the channel and its items as separate children of
+    // the RDF root; feed_discover already recognizes the format.
+    const rdf = parsed.RDF;
+    const root = parsed.rss?.channel ?? parsed.feed ?? rdf?.channel;
+    if (!root) throw new Error("Response is not an RSS 1.0/2.0 or Atom feed.");
     const rootBase = xmlBase(root, xmlBase(parsed.rss, base));
-    const entries = array(root.item ?? root.entry);
+    const entries = array(root.item ?? root.entry ?? rdf?.item);
     return {
         title: text(root.title),
         link: link(root.link, rootBase),
@@ -87,7 +90,7 @@ export function parseFeed(xml, base, limit) {
 export const feeds = [
     [
         "feed_read",
-        "Read an RSS 2.0 or Atom feed in source order. Summaries may contain untrusted HTML, capped at 2,000 characters. No page scraping.",
+        "Read an RSS 1.0/2.0 or Atom feed in source order. Summaries may contain untrusted HTML, capped at 2,000 characters. No page scraping.",
         z.object({
             url: z.string().url().max(2048),
             limit: z.number().int().min(1).max(30).default(10),

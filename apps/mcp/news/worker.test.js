@@ -679,6 +679,67 @@ test("Atom xml:base applies through feed, entry and link", () => {
     );
 });
 
+const RDF_FEED = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel rdf:about="https://example.com/feed">
+<title>Example</title>
+<link>https://example.com/</link>
+<description>Example feed</description>
+<items><rdf:Seq><rdf:li rdf:resource="https://example.com/post"/></rdf:Seq></items>
+</channel>
+<item rdf:about="https://example.com/post">
+<title>Post</title>
+<link>https://example.com/post</link>
+<description>Post body</description>
+<dc:date>2026-12-05T12:00:00Z</dc:date>
+</item>
+</rdf:RDF>`;
+
+test("reads an RSS 1.0 RDF feed that feed_discover reports", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(RDF_FEED, {
+                headers: { "content-type": "application/rdf+xml" },
+            }),
+    );
+    const c = await client();
+    const discovered = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://example.com/feed" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(discovered.feeds, [
+        {
+            url: "https://example.com/feed",
+            type: "rdf",
+            title: "Example",
+        },
+    ]);
+    const read = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_read",
+                arguments: { url: "https://example.com/feed" },
+            })
+        ).content[0].text,
+    );
+    assert.equal(read.title, "Example");
+    assert.deepEqual(read.entries, [
+        {
+            title: "Post",
+            link: "https://example.com/post",
+            published: "2026-12-05T12:00:00Z",
+            summary: "Post body",
+        },
+    ]);
+    await c.close();
+});
+
 test("history_on_this_day reads each offered type under its own key", async (t) => {
     const paths = [];
     t.mock.method(globalThis, "fetch", async (url) => {

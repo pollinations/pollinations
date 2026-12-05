@@ -188,6 +188,13 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "parallel_tool_calls",
     ],
+    // Bedrock Ergo accepts temperature only at 1 and top_p only at 0.99.
+    bedrockErgo: [
+        ...TOOL_CHAT,
+        "stop",
+        "reasoning_effort",
+        "parallel_tool_calls",
+    ],
     openRouterMistralSmall32: [
         ...SAMPLED_CHAT,
         ...PENALTIES,

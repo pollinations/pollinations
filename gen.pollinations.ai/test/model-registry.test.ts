@@ -220,6 +220,10 @@ describe("getGenerationModelRegistry", () => {
             ["z-ai/glm-5.3-flash", "prediction", false],
             ["z-ai/glm-5.3", "prediction", true],
             ["minimax/minimax-m3.1-flash", "prediction", true],
+            // Bedrock rejects any Ergo temperature other than 1.
+            ["amazon/ergo-1.0", "temperature", false],
+            ["amazon/ergo-1.0", "reasoning_effort", true],
+            ["moonshotai/kimi-k3", "temperature", true],
         ] as const) {
             const parameters = registry.resolve(id)?.info.supported_parameters;
             expect(parameters?.includes(parameter), `${id}: ${parameter}`).toBe(

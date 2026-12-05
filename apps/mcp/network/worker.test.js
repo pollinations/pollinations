@@ -423,6 +423,9 @@ test("RDAP rejects invalid inputs before I/O and exposes upstream rate limits wi
     const c = await clientFor(t);
     for (const [name, args] of [
         ["domain_whois", { domain: "https://example.com/path" }],
+        ["domain_whois", { domain: "-example.com" }],
+        ["domain_whois", { domain: "example-.com" }],
+        ["domain_whois", { domain: "example..com" }],
         ["ip_whois", { ip: "010.0.0.1" }],
         ["ip_whois", { ip: "fe80::1%en0" }],
         ["asn_whois", { asn: "AS0" }],

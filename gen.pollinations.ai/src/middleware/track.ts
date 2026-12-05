@@ -5,6 +5,7 @@ import {
     LOW_BALANCE_SHARE,
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -443,7 +444,15 @@ export const track = (eventType: EventType) =>
                         totalPrice: responseTracking.price?.totalPrice,
                         userId,
                         apiKeyId: c.var.auth?.apiKey?.id,
-                        apiKeyPollenBalance: c.var.auth?.apiKey?.pollenBalance,
+                        // A legacy API request reserved no key budget, so
+                        // none is charged against it either.
+                        apiKeyPollenBalance: mayOverdraw(
+                            userId,
+                            c.var.auth?.apiKey?.id,
+                            finalCandidate.id,
+                        )
+                            ? undefined
+                            : c.var.auth?.apiKey?.pollenBalance,
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,

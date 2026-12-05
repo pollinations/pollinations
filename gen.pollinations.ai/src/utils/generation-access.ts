@@ -71,6 +71,20 @@ export async function checkBalance(
         model.definition.paidOnly,
         reservesAttempts,
     );
+    const user = auth.user;
+    // A legacy API request on its own model skips wallet and key-budget
+    // admission: no balance read or refill, and no key budget reserved. The
+    // balance loaded at sign-in only labels the usage event's meter.
+    if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
+        balance.balanceCheckResult = createBalanceCheckResult(
+            {
+                tierBalance: user.tierBalance ?? 0,
+                packBalance: user.packBalance ?? 0,
+            },
+            isPaidOnly,
+        );
+        return;
+    }
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
     // hold still decides. Live voice holds nothing and checks the model's
@@ -97,7 +111,6 @@ export async function checkBalance(
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const user = auth.user;
     const loadedBalance = reservesAttempts
         ? balanceFromAuthenticatedUser(user)
         : undefined;
@@ -111,7 +124,6 @@ export async function checkBalance(
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
-            overdraft: mayOverdraw(user.id, auth.apiKey?.id, model.resolved),
         },
     );
 

@@ -528,32 +528,8 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
-    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
-        const id = INTERNAL_AUTOMATION_USER_ID;
-        await db
-            .insert(userTable)
-            .values({
-                id,
-                email: "internal@test.local",
-                name: "internal",
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            })
-            .onConflictDoNothing();
-        // Above the refill line, with running requests holding all of it.
-        await db
-            .update(userTable)
-            .set({ tierBalance: 11, packBalance: 11 })
-            .where(eq(userTable.id, id));
-        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
-        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
-        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
-        const legacy = await createTestApiKey({ userId: id });
-        await db.run(sql`
-            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
-            WHERE id = ${legacy.id}`);
-        const other = await createTestApiKey({ userId: id });
-
+    /** Luna Classic's Azure Responses deployment, and the usage events sent. */
+    function mockLunaClassic() {
         const events: Record<string, unknown>[] = [];
         const dispatched: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -602,6 +578,102 @@ describe("text requests through the gateway", () => {
                 );
             },
         );
+        return { dispatched, events };
+    }
+
+    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        await db
+            .update(userTable)
+            .set({ tierBalance: 0, packBalance: 0 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 0 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const prepare = vi.spyOn(env.DB, "prepare");
+
+        const served = await chat(
+            legacy.key,
+            request({ model: "openai/gpt-6-luna:classic", max_tokens: 100 }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        // No wallet read, refill, hold or key-budget reservation first.
+        const queries = prepare.mock.calls.map(([query]) => query);
+        for (const step of [
+            /select "tier_balance", "pack_balance"/i,
+            /INSERT INTO rewards/i,
+            /wallet_hold \(id/i,
+            /delete from "wallet_hold"/i,
+            /SET pollen_balance = ROUND\(pollen_balance -/i,
+        ])
+            expect(queries.filter((query) => step.test(query))).toEqual([]);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0][0]).toMatchObject({
+            walletHoldId: undefined,
+            apiKeyPollenBalance: undefined,
+        });
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+        });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(0);
+        expect(-balance.tierBalance).toBeCloseTo(
+            billed[0].totalPrice as number,
+            8,
+        );
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(0);
+    });
+
+    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, with running requests holding all of it.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 11, packBalance: 11 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
+        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
+        const legacy = await createTestApiKey({ userId: id });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const other = await createTestApiKey({ userId: id });
+
+        const { dispatched, events } = mockLunaClassic();
         const deduct = vi.spyOn(billing, "handleBalanceDeduction");
         const billedDeductions = () =>
             deduct.mock.calls

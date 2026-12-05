@@ -150,7 +150,7 @@ export async function createAndReturnVideo(
             );
             break;
         case "lightricks/ltx-2.5-pro":
-        case "lightricks/ltx-2.5-pro:azure":
+        case "lightricks/ltx-2.5-pro:fal":
             result = await callLtxVideo(prompt, safeParams);
             break;
         case "lightricks/ltx-2.5-fast":

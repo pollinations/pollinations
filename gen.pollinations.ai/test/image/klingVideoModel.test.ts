@@ -207,7 +207,7 @@ describe("callKlingVideoAPI", () => {
             "image-to-video",
         ],
         [
-            "lightricks/ltx-2.5-pro:azure",
+            "lightricks/ltx-2.5-pro",
             "Fal-LTX-2.5-Pro",
             "lightricks/ltx-2.5",
             "image-to-video/pro",

@@ -12,7 +12,11 @@ export function isInternalAutomationAccount(userId: string): boolean {
     return userId === INTERNAL_AUTOMATION_USER_ID;
 }
 
-/** SQL NULL is an empty bucket. An omitted field needs a fresh wallet read. */
+/**
+ * SQL NULL is an empty bucket. An omitted field needs a fresh wallet read, and
+ * so does the internal account once a bucket is low enough to refill: it serves
+ * the legacy APIs, about ten requests a second, and refills about once a day.
+ */
 export function balanceFromAuthenticatedUser(user: {
     id: string;
     tierBalance?: number | null;
@@ -20,18 +24,23 @@ export function balanceFromAuthenticatedUser(user: {
     questPollenRestricted?: boolean | null;
 }): UserBalance | undefined {
     if (
-        isInternalAutomationAccount(user.id) ||
         user.tierBalance === undefined ||
         user.packBalance === undefined ||
         user.questPollenRestricted === undefined
     )
         return undefined;
 
-    return {
+    const balance = {
         tierBalance: user.tierBalance ?? 0,
         packBalance: user.packBalance ?? 0,
         questPollenRestricted: user.questPollenRestricted === true,
     };
+    if (
+        isInternalAutomationAccount(user.id) &&
+        Math.min(balance.tierBalance, balance.packBalance) <= REFILL_AT_POLLEN
+    )
+        return undefined;
+    return balance;
 }
 
 /** Refill before preflight, including when the account has reached zero. */

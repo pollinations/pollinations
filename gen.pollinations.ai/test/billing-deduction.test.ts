@@ -10,6 +10,7 @@ import {
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
 import {
+    balanceFromAuthenticatedUser,
     getFundedUserBalance,
     INTERNAL_AUTOMATION_USER_ID,
 } from "@shared/billing/internal-automation.ts";
@@ -382,6 +383,24 @@ describe("billing deduction", () => {
             tierBalance: 0,
             packBalance: 0,
         });
+    });
+
+    it("reuses the internal account's loaded balance until a bucket can refill", () => {
+        const internal = (tierBalance: number, packBalance: number) =>
+            balanceFromAuthenticatedUser({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                tierBalance,
+                packBalance,
+                questPollenRestricted: false,
+            });
+        expect(internal(50, 15)).toEqual({
+            tierBalance: 50,
+            packBalance: 15,
+            questPollenRestricted: false,
+        });
+        // At the refill line the caller reads the wallet again and refills.
+        expect(internal(10, 15)).toBeUndefined();
+        expect(internal(50, 10)).toBeUndefined();
     });
 
     it("deducts regular generation charges from tier, then positive pack, with empty-pack overage on tier", async () => {

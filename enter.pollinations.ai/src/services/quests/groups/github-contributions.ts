@@ -886,9 +886,11 @@ export async function evaluateUser(
         )
             return [];
 
+        // The reward links the PR, so earnedUrls stops it paying again when
+        // the issues it closes change after merge.
         const definition =
             quest && !quest.rewardPerPr
-                ? toIssueQuestDefinition(quest)
+                ? { ...toIssueQuestDefinition(quest), url: pr.url }
                 : {
                       ...mergedPrQuest,
                       id: prId,

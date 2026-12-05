@@ -262,6 +262,11 @@ function DashboardLayout() {
                                   </Await>
                               </Suspense>
                           ),
+                          media: (
+                              <span className="text-xs font-medium text-theme-text-soft">
+                                  New!
+                              </span>
+                          ),
                           sandboxes: <SidebarSandboxes />,
                           keys: (
                               <Suspense fallback={null}>

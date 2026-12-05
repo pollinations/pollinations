@@ -153,10 +153,14 @@ curl "https://gen.pollinations.ai/audio/glass%20breaking?model=elevenlabs/eleven
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" -o effect.mp3
 ```
 
-- `duration` (seconds) must be inside the model's range from `/audio/models`.
+- `duration` (seconds): when `/audio/models` lists a range for the model, stay
+  inside it. Some models, including the SFX example above, publish no range;
+  there, treat `duration=5` as a starting value, not a documented limit.
 - `instrumental=true` removes vocals (`elevenlabs/music-v2` and `elevenlabs/music-v2.5` only).
-- These models need a paid balance; a `402` means top up at
-  [enter.pollinations.ai](https://enter.pollinations.ai/top-up).
+- These models need a paid balance. A `402` means either the key's own budget
+  is used up or the account's paid balance is too low. Check the key's budget
+  first; top up at [enter.pollinations.ai](https://enter.pollinations.ai/top-up)
+  only if the balance is the cause.
 - Music and sound-effect output is MP3.
 
 ## Model IDs

@@ -7,7 +7,7 @@ export function GitHubSignInButton({
     isSigningIn = false,
     disabled,
     ...props
-}: Omit<ButtonProps<"button">, "as" | "children"> & {
+}: Omit<ButtonProps<"button">, "as" | "children" | "loading"> & {
     isSigningIn?: boolean;
 }) {
     return (

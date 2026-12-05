@@ -37,7 +37,14 @@ const COPIED_MS = 1500;
 
 export type CopyButtonProps = Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
-    "children" | "className" | "onClick" | "type" | "value"
+    | "children"
+    | "className"
+    | "onClick"
+    | "type"
+    | "value"
+    // Button owns busy/disabled state.
+    | "aria-busy"
+    | "aria-disabled"
 > & {
     value: CopyValue;
     children: ReactNode | ((copied: boolean) => ReactNode);

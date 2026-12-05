@@ -4,7 +4,7 @@ import { ProviderSignInButton } from "./ProviderSignInButton.tsx";
 
 export type PollinationsSignInButtonProps = Omit<
     ButtonProps<"button">,
-    "as"
+    "as" | "loading"
 > & {
     isPending?: boolean;
 };

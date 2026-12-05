@@ -390,6 +390,12 @@ describe("shared control accessibility", () => {
         );
         expect(googlePending).toContain('aria-busy="true"');
         expect(googlePending).not.toContain('disabled=""');
+
+        // Their pending props are the API; `loading` would be overwritten.
+        // @ts-expect-error use isSigningIn
+        expect(<GitHubSignInButton loading />).toBeTruthy();
+        // @ts-expect-error use isPending
+        expect(<PollinationsSignInButton loading />).toBeTruthy();
     });
 
     it("announces authentication errors", () => {

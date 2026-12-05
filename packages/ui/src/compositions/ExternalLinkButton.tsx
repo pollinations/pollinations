@@ -23,10 +23,17 @@ type ExternalLinkButtonBaseProps = {
 
 type ExternalLinkButtonAnchorProps = ExternalLinkButtonBaseProps & {
     href: string;
-} & Omit<ComponentPropsWithoutRef<"a">, "children" | "className" | "href">;
+} & Omit<
+        ComponentPropsWithoutRef<"a">,
+        // Button owns busy/disabled state.
+        "children" | "className" | "href" | "aria-busy" | "aria-disabled"
+    >;
 
 type ExternalLinkButtonNativeButtonProps = ExternalLinkButtonBaseProps &
-    Omit<ComponentPropsWithoutRef<"button">, "children" | "className">;
+    Omit<
+        ComponentPropsWithoutRef<"button">,
+        "children" | "className" | "aria-busy" | "aria-disabled"
+    >;
 
 export type ExternalLinkButtonProps =
     | ExternalLinkButtonAnchorProps

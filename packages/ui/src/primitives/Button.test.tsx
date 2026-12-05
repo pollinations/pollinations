@@ -131,6 +131,52 @@ describe("Button appearances", () => {
         expect(event.preventDefault).toHaveBeenCalledOnce();
     });
 
+    test("keeps a loading link focusable while ignoring clicks", () => {
+        const element = Button({
+            as: "a",
+            href: "/next",
+            loading: true,
+            children: "Opening",
+        });
+        const props = element.props as {
+            "aria-busy"?: boolean;
+            "aria-disabled"?: boolean;
+            href?: string;
+            tabIndex?: number;
+            onClick: (event: {
+                preventDefault: () => void;
+                stopPropagation: () => void;
+            }) => void;
+        };
+        const event = {
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+        };
+
+        props.onClick(event);
+
+        expect(props.href).toBe("/next");
+        expect(props.tabIndex).toBeUndefined();
+        expect(props["aria-busy"]).toBe(true);
+        expect(props["aria-disabled"]).toBe(true);
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+    });
+
+    test("rejects raw busy and disabled ARIA props at compile time", () => {
+        // TypeScript skips unknown hyphenated JSX attributes, so these only
+        // fail because Button declares them as `never`.
+        const busy = (
+            // @ts-expect-error use `loading`
+            <Button aria-busy>Saving</Button>
+        );
+        const unavailable = (
+            // @ts-expect-error use `disabled` or `loading`
+            <Button aria-disabled>Saving</Button>
+        );
+        expect(busy).toBeTruthy();
+        expect(unavailable).toBeTruthy();
+    });
+
     test("dims a button that is unavailable", () => {
         const markup = renderToStaticMarkup(
             <Button intent="commit" disabled>

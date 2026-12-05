@@ -123,9 +123,13 @@ const buttonClasses = ({
 export type ButtonProps<T extends React.ElementType = "button"> =
     PropsWithChildren<BaseButtonProps> & {
         as?: T;
+        // Busy and disabled state come from `loading` / `disabled`. Declared
+        // as `never` because TypeScript does not check unknown hyphenated
+        // JSX attributes, so omitting them alone would not reject them.
+        "aria-busy"?: never;
+        "aria-disabled"?: never;
     } & Omit<
             React.ComponentPropsWithoutRef<T>,
-            // Busy and disabled state come from `loading` / `disabled`.
             keyof BaseButtonProps | "as" | "aria-busy" | "aria-disabled"
         >;
 
@@ -179,9 +183,7 @@ export function Button<T extends React.ElementType = "button">({
                 ? { type: buttonType ?? "button", disabled: unavailable }
                 : {})}
             {...(!isButton && unavailable ? { tabIndex: -1 } : {})}
-            {...(isAnchor && (unavailable || working)
-                ? { href: undefined }
-                : {})}
+            {...(isAnchor && unavailable ? { href: undefined } : {})}
             onClick={handleClick}
             className={buttonClasses({
                 intent,

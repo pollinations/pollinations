@@ -40,6 +40,12 @@ export const mediaItem = sqliteTable(
             table.ownerUserId,
             table.createdAt,
         ),
+        // Listing with an app-issued key filters by app as well.
+        index("idx_media_item_owner_app_created").on(
+            table.ownerUserId,
+            table.appKeyId,
+            table.createdAt,
+        ),
     ],
 );
 

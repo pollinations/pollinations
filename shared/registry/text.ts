@@ -3663,7 +3663,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: true,
     },
     "amazon/ergo-1.0": {
-        supportedParameters: CHAT_PARAMETERS.bedrockKimi,
+        supportedParameters: CHAT_PARAMETERS.bedrockErgo,
         aliases: [],
         provider: "aws",
         publisher: "Amazon",

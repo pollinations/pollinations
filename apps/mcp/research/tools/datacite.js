@@ -22,6 +22,13 @@ function cleanText(val) {
         .trim();
 }
 
+function truncateCodePoints(text, limit) {
+    const characters = [...text];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : text;
+}
+
 function normalizeDoi(input) {
     const doi = input.trim().replace(DOI_PREFIX, "");
     if (!DOI_PATTERN.test(doi) || doi.includes("..")) {
@@ -92,7 +99,7 @@ function formatDescription(descriptions) {
                 d.descriptionType.toLowerCase() === "abstract",
         ) ?? descriptions[0];
     const text = cleanText(preferred?.description);
-    return text ? text.slice(0, DESCRIPTION_LIMIT) : null;
+    return text ? truncateCodePoints(text, DESCRIPTION_LIMIT) : null;
 }
 
 function formatSubjects(subjects) {

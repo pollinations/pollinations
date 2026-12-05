@@ -12,6 +12,7 @@ import {
     atomicDeductUserBalance,
     type Bucket,
 } from "./deduction.ts";
+import { isInternalAutomationAccount } from "./internal-automation.ts";
 import {
     byopClientAllowsMarkup,
     computeDevCredit,
@@ -220,6 +221,26 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
             postDeductionPackBalance: null,
             lastPackPollen: null,
             billedPrice: 0,
+        };
+    }
+
+    // Our own account pays nothing. Its usage keeps its price for reporting,
+    // and a key budget still limits it; no wallet is debited.
+    if (isInternalAutomationAccount(userId)) {
+        await reconcileApiKeyBalance(
+            db,
+            apiKeyId,
+            apiKeyPollenBalance,
+            apiKeyReservedAmount,
+            totalPrice,
+        );
+        return {
+            markup: null,
+            communityModelReward: null,
+            payerBucket: null,
+            postDeductionPackBalance: null,
+            lastPackPollen: null,
+            billedPrice: totalPrice,
         };
     }
 

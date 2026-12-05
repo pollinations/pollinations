@@ -1,12 +1,12 @@
-import { createBalanceCheckResult } from "@shared/billing/balance.ts";
+import {
+    createBalanceCheckResult,
+    getUserBalance,
+} from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import {
-    balanceFromAuthenticatedUser,
-    getFundedUserBalance,
-} from "@shared/billing/internal-automation.ts";
+import { balanceFromAuthenticatedUser } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
@@ -139,7 +139,7 @@ export async function requireAccountFunds(
             price ?? 0,
             Boolean(c.var.auth.apiKey?.byopMarkupApplies),
         ),
-        () => getFundedUserBalance(drizzle(c.env.DB), c.env.DB, userId),
+        () => getUserBalance(drizzle(c.env.DB), userId),
         { paidOnly: requiresPaidBalance(false, true) },
     );
     return reserveFunds(c, false, price, balances);

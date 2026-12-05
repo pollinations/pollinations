@@ -20,15 +20,15 @@ import {
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
 import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
-import { getAvailableBalance } from "@shared/billing/balance.ts";
+import {
+    getAvailableBalance,
+    getUserBalance,
+} from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import {
-    balanceFromAuthenticatedUser,
-    getFundedUserBalance,
-} from "@shared/billing/internal-automation.ts";
+import { balanceFromAuthenticatedUser } from "@shared/billing/internal-automation.ts";
 import { claimReward } from "@shared/billing/rewards.ts";
 import {
     hasBoughtPack,
@@ -1615,7 +1615,7 @@ export const accountRoutes = new Hono<Env>()
                 const db = drizzle(c.env.DB);
                 const balances =
                     balanceFromAuthenticatedUser(user) ??
-                    (await getFundedUserBalance(db, c.env.DB, user.id));
+                    (await getUserBalance(db, user.id));
                 const boughtPack = await boughtPackForBalance(db, user.id);
                 accountBalance = {
                     total: getAvailableBalance(balances),

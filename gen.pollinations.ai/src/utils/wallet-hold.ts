@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { isInternalAutomationAccount } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -221,7 +222,12 @@ export async function reserveFunds(
     balances?: UserBalance,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
-    if (!userId || (typeof cost === "number" && cost <= 0)) return;
+    if (
+        !userId ||
+        isInternalAutomationAccount(userId) ||
+        (typeof cost === "number" && cost <= 0)
+    )
+        return;
     const apiKey = c.var.auth.apiKey;
     const buckets: HoldBucket[] = [];
     if (!paidOnly) buckets.push("tier");

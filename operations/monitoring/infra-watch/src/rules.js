@@ -205,6 +205,22 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
+// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
+// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
+// session; normally about 96% do, and 80% at the worst half hour of a week.
+// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
+// checks before opening.
+const SIGN_IN_MIN_RETURNS = 10;
+const SIGN_IN_MIN_SHARE = 0.6;
+export function signInFailing([{ returned, completed } = {}]) {
+    if (
+        !(returned >= SIGN_IN_MIN_RETURNS) ||
+        completed >= SIGN_IN_MIN_SHARE * returned
+    )
+        return {};
+    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+}
+
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
 // bursts of seconds, and per-model health never sees them: the first bad
@@ -335,6 +351,7 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "signin",
 ]);
 const HOSTS = { gen: true, public: true, upstream: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
@@ -562,6 +579,7 @@ const LABEL = {
     LEGACY_DOWN: "DEGRADED",
     COMMUNITY_DOWN: "DOWN",
     PAYMENTS_FAILING: "FAILING",
+    SIGN_IN_FAILING: "FAILING",
     JOB_STALE: "STALE",
     GPU_MISSING: "CAPACITY REDUCED",
     EARLY_ERRORS: "ERROR BURST",
@@ -577,6 +595,7 @@ const SUBJECT = {
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
+    signin: "sign-in (GitHub, Google)",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -620,6 +639,7 @@ export const COLOR = {
     LEGACY_DOWN: 0xd85a30,
     COMMUNITY_DOWN: RED,
     PAYMENTS_FAILING: RED,
+    SIGN_IN_FAILING: RED,
     JOB_STALE: RED,
     GPU_MISSING: RED,
     EARLY_ERRORS: RED,
@@ -793,6 +813,15 @@ function openRows(incident) {
             ...(info.slow
                 ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
                 : []),
+        ];
+    if (kind === "SIGN_IN_FAILING")
+        return [
+            [
+                "SESSION",
+                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
+            ],
+            ["", "normally about 96% get one"],
+            ["", "back from GitHub/Google, no session"],
         ];
     if (kind === "ENTER_DOWN")
         return [
@@ -1060,6 +1089,7 @@ function closedStatus(incident) {
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
+        SIGN_IN_FAILING: "sign-ins create sessions again",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

@@ -8,30 +8,52 @@ export const DISCORD_MESSAGE_LIMIT = 2000;
 export const identity = (author) =>
     `${author.displayName ?? author.username} (@${author.username})`;
 
-// Drops the bot's own mention so the agent sees only the question.
-const withoutMention = (text, botId) =>
-    text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
+// Drops the bot's own user and role mentions so the agent sees only the
+// question. The role mention uses <@&id>, not <@id>.
+const withoutMention = (text, botId, botRoleId) => {
+    let cleaned = text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "");
+    if (botRoleId)
+        cleaned = cleaned.replaceAll(new RegExp(`<@&${botRoleId}>`, "g"), "");
+    return cleaned.trim();
+};
+
+// The fetched history can be newer than the message being answered when a
+// busy thread answers in order. Keep the trigger in the window.
+export function withTrigger(history, trigger, starter) {
+    if (starter?.id === trigger.id) return history;
+    if (history.some((message) => message.id === trigger.id)) return history;
+    return [...history, trigger];
+}
 
 /**
- * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string }} thread
- * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string }} thread
+ * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string }} Msg
  */
-export function chatMessages({ threadName, starter, history, botId }) {
+export function chatMessages({
+    threadName,
+    starter,
+    history,
+    botId,
+    botRoleId,
+}) {
     const fromPerson = (message) => ({
         role: "user",
-        content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
+        content: `${identity(message.author)}: ${withoutMention(message.content, botId, botRoleId) || "[no text]"}`,
     });
+    const fromMessage = (message) =>
+        message.author.id === botId
+            ? { role: "assistant", content: message.content }
+            : fromPerson(message);
     return [
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromPerson(starter)] : []),
+        ...(starter ? [fromMessage(starter)] : []),
+        // fetchStarterMessage returns the parent message; a thread can also
+        // carry a starter copy, so keep it out of the history.
         ...history
+            .filter((message) => !starter?.id || message.id !== starter.id)
             .slice(-HISTORY_LIMIT)
-            .map((message) =>
-                message.author.id === botId
-                    ? { role: "assistant", content: message.content }
-                    : fromPerson(message),
-            ),
+            .map(fromMessage),
     ];
 }
 

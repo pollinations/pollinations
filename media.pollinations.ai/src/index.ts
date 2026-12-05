@@ -14,6 +14,7 @@ import {
 } from "@shared/schemas/safety.ts";
 import { mediaResponseHeaders } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -63,7 +64,9 @@ const KEY_VERIFY_URL = "https://enter.pollinations.ai/api/account/key";
 // IDs can be reused after expiry; neither should remain in downstream caches.
 const UNCACHED_CACHE_CONTROL = "no-store";
 const DEFAULT_MAX_SIZE = 104857600; // 100 MB
-const MAX_BUFFERED_SIZE = 104857600; // JSON base64 uploads still buffer in memory
+// JSON base64 uploads hold several copies of the file in Worker memory (body,
+// parsed string, decoded bytes); larger caps crashed the 128 MB isolate.
+const MAX_BUFFERED_SIZE = 16 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
 function isImage(contentType: string): boolean {
@@ -409,7 +412,7 @@ api.post(
         tags: ["media.pollinations.ai"],
         summary: "Upload media",
         description:
-            "Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads remain limited to 100 MiB because base64 decoding buffers in Worker memory. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.",
+            "Upload an image, audio, or video file via multipart/form-data (field `file`), application/json (base64 `data`), or a raw file body with its media MIME type and Content-Length headers. Multipart and raw uploads stream to storage up to 400 MiB; JSON uploads are limited to 16 MiB because base64 decoding buffers in Worker memory; use multipart or raw uploads for larger files. Raw uploads receive a random, unlisted ID. Each account can upload up to 100 files a minute. Returns an id and its retrieval URL. Image metadata is stripped only when requested with `safe=privacy` or the `Pollinations-Safe: privacy` header; `safe=true` also enables privacy. Without it, uploaded bytes are preserved. Privacy processing supports image uploads up to 32 MiB and returns an error for larger or unparseable images. Omit `id` for a new random ID, or supply a case-sensitive ID scoped to your account. Custom IDs require a user-owned API key; the returned id includes an opaque account prefix. Existing files or gallery entries return 409 without being replaced, including on retries. Untagged files cannot be deleted. Files expire after 30 days; GET refreshes retention once a file is at least 15 days old.\n\n**Tags publish.** An optional `tags` field publishes the upload into each tag's public gallery (GET /media?tag=…), where anyone can see it. Untagged uploads stay unlisted, but all retrieval URLs are public. Knowing one custom URL makes other predictable names in that account guessable. **Alpha:** the publish tagging is new and may still change.",
         parameters: [
             {
                 in: "query",
@@ -602,28 +605,15 @@ api.post(
         const requestContentType = c.req.header("content-type") || "";
         const rawTags: string[] = [];
 
-        // Reject clearly oversized requests early. The multipart parser also
+        // Reject clearly oversized multipart requests early. The parser also
         // counts file bytes as it streams, including when this header is absent.
         const requestSize = Number(c.req.header("content-length"));
-        const bufferedWireLimit = requestContentType.includes(
-            "application/json",
-        )
-            ? Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024
-            : uploadMaxSize + 1024 * 1024;
         if (
-            (requestContentType.includes("multipart/form-data") ||
-                requestContentType.includes("application/json")) &&
+            requestContentType.includes("multipart/form-data") &&
             Number.isSafeInteger(requestSize) &&
-            requestSize > bufferedWireLimit
+            requestSize > uploadMaxSize + 1024 * 1024
         ) {
-            return c.json(
-                fileTooLargeError(
-                    requestContentType.includes("application/json")
-                        ? jsonMaxSize
-                        : uploadMaxSize,
-                ),
-                413,
-            );
+            return c.json(fileTooLargeError(uploadMaxSize), 413);
         }
 
         if (
@@ -709,6 +699,14 @@ api.post(
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
             } else if (requestContentType.includes("application/json")) {
+                // The body is read whole into memory, so bound it after the
+                // key check, including chunked bodies without Content-Length.
+                // Base64 adds a third; 1 MiB leaves room for the other fields.
+                const tooLarge = await bodyLimit({
+                    maxSize: Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024,
+                    onError: (c) => c.json(fileTooLargeError(jsonMaxSize), 413),
+                })(c, async () => {});
+                if (tooLarge) return tooLarge;
                 let rawBody: unknown;
                 try {
                     rawBody = await c.req.json();
@@ -735,22 +733,14 @@ api.post(
                     body.contentType ||
                     body.data.match(/^data:(image\/[^;,]+)/i)?.[1] ||
                     "application/octet-stream";
-                if (
-                    privacyRequested &&
-                    isImage(contentType) &&
-                    base64Data.length >
-                        Math.ceil((MAX_PRIVACY_IMAGE_SIZE * 4) / 3)
-                ) {
-                    return c.json(
-                        fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
-                        413,
-                    );
-                }
                 let binaryString: string;
                 try {
                     binaryString = atob(base64Data);
                 } catch {
                     return c.json({ error: "Invalid base64 data" }, 400);
+                }
+                if (binaryString.length > jsonMaxSize) {
+                    return c.json(fileTooLargeError(jsonMaxSize), 413);
                 }
                 const bytes = new Uint8Array(binaryString.length);
                 for (let i = 0; i < binaryString.length; i++) {
@@ -758,9 +748,6 @@ api.post(
                 }
                 fileBuffer = bytes.buffer;
 
-                if (fileBuffer.byteLength > jsonMaxSize) {
-                    return c.json(fileTooLargeError(jsonMaxSize), 413);
-                }
                 if (fileBuffer.byteLength === 0) {
                     return c.json({ error: "Empty file" }, 400);
                 }
@@ -1296,7 +1283,7 @@ app.get("/", (c) => {
             docs: "GET /openapi.json",
         },
         limits: {
-            maxFileSize: "400 MiB (multipart or raw upload); 100 MiB (JSON)",
+            maxFileSize: "400 MiB (multipart or raw upload); 16 MiB (JSON)",
         },
     });
 });

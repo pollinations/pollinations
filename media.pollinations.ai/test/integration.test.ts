@@ -1463,6 +1463,61 @@ describe("media.pollinations.ai", () => {
         }
     });
 
+    it("accepts JSON uploads up to exactly 16 MiB", async () => {
+        // 16 MiB of zero bytes is 22,369,622 "A"s plus "==" padding.
+        for (const [data, status] of [
+            [`${"A".repeat(22369622)}==`, 200],
+            [`${"A".repeat(22369623)}=`, 413],
+        ] as const) {
+            const ctx = createExecutionContext();
+            const res = await app.fetch(
+                new Request("https://media.pollinations.ai/upload", {
+                    method: "POST",
+                    body: JSON.stringify({ data }),
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": "application/json",
+                    },
+                }),
+                createMediaEnv(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(res.status).toBe(status);
+        }
+    });
+
+    it("stops reading a JSON body without Content-Length past the JSON cap", async () => {
+        const chunk = new TextEncoder().encode("A".repeat(1024 * 1024));
+        const total = 32;
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (sent === 0)
+                    controller.enqueue(new TextEncoder().encode('{"data":"'));
+                if (sent === total) return controller.close();
+                sent++;
+                controller.enqueue(chunk);
+            },
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(413);
+        expect(sent).toBeLessThan(total);
+    });
+
     it("streams a multipart file while preserving fields sent after it", async () => {
         const size = 8 * 1024 * 1024 + 17;
         const bytes = new Uint8Array(size);

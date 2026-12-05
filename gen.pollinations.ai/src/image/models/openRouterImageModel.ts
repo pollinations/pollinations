@@ -30,16 +30,17 @@ const logOps = debug("pollinations:openrouter-image:ops");
 const logError = debug("pollinations:openrouter-image:error");
 
 const OPENROUTER_IMAGE_URL = "https://openrouter.ai/api/v1/images";
-const GROK_IMAGINE_QUALITY_MODEL = "x-ai/grok-imagine-image-quality";
 const GROK_IMAGINE_IMAGE_2_MODEL = "x-ai/grok-imagine-image-2.0";
 const RECRAFT_VECTOR_MODEL = "recraft/recraft-v4.1-vector";
+const RECRAFT_PRO_VECTOR_MODEL = "recraft/recraft-v4.1-pro-vector";
 const RECRAFT_FLASH_MODEL = "recraft/recraft-v4.1-flash";
 // Docs show PNG, but the live endpoint returned WebP (2026-09-23).
 // Both Recraft V4.1 models accept these (and "auto"); 3:2 is rejected.
 const RECRAFT_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 const FLUX2_MAX_MODEL = "black-forest-labs/flux.2-max";
 const FLUX3_MODEL = "black-forest-labs/flux-3-image";
-const FLUX3_ASPECT_RATIOS = [
+const FLUX31_MODEL = "black-forest-labs/flux-3-1-image";
+export const FLUX3_ASPECT_RATIOS = [
     "21:9",
     "2:1",
     "16:9",
@@ -718,62 +719,6 @@ export async function callOpenRouterMiniMaxH3ImageAPI(
     };
 }
 
-export async function callOpenRouterGrokImagineProAPI(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<ImageGenerationResult> {
-    const apiKey = requireOpenRouterImageApiKey();
-    const inputReferences = safeParams.image.map((url) => ({
-        type: "image_url",
-        image_url: { url },
-    }));
-    const requestBody: Record<string, unknown> = {
-        model: GROK_IMAGINE_QUALITY_MODEL,
-        prompt,
-        n: 1,
-        resolution: "1K",
-    };
-
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
-    if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
-
-    if (inputReferences.length > 0) {
-        requestBody.input_references = inputReferences;
-    }
-
-    const data = await postOpenRouterImage(
-        apiKey,
-        requestBody,
-        "OpenRouter image generation request failed",
-    );
-    const encodedImage = data.data?.[0]?.b64_json;
-    if (!encodedImage) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter image API returned no image",
-            responseBody: JSON.stringify(data),
-            requestUrl: new URL(OPENROUTER_IMAGE_URL),
-        });
-    }
-
-    logOps("Grok Imagine Pro generation complete", {
-        referenceImages: inputReferences.length,
-        providerCost: data.usage?.cost,
-    });
-
-    return {
-        buffer: base64ToBuffer(encodedImage),
-        trackingData: {
-            actualModel: "x-ai/grok-imagine-image-quality",
-            usage: {
-                ...(inputReferences.length > 0
-                    ? { promptImageTokens: inputReferences.length }
-                    : {}),
-                completionImageTokens: 1,
-            },
-        },
-    };
-}
-
 export async function callOpenRouterGrokImagineImage2API(
     prompt: string,
     safeParams: ImageParams,
@@ -919,9 +864,10 @@ export async function callOpenRouterFlux2MaxAPI(
     };
 }
 
-export async function callOpenRouterFlux3API(
+async function callOpenRouterFlux3Family(
     prompt: string,
     safeParams: ImageParams,
+    config: { model: string; resolution: string; quality?: "low" | "high" },
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     // BFL does not follow redirects, so inline references as data URIs.
@@ -935,10 +881,11 @@ export async function callOpenRouterFlux3API(
         },
     }));
     const requestBody: Record<string, unknown> = {
-        model: FLUX3_MODEL,
+        model: config.model,
         prompt,
         n: 1,
-        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
+        resolution: config.resolution,
+        ...(config.quality ? { quality: config.quality } : {}),
         aspect_ratio:
             safeParams.aspectRatio === "adaptive"
                 ? "auto"
@@ -984,7 +931,7 @@ export async function callOpenRouterFlux3API(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: FLUX3_MODEL,
+            actualModel: config.model,
             // Our cost is OpenRouter's reported charge plus its 5.5%
             // credit-purchase fee, so the launch discount ending needs no
             // code change.
@@ -992,6 +939,28 @@ export async function callOpenRouterFlux3API(
             usage: { completionImageTokens: 1 },
         },
     };
+}
+
+export function callOpenRouterFlux3API(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterFlux3Family(prompt, safeParams, {
+        model: FLUX3_MODEL,
+        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
+    });
+}
+
+// FLUX 3.1 Image Fast: quality "low" matches the Fast price table.
+export function callOpenRouterFlux31API(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterFlux3Family(prompt, safeParams, {
+        model: FLUX31_MODEL,
+        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
+        quality: "low",
+    });
 }
 
 export async function callOpenRouterGeminiImageAPI(
@@ -1210,11 +1179,12 @@ export async function callOpenRouterRecraftFlashAPI(
 export async function callOpenRouterRecraftVectorAPI(
     prompt: string,
     safeParams: ImageParams,
+    upstreamModel = RECRAFT_VECTOR_MODEL,
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     const referenceImage = safeParams.image?.[0];
     const requestBody: Record<string, unknown> = {
-        model: RECRAFT_VECTOR_MODEL,
+        model: upstreamModel,
         prompt,
         n: 1,
         aspect_ratio: resolveRecraftAspectRatio(safeParams),
@@ -1278,9 +1248,20 @@ export async function callOpenRouterRecraftVectorAPI(
         buffer: base64ToBuffer(generatedImage.b64_json),
         mimeType: SVG_MEDIA_TYPE,
         trackingData: {
-            actualModel: "recraft/recraft-v4.1-vector",
-            // OpenRouter bills this endpoint a fixed $0.08 per output image.
+            actualModel: safeParams.model,
+            // Each Recraft vector model bills a fixed rate per SVG.
             usage: { completionImageTokens: 1 },
         },
     };
+}
+
+export async function callOpenRouterRecraftProVectorAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    return callOpenRouterRecraftVectorAPI(
+        prompt,
+        safeParams,
+        RECRAFT_PRO_VECTOR_MODEL,
+    );
 }

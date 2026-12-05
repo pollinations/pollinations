@@ -16,7 +16,10 @@ import {
     callAzureFluxKontext,
 } from "./models/azureFluxKontextModel.js";
 import { callAzureMaiImage } from "./models/azureMaiImageModel.ts";
-import { callFalFallbackImage } from "./models/falFallbackMediaModel.ts";
+import {
+    callFalFallbackImage,
+    callFalFlux31Image,
+} from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
@@ -32,14 +35,15 @@ import { callKreaImageAPI } from "./models/kreaModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
+    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
-    callOpenRouterGrokImagineProAPI,
     callOpenRouterMaiImageAPI,
     callOpenRouterMiniMaxH3ImageAPI,
     callOpenRouterQwenImage3API,
     callOpenRouterQwenImage21ProAPI,
     callOpenRouterRecraftFlashAPI,
+    callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
@@ -52,7 +56,10 @@ import {
 } from "./models/prunaModel.ts";
 import { callArrowSVGAPI } from "./models/quiverSvgModel.ts";
 import { callQwenImageAPI } from "./models/qwenImageModel.ts";
-import { callRecraftFlashFalAPI } from "./models/recraftFalModel.ts";
+import {
+    callRecraftFlashFalAPI,
+    callRecraftProVectorFalAPI,
+} from "./models/recraftFalModel.ts";
 import { callReplicateFallbackImage } from "./models/replicateFallbackImageModel.ts";
 import { callSeedream5API } from "./models/seedream5ReplicateModel.ts";
 import {
@@ -1083,6 +1090,12 @@ const generateImage = async (
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
+        case "black-forest-labs/flux-3-1-image":
+            return await callOpenRouterFlux31API(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image:fal":
+            return await callFalFlux31Image(prompt, safeParams);
+
         case "black-forest-labs/flux-3-image-klein":
             return await callFalQwenImageAPI(
                 prompt,
@@ -1141,6 +1154,7 @@ const generateImage = async (
             return await callSeedream5API(prompt, safeParams);
 
         case "bytedance/seedream-5.0-lite:fal":
+        case "black-forest-labs/flux.2-klein-4b:fal":
             return await callFalFallbackImage(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":
@@ -1197,9 +1211,6 @@ const generateImage = async (
         case "minimax/minimax-h3-image-highspeed:openrouter":
             return await callOpenRouterMiniMaxH3ImageAPI(prompt, safeParams);
 
-        case "x-ai/grok-imagine-image-quality":
-            return await callOpenRouterGrokImagineProAPI(prompt, safeParams);
-
         case "x-ai/grok-imagine-image-2.0":
             return await callXaiImageAPI(
                 prompt,
@@ -1209,6 +1220,12 @@ const generateImage = async (
 
         case "x-ai/grok-imagine-image-2.0:openrouter":
             return await callOpenRouterGrokImagineImage2API(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector":
+            return await callRecraftProVectorFalAPI(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector:openrouter":
+            return await callOpenRouterRecraftProVectorAPI(prompt, safeParams);
 
         case "recraft/recraft-v4.1-vector":
             return await callOpenRouterRecraftVectorAPI(prompt, safeParams);

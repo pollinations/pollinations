@@ -9,17 +9,6 @@ import {
 
 export { BuiltinMcpServerIdSchema, PromptAgentInputSchema };
 export type PromptAgentConfig = PromptAgentListingPayload;
-export type PromptAgentInput = PromptAgentListingPayload;
-
-export function parsePromptAgentConfig(raw: string): PromptAgentConfig | null {
-    try {
-        const parsed = PromptAgentConfigSchema.safeParse(JSON.parse(raw));
-        return parsed.success ? parsed.data : null;
-    } catch {
-        return null;
-    }
-}
-
 export function serializePromptAgentConfig(config: PromptAgentConfig): string {
     return JSON.stringify(PromptAgentConfigSchema.parse(config));
 }

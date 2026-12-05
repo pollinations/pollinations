@@ -30,13 +30,19 @@ Every command is agent-friendly:
 
 - `--json` — structured stdout, human messages to stderr. Safe to parse.
 - Exit code `0` on success, non-zero on error.
-- A 402 error links to your balance, Quests, and top-up options.
+- A generation budget refusal explains which limit blocked the request and how to resolve it.
 - `polli auth status --json` (or `polli whoami --json`) exposes everything about the current session.
 
 ## Other ways to start
 
 ```bash
 printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:POLLINATIONS_API_KEY | polli auth login --with-token
 ```
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
@@ -107,6 +113,7 @@ polli keys create --name myapp --type publishable \
   --redirect-uri https://myapp.com/callback --earnings          # 3rd-party app key
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
+polli keys update <id> --all-models  # remove the model restriction
 polli keys revoke <id>
 ```
 
@@ -224,7 +231,7 @@ keeps its history while the editor runs.
 
 ## Sandboxes
 
-Linux VMs on E2B or Azure, paid from your wallet (alpha).
+Linux VMs on E2B or Azure, billed to your Pollinations balance (alpha).
 
 ```bash
 polli sandbox create              # prints the id and sets up ssh

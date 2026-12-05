@@ -26,6 +26,7 @@ export type MockGithubState = {
         state: "open" | "closed";
         html_url: string;
         body: string | null;
+        authorAssociation?: string;
         created_at: string;
         updated_at: string;
         closed_at: string | null;
@@ -43,6 +44,11 @@ export type MockGithubState = {
                 login?: string;
                 databaseId?: number | null;
             } | null;
+        }>;
+        crossReferencedPullRequests?: Array<{
+            mergedAt: string | null;
+            willCloseTarget: boolean;
+            repository?: string;
         }>;
     }>;
     mergedPullRequests: Array<{
@@ -233,6 +239,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 url: issue.html_url,
                 createdAt: issue.created_at,
                 body: issue.body,
+                authorAssociation: issue.authorAssociation ?? "MEMBER",
                 author: issue.user
                     ? { databaseId: issue.user.databaseId ?? null }
                     : null,
@@ -247,9 +254,25 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
                         (pr) => ({
                             ...pr,
+                            title: `PR ${pr.number}`,
+                            url: `https://github.com/${REPO}/pull/${pr.number}`,
                             baseRefName: pr.baseRefName ?? "main",
                             repository: {
                                 nameWithOwner: pr.repository ?? REPO,
+                            },
+                        }),
+                    ),
+                },
+                timelineItems: {
+                    nodes: (issue.crossReferencedPullRequests ?? []).map(
+                        (pullRequest) => ({
+                            willCloseTarget: pullRequest.willCloseTarget,
+                            source: {
+                                mergedAt: pullRequest.mergedAt,
+                                repository: {
+                                    nameWithOwner:
+                                        pullRequest.repository ?? REPO,
+                                },
                             },
                         }),
                     ),

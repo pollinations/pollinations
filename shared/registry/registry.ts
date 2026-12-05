@@ -147,6 +147,8 @@ export type BillingRules = {
         output: unknown,
         input?: PricingInput,
     ) => number | undefined;
+    /** Charge published token rates regardless of provider receipts. Supply fixed rates when the public quote differs from the serving route. */
+    priceFromUsage?: true | PriceDefinition;
 };
 
 // Per-rule billing breakdown, returned in parallel to the numeric usage maps.
@@ -239,6 +241,8 @@ export type ModelDefinition = {
     hidden?: boolean; // Hidden from /models endpoints and dashboard, but still usable via API
     /** Internal provider route: hidden from discovery and rejected when selected by a caller. */
     fallbackOnly?: boolean;
+    /** Reserved for one account: to every other caller the model doesn't exist, as with a private community endpoint. */
+    ownerUserId?: string;
     /** Change when the same request starts producing different media, so old cached results are not served. */
     cacheVersion?: string;
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
@@ -261,6 +265,12 @@ export type ModelDefinition = {
     supportsStructuredOutput?: boolean;
     /** False when the model answers JSON mode (json_object) with no content but honors json_schema. */
     supportsJsonMode?: boolean;
+    /** False when the fallback cannot return requested log probabilities. */
+    supportsLogprobs?: boolean;
+    /** False when the fallback's Chat adapter cannot forward verbosity. */
+    supportsChatVerbosity?: boolean;
+    /** False when the fallback only supports automatic prompt caching. */
+    supportsExplicitPromptCache?: boolean;
     /** False when the upstream has no SSE; Gen buffers `stream: true` calls. */
     supportsStreaming?: boolean;
 };
@@ -484,14 +494,18 @@ function rateAgainst(
                   totalCost: usageCost.totalCost + adjustmentCost,
               };
 
-    const usagePrice = Object.fromEntries(
-        Object.entries(usageCost)
-            .filter(([usageType]) => usageType !== "totalCost")
-            .map(([usageType, usageTypeCost]) => [
-                usageType,
-                (usageTypeCost as number) * priceMultiplier,
-            ]),
-    ) as Usage;
+    const fixedPrices = svc.billing?.priceFromUsage;
+    const usagePrice =
+        typeof fixedPrices === "object"
+            ? convertUsage(usage, fixedPrices, model)
+            : (Object.fromEntries(
+                  Object.entries(usageCost)
+                      .filter(([usageType]) => usageType !== "totalCost")
+                      .map(([usageType, usageTypeCost]) => [
+                          usageType,
+                          (usageTypeCost as number) * priceMultiplier,
+                      ]),
+              ) as Usage);
     const tokenTotalPrice = Object.values(usagePrice).reduce(
         (total, price) => total + price,
         0,
@@ -507,7 +521,7 @@ function rateAgainst(
     return {
         cost: reportedCost === undefined ? cost : { totalCost: reportedCost },
         price:
-            reportedCost === undefined
+            reportedCost === undefined || svc.billing?.priceFromUsage
                 ? price
                 : {
                       totalPrice: roundPollenLedgerAmount(
@@ -515,7 +529,7 @@ function rateAgainst(
                       ),
                   },
         adjustments,
-        priceDefinition: derivePrice(effectiveCost, priceMultiplier),
+        priceDefinition: getPriceDefinitionForModel(svc, costVariant),
         costVariant,
         costVariantStatus: selection.status,
     };
@@ -648,6 +662,14 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
+/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
+export function hasAdditionalBilling(definition: ModelDefinition): boolean {
+    const billing = definition.billing;
+    return Boolean(
+        billing && (!billing.priceFromUsage || billing.adjustments?.length),
+    );
+}
+
 /** The catalog's flat-rate rule: an explicit `flatRate`, or an image model with no prompt-token rate. */
 export const isFlatRateModel = (definition: ModelDefinition): boolean =>
     definition.flatRate ??
@@ -709,6 +731,8 @@ export function getPriceDefinitionForModel(
     svc: ModelDefinition,
     variant?: string,
 ): PriceDefinition {
+    const fixedPrices = svc.billing?.priceFromUsage;
+    if (typeof fixedPrices === "object") return fixedPrices;
     return derivePrice(
         variant ? { ...svc.cost, ...svc.costVariants?.[variant] } : svc.cost,
         getPriceMultiplier(svc, variant),

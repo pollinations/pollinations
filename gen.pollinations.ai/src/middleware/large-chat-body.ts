@@ -17,7 +17,7 @@ const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
 const PARSE_CHUNK_SIZE = 64 * 1024;
 
 type InlineMedia = {
-    type: "image_url" | "video_url" | "file" | "input_audio";
+    type: "image_url" | "video_url" | "file";
     container: Record<string, unknown>;
     field: string;
     dataUrl: string;
@@ -29,28 +29,6 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
         return;
     const record = value as Record<string, unknown>;
     const type = record.type;
-    if (type === "input_audio") {
-        const audio = record.input_audio as Record<string, unknown> | undefined;
-        if (
-            typeof audio?.data === "string" &&
-            audio.data.length > MAX_REWRITTEN_BODY &&
-            typeof audio.format === "string"
-        ) {
-            // Like file.file_data, accept either a bare base64 payload or an
-            // already-encoded data: URL. Re-wrapping a data: URL would create
-            // a double-encoded payload that fails media validation.
-            const dataUrl = audio.data.startsWith("data:")
-                ? audio.data
-                : `data:audio/${audio.format === "opus" ? "ogg" : audio.format};base64,${audio.data}`;
-            if (!dataUrl.startsWith("data:audio/")) return;
-            return {
-                type,
-                container: audio,
-                field: "data",
-                dataUrl,
-            };
-        }
-    }
     if (type !== "image_url" && type !== "video_url" && type !== "file") return;
     const container = record[type];
     if (typeof container !== "object" || container === null) return;
@@ -105,7 +83,6 @@ export async function readLargeChatBody(
     let parsedBytes = 0;
     let offloadedBytes = 0;
     let offloadedFileData = false;
-    let offloadedAudioData = false;
 
     parser.onValue = ({ value, stack }) => {
         if (stack.length === 0) {
@@ -124,7 +101,6 @@ export async function readLargeChatBody(
             delete media.container[media.removeField];
             offloadedFileData = true;
         }
-        if (media.type === "input_audio") offloadedAudioData = true;
         pending.push(media);
     };
 
@@ -165,7 +141,7 @@ export async function readLargeChatBody(
                 }
                 if (parsedBytes - offloadedBytes > MAX_UNOFFLOADED_BYTES) {
                     throw new HTTPException(413, {
-                        message: "Request body exceeds the 32 MiB limit",
+                        message: `Request body exceeds the ${MAX_UNOFFLOADED_BYTES / 2 ** 20} MiB limit, excluding offloaded media`,
                     });
                 }
             }
@@ -177,41 +153,30 @@ export async function readLargeChatBody(
     if (!parser.isEnded || typeof parsed !== "object" || parsed === null) {
         throw new HTTPException(400, { message: "Invalid JSON body" });
     }
-    if (offloadedFileData || offloadedAudioData) {
+    if (offloadedFileData) {
         const model = (parsed as Record<string, unknown>).model;
-        let resolvedModel: ReturnType<typeof resolveModelName> | undefined;
         let provider: string | undefined;
         if (typeof model === "string") {
             try {
-                resolvedModel = resolveModelName(model);
-                provider = getRegistryModelDefinition(resolvedModel).provider;
+                provider = getRegistryModelDefinition(
+                    resolveModelName(model),
+                ).provider;
             } catch {
                 // The normal model resolver reports an unknown model.
             }
         }
-        if (offloadedFileData && provider !== "openrouter") {
+        if (provider !== "openrouter") {
             throw new HTTPException(413, {
                 message:
                     "Large inline PDF file_data requires an OpenRouter model",
             });
         }
-        if (
-            offloadedAudioData &&
-            resolvedModel !== "thinkingmachines/inkling"
-        ) {
-            throw new HTTPException(413, {
-                message:
-                    "Large inline audio requires the thinkingmachines/inkling model",
-            });
-        }
     }
     const body = JSON.stringify(parsed);
-    if (body.length > MAX_REWRITTEN_BODY) {
+    // UTF-8 bytes, not string length: non-Latin text is larger on the wire.
+    if (Buffer.byteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
-            message:
-                offloadedBytes > 0
-                    ? "Chat content exceeds the 16 MiB limit after media offload"
-                    : "Request body exceeds the 32 MiB limit",
+            message: `Requests over ${EXISTING_CHAT_BODY_LIMIT / 2 ** 20} MiB must shrink to ${MAX_REWRITTEN_BODY / 2 ** 20} MiB after media offload`,
         });
     }
     return body;
@@ -248,8 +213,7 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
         if (
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/")) ||
-            (type === "input_audio" && !match[1].startsWith("audio/"))
+            (type === "video_url" && !match[1].startsWith("video/"))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",

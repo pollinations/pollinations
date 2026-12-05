@@ -106,7 +106,6 @@ export function buildTextRequest(
             frequencyPenalty: options.frequencyPenalty,
             presencePenalty: options.presencePenalty,
             seed: options.seed,
-            private: options.private,
             responseFormat: options.json ? { type: "json_object" } : undefined,
             signal: options.signal,
         },
@@ -114,7 +113,7 @@ export function buildTextRequest(
 }
 
 // Helper to get env var (works in Node.js, Deno, Bun, and edge runtimes)
-function getEnvVar(name: string): string | undefined {
+export function getEnvVar(name: string): string | undefined {
     try {
         const g = globalThis as Record<string, unknown>;
         if (g.process && typeof g.process === "object") {
@@ -1057,7 +1056,6 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
-            private: options.private,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,

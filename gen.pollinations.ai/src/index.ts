@@ -17,6 +17,7 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -35,8 +36,11 @@ import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
-import { refreshCommunityModelRegistryCache } from "./community-models.ts";
-import { nameD1Caller, withD1Calls } from "./d1-calls.ts";
+import { communityCatalog } from "./community-models.ts";
+import {
+    ingestMediaReceipts,
+    type MediaLibraryReceipt,
+} from "./media/library-receipts.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
@@ -62,8 +66,11 @@ import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
 
+export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
+export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
 export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
+export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
 
@@ -164,7 +171,7 @@ function llmsTxt(c: Context<Env>): Response {
 
 ## Guides
 
-- [Pollinations Pay (BYOP)](${origin}/docs/llm.txt?section=byop): Let users pay from their own balance.
+- [Pollinations Pay](${origin}/docs/llm.txt?section=pollinations-pay): Let users pay from their own balance.
 - [Publish an Agent](${origin}/docs/llm.txt?section=publish-an-agent): Publish a hosted agent.
 - [Publish a Model](${origin}/docs/llm.txt?section=publish-a-model): Connect your model endpoint.
 - [Sandboxes](${origin}/docs/llm.txt?section=sandboxes): Run code in a virtual machine.
@@ -258,6 +265,14 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
         }
         return c.html(docsLandingHtml(c));
     })
+    // Older apps loaded the drop-in Connect button from this path. Keep the
+    // URL working by sending it to the pinned CDN bundle the docs use.
+    .get("/connect.js", (c) =>
+        c.redirect(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+            302,
+        ),
+    )
     .get("/docs/", (c) => c.redirect(`${getPublicOrigin(c)}/docs`, 301))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)
@@ -360,8 +375,10 @@ app.notFound(async (c: Context<Env>) => {
 app.onError(handleError);
 
 export default {
+    queue: ingestMediaReceipts,
     fetch: (request: Request, env, ctx) =>
         withD1Calls(
+            "gen",
             env,
             ctx,
             () => ({ route_path: "", method: request.method }),
@@ -383,12 +400,13 @@ export default {
         ),
     scheduled: (controller, env, ctx) =>
         withD1Calls(
+            "gen",
             env,
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             () => runScheduled(controller, env, ctx),
         ),
-} satisfies ExportedHandler<CloudflareBindings>;
+} satisfies ExportedHandler<CloudflareBindings, MediaLibraryReceipt>;
 
 async function runScheduled(
     controller: ScheduledController,
@@ -397,13 +415,8 @@ async function runScheduled(
 ): Promise<void> {
     if (controller.cron === "* * * * *") {
         // infra-watch reads the heartbeat's age to spot a failing refresh.
-        await refreshCommunityModelRegistryCache(env)
-            .then(() =>
-                env.KV.put(
-                    "heartbeat:community-catalog",
-                    Date.now().toString(),
-                ),
-            )
+        await communityCatalog(env)
+            .refresh()
             .catch((error) => {
                 console.error("Community model catalog refresh failed", error);
             });

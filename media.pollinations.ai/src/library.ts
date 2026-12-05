@@ -227,6 +227,10 @@ export async function listLibrary(
                     "application/octet-stream",
                 size: object.size,
                 tags: tags.get(row.id) ?? [],
+                // The list is already scoped to this caller's own uploads.
+                canDelete:
+                    row.source === "uploaded" &&
+                    isDeletableUpload(row.id, tags.get(row.id)),
                 storedAt,
                 createdAt: new Date(row.time * 1000).toISOString(),
                 expiresAt: new Date(expires).toISOString(),
@@ -367,6 +371,15 @@ export async function extendLibrary(
     return { expiresAt: new Date(expires).toISOString() };
 }
 
+/**
+ * The one delete rule, shared by the list's canDelete field and DELETE.
+ * Untagged random-ID uploads are served as immutable and may sit in CDN
+ * caches, so deleting them would not take effect.
+ */
+export function isDeletableUpload(id: string, tags: string[] = []) {
+    return id.startsWith("u_") || tags.length > 0;
+}
+
 export async function deleteUpload(
     env: LibraryEnv,
     userId: string,
@@ -397,10 +410,11 @@ export async function deleteUpload(
         } as const;
     }
 
-    // Untagged random-ID uploads are served as immutable and may sit in
-    // CDN caches, so deleting them would not take effect. They are listed
-    // but not deletable yet.
-    if (!id.startsWith("u_") && !(await tagsForItems(db, [id])).has(id)) {
+    // Untagged random-ID uploads are listed but not deletable yet.
+    const tags = id.startsWith("u_")
+        ? undefined
+        : (await tagsForItems(db, [id])).get(id);
+    if (!isDeletableUpload(id, tags)) {
         return {
             error: "Untagged uploads can't be deleted yet",
             status: 409,

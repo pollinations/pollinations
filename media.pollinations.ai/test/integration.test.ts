@@ -2573,7 +2573,9 @@ describe("media.pollinations.ai", () => {
         for (const owner of receipts.keys()) {
             const page = await listLibrary(library, owner, null, { limit: 5 });
             expect(page).toMatchObject({
-                items: [{ id, source: "generated", storedAt }],
+                items: [
+                    { id, source: "generated", storedAt, canDelete: false },
+                ],
             });
         }
         expect((await env.MEDIA_BUCKET.head(id)).version).toBe(initial.version);
@@ -2984,6 +2986,50 @@ describe("media.pollinations.ai", () => {
             );
             expect(getRes.status).toBe(200);
             await getRes.arrayBuffer();
+        });
+
+        it("canDelete in the list agrees with DELETE", async () => {
+            const upload = async (
+                options: Parameters<typeof uploadViaForm>[1],
+            ) =>
+                (
+                    (await uploadViaForm("sk_alice", options))
+                        .body as UploadResponse
+                ).id;
+            const cases = [
+                [
+                    await upload({ bytes: variant(60), tags: ["can-delete"] }),
+                    200,
+                ],
+                [
+                    await upload({
+                        bytes: variant(61),
+                        extraFields: { id: "can-delete.png" },
+                    }),
+                    200,
+                ],
+                [await upload({ bytes: variant(62) }), 409],
+            ] as const;
+            const list = await SELF.fetch(
+                "https://media.pollinations.ai/media/mine?limit=25",
+                { headers: { Authorization: "Bearer sk_alice" } },
+            );
+            const { items } = (await list.json()) as {
+                items: { id: string; canDelete: boolean }[];
+            };
+            for (const [id, status] of cases) {
+                expect(items.find((item) => item.id === id)?.canDelete).toBe(
+                    status === 200,
+                );
+                const res = await SELF.fetch(
+                    `https://media.pollinations.ai/media/${encodeURIComponent(id)}`,
+                    {
+                        method: "DELETE",
+                        headers: { Authorization: "Bearer sk_alice" },
+                    },
+                );
+                expect(res.status).toBe(status);
+            }
         });
 
         it("untagged upload is listed but not deletable yet (409)", async () => {

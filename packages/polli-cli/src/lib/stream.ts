@@ -18,11 +18,6 @@ export function throwIfFailed(completion: {
         error?.message ?? (error ? JSON.stringify(error) : "Completion failed"),
     );
 }
-
-/**
- * Zero-dependency SSE stream parser for OpenAI-compatible chat completions.
- * Yields content (or refusal) delta strings as they arrive.
- */
 export async function* streamSSE(
     response: Response,
     onEvent?: (event: {
@@ -37,12 +32,16 @@ export async function* streamSSE(
             choices?: {
                 delta?: { content?: string; refusal?: string };
                 finish_reason?: string | null;
-                error?: { message?: string };
             }[];
             model?: string;
             usage?: { total_tokens?: number };
         };
         throwIfFailed(parsed);
+        if (parsed.error) {
+            throw new Error(
+                parsed.error.message ?? JSON.stringify(parsed.error),
+            );
+        }
         onEvent?.(parsed);
         const delta = parsed.choices?.[0]?.delta;
         if (delta?.content) yield delta.content;
@@ -59,10 +58,11 @@ export async function* sseEvents(
 
     const decoder = new TextDecoder();
     let buffer = "";
+    let sawDone = false;
     try {
         while (true) {
             const { done, value } = await reader.read();
-            if (done) throw new Error("Stream interrupted before [DONE]");
+            if (done) break;
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split("\n");
@@ -71,7 +71,10 @@ export async function* sseEvents(
             for (const line of lines) {
                 if (!line.startsWith("data:")) continue;
                 const data = line.slice(5).trim();
-                if (data === "[DONE]") return;
+                if (data === "[DONE]") {
+                    sawDone = true;
+                    return;
+                }
                 let parsed: Record<string, unknown>;
                 try {
                     parsed = JSON.parse(data);
@@ -81,6 +84,24 @@ export async function* sseEvents(
                 yield parsed;
             }
         }
+        // Process any trailing data left in the buffer (stream that ended
+        // right after its last line without a trailing newline or [DONE]).
+        if (buffer.trim()) {
+            const line = buffer.trim();
+            if (line.startsWith("data:")) {
+                const data = line.slice(5).trim();
+                if (data === "[DONE]") {
+                    sawDone = true;
+                } else {
+                    try {
+                        yield JSON.parse(data) as Record<string, unknown>;
+                    } catch {
+                        // ignore
+                    }
+                }
+            }
+        }
+        if (!sawDone) throw new Error("Stream interrupted before [DONE]");
     } finally {
         await reader.cancel().catch(() => undefined);
     }

@@ -1,4 +1,5 @@
 import type { BalanceCheckResult } from "@shared/billing/balance.ts";
+import { isInternalAutomationAccount } from "@shared/billing/internal-automation.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { getRoutePath } from "@shared/util.ts";
@@ -99,7 +100,17 @@ function createAuthSnapshot(
         apiKey = persistedApiKey;
     }
     return {
-        user: { id: user.id, tier: user.tier },
+        user: {
+            id: user.id,
+            tier: user.tier,
+            // The internal account's wallet is never read, so a recheck in the
+            // job reports the balance it signed in with.
+            ...(isInternalAutomationAccount(user.id) && {
+                tierBalance: user.tierBalance,
+                packBalance: user.packBalance,
+                questPollenRestricted: user.questPollenRestricted,
+            }),
+        },
         ...(apiKey && { apiKey }),
         ...(auth.agentRun && { agentRun: auth.agentRun }),
     };

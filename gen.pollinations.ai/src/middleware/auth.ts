@@ -46,7 +46,13 @@ export type AuthVariables = {
 };
 
 export type GenerationAuthSnapshot = {
-    user: Pick<AuthUser, "id" | "tier">;
+    user: Pick<AuthUser, "id" | "tier"> &
+        Partial<
+            Pick<
+                AuthUser,
+                "tierBalance" | "packBalance" | "questPollenRestricted"
+            >
+        >;
     apiKey?: Omit<AuthenticatedApiKey, "rawKey">;
     agentRun?: AgentRunClaims;
 };

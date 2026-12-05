@@ -214,6 +214,10 @@ async function reserveKeyBudgetForHold(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
+    // Only a key with a budget reserves, so an unlimited key is not priced again.
+    const apiKey = c.var.auth?.apiKey;
+    const keyLeft = apiKey?.pollenBalance;
+    if (!apiKey || typeof keyLeft !== "number") return;
     const hold = c.var.walletHold;
     const userId = c.var.auth?.user?.id;
     const cost = c.var.attemptCost?.(candidate);
@@ -223,13 +227,7 @@ async function reserveKeyBudgetForHold(
         !(candidate.definition && isFreeModel(candidate.definition))
             ? holdAmount(c, cost).amount
             : 0);
-    if (
-        !held ||
-        !userId ||
-        typeof c.var.auth.apiKey?.pollenBalance !== "number"
-    )
-        return;
-    const keyLeft = c.var.auth.apiKey.pollenBalance;
+    if (!held || !userId) return;
     c.var.balance.apiKeyBudgetEstimate =
         typeof cost === "number"
             ? held
@@ -239,7 +237,7 @@ async function reserveKeyBudgetForHold(
                       keyLeft,
                       withByopMarkup(
                           cost?.atLeast ?? 0,
-                          Boolean(c.var.auth.apiKey.byopMarkupApplies),
+                          Boolean(apiKey.byopMarkupApplies),
                       ),
                   ),
               );

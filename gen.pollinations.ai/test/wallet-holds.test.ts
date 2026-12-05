@@ -6,6 +6,7 @@ import {
     runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import * as balances from "@shared/billing/balance.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
@@ -487,6 +488,44 @@ describe("text requests through the gateway", () => {
         await waitOnExecutionContext(ctx);
         return { status: response.status, headers: response.headers, text };
     }
+
+    it("keeps the internal account's Quest meter when the job rechecks its model list", async () => {
+        await db.insert(userTable).values({
+            id: INTERNAL_AUTOMATION_USER_ID,
+            email: "internal-automation@test.local",
+            name: "Internal Automation",
+            tierBalance: 50,
+            packBalance: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const { key } = await createTestApiKey({
+            userId: INTERNAL_AUTOMATION_USER_ID,
+        });
+        const readWallet = vi.spyOn(balances, "getUserBalance");
+        const events: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                if (request.url.includes("/v0/events")) {
+                    events.push(await request.json());
+                    return Response.json({});
+                }
+                if (!request.headers.get("x-portkey-azure-resource-name"))
+                    return Response.json({ data: [] });
+                return completion(5);
+            },
+        );
+        const result = await chat(
+            key,
+            request({ model: `${TEXT_MODEL},${TEXT_MODEL}` }),
+        );
+        expect(result.status, result.text).toBe(200);
+        expect(readWallet).not.toHaveBeenCalled();
+        expect(
+            events.find((event) => event.eventType === "generate.text"),
+        ).toMatchObject({ selectedMeterSlug: "v1:meter:tier" });
+    });
 
     it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
         const { key, userId } = await account({ tier: 5 });

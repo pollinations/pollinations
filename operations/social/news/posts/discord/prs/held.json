@@ -206,16 +206,12 @@
     "21371": {
       "merge_sha": "62cad1dde28fa62239c75fa94b7036c722d868b7",
       "merged_at": "2026-12-05T13:05:42Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     },
     "21378": {
       "merge_sha": "42ce99de8516de9d5c8ef6920cb0c92c0b7ca63e",
       "merged_at": "2026-12-05T13:00:34Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "e2a9a566df5f441cd4ef898779eee4163812b1e7",

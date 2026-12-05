@@ -32,6 +32,7 @@ const DELETE_CONFIRMATION = "DELETE";
 
 type DiscordConnection = {
     id: string;
+    authAccountId: string;
     username: string | null;
     displayName: string | null;
     avatarUrl: string | null;
@@ -210,7 +211,7 @@ function AccountPage() {
                 <Surface className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                     <Text size="sm" tone="muted">
                         Permanently delete your account, profile, keys, agents
-                        and models. All remaining Pollen will be lost. This
+                        and models. Any remaining balance will be lost. This
                         cannot be undone, and deleted data cannot be recovered.
                     </Text>
                     <Button
@@ -312,8 +313,8 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                             Profile, sessions, connected accounts, and API keys
                         </li>
                         <li>
-                            Pollen balances, access to reward history, agents,
-                            and community models
+                            Balances, access to reward history, agents, and
+                            community models
                         </li>
                         <li>Published media listings and tags</li>
                     </ul>
@@ -387,7 +388,7 @@ function CommunityConnections({
 
                 const infoResponse = await authClient
                     .accountInfo({
-                        query: { accountId: account.accountId },
+                        query: { accountId: account.id },
                     })
                     .catch(() => null);
                 const info = infoResponse?.data;
@@ -396,6 +397,7 @@ function CommunityConnections({
                     | undefined;
                 setDiscordConnection({
                     id: account.accountId,
+                    authAccountId: account.id,
                     username:
                         typeof profile?.username === "string"
                             ? profile.username
@@ -418,7 +420,7 @@ function CommunityConnections({
         try {
             if (discordConnection) {
                 const { error } = await authClient.unlinkAccount({
-                    providerId: "discord",
+                    accountId: discordConnection.authAccountId,
                 });
                 if (error) {
                     setConnectionError("Could not disconnect Discord.");

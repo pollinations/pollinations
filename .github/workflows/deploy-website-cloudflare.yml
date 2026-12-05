@@ -12,6 +12,9 @@ on:
       - '.github/workflows/deploy-website-cloudflare.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

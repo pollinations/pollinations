@@ -1,4 +1,8 @@
 import { BotIcon, ChatIcon, ImageIcon } from "@pollinations/ui";
+import {
+    getCommunityModelIcon,
+    getModelBrandLogoPath,
+} from "@pollinations/ui/gen";
 import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -33,10 +37,8 @@ import {
     formatPricePer1M,
 } from "../frontend/src/components/models/formatters.ts";
 import { getModelPricesFromCatalog } from "../frontend/src/components/models/model-catalog.ts";
-import { getCommunityModelIcon } from "../frontend/src/components/models/model-icons.tsx";
 import {
     getFixedResolution,
-    getModelBrandLogoPath,
     getModelCapabilities,
     getModelCapabilityLabel,
     hasPollinationsTools,
@@ -427,14 +429,9 @@ test("NVIDIA Asset Harvester flat rate pricing", () => {
 });
 
 test("catalog models resolve brand logo SVG assets", () => {
-    const logoAssets = new Set(
-        Object.keys(
-            import.meta.glob("../frontend/public/brand-logos/*.svg"),
-        ).map((file) => file.replace("../frontend/public", "")),
-    );
     const missingLogos = getCatalogModelPrices().flatMap((model) => {
         const logoPath = getModelBrandLogoPath(model);
-        return logoPath && logoAssets.has(logoPath)
+        return logoPath?.startsWith("data:image/svg+xml")
             ? []
             : [{ name: model.name, publisher: model.publisher, logoPath }];
     });
@@ -869,12 +866,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
             completionImageTokens: 1,
         }).totalCost,
     ).toBeCloseTo(0.022, 8);
-    expect(
-        calculateCost("x-ai/grok-imagine-image-quality", {
-            promptImageTokens: 1,
-            completionImageTokens: 1,
-        }).totalCost,
-    ).toBeCloseTo(0.06 * 1.055, 8);
     for (const [quality, resolution, expected] of [
         ["low", "1k", 0.05],
         ["low", "2k", 0.07],
@@ -1068,6 +1059,44 @@ test("Perplexity bills each web search it reports", () => {
         expect(
             calculatePrice("perplexity/sonar", usage, output).totalPrice,
         ).toBeCloseTo(expected, 8);
+    }
+});
+
+test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
+    const model = "z-ai/glm-5.2";
+    const primary = getRegistryModelDefinition(model);
+    const fallback = getRegistryModelDefinition(
+        "z-ai/glm-5.2:openrouter:z-ai-fp8",
+    );
+    const usage = {
+        promptTextTokens: 10,
+        promptCachedTokens: 20,
+        completionTextTokens: 3,
+        completionReasoningTokens: 4,
+    };
+    const quote = 0.00005275;
+    const directCost = 0.000020325;
+    const receipt = { usage: { estimated_cost: 0.000021 } };
+    for (const [servedBy, output, cost] of [
+        [
+            primary,
+            { response: { usage: { input_tokens: 30, output_tokens: 7 } } },
+            directCost,
+        ],
+        [primary, receipt, 0.000021],
+        [primary, { streamEvents: [{}, receipt] }, 0.000021],
+        [fallback, { usage: { cost: 0.00005 } }, 0.00005275],
+    ] as const) {
+        const billed = calculateUsageBilling({
+            model,
+            usage,
+            servedBy,
+            quotedBy: primary,
+            output,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(quote, 9);
+        expect(billed.priceDefinition).toEqual(getPriceDefinition(model));
     }
 });
 
@@ -1330,16 +1359,15 @@ test("caller-selectable OpenRouter models require paid balance", () => {
     }
 });
 
-test("MiniMax M2.7 uses the pinned Novita OpenRouter rates", () => {
+test("MiniMax M2.7 uses the pinned Groq OpenRouter rates", () => {
     const definition = getRegistryModelDefinition("minimax/minimax-m2.7");
 
     expect(definition.provider).toBe("openrouter");
     expect(definition.paidOnly).toBe(true);
     expect(definition.priceMultiplier).toBe(1);
-    expect(definition.cost).toMatchObject({
-        promptTextTokens: (0.27 / 1e6) * 1.055,
-        promptCachedTokens: (0.054 / 1e6) * 1.055,
-        completionTextTokens: (1.08 / 1e6) * 1.055,
+    expect(definition.cost).toEqual({
+        promptTextTokens: (0.6 / 1e6) * 1.055,
+        completionTextTokens: (1.8 / 1e6) * 1.055,
     });
 });
 

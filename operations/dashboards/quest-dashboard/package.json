@@ -9,5 +9,8 @@
   },
   "devDependencies": {
     "wrangler": "^4.14.1"
+  },
+  "overrides": {
+    "undici@7": "7.30.2"
   }
 }

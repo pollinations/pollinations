@@ -247,6 +247,9 @@ the checklist; for a scoped request, read that vendor's guide. Guides live in
 `vendor.connector` field gives the filename. Use that explicit value rather
 than deriving a connector name from the vendor ID.
 
+For scoped Kilo Gateway collection, use the [Kilo connector](references/providers/kilo.md)
+for usage, prepaid balances, and original funding documents.
+
 ## Collection order
 
 Choose the first source that supplies authoritative, sufficiently granular
@@ -398,7 +401,7 @@ name or an undocumented ratio.
   Unjoined cost stays visible as needs mapping, shared upstream, or missing
   breakdown. Never spread it across models.
 - D1 `user` is authoritative for creator GitHub usernames and current balances.
-  Paid and Quest Pollen are non-cashable usage exposure; Paid serves the full
+  Paid and Quest balances are non-cashable usage exposure; Paid serves the full
   catalog, Quest only the eligible catalog. Never classify either as Revenue
   Share or subtract face value from cash runway.
   A staging snapshot includes positive-balance users plus all Revenue Share

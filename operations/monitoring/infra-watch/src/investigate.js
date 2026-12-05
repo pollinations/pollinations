@@ -88,12 +88,12 @@ How to read a status row:
 - A PRIMARY_WEAK alert means callers are fine thanks to a fallback, but the model's primary route fails often: explain why the primary fails and whether the fallback keeps up.
 - A platform-drop alert lists the models whose traffic fell the most: now10 is the last 10 minutes, baseline10 the average 10 minutes before.
 - An alert without a model is about the platform: gen or one of its hostnames, Enter (API keys, sign-in, billing), the status data, payments, a background job or feed, the community monitor or a legacy bridge. Start with recent_errors without a model.
-- An EARLY_ERRORS alert counts server errors on requests that failed before any model was known: worst is the worst minute, d1 those from Enter's database, route the route that failed most, firstAt and lastAt the first and last bad minute (epoch ms). /account/* is gen passing a request on to Enter.
+- EARLY_ERRORS counts server errors without a model label and D1 errors. r2 counts confirmed failures to save generation results to Cloudflare R2; d1 counts Enter database failures. A missing model label does not tell you when the request failed. Attribute impact on API keys, sign-in or billing only with evidence from those services. worst is the failed requests of the worst minute, worstOk the requests served in that minute and worstSeconds how many of its seconds had a failure; failures and ok are the same counts over the 30-minute window. minutes lists the bad minutes (":MM"): a steady rhythm points at a scheduled job. severe is false for a lone small burst, which pings nobody. route is the worst minute's most frequent route, firstAt and lastAt the first and last bad minute (epoch ms).
 
 Your answer is added as one line to the incident's card, under the alert's panel and your previous lines. Reply with one line of plain text, at most two short sentences and under 250 characters:
 - open: the verdict (an outage, a provider fault, our fault, a single caller, or unclear), then the cause, naming the provider and the kind of error.
 - change: what changed and what it means now, without repeating your previous lines.
-- closed: what caused it and what ended it. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
+- closed: what caused it and what ended it. For payments, say an invoice was credited only if alert.credited is true. The card's summary already says how long it lasted and, for a model, how many users and requests it cost: do not repeat those numbers.
 Do not repeat the panel's numbers, request ids or caveats, and no markdown.
 
 Use only facts from the data and tool results. If they cannot explain the alert, say it is unclear.`;
@@ -155,9 +155,9 @@ const TOOL_SPECS = [
     },
 ];
 
-// Every outage gets AI lines: when it opens, changes and closes. A sign-up
-// burst is about one email domain's accounts, not an outage.
-export const investigates = (kind) => kind !== "SIGNUP_BURST";
+// Model cards use measured timeline entries. Sign-up bursts use account facts.
+export const investigates = (kind) =>
+    !["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));
@@ -410,25 +410,6 @@ export async function ask(
             }
         }
     });
-}
-
-// A closed incident's footprint over up to 24 hours: its requests and those
-// that ended in a server error, its callers (accounts) and those that got
-// one. Null if Tinybird can't say.
-export async function lost(model, minutes, tinybird) {
-    try {
-        const [row] = await pipe(
-            "infra_watch_callers",
-            { model, minutes: Math.min(Math.max(Math.ceil(minutes), 1), 1440) },
-            { fetchImpl: fetch, ...tinybird },
-        );
-        if (!row) return null;
-        const { requests, failures, callers, failing_callers } = row;
-        return { requests, failures, callers, failing_callers };
-    } catch (error) {
-        console.error(`lost: ${error.message}`);
-        return null;
-    }
 }
 
 // Counts AI calls per UTC day; null once the day's limit is used.

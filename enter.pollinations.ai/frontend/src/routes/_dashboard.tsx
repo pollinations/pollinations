@@ -30,7 +30,11 @@ import {
 } from "../components/layout/dashboard-theme.ts";
 import { OutageBanner } from "../components/layout/outage-banner.tsx";
 import { SidebarBalance, SidebarEarnings } from "../components/pollen";
-import { OutOfPollenBanner } from "../components/pollen/out-of-pollen-banner.tsx";
+import {
+    isOutOfCredit,
+    OutOfPollenBanner,
+} from "../components/pollen/out-of-pollen-banner.tsx";
+import { RequestLimitBanner } from "../components/pollen/request-limit-banner.tsx";
 import {
     forgetSandboxCount,
     SidebarSandboxes,
@@ -173,7 +177,7 @@ function DashboardLayout() {
     const data = useDeferredValue(Route.useLoaderData());
     const user = data.user;
     const pathname = useRouterState({ select: (s) => s.location.pathname });
-    // The buy page itself needs no pointer to the buy page. Matched by route:
+    // The buy page itself needs no out-of-credit pointer to it. Matched by route:
     // the router also serves it as /pollen/ and /Pollen.
     const onPollenPage = useMatch({
         from: "/_dashboard/pollen",
@@ -292,11 +296,19 @@ function DashboardLayout() {
             }
         >
             <OutageBanner />
-            {data.user && !onPollenPage && (
+            {data.user && (
                 <Suspense fallback={null}>
                     <Await promise={data.balance}>
                         {(balance) =>
-                            balance && <OutOfPollenBanner {...balance} />
+                            // One banner: out of credit, it also carries the
+                            // request limit. The Credits page already shows
+                            // the balance, so there only the limit.
+                            balance &&
+                            (!onPollenPage && isOutOfCredit(balance) ? (
+                                <OutOfPollenBanner {...balance} />
+                            ) : (
+                                <RequestLimitBanner {...balance} />
+                            ))
                         }
                     </Await>
                 </Suspense>
@@ -321,7 +333,7 @@ function BalanceOutage() {
  * shows the warning then. */
 function WalletLoadError({ onRetry }: { onRetry: () => unknown }) {
     const outage = useOutage([BALANCE_PATH]);
-    // The same resource as the Pollen page's balance: one retry for both.
+    // The same resource as the Credits page's balance: one retry for both.
     useOutageRetry(outage, BALANCE_PATH, onRetry);
     return outage ? null : (
         <LoadError onRetry={onRetry} paths={[BALANCE_PATH]}>

@@ -466,6 +466,24 @@ test("media routes own their endpoint-specific model defaults", async () => {
     expect(videoResponse.status).toBe(403);
 });
 
+// #17703: a key with only Quest balance gets a JSON 402, not a raw TypeError.
+test("paid-only video models refuse Quest-only balances with a JSON 402", async ({
+    apiKey,
+}) => {
+    const response = await fetchWorker(
+        "/video/a%20lighthouse?model=alibaba/wan-2.2-fast",
+        { headers: { Authorization: `Bearer ${apiKey}` } },
+    );
+
+    expect(response.status).toBe(402);
+    const body = (await response.json()) as {
+        error: { code: string; message: string };
+    };
+    expect(body.error.code).toBe("INSUFFICIENT_BALANCE");
+    expect(body.error.message).toContain("paid balance");
+    expect(JSON.stringify(body)).not.toContain("TypeError");
+});
+
 test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     apiKey,
     paidApiKey,

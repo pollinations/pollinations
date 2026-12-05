@@ -208,6 +208,21 @@ const roundUp = (amount: number) => {
 };
 
 /**
+ * What a hold for `cost` sets aside: the priced cost, or for a cost known only
+ * after the attempt runs, its least cost or UNSIZED_HOLD, whichever is more.
+ */
+export function holdAmount(
+    c: Context<Env>,
+    cost: AttemptCost,
+): { amount: number; least: number } {
+    const markup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies);
+    const priced = (amount: number) => roundUp(withByopMarkup(amount, markup));
+    if (typeof cost === "number") return { amount: priced(cost), least: 0 };
+    const least = priced(cost?.atLeast ?? 0);
+    return { amount: Math.max(UNSIZED_HOLD, least), least };
+}
+
+/**
  * Sets `cost` aside from the first wallet that can pay it, Quest first, by
  * the same rule for both. A request whose cost is not known before it runs
  * sets aside its least cost or UNSIZED_HOLD, whichever is more, or what is
@@ -241,11 +256,7 @@ export async function reserveFunds(
     const balance = (bucket: HoldBucket) =>
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
-    const priced = (amount: number) =>
-        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
-    const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
-    const amount =
-        typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
+    const { amount, least } = holdAmount(c, cost);
     const holds = buckets.map((bucket) => ({ bucket, amount }));
     // An unsized request can also take all that is left of a smaller balance.
     if (typeof cost !== "number")

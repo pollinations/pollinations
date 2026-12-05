@@ -2,7 +2,10 @@ import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import type { AuthenticatedApiKey } from "@shared/auth/api-key.ts";
 import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
-import { isInternalAutomationAccount } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    isInternalAutomationAccount,
+} from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
@@ -136,7 +139,15 @@ export function keyReservationFailed(
 
 /** Check the key first. Topping up the account cannot raise its spending limit. */
 export async function requireFunds(
-    c: RefusalContext & { var: { auth?: { user?: { id: string } } } },
+    c: RefusalContext & {
+        var: {
+            auth?: {
+                user?: Parameters<typeof balanceFromAuthenticatedUser>[0] & {
+                    id: string;
+                };
+            };
+        };
+    },
     cost: number,
     loadBalance: () => Promise<UserBalance>,
     options: FundsOptions = {},
@@ -148,8 +159,17 @@ export async function requireFunds(
     )
         throw keyBudgetRefusal(c, cost, budget, options);
 
+    // Our own account is never refused for funds, so its wallet is not read:
+    // the balance it signed in with is the snapshot the request reports.
+    const user = c.var.auth?.user;
+    if (user && isInternalAutomationAccount(user.id))
+        return (
+            balanceFromAuthenticatedUser(user) ?? {
+                tierBalance: 0,
+                packBalance: 0,
+            }
+        );
     const balance = await loadBalance();
-    if (isInternalAutomationAccount(c.var.auth?.user?.id)) return balance;
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;

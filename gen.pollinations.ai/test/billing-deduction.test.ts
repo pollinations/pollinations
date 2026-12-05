@@ -19,7 +19,7 @@ import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { reserveApiKeyBudget } from "../src/utils/generation-access.ts";
 import { requireFunds } from "../src/utils/refusals.ts";
 
@@ -43,6 +43,19 @@ async function createUser({
         updatedAt: new Date(),
     });
     return userId;
+}
+
+async function createInternalAccount(tierBalance = 0) {
+    await db.insert(userTable).values({
+        id: INTERNAL_AUTOMATION_USER_ID,
+        email: "internal-automation@test.local",
+        name: "Internal Automation",
+        tierBalance,
+        packBalance: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+    });
+    return INTERNAL_AUTOMATION_USER_ID;
 }
 
 async function getApiKeyBalance(apiKeyId: string) {
@@ -325,30 +338,34 @@ describe("billing deduction", () => {
     );
 
     it("charges the internal account nothing and keeps the usage price", async () => {
-        await db.insert(userTable).values({
+        await createInternalAccount();
+
+        // An empty wallet is not refused, even for a paid-only model, and is
+        // not read: the signed-in balance is the request's snapshot.
+        const signedIn = {
             id: INTERNAL_AUTOMATION_USER_ID,
-            email: "internal-automation@test.local",
-            name: "Internal Automation",
             tierBalance: 0,
             packBalance: 0,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        });
-
-        // An empty wallet is not refused, even for a paid-only model.
+            questPollenRestricted: false,
+        };
+        const loadBalance = vi.fn(() =>
+            getUserBalance(db, INTERNAL_AUTOMATION_USER_ID),
+        );
         await expect(
             requireFunds(
-                {
-                    env,
-                    var: {
-                        auth: { user: { id: INTERNAL_AUTOMATION_USER_ID } },
-                    },
-                } as Parameters<typeof requireFunds>[0],
+                { env, var: { auth: { user: signedIn } } } as Parameters<
+                    typeof requireFunds
+                >[0],
                 5,
-                () => getUserBalance(db, INTERNAL_AUTOMATION_USER_ID),
+                loadBalance,
                 { paidOnly: true },
             ),
-        ).resolves.toEqual({ tierBalance: 0, packBalance: 0 });
+        ).resolves.toEqual({
+            tierBalance: 0,
+            packBalance: 0,
+            questPollenRestricted: false,
+        });
+        expect(loadBalance).not.toHaveBeenCalled();
 
         const settled = await handleBalanceDeduction({
             db,
@@ -620,29 +637,39 @@ describe("billing deduction", () => {
         expect(await getApiKeyBalance(apiKeyId)).toBe(10);
     });
 
-    it("refunds the reservation when an owner calls their own community model", async () => {
-        const userId = await createUser({ tierBalance: 100, packBalance: 0 });
-        const { id: apiKeyId } = await createTestApiKey({
-            userId,
-            pollenBudget: 10,
-        });
-        const { reserved } = await atomicReserveApiKeyBalance(db, apiKeyId, 4);
+    it.each([
+        ["an owner", () => createUser({ tierBalance: 100, packBalance: 0 })],
+        ["the internal account", () => createInternalAccount(100)],
+    ])(
+        "refunds the reservation when %s calls their own community model",
+        async (_, createOwner) => {
+            const userId = await createOwner();
+            const { id: apiKeyId } = await createTestApiKey({
+                userId,
+                pollenBudget: 10,
+            });
+            const { reserved } = await atomicReserveApiKeyBalance(
+                db,
+                apiKeyId,
+                4,
+            );
 
-        const result = await handleBalanceDeduction({
-            db,
-            isBilledUsage: true,
-            totalPrice: 3,
-            userId,
-            apiKeyId,
-            apiKeyPollenBalance: 10,
-            apiKeyReservedAmount: reserved,
-            communityModelReward: { userId, rewardRate: 0.75 },
-        });
+            const result = await handleBalanceDeduction({
+                db,
+                isBilledUsage: true,
+                totalPrice: 3,
+                userId,
+                apiKeyId,
+                apiKeyPollenBalance: 10,
+                apiKeyReservedAmount: reserved,
+                communityModelReward: { userId, rewardRate: 0.75 },
+            });
 
-        expect(result.billedPrice).toBe(0);
-        expect(await getApiKeyBalance(apiKeyId)).toBe(10);
-        expect((await getUserBalance(db, userId)).tierBalance).toBe(100);
-    });
+            expect(result.billedPrice).toBe(0);
+            expect(await getApiKeyBalance(apiKeyId)).toBe(10);
+            expect((await getUserBalance(db, userId)).tierBalance).toBe(100);
+        },
+    );
 
     it("refunds the reservation when the payer deduction cannot be committed", async () => {
         const { id: apiKeyId } = await createTestApiKey({ pollenBudget: 10 });

@@ -778,9 +778,9 @@ function extractReferrerHeader(c: Context<Env>): {
 
 function getPostDeductionBalances(
     payerBucket: "tier" | "pack" | null,
-    balances: { tierBalance: number; packBalance: number },
+    balances?: { tierBalance: number; packBalance: number },
 ) {
-    if (!payerBucket) {
+    if (!payerBucket || !balances) {
         return {};
     }
     return {
@@ -802,7 +802,7 @@ function createRealtimeTrackingEvent(args: {
     adjustments: BillingAdjustment[];
     markup: MarkupResolution | null;
     payerBucket: "tier" | "pack" | null;
-    balances: { tierBalance: number; packBalance: number };
+    balances?: { tierBalance: number; packBalance: number };
 }): TinybirdEvent {
     const modelUsed =
         args.tracking.servingRoute?.id ?? args.tracking.resolvedModelRequested;
@@ -915,7 +915,10 @@ async function settleRealtimeSession(
         c.var.balance.apiKeyReservation = undefined;
     }
 
-    const balances = await getUserBalance(db, tracking.identity.userId);
+    // Balances are reported only after a debit.
+    const balances = tracking.deduction.payerBucket
+        ? await getUserBalance(db, tracking.identity.userId)
+        : undefined;
     await sendToTinybird(
         createRealtimeTrackingEvent({
             tracking,

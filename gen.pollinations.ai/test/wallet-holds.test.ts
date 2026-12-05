@@ -7,6 +7,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
@@ -29,6 +30,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import { requireModelAttemptAccess } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
@@ -989,6 +991,44 @@ describe("priced media and tools", () => {
             results.filter((r) => r.status === "rejected").map((r) => r.reason),
         ).toEqual(Array(14).fill(expect.objectContaining({ status: 402 })));
         expect(await heldTotal(userId)).toBeCloseTo(0.24, 8);
+    });
+
+    // Embeddings are priced from the provider's receipt, so the attempt, not
+    // admission, reserves the key budget.
+    it("reserves a capped internal key per attempt without a wallet hold", async () => {
+        await db.insert(userTable).values({
+            id: INTERNAL_AUTOMATION_USER_ID,
+            email: "internal-automation@test.local",
+            name: "Internal Automation",
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const { id } = await createTestApiKey({
+            userId: INTERNAL_AUTOMATION_USER_ID,
+            pollenBudget: 0.001,
+        });
+        const results = await Promise.allSettled(
+            Array.from({ length: 20 }, () => {
+                const c = attemptContext(INTERNAL_AUTOMATION_USER_ID, {
+                    id,
+                    pollenBalance: 0.001,
+                });
+                Object.assign(c.var, {
+                    attemptCost: () => ({ atLeast: 0.0001 }),
+                    balance: {},
+                    model: { requested: "embedding" },
+                });
+                return requireModelAttemptAccess(
+                    c as Parameters<typeof requireModelAttemptAccess>[0],
+                    candidate,
+                );
+            }),
+        );
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        expect(await heldTotal(INTERNAL_AUTOMATION_USER_ID)).toBe(0);
+        const key = await db.get<{ remaining: number }>(sql`
+            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+        expect(key?.remaining).toBe(0);
     });
 
     describe("a request whose cost is not known up front", () => {

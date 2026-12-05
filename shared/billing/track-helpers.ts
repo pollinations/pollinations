@@ -224,26 +224,6 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         };
     }
 
-    // Our own account pays nothing. Its usage keeps its price for reporting,
-    // and a key budget still limits it; no wallet is debited.
-    if (isInternalAutomationAccount(userId)) {
-        await reconcileApiKeyBalance(
-            db,
-            apiKeyId,
-            apiKeyPollenBalance,
-            apiKeyReservedAmount,
-            totalPrice,
-        );
-        return {
-            markup: null,
-            communityModelReward: null,
-            payerBucket: null,
-            postDeductionPackBalance: null,
-            lastPackPollen: null,
-            billedPrice: totalPrice,
-        };
-    }
-
     // The caller already bears the upstream cost of their own community
     // endpoint. Do not charge them through Pollinations or pay them back a
     // partial reward. The reward input follows the endpoint that actually
@@ -263,6 +243,26 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
             postDeductionPackBalance: null,
             lastPackPollen: null,
             billedPrice: 0,
+        };
+    }
+
+    // Our own account pays nothing. Its usage keeps its price for reporting,
+    // and a key budget still limits it; no wallet is debited.
+    if (isInternalAutomationAccount(userId)) {
+        await reconcileApiKeyBalance(
+            db,
+            apiKeyId,
+            apiKeyPollenBalance,
+            apiKeyReservedAmount,
+            totalPrice,
+        );
+        return {
+            markup: null,
+            communityModelReward: null,
+            payerBucket: null,
+            postDeductionPackBalance: null,
+            lastPackPollen: null,
+            billedPrice: totalPrice,
         };
     }
 

@@ -6,7 +6,10 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { balanceFromAuthenticatedUser } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    isInternalAutomationAccount,
+} from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
@@ -26,6 +29,7 @@ import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
+    holdAmount,
     reserveAttemptFunds,
     reserveFunds,
     type WalletHold,
@@ -203,27 +207,34 @@ export async function requireModelAttemptAccess(
  * priced only after it runs, a key with less left gives what it has, down to
  * the attempt's least cost: the key budget limits the user's spending, the
  * wallet hold limits ours. If the key cannot cover it, the wallet hold goes
- * back before the refusal.
+ * back before the refusal. The internal account sets no wallet hold, so its
+ * key reserves what the hold would have set aside.
  */
 async function reserveKeyBudgetForHold(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
     const hold = c.var.walletHold;
-    const userId = hold && c.var.auth?.user?.id;
+    const userId = c.var.auth?.user?.id;
+    const cost = c.var.attemptCost?.(candidate);
+    const held =
+        hold?.amount ??
+        (isInternalAutomationAccount(userId) &&
+        !(candidate.definition && isFreeModel(candidate.definition))
+            ? holdAmount(c, cost).amount
+            : 0);
     if (
-        !hold ||
+        !held ||
         !userId ||
         typeof c.var.auth.apiKey?.pollenBalance !== "number"
     )
         return;
-    const cost = c.var.attemptCost?.(candidate);
     const keyLeft = c.var.auth.apiKey.pollenBalance;
     c.var.balance.apiKeyBudgetEstimate =
         typeof cost === "number"
-            ? hold.amount
+            ? held
             : Math.min(
-                  hold.amount,
+                  held,
                   Math.max(
                       keyLeft,
                       withByopMarkup(
@@ -235,8 +246,10 @@ async function reserveKeyBudgetForHold(
     try {
         await reserveApiKeyBudget(c.var, c.env);
     } catch (error) {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-        c.set("walletHold", undefined);
+        if (hold) {
+            await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+            c.set("walletHold", undefined);
+        }
         throw error;
     }
 }

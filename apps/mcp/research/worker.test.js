@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { abstractToText } from "./tools/europe-pmc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -1217,4 +1218,12 @@ test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch
     }
 
     assert.equal(count, 0);
+});
+
+test("abstract cutting counts characters and preserves surrogate pairs", () => {
+    const atLimit = `${"a".repeat(7999)}😀`;
+    assert.equal(abstractToText(atLimit), atLimit);
+
+    const emojiOnly = "😀".repeat(5000);
+    assert.equal(abstractToText(emojiOnly), emojiOnly);
 });

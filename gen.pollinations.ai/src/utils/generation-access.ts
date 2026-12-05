@@ -42,9 +42,9 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only where money is set aside before the provider
- * runs, which every route does except live voice. Admission and settlement
- * must use the same policy.
+ * The Quest balance pays only where each attempt's cost is set aside before
+ * the provider runs. Live voice holds a running amount instead and stays
+ * paid-only. Admission and settlement must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
@@ -72,8 +72,7 @@ export async function checkBalance(
     );
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
-    // hold still decides. Live voice holds nothing and checks the model's
-    // usual price instead.
+    // hold still decides. Live voice checks the model's usual price instead.
     const estimate = reservesAttempts
         ? vars.attemptCost?.({
               id: model.resolved,

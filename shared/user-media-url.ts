@@ -5,7 +5,9 @@ export type UserMediaUrlValidation =
 const BLOCKED_HOSTNAMES = /^localhost$/i;
 
 function isBlockedUserMediaHost(hostname: string): boolean {
-    const host = hostname.replace(/^\[|\]$/g, "");
+    // A trailing dot is a legal FQDN spelling: localhost. and a.localhost.
+    // resolve to loopback just like their dotless forms.
+    const host = hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
     const normalized = host.toLowerCase();
     if (
         BLOCKED_HOSTNAMES.test(normalized) ||

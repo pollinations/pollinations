@@ -395,12 +395,12 @@ describe("Device Authorization Flow", () => {
             return (await info.json()) as Info;
         };
 
-        // JSON clients send numbers.
+        // JSON clients send numbers and arrays.
         expect(
             await issue({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    models: "image, text",
+                    models: ["image", "text"],
                     budget: 2.5,
                     expiry: 30,
                 }),
@@ -414,13 +414,13 @@ describe("Device Authorization Flow", () => {
                     "Content-Type": "application/x-www-form-urlencoded",
                 },
                 body: new URLSearchParams({
-                    models: "black-forest-labs/flux.1-schnell",
+                    models: "black-forest-labs/flux.1-schnell, text",
                     budget: "0",
                     expiry: "0.5",
                 }).toString(),
             }),
         ).toMatchObject({
-            models: ["black-forest-labs/flux.1-schnell"],
+            models: ["black-forest-labs/flux.1-schnell", "text"],
             budget: 0,
             expiry: 0.5,
         });
@@ -438,8 +438,13 @@ describe("Device Authorization Flow", () => {
         for (const [field, value] of [
             ["budget", -1],
             ["budget", "ten"],
+            ["budget", false],
             ["expiry", 0],
             ["expiry", "soon"],
+            ["expiry", {}],
+            // Key creation rejects these lifetimes (0 s, past year 275760).
+            ["expiry", 0.000001],
+            ["expiry", 1e308],
             ["models", "text image"],
             ["models", Array(51).fill("text").join(",")],
         ] as const) {

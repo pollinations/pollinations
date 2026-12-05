@@ -18,7 +18,8 @@ function parseList(val: unknown): string[] | null {
 }
 
 function parseNumber(val: unknown): number | null {
-    if (!val) return null;
+    // navigate() keeps numbers, so /device's budget 0 arrives as 0, not "0".
+    if (val == null || val === "") return null;
     const n = Number(val);
     return Number.isFinite(n) ? n : null;
 }

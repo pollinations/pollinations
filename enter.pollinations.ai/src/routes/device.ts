@@ -2,6 +2,7 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
 import { getRealClientIp } from "@shared/client-ip.ts";
@@ -165,7 +166,9 @@ function generateUserCode(length: number): string {
  */
 export async function parseFormOrJsonBody<TEnv extends Env>(
     c: Context<TEnv>,
-    { numbers = false }: { numbers?: boolean } = {},
+    // Fields read as text whatever JSON type they arrive as (`"budget": 10`,
+    // `"models": ["a", "b"]`), so the caller can also reject `"budget": false`.
+    textFields: readonly string[] = [],
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
     const body = contentType.includes("form")
@@ -176,8 +179,7 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     return Object.fromEntries(
         Object.entries(body).flatMap(([name, value]): [string, string][] => {
             if (typeof value === "string") return [[name, value]];
-            // JSON clients send `"budget": 10`; forms can only send "10".
-            if (numbers && typeof value === "number")
+            if (value != null && textFields.includes(name))
                 return [[name, String(value)]];
             return [];
         }),
@@ -216,18 +218,28 @@ export function parseDeviceKeyDefaults(
             };
         models = list.length ? list.join(",") : null;
     }
-    const readNumber = (name: "budget" | "expiry", positive: boolean) => {
+    const readNumber = (
+        name: "budget" | "expiry",
+        isValid: (value: number) => boolean,
+    ) => {
         const raw = body[name]?.trim();
         if (!raw) return null;
         const value = Number(raw);
-        return Number.isFinite(value) && (positive ? value > 0 : value >= 0)
-            ? value
-            : undefined;
+        return isValid(value) ? value : undefined;
     };
-    const budget = readNumber("budget", false);
+    const budget = readNumber(
+        "budget",
+        (dollars) => Number.isFinite(dollars) && dollars >= 0,
+    );
     if (budget === undefined)
         return { error: "budget must be a number of dollars, 0 or more" };
-    const expiryDays = readNumber("expiry", true);
+    // Only lifetimes key creation accepts, so approving cannot fail later.
+    const expiryDays = readNumber(
+        "expiry",
+        (days) =>
+            apiKeyExpiresInSchema.safeParse(expiryDaysToExpiresIn(days))
+                .success,
+    );
     if (expiryDays === undefined)
         return { error: "expiry must be a positive number of days" };
     return { models, budget, expiryDays };
@@ -265,7 +277,11 @@ export const deviceRoutes = new Hono<Env>()
             `device-code:ip:${getRealClientIp(c)}`,
             60,
         );
-        const body = await parseFormOrJsonBody(c, { numbers: true });
+        const body = await parseFormOrJsonBody(c, [
+            "models",
+            "budget",
+            "expiry",
+        ]);
         // Sign-ins arrive a few a minute. One app is capped far above that at
         // each location before D1; index.ts caps the route as a whole.
         await limit(

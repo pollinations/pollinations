@@ -210,6 +210,16 @@ test("parses quest before the trailing credit footer", () => {
     assert.deepEqual(validateSubmission(submission), []);
 });
 
+test("keeps an empty Quest section empty", () => {
+    const submission = parseSubmission(`${BODY}
+
+### Quest
+
+### Notes for the pre-review`);
+    assert.equal(submission.quest, "");
+    assert.deepEqual(validateSubmission(submission), []);
+});
+
 test("reads single-line fields before a trailing note", () => {
     const expected = parseSubmission(BODY);
     for (const [label, key] of [

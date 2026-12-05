@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "polli-haiku duel",
+    "url": "https://polli-haiku.pollinations.app",
+    "description": "Two different Pollinations text models write a haiku on the same mood; you pick the winner, and the winning haiku gets an illustration. A local duel record keeps the score.",
+    "language": "en",
+    "category": "writing",
+    "platform": "web",
+    "githubUsername": "hellway803-creator",
+    "githubUserId": "347834573",
+    "repositoryUrl": "https://github.com/hellway803-creator/polli-haiku",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-02",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21116",
+    "approvedDate": "2026-12-03",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/e80dd87b-17ec-4747-826d-eb185623b609"
+  },
+  {
     "emoji": "📚",
     "name": "Polli Field Lens",
     "url": "https://oberoiraz-svg.github.io/polli-field-lens",

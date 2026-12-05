@@ -1,5 +1,6 @@
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { OWNER_ONLY_MODE, restrictToOwner } from "./owner-only.js";
 
 export class TokenStore {
     constructor(path = process.env.TOKEN_STORE_PATH || "./data/tokens.json") {
@@ -49,13 +50,17 @@ export class TokenStore {
     }
 
     async writeAll(all) {
-        await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
+        const directory = dirname(this.path);
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        await restrictToOwner(directory, { directory: true });
         const tmp = `${this.path}.${process.pid}.tmp`;
         await writeFile(tmp, `${JSON.stringify(all, null, 2)}\n`, {
-            mode: 0o600,
+            mode: OWNER_ONLY_MODE,
         });
-        await chmod(tmp, 0o600);
+        // Restrict before the rename so the tokens are never visible with a
+        // wider mode, and again after it in case the target already existed.
+        await restrictToOwner(tmp);
         await rename(tmp, this.path);
-        await chmod(this.path, 0o600);
+        await restrictToOwner(this.path);
     }
 }

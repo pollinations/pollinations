@@ -1,0 +1,197 @@
+{
+  "date": "2026-12-04",
+  "period_start": "2026-12-04",
+  "period_end": "2026-12-04",
+  "title": "Three new ways to edit video",
+  "summary": "Three video editing models and four text models joined the lineup, alongside model-route repairs and tighter request handling.\n\nAdded paid Pollen models for replacing people in a source video with reference photos, syncing a talking video to a replacement audio track, and upscaling a video to a chosen resolution. Play now handles source-controlled video settings and prompt-free models. The existing P-Video model also gained a DeepInfra route with its Replicate route as a fallback.\n\nCommunity contributors added `upstage/solar-mini-4-5`, `z-ai/glm-5.4`, `subquadratic/subq-savant-1.4`, and `qwen/qwen4-35b-a3b`. All require paid access. Their capabilities include tool calls and reasoning, with image input on GLM-5.4, SubQ Savant 1.4, and Qwen 4 35B A3B.\n\nLing 3.0 Flash VL moved to a direct DeepInfra route with a fallback after its old route disappeared. Gemma 4 31B received a current provider pin, and Kimi K2.7 Code received a replacement fallback and corrected input pricing. GLM-5.2 now uses DeepInfra first while keeping its aliases and published token rates.",
+  "pr_count": 30,
+  "prs": [
+    {
+      "number": 20849,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21115,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21118,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21131,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21179,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21183,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21187,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21229,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21234,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21240,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21249,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21251,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21254,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21257,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21260,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21261,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21262,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21267,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21268,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21269,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21273,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21274,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21275,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21284,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21293,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21294,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21295,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21301,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21303,
+      "date": "2026-12-04"
+    },
+    {
+      "number": 21304,
+      "date": "2026-12-04"
+    }
+  ],
+  "generated_at": "2026-12-05T06:07:49.444941+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Replace people in video",
+      "text": "Use up to two reference photos with `prunaai/p-video-2-pro-replace` to replace people in a source video while keeping its scene, motion, and soundtrack. Source videos can be up to 10 seconds long. [Browse the model](https://enter.pollinations.ai/models?q=prunaai/p-video-2-pro-replace).",
+      "prs": [
+        21261
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Sync video to new speech",
+      "text": "Give `prunaai/p-video-2-pro-lipsync` one talking video and one replacement audio track. It follows the shorter input, up to 60 seconds. [Browse the model](https://enter.pollinations.ai/models?q=prunaai/p-video-2-pro-lipsync).",
+      "prs": [
+        21273
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Upscale a source video",
+      "text": "Send `prunaai/p-video-upscale` one video and request 720p, 1080p, 2K, or 4K output. The returned resolution determines the billed rate, even if it exceeds the requested target. [Browse the model](https://enter.pollinations.ai/models?q=prunaai/p-video-upscale).",
+      "prs": [
+        21275
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Solar Mini 4.5 added",
+      "text": "Try the paid-only `upstage/solar-mini-4-5` text model for tool calls, structured output, and reasoning controls. Its context window is 524,288 tokens. [Browse the model](https://enter.pollinations.ai/models?q=upstage/solar-mini-4-5).",
+      "prs": [
+        20849
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "GLM-5.4 added",
+      "text": "Use `z-ai/glm-5.4` with text or image input, reasoning, tools, and structured output. It requires paid Pollen and has a 1,048,576-token context limit. [Browse the model](https://enter.pollinations.ai/models?q=z-ai/glm-5.4).",
+      "prs": [
+        21115
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "SubQ Savant 1.4 added",
+      "text": "Try `subquadratic/subq-savant-1.4` with text or image input, reasoning, and tool calls. The paid-only model has a 4,194,304-token context limit. [Browse the model](https://enter.pollinations.ai/models?q=subquadratic/subq-savant-1.4).",
+      "prs": [
+        21131
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Qwen 4 35B A3B added",
+      "text": "Use `qwen/qwen4-35b-a3b` with text or image input, reasoning, and tool calls. It requires paid Pollen and has a 1,000,000-token context window. [Browse the model](https://enter.pollinations.ai/models?q=qwen/qwen4-35b-a3b).",
+      "prs": [
+        21293
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

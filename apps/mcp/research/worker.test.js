@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { abstractToText } from "./tools/europe-pmc.js";
 import worker from "./worker.js";
 
 afterEach(() => mock.restoreAll());
@@ -644,4 +645,12 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Nature");
+});
+
+test("abstract cutting counts characters and preserves surrogate pairs", () => {
+    const atLimit = `${"a".repeat(7999)}😀`;
+    assert.equal(abstractToText(atLimit), atLimit);
+
+    const emojiOnly = "😀".repeat(5000);
+    assert.equal(abstractToText(emojiOnly), emojiOnly);
 });

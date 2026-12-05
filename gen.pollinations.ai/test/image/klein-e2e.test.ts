@@ -160,3 +160,48 @@ test.each([
         expect(before.packBalance - after.packBalance).toBeCloseTo(0.005, 8);
     },
 );
+
+test.for([
+    ["a truncated PNG", Buffer.from(png, "base64").subarray(0, -12)],
+    // JPEG frame and end markers without the FF D8 FF signature.
+    [
+        "bytes with no image signature",
+        Buffer.from("0000ffc000070800010001ffd9", "hex"),
+    ],
+] as const)(
+    "Klein rejects %s without charging or caching it",
+    async ([, image]) => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const mocks = createFetchMock({ tinybird: createMockTinybird() });
+        await mocks.enable("tinybird");
+        const backend = vi.fn(async () =>
+            Response.json([{ image: image.toString("base64") }]),
+        );
+        const bindings = withInlineGenerationCoordinator({
+            ...env,
+            KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
+        });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const url = `https://gen.pollinations.ai/image/klein-${crypto.randomUUID()}?model=${model}&seed=42`;
+        for (const _ of [1, 2]) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(url, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                bindings,
+                ctx,
+            );
+            expect(response.status).toBe(502);
+            await waitOnExecutionContext(ctx);
+        }
+        // The failure is not cached, so the second request reaches the backend.
+        expect(backend).toHaveBeenCalledTimes(2);
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+    },
+);

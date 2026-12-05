@@ -15,7 +15,6 @@ import {
     remapReasoningEffort,
 } from "./transforms/createReasoningEffortTransform.ts";
 import { createSystemPromptTransform } from "./transforms/createSystemPromptTransform.js";
-import { inputAudioToFireworks } from "./transforms/inputAudioToFireworks.js";
 import { mediaToBedrock } from "./transforms/mediaToBedrock.ts";
 import { mediaToVercelFiles } from "./transforms/mediaToVercelFiles.ts";
 import {
@@ -642,6 +641,16 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3.8-27b",
         config: portkeyConfig["qwen/qwen3.8-27b"],
         transform: createReasoningEffortTransform("toggle"),
+    },
+    {
+        name: "qwen/qwen4-35b-a3b",
+        config: portkeyConfig["qwen4-35b-a3b-alibaba"],
+        transform: forcedToolWithoutReasoning,
+    },
+    {
+        name: "qwen/qwen4-35b-a3b:vercel",
+        config: portkeyConfig["qwen4-35b-a3b-vercel"],
+        transform: forcedToolWithoutReasoning,
     },
     {
         name: "qwen/qwen4-max",
@@ -1413,8 +1422,8 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "moonshotai/kimi-k2.7-code:openrouter:streamlake",
-        config: portkeyConfig["kimi-code-openrouter-streamlake"],
+        name: "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4",
+        config: portkeyConfig["kimi-code-openrouter-coreweave"],
         transform: mandatoryReasoning,
     },
     {
@@ -1504,12 +1513,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "thinkingmachines/inkling",
-        config: portkeyConfig["accounts/fireworks/models/inkling"],
-        transform: pipe(
-            stripFireworksCacheControl,
-            inputAudioToFireworks,
-            mandatoryReasoning,
-        ),
+        config: portkeyConfig["thinkingmachines/inkling"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "thinkingmachines/inkling:vercel:togetherai",
+        config: portkeyConfig["thinkingmachines/inkling:vercel:togetherai"],
+        transform: pipe(mediaToVercelFiles, mandatoryReasoning),
     },
     {
         name: "nvidia/nemotron-3-ultra",
@@ -1594,12 +1604,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "z-ai/glm-5.2",
-        config: portkeyConfig["glm-5.2-openrouter-zai"],
+        config: portkeyConfig["zai-org/GLM-5.2"],
         transform: fireworksThinking,
     },
     {
-        name: "z-ai/glm-5.2:deepinfra",
-        config: portkeyConfig["zai-org/GLM-5.2"],
+        name: "z-ai/glm-5.2:openrouter:z-ai-fp8",
+        config: portkeyConfig["glm-5.2-openrouter-zai"],
         transform: fireworksThinking,
     },
     {

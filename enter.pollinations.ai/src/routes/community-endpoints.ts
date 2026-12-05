@@ -31,7 +31,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 import {
     claimActionCooldown,
     limitAccountAction,
@@ -204,8 +204,9 @@ async function ensureModelNameAvailable(
         ),
     });
     if (!existing || existing.id === currentId) return;
-    throw new HTTPException(400, {
-        message: "Community model name is already registered",
+    // 409 with the existing id, so a client can update it instead.
+    throw new HTTPException(409, {
+        message: `Community model name is already registered (id: ${existing.id})`,
     });
 }
 
@@ -353,14 +354,14 @@ async function enforcePublishingAccess(
     await requireCommunityEndpointPublishAccess(db, userId);
 }
 
-async function enforceEndpointProbeThrottle(
-    c: Pick<Context<Env>, "env" | "json">,
+async function enforceEndpointProbeThrottle<E extends Env>(
+    c: Context<E>,
     userId: string,
     kind: EndpointProbeKind,
 ): Promise<Response | undefined> {
     if (
         !(await claimActionCooldown(
-            c.env.DB,
+            c,
             userId,
             `community-${kind}`,
             ENDPOINT_PROBE_THROTTLE_SECONDS,
@@ -379,8 +380,7 @@ async function enforceEndpointProbeThrottle(
     return undefined;
 }
 
-export const communityEndpointsRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -633,6 +633,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid endpoint agent configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -706,6 +707,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -1061,6 +1063,7 @@ export const communityEndpointsRoutes = new Hono<Env>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Community endpoint not found" },

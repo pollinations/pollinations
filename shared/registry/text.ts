@@ -92,7 +92,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "openai/gpt-oss-20b": {
-        supportedParameters: CHAT_PARAMETERS.ovhGptOss,
+        supportedParameters: CHAT_PARAMETERS.deepinfraGptOss,
         aliases: ["gpt-oss-20b", "ovh-reasoning", "gpt-oss"],
         provider: "deepinfra",
         publisher: "OpenAI",
@@ -1618,7 +1618,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Crusoe BF16; cached input uses the full input rate (2026-10-24).
+            // OpenRouter Crusoe; cached input uses the full input rate (2026-12-03).
             promptTextTokens: perMillion(0.14) * 1.055,
             promptCachedTokens: perMillion(0.14) * 1.055,
             promptImageTokens: perMillion(0.14) * 1.055,
@@ -1674,12 +1674,16 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             // OpenRouter base Alibaba peak rates (00:00–14:00 UTC, 2026-09-23),
-            // including the account's 5.5% credit-purchase fee. Alibaba
-            // halves them the rest of the day; costs are not time-based, so
-            // the peak rate applies all day and never undercharges.
+            // including the account's 5.5% credit-purchase fee. Keep the
+            // deliberate peak-price quote; recorded cost uses the provider
+            // receipt, including its cheaper off-peak tariff.
             promptTextTokens: perMillion(1.122) * 1.055,
             promptCachedTokens: perMillion(0.1122) * 1.055,
             completionTextTokens: perMillion(3.366) * 1.055,
+        },
+        billing: {
+            resolveTotalCost: reportedTextCost(1.055),
+            priceFromUsage: true,
         },
         title: "DeepSeek V4 Pro 0813",
         description:
@@ -1846,7 +1850,10 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "google/gemini-2.5-flash-lite:search": {
-        supportedParameters: [...CHAT_PARAMETERS.gemini25, "reasoning_effort"],
+        supportedParameters: [
+            ...CHAT_PARAMETERS.gemini25Search,
+            "reasoning_effort",
+        ],
         aliases: [
             "gemini-2.5-flash-search",
             "gemini-2.5-flash-lite-search",
@@ -1884,7 +1891,7 @@ const TEXT_BASE_SERVICES = {
         title: "Gemini 2.5 Flash Lite Search",
         description:
             "Look up recent information on the web and get an answer grounded in the results.",
-        inputModalities: ["text", "image", "video"],
+        inputModalities: ["text", "image", "audio", "video"],
         outputModalities: ["text"],
         maxReferenceImages: 3600, // Gemini API image-understanding file limit.
         maxReferenceVideos: 10, // Gemini API video-understanding upload limit.
@@ -2926,13 +2933,13 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Inceptron int4 rates (2026-11-11), including the
+            // OpenRouter Inceptron int4 rates (2026-12-03), including the
             // account's 5.5% credit-purchase fee. Same int4 checkpoint as
             // Moonshot's own endpoint; no separate cache-write rate.
-            promptTextTokens: perMillion(0.6) * 1.055,
-            promptCachedTokens: perMillion(0.16) * 1.055,
-            promptCacheWriteTokens: perMillion(0.6) * 1.055,
-            promptImageTokens: perMillion(0.6) * 1.055,
+            promptTextTokens: perMillion(0.63) * 1.055,
+            promptCachedTokens: perMillion(0.15) * 1.055,
+            promptCacheWriteTokens: perMillion(0.63) * 1.055,
+            promptImageTokens: perMillion(0.63) * 1.055,
             completionTextTokens: perMillion(3.5) * 1.055,
         },
         title: "Kimi K2.7 Code",
@@ -3354,21 +3361,26 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "thinkingmachines/inkling": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        // Together enforces json_schema on this route (2026-11-04).
+        supportedParameters: [
+            ...CHAT_PARAMETERS.inklingSmall,
+            "response_format",
+        ],
         aliases: [],
-        provider: "fireworks",
+        provider: "openrouter",
         publisher: "Thinking Machines",
         category: "text",
         addedDate: new Date("2026-08-30").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-08-30).
+        // OpenRouter Together route rates (2026-11-04). Image and audio inputs
+        // are reported inside prompt_tokens.
         cost: {
-            promptTextTokens: perMillion(1),
-            promptCachedTokens: perMillion(0.17),
-            promptAudioTokens: perMillion(1),
-            promptImageTokens: perMillion(1),
-            completionTextTokens: perMillion(4.05),
+            promptTextTokens: perMillion(1) * 1.055,
+            promptCachedTokens: perMillion(0.17) * 1.055,
+            promptAudioTokens: perMillion(1) * 1.055,
+            promptImageTokens: perMillion(1) * 1.055,
+            completionTextTokens: perMillion(4.05) * 1.055,
         },
         title: "Inkling",
         description:
@@ -3377,7 +3389,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 1048576,
+        contextLength: 524288,
         isSpecialized: false,
     },
     "nvidia/nemotron-3-ultra": {
@@ -3663,7 +3675,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: true,
     },
     "amazon/ergo-1.0": {
-        supportedParameters: CHAT_PARAMETERS.bedrockKimi,
+        supportedParameters: CHAT_PARAMETERS.bedrockErgo,
         aliases: [],
         provider: "aws",
         publisher: "Amazon",
@@ -3746,18 +3758,26 @@ const TEXT_BASE_SERVICES = {
     "z-ai/glm-5.2": {
         supportedParameters: CHAT_PARAMETERS.openRouterGlmFlashx,
         aliases: ["glm-5.2", "glm-5p2", "glm"],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-01-06").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Z.AI FP8 rates (2026-09-23), including the account's
-            // 5.5% credit-purchase fee.
-            promptTextTokens: perMillion(1.4) * 1.055,
-            promptCachedTokens: perMillion(0.26) * 1.055,
-            completionTextTokens: perMillion(4.4) * 1.055,
+            // DeepInfra FP4 standard tier, 25% discount with no announced end date.
+            promptTextTokens: perMillion(0.5625),
+            promptCachedTokens: perMillion(0.105),
+            completionTextTokens: perMillion(1.8),
+        },
+        billing: {
+            resolveTotalCost: reportedTextCost(1, "deepinfra"),
+            // Preserve the public quote from the previous Z.AI route.
+            priceFromUsage: {
+                promptTextTokens: perMillion(1.477),
+                promptCachedTokens: perMillion(0.2743),
+                completionTextTokens: perMillion(4.642),
+            },
         },
         title: "GLM-5.2",
         description:
@@ -4460,6 +4480,34 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 262144,
+        isSpecialized: false,
+    },
+    "qwen/qwen4-35b-a3b": {
+        supportedParameters: CHAT_PARAMETERS.alibabaQwenReasoning,
+        aliases: [],
+        provider: "alibaba",
+        publisher: "Qwen",
+        category: "text",
+        addedDate: new Date("2026-12-04").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Alibaba Model Studio international (Singapore) list rates (2026-12-04),
+            // USD per 1M tokens. Alibaba lists one input rate, so image input uses it too.
+            promptTextTokens: perMillion(0.06),
+            promptImageTokens: perMillion(0.06),
+            promptCachedTokens: perMillion(0.003),
+            promptCacheWriteTokens: perMillion(0.075),
+            completionTextTokens: perMillion(0.36),
+        },
+        title: "Qwen 4 35B A3B",
+        description:
+            "Long-context coding and reasoning over text and images, with tool calling.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
         isSpecialized: false,
     },
     "qwen/qwen4-max": {

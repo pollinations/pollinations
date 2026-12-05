@@ -9,6 +9,9 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "prunaai/p-video": {
+        "prunaai/p-video:replicate": { provider: "replicate" },
+    },
     "bytedance/seedance-2.5-flash": {
         "bytedance/seedance-2.5-flash:openrouter": {
             provider: "openrouter",
@@ -378,6 +381,15 @@ export const IMAGE_FALLBACKS = {
             provider: "fal",
             addedDate: new Date("2026-09-01").getTime(),
             maxReferenceImages: 10,
+        },
+    },
+    "black-forest-labs/flux.2-klein-4b": {
+        "black-forest-labs/flux.2-klein-4b:fal": {
+            provider: "fal",
+            addedDate: new Date("2026-12-05").getTime(),
+            // fal bills $0.005/MP (edit $0.01/MP); larger and edited images
+            // cost more than the caller's $0.005 and are absorbed.
+            maxReferenceImages: 4,
         },
     },
     "heygen/heygen-avatar-6": {

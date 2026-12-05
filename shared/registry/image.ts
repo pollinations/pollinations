@@ -3023,7 +3023,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 2,
     },
-    // Pruna p-video is one Replicate model priced per second by resolution:
+    // Both P-Video providers bill standard output seconds by resolution:
     // 720p $0.02/s and 1080p $0.04/s in standard mode.
     "prunaai/p-video": {
         aliases: [
@@ -3033,14 +3033,14 @@ const IMAGE_BASE_SERVICES = {
             "pruna-video-1080p",
             "p-video",
         ],
-        provider: "replicate",
+        provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.02, // Replicate 720p per sec
+            completionVideoSeconds: 0.02, // 720p per second
         },
         ...defineCostVariants(
             {
@@ -3134,6 +3134,81 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 1,
         defaultDuration: 5, // Estimate only. The source sets the output length.
         maxDuration: 10,
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-2-pro-lipsync": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        resolutions: ["source"],
+        title: "P-Video-2-Pro-Lipsync",
+        description:
+            "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+        inputModalities: ["video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 0,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 60,
+        defaultDuration: 5, // Estimate only. The shorter input sets the output length.
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-upscale": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.007 },
+        ...defineCostVariants(
+            {
+                "720p": { completionVideoSeconds: 0.0035 },
+                "2k": { completionVideoSeconds: 0.014 },
+                "4k": { completionVideoSeconds: 0.028 },
+            },
+            matchResolution("720p", "2k", "4k"),
+            {
+                "720p": { label: "720p", description: "Billed at 720p." },
+                "2k": { label: "2K", description: "Billed at 2K." },
+                "4k": { label: "4K", description: "Billed at 4K." },
+            },
+            "1080p",
+            [
+                {
+                    key: "resolution",
+                    label: "Returned resolution",
+                    values: {
+                        "": "1080p",
+                        "720p": "720p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1080p", "720p", "2k", "4k"],
+        title: "P-Video Upscale Turbo",
+        description:
+            "Upscale a clip to 4K, preserve its aspect ratio and audio, and optionally interpolate to 60 fps.",
+        inputModalities: ["video"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["reference_videos", "audio_output"],
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 100,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
         billedSecondsFollowReference: true,
     },
     "kandinskylab/kandinsky-6.0-lite": {

@@ -298,6 +298,22 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "thinkingmachines/inkling": {
+        // Same Together deployment through Vercel, which adds no fee. Covers
+        // OpenRouter failures, not Together outages; Vercel caps context at
+        // 256k and does not enforce json_schema (2026-11-04).
+        "thinkingmachines/inkling:vercel:togetherai": {
+            provider: "vercel",
+            supportsStructuredOutput: false,
+            cost: {
+                promptTextTokens: perMillion(1),
+                promptCachedTokens: perMillion(0.17),
+                promptAudioTokens: perMillion(1),
+                promptImageTokens: perMillion(1),
+                completionTextTokens: perMillion(4.05),
+            },
+        },
+    },
     // OpenRouter Alibaba routes cover gateway failures, not Alibaba-wide outages.
     // Max currently requires reasoning and rejects forced tool choice.
     "openai/gpt-5.6-sol": {
@@ -347,6 +363,20 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.6-luna:openai": {
             provider: "openai",
             priceMultiplier: 1,
+        },
+    },
+    "qwen/qwen4-35b-a3b": {
+        // Vercel AI Gateway lists the same Alibaba rates, with no gateway fee.
+        "qwen/qwen4-35b-a3b:vercel": {
+            supportedParameters: CHAT_PARAMETERS.vercelQwen4Max,
+            provider: "vercel",
+            addedDate: new Date("2026-12-04").getTime(),
+            cost: {
+                promptTextTokens: perMillion(0.06),
+                promptCachedTokens: perMillion(0.003),
+                promptCacheWriteTokens: perMillion(0.075),
+                completionTextTokens: perMillion(0.36),
+            },
         },
     },
     "qwen/qwen4-max": {
@@ -1486,18 +1516,17 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k2.7-code": {
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterKimiStreamLake,
+        "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4": {
+            supportedParameters: CHAT_PARAMETERS.openRouterKimiCoreWeave,
             provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
+            addedDate: new Date("2026-12-04").getTime(),
             cost: {
-                // OpenRouter StreamLake promo rates (2026-09-23; list
-                // $0.95/$4.00), including the account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.7125) * 1.055,
-                promptCachedTokens: perMillion(0.1425) * 1.055,
-                promptCacheWriteTokens: perMillion(0.7125) * 1.055,
-                promptImageTokens: perMillion(0.7125) * 1.055,
-                completionTextTokens: perMillion(3.0) * 1.055,
+                // OpenRouter CoreWeave int4 rates, including the 5.5% credit fee.
+                promptTextTokens: perMillion(0.6) * 1.055,
+                promptCachedTokens: perMillion(0.12) * 1.055,
+                promptCacheWriteTokens: perMillion(0.6) * 1.055,
+                promptImageTokens: perMillion(0.6) * 1.055,
+                completionTextTokens: perMillion(3) * 1.055,
             },
         },
     },
@@ -1529,16 +1558,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.2": {
-        "z-ai/glm-5.2:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            addedDate: new Date("2026-09-23").getTime(),
+        "z-ai/glm-5.2:openrouter:z-ai-fp8": {
+            provider: "openrouter",
             cost: {
-                // DeepInfra FP4 rates (2026-09-23): list $0.75/$2.40 with an
-                // open-ended 25% discount.
-                promptTextTokens: perMillion(0.5625),
-                promptCachedTokens: perMillion(0.105),
-                completionTextTokens: perMillion(1.8),
+                promptTextTokens: perMillion(1.4) * 1.055,
+                promptCachedTokens: perMillion(0.26) * 1.055,
+                completionTextTokens: perMillion(4.4) * 1.055,
+            },
+            billing: {
+                resolveTotalCost: reportedTextCost(1.055),
+                priceFromUsage: true,
             },
         },
     },

@@ -304,12 +304,27 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4"],
         "defaultRatio": "16:9"
     },
+    "prunaai/p-video-2-pro-lipsync": {
+        "reason": "The input clip and soundtrack set the output shape and length.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [],
+        "autoDurationWithReferenceVideo": true,
+        "audioCatalog": {
+            "max_reference_audios": 1
+        }
+    },
     "prunaai/p-video-2-pro-replace": {
         "reason": "The source video sets duration and aspect ratio. Its soundtrack is kept by default.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "ratios": [""],
         "autoDurationWithReferenceVideo": true,
         "soundToggleDefault": true
+    },
+    "prunaai/p-video-upscale": {
+        "reason": "The input clip sets duration and aspect ratio. The resolution picker sets the minimum target.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [],
+        "autoDurationWithReferenceVideo": true
     },
     "quiverai/arrow-2": {
         "reason": "Preview native SVG with optional image input until the catalog publishes the format.",

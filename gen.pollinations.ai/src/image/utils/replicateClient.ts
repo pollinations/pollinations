@@ -78,6 +78,10 @@ interface ReplicatePrediction<TOutput> {
     metrics?: {
         predict_time?: number;
         video_output_duration_seconds?: number;
+        billing?: {
+            resolution_target?: string;
+            video_output_duration_seconds?: number;
+        };
         image_input_megapixel_count?: number;
         image_output_megapixel_count?: number;
     };
@@ -96,6 +100,10 @@ interface RunResult<TOutput> {
     id: string;
     predictTimeSeconds: number;
     videoOutputDurationSeconds?: number;
+    videoBilling?: {
+        resolution_target?: string;
+        video_output_duration_seconds?: number;
+    };
     imageInputMegapixels?: number;
     imageOutputMegapixels?: number;
 }
@@ -186,6 +194,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         predictTimeSeconds: prediction.metrics?.predict_time ?? 0,
         videoOutputDurationSeconds:
             prediction.metrics?.video_output_duration_seconds,
+        videoBilling: prediction.metrics?.billing,
         imageInputMegapixels: prediction.metrics?.image_input_megapixel_count,
         imageOutputMegapixels: prediction.metrics?.image_output_megapixel_count,
     };

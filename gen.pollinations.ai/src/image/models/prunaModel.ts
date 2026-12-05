@@ -1,14 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
-/**
- * Pruna image generation via DeepInfra and video generation via Replicate.
- *
- * DeepInfra hosts the exact PrunaAI/p-image and PrunaAI/p-image-Edit
- * checkpoints behind the canonical prunaai/p-image and prunaai/p-image-edit
- * IDs. p-video stays on Replicate and uses one canonical model with
- * request-selected resolution pricing.
- */
 
 import debug from "debug";
 import { Input, MP4, QTFF, UrlSource, WEBM } from "mediabunny";
@@ -27,7 +19,10 @@ import {
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import type {
+    StreamedVideoGenerationResult,
+    VideoGenerationResult,
+} from "./veoVideoModel.ts";
 
 const logOps = debug("pollinations:pruna:ops");
 const logError = debug("pollinations:pruna:error");
@@ -203,7 +198,7 @@ async function runPrunaPrediction<TInput>(
     displayName: string,
     predictionDeadlineMinutes?: number,
     signal?: AbortSignal,
-): Promise<{ output: string; videoOutputDurationSeconds?: number }> {
+) {
     try {
         const result = await runReplicatePrediction<TInput, string>({
             model,
@@ -220,10 +215,7 @@ async function runPrunaPrediction<TInput>(
                 message: `${displayName} returned no output`,
             });
         }
-        return {
-            output: result.output,
-            videoOutputDurationSeconds: result.videoOutputDurationSeconds,
-        };
+        return result;
     } catch (err) {
         logError(`${displayName} prediction failed:`, err);
         throw toReplicateUpstreamError(err, `${displayName} generation failed`);
@@ -314,6 +306,42 @@ export async function callPrunaImageEditAPI(
 // p-video: Text/Image-to-Video
 // =============================================================================
 
+async function runDeepInfraVideo(input: PVideoInput) {
+    const key = getImageEnv("DEEPINFRA_TEAM_API_KEY");
+    if (!key)
+        throw UpstreamError.fromProvider(502, {
+            message: "P-Video team credential unavailable",
+        });
+    const response = await fetchUpstream(
+        `${DEEPINFRA_INFERENCE_BASE}/PrunaAI/p-video`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(input),
+            errorLabel: "DeepInfra P-Video generation failed",
+        },
+    );
+    const result = (await response.json()) as {
+        video_url?: string;
+        inference_status?: { output_length?: number };
+    };
+    const seconds = result.inference_status?.output_length;
+    if (
+        !result.video_url ||
+        typeof seconds !== "number" ||
+        !Number.isFinite(seconds) ||
+        seconds <= 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "DeepInfra P-Video returned no video or billable duration",
+        });
+    }
+    return { output: result.video_url, videoOutputDurationSeconds: seconds };
+}
+
 // prunaai/p-video is priced per second by resolution (720p $0.02/s, 1080p
 // $0.04/s in standard mode). Resolution is explicit and never inferred from
 // width/height, so provider routing and registry billing use the same fact.
@@ -355,19 +383,16 @@ async function generatePrunaVideo(
     });
 
     const { output, videoOutputDurationSeconds } =
-        await runPrunaPrediction<PVideoInput>(
-            "prunaai/p-video",
-            input,
-            displayName,
-        );
+        safeParams.model === "prunaai/p-video:replicate"
+            ? await runPrunaPrediction("prunaai/p-video", input, displayName)
+            : await runDeepInfraVideo(input);
 
     const buffer = await downloadOutput(output, displayName);
     logOps(
         `Video downloaded, size: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`,
     );
 
-    // Bill on the actual output length Replicate reports; fall back to the
-    // requested duration if the metric is missing.
+    // Replicate can omit the measured duration. DeepInfra always supplies it.
     const billedDuration = videoOutputDurationSeconds ?? duration;
 
     return {
@@ -375,7 +400,7 @@ async function generatePrunaVideo(
         mimeType: "video/mp4",
         durationSeconds: billedDuration,
         trackingData: {
-            actualModel: "prunaai/p-video",
+            actualModel: safeParams.model,
             usage: {
                 completionVideoSeconds: billedDuration,
             },
@@ -482,22 +507,142 @@ export async function callPrunaReplaceAPI(
             return `data:${mimeType};base64,${base64}`;
         }),
     );
+    return generatePrunaVideoFromMedia(
+        model,
+        {
+            video,
+            images: photos,
+            instruction_prompt: prompt,
+            resolution: params.resolution ?? "768p",
+            save_audio: params.audio ?? true,
+            enable_safety_filter: true,
+            seed: params.seed,
+        },
+        "Pruna person replacement",
+        deadline,
+    );
+}
+
+export async function callPrunaLipsyncAPI(
+    params: ImageParams,
+): Promise<VideoGenerationResult> {
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    const [audio, ...otherAudios] = params.reference_audios ?? [];
+    if (!video || !audio || otherVideos.length || otherAudios.length) {
+        throw new UpstreamError(400, {
+            message:
+                "Provide exactly one source video and one replacement audio track.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false ||
+        (params.fps !== undefined && params.fps !== 24)
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The inputs set the duration, aspect ratio, and soundtrack. Output is 24 fps.",
+        });
+    }
+    return generatePrunaVideoFromMedia(
+        "prunaai/p-video-2-pro-lipsync",
+        { video, audio, enable_safety_filter: true, seed: params.seed },
+        "Pruna lip sync",
+        AbortSignal.timeout(300_000),
+    );
+}
+
+export async function callPrunaUpscaleTurboAPI(
+    params: ImageParams,
+): Promise<StreamedVideoGenerationResult> {
+    const model = "prunaai/p-video-upscale";
+    const [video, ...otherVideos] = params.reference_videos ?? [];
+    if (!video || otherVideos.length) {
+        throw new UpstreamError(400, {
+            message: "Provide exactly one source video.",
+        });
+    }
+    const { fps } = params;
+    if (fps !== undefined && (!Number.isInteger(fps) || fps < 16 || fps > 60)) {
+        throw new UpstreamError(400, {
+            message: "Select a whole frame rate from 16 to 60 fps.",
+        });
+    }
+    if (
+        params.duration !== undefined ||
+        params.aspectRatio ||
+        params.audio === false
+    ) {
+        throw new UpstreamError(400, {
+            message:
+                "The source sets the duration, aspect ratio, and soundtrack.",
+        });
+    }
+
+    const deadline = AbortSignal.timeout(300_000);
+    const { output, videoBilling } = await runPrunaPrediction(
+        model,
+        {
+            video,
+            target: params.resolution ?? "1080p",
+            fps,
+            turbo: true,
+            enable_safety_filter: true,
+        },
+        "Pruna video upscale",
+        4.75,
+        deadline,
+    );
+    const resolution = videoBilling?.resolution_target;
+    const seconds = videoBilling?.video_output_duration_seconds;
+    if (
+        !resolution ||
+        !(IMAGE_SERVICES[model].resolutions as readonly string[]).includes(
+            resolution,
+        ) ||
+        !seconds ||
+        !Number.isFinite(seconds) ||
+        seconds < 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned no valid billable video resolution or duration.",
+        });
+    }
+    const response = await fetchUpstream(output, {
+        errorLabel: "Failed to download Pruna video upscale output",
+        signal: deadline,
+    });
+    const length = Number(response.headers.get("content-length"));
+    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
+        await response.body?.cancel();
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Replicate returned a video without a valid content length.",
+        });
+    }
+    return {
+        stream: response.body,
+        length,
+        mimeType: "video/mp4",
+        durationSeconds: seconds,
+        trackingData: {
+            actualModel: model,
+            usage: { completionVideoSeconds: seconds },
+            pricingInput: { resolution },
+        },
+    };
+}
+
+async function generatePrunaVideoFromMedia<TInput>(
+    model: string,
+    input: TInput,
+    displayName: string,
+    deadline: AbortSignal,
+): Promise<VideoGenerationResult> {
     const { output, videoOutputDurationSeconds: seconds } =
-        await runPrunaPrediction(
-            model,
-            {
-                video,
-                images: photos,
-                instruction_prompt: prompt,
-                resolution: params.resolution ?? "768p",
-                save_audio: params.audio ?? true,
-                enable_safety_filter: true,
-                seed: params.seed,
-            },
-            "Pruna person replacement",
-            4.75,
-            deadline,
-        );
+        await runPrunaPrediction(model, input, displayName, 4.75, deadline);
 
     if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
         throw UpstreamError.fromProvider(502, {
@@ -505,11 +650,7 @@ export async function callPrunaReplaceAPI(
         });
     }
     return {
-        buffer: await downloadOutput(
-            output,
-            "Pruna person replacement",
-            deadline,
-        ),
+        buffer: await downloadOutput(output, displayName, deadline),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

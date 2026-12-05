@@ -1,9 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     assetType,
     collectSiteFiles,
@@ -50,6 +56,26 @@ describe("collectSiteFiles", () => {
         const hashes = new Set(collectSiteFiles(dir).map((file) => file.hash));
 
         expect(hashes.size).toBe(3);
+    });
+
+    it("warns about each symlink it skips", () => {
+        dir = mkdtempSync(join(tmpdir(), "polli-site-"));
+        write("index.html", "<h1>hi</h1>");
+        write("shared/logo.svg", "<svg/>");
+        symlinkSync(join(dir, "shared/logo.svg"), join(dir, "logo.svg"));
+        symlinkSync(join(dir, "shared"), join(dir, "assets"));
+        const stderr = vi
+            .spyOn(process.stderr, "write")
+            .mockImplementation(() => true);
+
+        const paths = collectSiteFiles(dir).map((file) => file.path);
+        const warnings = stderr.mock.calls.map(([chunk]) => String(chunk));
+        stderr.mockRestore();
+
+        expect(paths.sort()).toEqual(["/index.html", "/shared/logo.svg"]);
+        expect(warnings).toHaveLength(2);
+        expect(warnings.join("")).toContain("logo.svg");
+        expect(warnings.join("")).toContain("assets");
     });
 });
 

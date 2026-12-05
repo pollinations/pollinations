@@ -4,6 +4,7 @@ import {
     readRequestBody,
 } from "../../../packages/mcp/src/server.js";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
+import { writeRateLimitRefusal } from "../../../shared/rate-limit-metrics.ts";
 
 const mcpHandler = createMcpHandler(() => buildServer(), {
     legacy: "stateless",
@@ -57,6 +58,7 @@ export default {
         // Cloudflare's shared Workers IP, so cap each client IP here.
         const ip = request.headers.get("cf-connecting-ip");
         if (ip && !(await env.IP_RATE_LIMITER.limit({ key: ip })).success) {
+            writeRateLimitRefusal(env, request, "/", "IP_RATE_LIMITER");
             return Response.json(
                 {
                     error: "rate_limited",

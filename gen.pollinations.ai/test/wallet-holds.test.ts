@@ -35,7 +35,6 @@ import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
     reserveAttemptFunds,
-    reserveFunds,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
@@ -158,18 +157,7 @@ describe("wallet hold ledger", () => {
     });
 });
 
-describe("overdraft holds", () => {
-    const reserve = (id: string, paidOnly = false, overdraft = true) =>
-        reserveFunds(
-            { env, var: { auth: { user: { id } } } } as unknown as Parameters<
-                typeof reserveFunds
-            >[0],
-            paidOnly,
-            1,
-            undefined,
-            overdraft,
-        );
-
+describe("internal account admission", () => {
     /** The account's fixed id is shared by every test in this file. */
     async function internalAccount(tierBalance: number, packBalance: number) {
         const id = INTERNAL_AUTOMATION_USER_ID;
@@ -191,40 +179,6 @@ describe("overdraft holds", () => {
         await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
     }
 
-    it("holds through a shortfall and settles into debt, keeping the request limit", async () => {
-        await internalAccount(0.01, 0);
-        await expect(
-            reserve(INTERNAL_AUTOMATION_USER_ID, false, false),
-        ).rejects.toMatchObject({ status: 402 });
-
-        const quest = await reserve(INTERNAL_AUTOMATION_USER_ID);
-        expect(quest).toMatchObject({ bucket: "tier", amount: 1 });
-        const paid = await reserve(INTERNAL_AUTOMATION_USER_ID, true);
-        expect(paid).toMatchObject({ bucket: "pack", amount: 1 });
-        for (const held of [quest, paid])
-            await settleWalletHold(
-                db,
-                INTERNAL_AUTOMATION_USER_ID,
-                held?.id ?? "",
-                1,
-            );
-        expect(
-            await getUserBalance(db, INTERNAL_AUTOMATION_USER_ID),
-        ).toMatchObject({ tierBalance: -0.99, packBalance: -1 });
-
-        // The request limit is not a wallet check, so it still applies.
-        await Promise.all(
-            Array.from({ length: UNPAID_REQUESTS_AT_ONCE }, () =>
-                reserve(INTERNAL_AUTOMATION_USER_ID),
-            ),
-        );
-        await expect(
-            reserve(INTERNAL_AUTOMATION_USER_ID),
-        ).rejects.toMatchObject({
-            status: 429,
-            errorCode: "CONCURRENCY_LIMIT",
-        });
-    });
     it("keeps MCP and sandbox charges on ordinary admission", async () => {
         await internalAccount(0, 0);
         const id = INTERNAL_AUTOMATION_USER_ID;
@@ -574,7 +528,7 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
-    it("lets the legacy text key overdraw on its model, and refuses another key on the account", async () => {
+    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -664,12 +618,19 @@ describe("text requests through the gateway", () => {
         expect(dispatched).toHaveLength(0);
         expect(billedDeductions()).toHaveLength(0);
 
+        const prepare = vi.spyOn(env.DB, "prepare");
         const served = await chat(legacy.key, body);
         expect(served.status, served.text).toBe(200);
         expect(dispatched).toHaveLength(1);
+        // No hold: it settles with the direct debit and writes no hold rows.
+        const holdWrites = prepare.mock.calls.filter(([query]) =>
+            /INSERT INTO wallet_hold|delete from "wallet_hold"/i.test(query),
+        );
+        expect(holdWrites).toHaveLength(0);
+        expect(await heldTotal(id)).toBe(22);
         const billedCalls = billedDeductions();
         expect(billedCalls).toHaveLength(1);
-        expect(billedCalls[0].params.walletHoldId).toBeDefined();
+        expect(billedCalls[0].params.walletHoldId).toBeUndefined();
         const settled = await deduct.mock.results[billedCalls[0].index].value;
         expect(settled).toMatchObject({ payerBucket: "tier" });
         const balance = await getUserBalance(db, id);

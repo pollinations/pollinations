@@ -3038,6 +3038,8 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&#1a;",
         "&#x110000;",
         "&#xD800;",
+        "&#0;",
+        "&#x0;",
         "&amp",
         "&constructor;",
     ])

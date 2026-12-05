@@ -3271,6 +3271,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "reflection/beam-1.0": {
+        supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+        aliases: ["beam-1.0"],
+        provider: "openrouter",
+        publisher: "Reflection",
+        category: "text",
+        addedDate: new Date("2026-12-05").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // OpenRouter list rates (2026-12-05) for the pinned Nebius and
+            // CoreWeave endpoints (the higher of the two cache-read rates),
+            // including the mandatory 5.5% OpenRouter credit fee.
+            promptTextTokens: perMillion(0.3) * 1.055,
+            promptCachedTokens: perMillion(0.05) * 1.055,
+            completionTextTokens: perMillion(1) * 1.055,
+        },
+        title: "Beam 1.0",
+        description:
+            "Reason through coding and long-horizon agent work with a 1M-token context.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "upstage/solar-mini-4-5": {
         supportedParameters: CHAT_PARAMETERS.solarMini45,
         aliases: [],

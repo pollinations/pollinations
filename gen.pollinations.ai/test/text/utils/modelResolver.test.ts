@@ -530,6 +530,18 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("pins Beam 1.0 to the listed-rate OpenRouter endpoints without fallback", () => {
+        const result = resolveModelConfig(messages, {
+            model: "beam-1.0",
+        });
+
+        expect(result.options.model).toBe("reflection/beam-1.0-501b-a23b");
+        expect(result.options.provider).toEqual({
+            only: ["nebius/fp4", "coreweave/nvfp4"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("pins gpt-5.6-sol recovery to exact AWS global Standard", () => {
         const resolved = resolveModelConfig(messages, {
             model: "openai/gpt-5.6-sol:aws",

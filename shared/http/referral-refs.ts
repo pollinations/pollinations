@@ -13,6 +13,7 @@ export const TRACKED_REFERRAL_REFS: readonly string[] = [
     "agent_low_balance_quests",
     "agent_key_budget",
     "agent_grant",
+    "agent_concurrency_limit",
     "agent_quest_pollen_only",
     "agent_quest_pollen_only_quests",
     "quest_pollen_restricted",

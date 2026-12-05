@@ -1675,13 +1675,15 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- Azure (Myceli Prod — eastus, Meta Llama) ----------------------------
+    // Chat transport only: Azure's Responses API ignores instructions for these
+    // deployments and answers in Llama's tool format (`<|python_tag|>`).
     "Llama-3.3-70B-Instruct": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-3.3-70B-Instruct/chat/completions?api-version=2024-12-01-preview",
         ),
     "Llama-4-Maverick-17B-128E-Instruct-FP8": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },

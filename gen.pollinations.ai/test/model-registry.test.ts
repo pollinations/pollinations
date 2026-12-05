@@ -228,6 +228,17 @@ describe("getGenerationModelRegistry", () => {
         }
     });
 
+    it("adapts Responses to Chat for the Azure Llama deployments", async () => {
+        // Azure's Responses API ignores their instructions and answers in
+        // Llama's tool format, so Responses must go through Chat.
+        for (const id of [
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-4-maverick",
+        ]) {
+            expect(supportsDirectResponses(id), id).toBe(false);
+        }
+    });
+
     it("routes GLM-5.4 through Vercel with an OpenRouter fallback", async () => {
         const registry = await getGenerationModelRegistry(env);
         const model = registry.resolve("z-ai/glm-5.4");

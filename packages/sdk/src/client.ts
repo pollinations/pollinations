@@ -1433,7 +1433,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/v1/audio/${options.operation}`,
+            `${this.baseUrl}/v1/audio/${encodeURIComponent(options.operation)}`,
             {
                 method: "POST",
                 headers: this.getHeaders(),
@@ -1488,7 +1488,7 @@ export class Pollinations {
      * ```
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
-        const path = kind ? `/${kind}/models` : "/models";
+        const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
         return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
     }
 

@@ -473,6 +473,8 @@ test("agents follow the community reliability rule and a missing base model coun
         [id("flaky"), id("fresh"), id("orphan")].sort(),
     );
     expect(await names("&min_success_rate=50")).toEqual([id("flaky")]);
+    // The orphan's 0% is synthetic, not measured, so even a zero cutoff drops it.
+    expect(await names("&min_success_rate=0")).toEqual([id("flaky")]);
     const orphan = (await (
         await fetchWorker(`/v1/models/${encodeURIComponent(id("orphan"))}`)
     ).json()) as { health: { status: string } };

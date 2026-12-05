@@ -132,11 +132,19 @@ export async function filterCatalogEntries(
                 entry.communityEndpoint?.visibility === "private"
             )
                 return true;
-            const rate = entry.info.health?.success_rate;
-            // An explicit cutoff replaces the default reliable threshold.
+            const health = entry.info.health;
+            // An explicit cutoff replaces the default reliable threshold and
+            // counts only measured traffic: an agent whose base model is gone
+            // reports a synthetic 0% from no requests.
             if (query.min_success_rate !== undefined)
-                return rate != null && rate >= query.min_success_rate;
-            return reliability === "all" || isModelReliable(rate);
+                return (
+                    !!health?.requests &&
+                    health.success_rate != null &&
+                    health.success_rate >= query.min_success_rate
+                );
+            return (
+                reliability === "all" || isModelReliable(health?.success_rate)
+            );
         });
     return query.limit === undefined
         ? reliable

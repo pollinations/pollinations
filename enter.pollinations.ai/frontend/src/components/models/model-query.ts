@@ -78,7 +78,7 @@ function parseModelQueryFilter(
                 : undefined;
         case "success": {
             const minimum = Number(value);
-            return Number.isInteger(minimum) && minimum >= 0 && minimum <= 100
+            return Number.isFinite(minimum) && minimum >= 0 && minimum <= 100
                 ? { key, value: String(minimum) }
                 : undefined;
         }
@@ -337,7 +337,8 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
             if (!model.community) return true;
             const minimum = Number(filter.value);
             return (
-                model.health?.success_rate != null &&
+                !!model.health?.requests &&
+                model.health.success_rate != null &&
                 model.health.success_rate >= minimum
             );
         }

@@ -99,6 +99,9 @@ describe("parseModelQuery", () => {
                 { key: "success", value: "100" },
             ],
         });
+        expect(parseModelQuery("success:80.5").filters).toEqual([
+            { key: "success", value: "80.5" },
+        ]);
         expect(parseModelQuery("success:101 success:abc")).toEqual({
             terms: ["success:101", "success:abc"],
             filters: [],
@@ -373,6 +376,16 @@ describe("matchesModelQuery", () => {
                 health: { status: "down", requests: 1, success_rate },
             });
         expect(matches(agent(0), "success:50")).toBe(false);
+        expect(
+            matches(
+                model({
+                    community: true,
+                    agent: true,
+                    health: { status: "down", requests: 0, success_rate: 0 },
+                }),
+                "success:0",
+            ),
+        ).toBe(false);
         expect(matches(agent(60), "success:50")).toBe(true);
     });
 

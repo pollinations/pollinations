@@ -70,8 +70,10 @@ export const upsertEnvFile = (path: string, values: Record<string, string>) => {
     const kept = lines.filter(
         (line) =>
             line.trim() !== "" &&
+            // `export KEY=` assigns the same variable, so replacing it keeps
+            // one definition instead of appending a duplicate.
             !Object.keys(values).some((name) =>
-                new RegExp(`^${name}\\s*=`).test(line),
+                new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`).test(line),
             ),
     );
     for (const [name, value] of Object.entries(values)) {

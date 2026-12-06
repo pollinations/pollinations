@@ -1,0 +1,73 @@
+import type { Context } from "hono";
+
+export const MEDIA_LIBRARY_PAGE_SIZE = 25;
+
+export const MEDIA_LIBRARY_RATE_LIMIT_MESSAGE =
+    "Too many media library requests. Try again in a minute.";
+
+export function mediaLibraryRateLimited(c: Context) {
+    return c.json({ error: MEDIA_LIBRARY_RATE_LIMIT_MESSAGE }, 429, {
+        "Retry-After": "60",
+        "Cache-Control": "private, no-store",
+    });
+}
+
+export interface MediaLibraryItem {
+    id: string;
+    url: string;
+    source: "uploaded" | "generated";
+    createdAt: string;
+    contentType: string;
+    size: number | null;
+    tags: string[];
+    storedAt: string;
+    expiresAt: string;
+}
+
+export interface MediaLibraryPage {
+    items: MediaLibraryItem[];
+    nextCursor: string | null;
+    hasMore: boolean;
+}
+
+/** base64url(JSON [createdAtEpochSeconds, id]) keyset cursor. */
+export function encodeCursor(createdAt: Date, id: string): string {
+    const json = JSON.stringify([Math.floor(createdAt.getTime() / 1000), id]);
+    return btoa(json)
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+}
+
+export class InvalidCursorError extends Error {
+    constructor() {
+        super("Invalid cursor");
+        this.name = "InvalidCursorError";
+    }
+}
+
+export function decodeCursor(cursor: string): {
+    createdAt: Date;
+    id: string;
+} {
+    try {
+        const padded = cursor
+            .replace(/-/g, "+")
+            .replace(/_/g, "/")
+            .padEnd(Math.ceil(cursor.length / 4) * 4, "=");
+        const [epochSeconds, id] = JSON.parse(atob(padded)) as [number, string];
+        if (
+            typeof epochSeconds !== "number" ||
+            !Number.isSafeInteger(epochSeconds) ||
+            epochSeconds < 0 ||
+            !Number.isFinite(new Date(epochSeconds * 1000).getTime()) ||
+            typeof id !== "string" ||
+            id === ""
+        ) {
+            throw new Error("malformed cursor payload");
+        }
+        return { createdAt: new Date(epochSeconds * 1000), id };
+    } catch {
+        throw new InvalidCursorError();
+    }
+}

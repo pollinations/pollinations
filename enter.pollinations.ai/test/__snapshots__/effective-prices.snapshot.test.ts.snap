@@ -768,6 +768,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.005,
     },
   },
+  "black-forest-labs/flux.2-klein-4b:fal": {
+    "cost": {
+      "completionImageTokens": 0.005,
+    },
+    "price": {
+      "completionImageTokens": 0.005,
+    },
+  },
   "black-forest-labs/flux.2-max": {
     "cost": {
       "completionImageTokens": 0.03,
@@ -3008,14 +3016,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "promptAudioSeconds": 0.0000208333333333333,
-    },
-  },
-  "microsoft/mai-transcribe-2-streaming": {
-    "cost": {
-      "promptAudioSeconds": 0.00015,
-    },
-    "price": {
-      "promptAudioSeconds": 0.0001125,
     },
   },
   "microsoft/mai-transcribe-2:vercel": {
@@ -6084,18 +6084,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "thinkingmachines/inkling": {
     "cost": {
-      "completionTextTokens": 0.00000405,
-      "promptAudioTokens": 0.000001,
-      "promptCachedTokens": 0.00000017,
-      "promptImageTokens": 0.000001,
-      "promptTextTokens": 0.000001,
+      "completionTextTokens": 0.00000427275,
+      "promptAudioTokens": 0.000001055,
+      "promptCachedTokens": 0.00000017935,
+      "promptImageTokens": 0.000001055,
+      "promptTextTokens": 0.000001055,
     },
     "price": {
-      "completionTextTokens": 0.00000405,
-      "promptAudioTokens": 0.000001,
-      "promptCachedTokens": 0.00000017,
-      "promptImageTokens": 0.000001,
-      "promptTextTokens": 0.000001,
+      "completionTextTokens": 0.00000427275,
+      "promptAudioTokens": 0.000001055,
+      "promptCachedTokens": 0.00000017935,
+      "promptImageTokens": 0.000001055,
+      "promptTextTokens": 0.000001055,
     },
   },
   "thinkingmachines/inkling-2-mini": {
@@ -6120,6 +6120,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.000001266,
       "promptCachedTokens": 0.0000001055,
       "promptTextTokens": 0.00000047475,
+    },
+  },
+  "thinkingmachines/inkling:vercel:togetherai": {
+    "cost": {
+      "completionTextTokens": 0.00000405,
+      "promptAudioTokens": 0.000001,
+      "promptCachedTokens": 0.00000017,
+      "promptImageTokens": 0.000001,
+      "promptTextTokens": 0.000001,
+    },
+    "price": {
+      "completionTextTokens": 0.00000405,
+      "promptAudioTokens": 0.000001,
+      "promptCachedTokens": 0.00000017,
+      "promptImageTokens": 0.000001,
+      "promptTextTokens": 0.000001,
     },
   },
   "tongyi-mai/z-image-turbo": {

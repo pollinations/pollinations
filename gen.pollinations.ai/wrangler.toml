@@ -34,6 +34,18 @@ services = [
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
 
+[[queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-dev"
+
+[[queues.consumers]]
+queue = "pollinations-media-receipts-dev"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dev-dlq"
+
 [images]
 binding = "IMAGES"
 
@@ -128,6 +140,18 @@ run_worker_first = true
 
 # Production routes
 [env.production]
+
+[[env.production.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts"
+
+[[env.production.queues.consumers]]
+queue = "pollinations-media-receipts"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dlq"
 
 [env.production.images]
 binding = "IMAGES"
@@ -363,6 +387,18 @@ AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
 # Staging routes
 [env.staging]
 
+[[env.staging.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-staging"
+
+[[env.staging.queues.consumers]]
+queue = "pollinations-media-receipts-staging"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-staging-dlq"
+
 [env.staging.images]
 binding = "IMAGES"
 
@@ -582,8 +618,12 @@ AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 # Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
 # Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
 STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.test]
+
+[[env.test.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-test"
 
 [env.test.images]
 binding = "IMAGES"

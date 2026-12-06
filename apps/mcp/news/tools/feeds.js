@@ -6,6 +6,12 @@ import { getText } from "../fetch.js";
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+const cutCharacters = (value, limit) => {
+    const characters = [...value];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : value;
+};
 const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
@@ -64,14 +70,15 @@ export function parseFeed(xml, base, limit) {
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
-            summary: (
+            summary: cutCharacters(
                 text(
                     entry.description ??
                         entry.encoded ??
                         entry.summary ??
                         entry.content,
-                ) ?? ""
-            ).slice(0, 2000),
+                ) ?? "",
+                2000,
+            ),
         })),
         more: entries.length > limit,
     };

@@ -12,6 +12,8 @@ export function validatedSSEStream(
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     const encoder = new TextEncoder();
     let pending = "";
+    const separator = /(?:\r\n|\n|\r(?!\n|$)){2}/g;
+    let searchFrom = 0;
 
     return body.pipeThrough(
         new TransformStream({
@@ -21,13 +23,18 @@ export function validatedSSEStream(
                     // CRLF is one newline, not an empty line. Accept all SSE line
                     // endings, including separators split between network chunks.
                     while (true) {
-                        const boundary = /(?:\r\n|\n|\r(?!\n|$)){2}/.exec(
-                            pending,
-                        );
-                        if (!boundary) break;
+                        separator.lastIndex = searchFrom;
+                        const boundary = separator.exec(pending);
+                        if (!boundary) {
+                            // A separator is at most four code units. Rescan
+                            // only the tail that could cross the next chunk.
+                            searchFrom = Math.max(0, pending.length - 4);
+                            break;
+                        }
                         const end = boundary.index + boundary[0].length;
                         const event = pending.slice(0, end);
                         pending = pending.slice(end);
+                        searchFrom = 0;
                         // The parser holds a trailing CR until the next byte.
                         // Complete it for validation only; preserve wire bytes.
                         validator.feed(

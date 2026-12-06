@@ -33,6 +33,11 @@ const GEN_DISCOVERY_PATHS = new Set([
     "/.well-known/agent-skills/index.json",
 ]);
 
+// The skills index references SKILL.md files by relative path, so clients
+// resolve them against this origin; redirect the whole prefix, not just the
+// index, or that second request 404s.
+const GEN_DISCOVERY_PREFIXES = ["/.well-known/agent-skills/"];
+
 // Only the homepage has a summary; other pages need their full HTML content.
 const HOME_MARKDOWN = `# ${ROUTE_META["/"].title}\n\n${ROUTE_META["/"].description}\n\nAgent entry point: https://gen.pollinations.ai/llms.txt\n`;
 
@@ -87,7 +92,10 @@ export default {
             ? "https://staging.gen.pollinations.ai"
             : "https://gen.pollinations.ai";
         if (
-            GEN_DISCOVERY_PATHS.has(url.pathname) &&
+            (GEN_DISCOVERY_PATHS.has(url.pathname) ||
+                GEN_DISCOVERY_PREFIXES.some((prefix) =>
+                    url.pathname.startsWith(prefix),
+                )) &&
             (request.method === "GET" || request.method === "HEAD")
         ) {
             return Response.redirect(`${genOrigin}${url.pathname}`, 308);

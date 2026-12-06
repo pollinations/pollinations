@@ -58,6 +58,8 @@ describe("well-known discovery delegation", () => {
         ["HEAD", "/.well-known/api-catalog"],
         ["GET", "/.well-known/agent-skills/index.json"],
         ["HEAD", "/.well-known/agent-skills/index.json"],
+        ["GET", "/.well-known/agent-skills/polli/SKILL.md"],
+        ["HEAD", "/.well-known/agent-skills/polli/SKILL.md"],
     ])("redirects %s %s to gen", async (method, path) => {
         const fetchAsset = vi.fn();
         const response = await worker.fetch(

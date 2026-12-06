@@ -4024,7 +4024,7 @@ const TEXT_BASE_SERVICES = {
     "recursive/flint-v1.1": {
         // Vercel AI Gateway catalog parameters (2026-12-05).
         supportedParameters: CHAT_PARAMETERS.vercelGlm54,
-        aliases: ["flint-v1.1"],
+        aliases: [],
         provider: "vercel",
         publisher: "Recursive",
         category: "text",

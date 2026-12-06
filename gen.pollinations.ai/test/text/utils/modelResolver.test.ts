@@ -771,7 +771,7 @@ describe("resolveModelConfig", () => {
 
     it("routes Flint 1.1 directly to Vercel AI Gateway", () => {
         const result = resolveModelConfig(messages, {
-            model: "flint-v1.1",
+            model: "recursive/flint-v1.1",
         });
 
         expect(result.options.modelConfig).toMatchObject({

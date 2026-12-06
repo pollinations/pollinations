@@ -265,8 +265,70 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
+    },
+    "21159": {
+      "merge_sha": "b9829b66a1cb7daadb06c70afa71b1789a7e2b37",
+      "merged_at": "2026-12-05T23:33:42Z",
+      "required": []
+    },
+    "21217": {
+      "merge_sha": "667b64247e0d20ffdf8b46d6ccdec2f4cfe40e4f",
+      "merged_at": "2026-12-05T23:36:57Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "21423": {
+      "merge_sha": "6534bb60f5eb8e28ee915c1a135d6d93650dac2e",
+      "merged_at": "2026-12-05T18:02:34Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "21425": {
+      "merge_sha": "715eee4e6bcf8e77ab483f5caf6d2a2a8b81e51b",
+      "merged_at": "2026-12-05T18:29:37Z",
+      "required": []
+    },
+    "21426": {
+      "merge_sha": "6cbf4cf9f2ff72e88ebf5bb44e3350ad1c490712",
+      "merged_at": "2026-12-06T00:54:22Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra_watch",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "21450": {
+      "merge_sha": "827865d1f76b4ddc2ffd84d85a1567db897d0efe",
+      "merged_at": "2026-12-06T04:16:24Z",
+      "required": []
+    },
+    "21452": {
+      "merge_sha": "1b2ef993bda65cbf0130ad71b14c28e027af24df",
+      "merged_at": "2026-12-06T07:13:03Z",
+      "required": []
+    },
+    "21469": {
+      "merge_sha": "1e69d2c18e3ba0d65227feafb582c63b016e738c",
+      "merged_at": "2026-12-06T11:54:09Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "21470": {
+      "merge_sha": "e9bdb68f0d67b62860d980c302acadfe69ba0b78",
+      "merged_at": "2026-12-06T14:01:08Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
     }
   },
-  "production": "2cd616b0225d18b9ead270db3ee513ec3e31d0c0",
+  "production": "8c98d38dd5ed52975ccfe64066894703d07a9d9d",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

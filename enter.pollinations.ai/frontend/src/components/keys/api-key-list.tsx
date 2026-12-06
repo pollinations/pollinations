@@ -10,6 +10,7 @@ import {
     KeyChip,
     KeyIcon,
     PencilIcon,
+    RefreshIcon,
     Section,
     Surface,
     TabButton,
@@ -27,6 +28,7 @@ import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
 import { DeleteConfirmation } from "./key-delete-confirmation.tsx";
+import { RotateKeyDialog } from "./key-rotate-dialog.tsx";
 import { isAppKey, readRedirectUris } from "./key-type.ts";
 import { LimitsBadge, shortLocale } from "./limits-badge.tsx";
 import { ModelsBadge } from "./models-badge.tsx";
@@ -59,6 +61,7 @@ export const ApiKeyList: FC<
     onCreate,
     onUpdate,
     onDelete,
+    onRotate,
     onRefresh,
 }) => {
     const [keyCreateOpen, setKeyCreateOpen] = useState(false);
@@ -67,6 +70,7 @@ export const ApiKeyList: FC<
     const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
 
     async function handleEdit(apiKey: ApiKey): Promise<void> {
         // The list is as old as the page; API calls since then spent the budget.
@@ -151,6 +155,19 @@ export const ApiKeyList: FC<
                             >
                                 <PencilIcon className="h-4 w-4" />
                             </IconButton>
+                            {!isApp && apiKey.enabled !== false && (
+                                <IconButton
+                                    intent="info"
+                                    title="Rotate secret key"
+                                    tooltip="Rotate secret key"
+                                    tooltipAlign="center"
+                                    tooltipClampToViewport={false}
+                                    aria-haspopup="dialog"
+                                    onClick={() => setRotatingKey(apiKey)}
+                                >
+                                    <RefreshIcon className="h-4 w-4" />
+                                </IconButton>
+                            )}
                             <IconButton
                                 intent="danger"
                                 title={`Delete ${keyLabel}`}
@@ -441,6 +458,14 @@ export const ApiKeyList: FC<
                     }
                 }}
             />
+            {rotatingKey && (
+                <RotateKeyDialog
+                    key={rotatingKey.id}
+                    apiKey={rotatingKey}
+                    onRotate={onRotate}
+                    onClose={() => setRotatingKey(null)}
+                />
+            )}
             {editingKey && (
                 <EditApiKeyDialog
                     apiKey={editingKey}

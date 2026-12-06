@@ -122,7 +122,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) video URLs for motion or style guidance. For `prunaai/p-video-upscale`, supply one source video. The returned resolution sets the billed rate, including if the source is larger than the requested resolution. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities` on `/image/models` or `/models` for per-model support.",
+                "Video models only: public HTTP(S) video URLs for motion or style guidance. For Seedance motion transfer, send one continuous shot without scene cuts and start the prompt with the motion instruction, naming the clip `@Video1` (2.5) or `[Video1]` (2.0), for example `Transfer the exact movement and timing from @Video1: ...`. For `prunaai/p-video-upscale`, supply one source video. The returned resolution sets the billed rate, including if the source is larger than the requested resolution. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities` on `/image/models` or `/models` for per-model support.",
         }),
     reference_audios: z
         .string()

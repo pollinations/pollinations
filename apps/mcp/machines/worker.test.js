@@ -4,7 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import worker from "./worker.js";
+import worker, { cut } from "./worker.js";
 
 // Keep E2B's runtime fetcher on globalThis.fetch even when undici is present
 // in a parent node_modules on Node >= 22.19.
@@ -600,4 +600,15 @@ test("connects to an existing sandbox and formats non-zero command exits as tool
         );
         assert.equal(output.stderr, commandOutput.stderr);
     }
+});
+
+test("output cutting counts characters and never splits a surrogate pair", () => {
+    const atLimit = `${"a".repeat(99_999)}😀`;
+    assert.equal(cut(atLimit), atLimit);
+
+    const long = "😀".repeat(120_000);
+    const result = cut(long);
+    assert.ok(result.isWellFormed());
+    assert.ok(result.startsWith("😀".repeat(100_000)));
+    assert.ok(result.endsWith("\n[cut at 100000 characters]"));
 });

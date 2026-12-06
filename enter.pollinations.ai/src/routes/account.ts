@@ -1251,7 +1251,7 @@ export const accountRoutes = new Hono<Env>()
                     {
                         error: "session_required",
                         message:
-                            "Create keys in the dashboard or use polli auth login to sign in through your browser.",
+                            "Create keys in the dashboard: https://enter.pollinations.ai/keys",
                     },
                     403,
                 );

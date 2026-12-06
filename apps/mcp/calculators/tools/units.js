@@ -223,6 +223,16 @@ function render(value, significantDigits = 12) {
     const integerDigits = integerPart.toString();
     if (remainder === 0n) return (negative ? "-" : "") + integerDigits;
 
+    // A non-integer result with more integer digits than the precision cap
+    // must round at the first dropped place, not at the unit place.
+    if (integerDigits.length > significantDigits) {
+        const scale = 10n ** BigInt(integerDigits.length - significantDigits);
+        const divisor = denominator * scale;
+        let rounded = numerator / divisor;
+        if ((numerator % divisor) * 2n >= divisor) rounded += 1n;
+        return (negative ? "-" : "") + (rounded * scale).toString();
+    }
+
     const digits = [...integerDigits].map(Number);
     let significant = integerPart === 0n ? 0 : integerDigits.length;
     while (remainder !== 0n && significant < significantDigits) {

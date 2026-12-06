@@ -131,8 +131,11 @@ export async function callXaiVideoAPI(
         completionVideoSeconds: billedSeconds,
     };
     if (video?.respect_moderation === false) {
-        // xAI renders before it moderates and reports what it charged.
-        const charged = (completed.usage?.cost_in_usd_ticks ?? 0) > 0;
+        // xAI renders before it moderates and reports what it charged. Bill
+        // only what xAI reports, never the requested duration.
+        const charged =
+            (completed.usage?.cost_in_usd_ticks ?? 0) > 0 &&
+            billedSeconds === video.duration;
         throw UpstreamError.fromProvider(400, {
             message: charged
                 ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."

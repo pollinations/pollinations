@@ -199,6 +199,19 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
         });
     });
 
+    it("does not bill a moderated video without a reported duration", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
     it("maps an invalid_argument failure to a 400", async () => {
         setXaiEnv();
         mockXai([], {

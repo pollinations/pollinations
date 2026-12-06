@@ -42,6 +42,8 @@ export type UnlistedMediaUpload = {
     keyType?: string;
     keyId?: string;
     userId?: string;
+    /** Defaults to immutable: only an owner's upload can be deleted. */
+    cacheControl?: string;
 };
 
 export type UnlistedMediaUploadResult = {
@@ -106,7 +108,7 @@ export async function uploadUnlistedMedia(
             env.MEDIA_BUCKET.put(id, upload.readable, {
                 httpMetadata: {
                     contentType,
-                    cacheControl: IMMUTABLE_CACHE_CONTROL,
+                    cacheControl: input.cacheControl ?? IMMUTABLE_CACHE_CONTROL,
                 },
                 customMetadata: {
                     uploadedAt: storedAt,

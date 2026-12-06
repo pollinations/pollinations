@@ -682,7 +682,7 @@ describe("media.pollinations.ai", () => {
         expect(getRes.status).toBe(200);
         expect(getRes.headers.get("content-type")).toBe("image/png");
         expect(getRes.headers.get("cache-control")).toBe(
-            "public, max-age=31536000, immutable",
+            "public, max-age=86400",
         );
         expect(getRes.headers.get("content-disposition")).toBe(
             "inline; filename*=UTF-8''test.png",
@@ -2779,10 +2779,10 @@ describe("media.pollinations.ai", () => {
             },
         );
         const raw = (await rawRes.json()) as UploadResponse;
-        // Untagged uploads are listed but stay cacheable.
+        // Owned uploads can be deleted, so browsers cache them for a day.
         const rawGet = await SELF.fetch(raw.url);
         expect(rawGet.headers.get("cache-control")).toBe(
-            "public, max-age=31536000, immutable",
+            "public, max-age=86400",
         );
         await rawGet.arrayBuffer();
         await uploadViaForm("sk_app_bob", { bytes: variant(53) });
@@ -3008,7 +3008,7 @@ describe("media.pollinations.ai", () => {
                     }),
                     200,
                 ],
-                [await upload({ bytes: variant(62) }), 409],
+                [await upload({ bytes: variant(62) }), 200],
             ] as const;
             const list = await SELF.fetch(
                 "https://media.pollinations.ai/media/mine?limit=25",
@@ -3032,7 +3032,7 @@ describe("media.pollinations.ai", () => {
             }
         });
 
-        it("untagged upload is listed but not deletable yet (409)", async () => {
+        it("untagged upload can be deleted and stops being served", async () => {
             const { status, body } = await uploadViaForm("sk_app_alice", {
                 fileName: "delete-untagged.png",
                 bytes: variant(42),
@@ -3047,14 +3047,10 @@ describe("media.pollinations.ai", () => {
                     headers: { Authorization: "Bearer sk_alice" },
                 },
             );
-            expect(res.status).toBe(409);
+            expect(res.status).toBe(200);
 
-            // Still served and still cacheable.
             const getRes = await SELF.fetch(upload.url);
-            expect(getRes.status).toBe(200);
-            expect(getRes.headers.get("cache-control")).toBe(
-                "public, max-age=31536000, immutable",
-            );
+            expect(getRes.status).toBe(404);
             await getRes.arrayBuffer();
         });
 

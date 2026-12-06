@@ -458,7 +458,7 @@ function MediaResults() {
                 <ConfirmationDialog
                     open
                     title="Delete upload?"
-                    description="Its link will stop working and it will be removed from all public galleries."
+                    description="Its link will stop working and it will be removed from all public galleries. Copies already downloaded by browsers or saved by other apps can't be removed."
                     confirmLabel={deleting ? "Deleting…" : "Delete upload"}
                     confirmDisabled={deleting}
                     cancelDisabled={deleting}

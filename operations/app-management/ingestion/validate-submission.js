@@ -122,7 +122,10 @@ async function main() {
                     githubUserId: candidate.author?.id || "",
                 },
             ],
-            githubUser.node_id || "",
+            // The pending issue's `author.id` is the numeric GitHub user id,
+            // the same field the catalog stores as githubUserId (see the
+            // catalog check above); a node id never matches it.
+            githubUser.id,
         );
     });
     if (pendingDuplicate) {

@@ -162,6 +162,44 @@ describe("runReplicatePrediction", () => {
         expect(cancelCalls).toBe(1);
     });
 
+    it("does not issue a poll once the wait consumes the remaining deadline", async () => {
+        vi.useFakeTimers();
+        const cancelUrl =
+            "https://api.replicate.com/v1/predictions/pred_deadline/cancel";
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (_url, init) => {
+                if (init?.method === "GET") {
+                    return Response.json({
+                        id: "pred_deadline",
+                        status: "succeeded",
+                        output: "https://replicate.delivery/late.mp4",
+                    });
+                }
+                return Response.json({
+                    id: "pred_deadline",
+                    status: "processing",
+                });
+            });
+        const result = runReplicatePrediction({
+            model: MODEL,
+            input: {},
+            predictionDeadlineMinutes: 0.05,
+        });
+        const settled = result.then(
+            (value) => ({ value }),
+            (error) => ({ error }),
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await settled).toMatchObject({
+            error: { name: "ReplicateError", status: 504 },
+        });
+        expect(
+            fetchSpy.mock.calls.some(([, init]) => init?.method === "GET"),
+        ).toBe(false);
+        expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe(cancelUrl);
+    });
+
     it("throws ReplicateError on prediction status: failed", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(

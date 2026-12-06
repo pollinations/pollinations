@@ -62,7 +62,24 @@ export async function firstCommunityImageBytes(
             typeof image.b64_json === "string" &&
             image.b64_json.length > 0
         ) {
-            return decodeCommunityBase64(image.b64_json);
+            // Base64 expands bytes by roughly 4/3. Reject oversized inline
+            // payloads before decoding, then check the decoded size too.
+            if (
+                image.b64_json.length >
+                Math.ceil((MAX_COMMUNITY_IMAGE_BYTES * 4) / 3) + 128
+            ) {
+                throw UpstreamError.fromProvider(502, {
+                    message: "Endpoint image is larger than 20 MB",
+                });
+            }
+            const bytes = decodeCommunityBase64(image.b64_json);
+            if (!bytes) continue;
+            if (bytes.byteLength > MAX_COMMUNITY_IMAGE_BYTES) {
+                throw UpstreamError.fromProvider(502, {
+                    message: "Endpoint image is larger than 20 MB",
+                });
+            }
+            return bytes;
         }
         if (
             "url" in image &&

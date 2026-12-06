@@ -255,7 +255,8 @@ function buildServer(env, dependencies, reportUsage) {
                 sources: z
                     .array(sourceUrl)
                     .min(1)
-                    .max(16, "at most 16 sources per run")
+                    // args holds at most 64 entries: 32 "-i inputN" pairs.
+                    .max(32, "at most 32 sources per run")
                     .describe(
                         "Ordered source URLs, saved as input0, input1, and so on.",
                     ),

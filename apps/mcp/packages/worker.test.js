@@ -1157,6 +1157,31 @@ test("spdx_license parses expressions, normalizes case, lists exceptions and unk
     await call(client, "spdx_license", { expression: "MIT" });
     assert.deepEqual(urls, ["https://spdx.org/licenses/licenses.json"]);
 });
+
+test("spdx_license rejects malformed expressions instead of returning partial licenses", async (t) => {
+    t.mock.method(globalThis, "fetch", () =>
+        assert.fail("malformed expressions must not fetch the license list"),
+    );
+    const client = await clientFor(t);
+    for (const expression of [
+        "MIT AND",
+        "AND MIT",
+        "MIT OR OR Apache-2.0",
+        "(MIT",
+        "MIT)",
+        "MIT WITH",
+        "MIT Apache-2.0",
+        "()",
+        "MIT AND (Apache-2.0",
+    ]) {
+        const result = await client.callTool({
+            name: "spdx_license",
+            arguments: { expression },
+        });
+        assert.equal(result.isError, true, expression);
+        assert.match(result.content[0].text, /Invalid SPDX expression/);
+    }
+});
 test("pubdev lookup returns normalized metadata and validates names", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

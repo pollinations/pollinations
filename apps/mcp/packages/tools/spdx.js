@@ -12,19 +12,84 @@ async function licenseList() {
     return cached.list;
 }
 
-export async function checkLicenses({ expression }) {
-    const tokens = expression.split(/[\s()]+/).filter(Boolean);
+// A small recursive-descent parser for the SPDX expression grammar: WITH binds
+// to one license, then AND, then OR. Parentheses group subexpressions. Checking
+// the shape first stops malformed input such as "MIT AND" from being reported
+// as a clean list containing only MIT.
+function parseExpression(expression) {
+    const tokens = expression.match(/\(|\)|[^\s()]+/g) ?? [];
+    let index = 0;
     const ids = [];
     const exceptions = [];
-    for (let i = 0; i < tokens.length; i++) {
-        const token = tokens[i];
-        if (/^(AND|OR)$/i.test(token)) continue;
-        if (/^WITH$/i.test(token)) {
-            if (tokens[i + 1]) exceptions.push(tokens[++i]);
-            continue;
+    const peek = () => tokens[index];
+    const operator = (token) =>
+        token !== undefined && /^(AND|OR|WITH)$/i.test(token);
+    const expected = () =>
+        new Error(
+            `Invalid SPDX expression: expected a license, found ${
+                peek() === undefined ? "the end" : JSON.stringify(peek())
+            }.`,
+        );
+
+    function primary() {
+        const token = peek();
+        if (token === "(") {
+            index += 1;
+            parseOr();
+            if (peek() !== ")")
+                throw new Error(
+                    "Invalid SPDX expression: missing closing parenthesis.",
+                );
+            index += 1;
+            return;
         }
+        if (token === undefined || token === ")" || operator(token))
+            throw expected();
         ids.push(token);
+        index += 1;
+        if (peek()?.toUpperCase() === "WITH") {
+            index += 1;
+            const exception = peek();
+            if (
+                exception === undefined ||
+                exception === "(" ||
+                exception === ")" ||
+                operator(exception)
+            )
+                throw new Error(
+                    "Invalid SPDX expression: WITH needs an exception id.",
+                );
+            exceptions.push(exception);
+            index += 1;
+        }
     }
+
+    function parseAnd() {
+        primary();
+        while (peek()?.toUpperCase() === "AND") {
+            index += 1;
+            primary();
+        }
+    }
+
+    function parseOr() {
+        parseAnd();
+        while (peek()?.toUpperCase() === "OR") {
+            index += 1;
+            parseAnd();
+        }
+    }
+
+    parseOr();
+    if (index !== tokens.length)
+        throw new Error(
+            `Invalid SPDX expression: unexpected ${JSON.stringify(tokens[index])}.`,
+        );
+    return { ids, exceptions };
+}
+
+export async function checkLicenses({ expression }) {
+    const { ids, exceptions } = parseExpression(expression);
     const list = await licenseList();
     const byId = new Map(
         list.licenses.map((l) => [l.licenseId.toLowerCase(), l]),

@@ -2,13 +2,14 @@ TOKEN tinybird_ingest APPEND
 TOKEN tinybird_read READ
 
 DESCRIPTION >
-    Copy of the Enter D1 rewards table for the quest boards. Every 15 minutes
-    Enter's cron sends the rewards inserted since its saved rowid cursor. A
-    resent reward replaces its earlier copy, so read with FINAL. Nothing in Enter deletes rewards. Any D1 rewards cleanup or restore
-    must truncate this datasource and delete Enter's quests:reward-copy:v2 KV
-    cursor, so the next runs copy everything again: a replay alone keeps
-    deleted rewards and can skip a reused rowid. Deleted users drop out through the d1_user
-    join.
+    Copy of the Enter D1 rewards table for the quest boards, which count
+    claimed rewards. Every 15 minutes Enter's cron sends the rewards claimed
+    since its saved (claimed_at, id) cursor. A resent reward replaces its
+    earlier copy, so read with FINAL; rows copied before claim tracking have no
+    claimed_at and are replaced when resent. Nothing in Enter deletes rewards.
+    Any D1 rewards cleanup or restore must truncate this datasource and delete
+    Enter's quests:reward-copy KV cursor, so the next runs copy everything
+    again. Deleted users drop out through the d1_user join.
 
 SCHEMA >
     `environment`   LowCardinality(String) `json:$.environment`,
@@ -16,7 +17,8 @@ SCHEMA >
     `user_id`       String                 `json:$.user_id`,
     `quest_id`      Nullable(String)       `json:$.quest_id`,
     `pollen_amount` Float64                `json:$.pollen_amount`,
-    `earned_at`     DateTime               `json:$.earned_at`
+    `earned_at`     DateTime               `json:$.earned_at`,
+    `claimed_at`    Nullable(DateTime)     `json:$.claimed_at`
 
 ENGINE "ReplacingMergeTree"
 ENGINE_SORTING_KEY "environment, id"

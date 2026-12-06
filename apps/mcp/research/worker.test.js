@@ -608,6 +608,7 @@ test("accepts multi-part and word Wikipedia edition codes", async (t) => {
     const c = await client(t);
     for (const language of [
         "simple",
+        "test",
         "zh-min-nan",
         "be-x-old",
         "zh-classical",
@@ -620,6 +621,7 @@ test("accepts multi-part and word Wikipedia edition codes", async (t) => {
     }
     assert.deepEqual(hosts, [
         "simple.wikipedia.org",
+        "test.wikipedia.org",
         "zh-min-nan.wikipedia.org",
         "be-x-old.wikipedia.org",
         "zh-classical.wikipedia.org",

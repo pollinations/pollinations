@@ -1775,25 +1775,18 @@ export const portkeyConfig: PortkeyConfigMap = {
     "inferenceport-lightning-text-v2.1": () =>
         createInferencePortModelConfig({ model: "lightning-text-v2.1" }),
 
-    // -- GPT-OSS 20B: DeepInfra, then Bedrock Mantle ----------------------------
+    // -- GPT-OSS 20B: DeepInfra, then Parasail through OpenRouter ------------
     "gpt-oss-20b": () =>
         createDeepInfraModelConfig({
             model: "openai/gpt-oss-20b",
             "max-tokens": 1500,
             responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
         }),
-    // Mantle, not bedrock-runtime: the runtime endpoint inlines
-    // <reasoning>...</reasoning> into the message content.
-    "openai/gpt-oss-20b:aws": () =>
-        createBedrockNativeConfig({
-            model: "openai.gpt-oss-20b",
-            "aws-region": "us-east-1",
-            "max-tokens": 1500,
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            responsesEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/responses",
-        }),
+    "openai/gpt-oss-20b:openrouter:parasail": createPinnedOpenRouterConfig(
+        "openai/gpt-oss-20b",
+        "parasail",
+        1500,
+    ),
 
     // -- OVHcloud -------------------------------------------------------------
     "Qwen3Guard-Gen-8B": () =>

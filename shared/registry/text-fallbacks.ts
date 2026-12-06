@@ -244,14 +244,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-oss-20b": {
-        // Bedrock Mantle Standard rates (AWS price list, 2026-11-26), above the
-        // DeepInfra primary. Mantle keeps reasoning out of the message content.
-        "openai/gpt-oss-20b:aws": {
-            provider: "aws",
-            addedDate: new Date("2026-11-26").getTime(),
+        // Parasail through OpenRouter, at Parasail's posted rate plus
+        // OpenRouter's 5.5% fee: slightly above the DeepInfra price. Parasail
+        // returns strict JSON-schema answers in `content` where DeepInfra,
+        // CoreWeave and Bedrock Mantle often leave them in the reasoning.
+        "openai/gpt-oss-20b:openrouter:parasail": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-06").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.07),
-                completionTextTokens: perMillion(0.3),
+                promptTextTokens: perMillion(0.03) * 1.055,
+                completionTextTokens: perMillion(0.15) * 1.055,
             },
         },
     },

@@ -4861,14 +4861,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000003,
     },
   },
-  "openai/gpt-oss-20b:aws": {
+  "openai/gpt-oss-20b:openrouter:parasail": {
     "cost": {
-      "completionTextTokens": 0.0000003,
-      "promptTextTokens": 0.00000007,
+      "completionTextTokens": 0.00000015825,
+      "promptTextTokens": 0.00000003165,
     },
     "price": {
-      "completionTextTokens": 0.0000003,
-      "promptTextTokens": 0.00000007,
+      "completionTextTokens": 0.00000015825,
+      "promptTextTokens": 0.00000003165,
     },
   },
   "openai/gpt-realtime-2.1": {

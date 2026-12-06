@@ -230,7 +230,7 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // repeating requests, refused or served, reaches D1 once per window instead of
 // hundreds of times a second. A top-up, budget change, revocation or ban is
 // seen this much later; money is still set aside against the live balance.
-const VALID_KEY_CACHE_SECONDS = 2;
+const VALID_KEY_CACHE_SECONDS = 10;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;

@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { afterEach, expect, it, vi } from "vitest";
@@ -123,6 +124,19 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     );
     expect(replay.headers.get("X-Cache")).toBe("HIT");
     await replay.arrayBuffer();
+    // The internal router's account gets the file but writes no receipt.
+    const internal = await createTestApiKey({
+        user: { id: INTERNAL_AUTOMATION_USER_ID, packBalance: 100 },
+    });
+    const internalCtx = createExecutionContext();
+    const internalReplay = await worker.fetch(
+        imageRequest(internal.key, prompt, false),
+        env,
+        internalCtx,
+    );
+    expect(internalReplay.headers.get("X-Cache")).toBe("HIT");
+    await internalReplay.arrayBuffer();
+    await waitOnExecutionContext(internalCtx);
     const receipts = send.mock.calls.map(([receipt]) => receipt);
     expect(receipts.map((row) => row.user_id).sort()).toEqual(
         [owner.userId, joiner.userId, joiner.userId].sort(),

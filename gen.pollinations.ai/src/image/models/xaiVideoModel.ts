@@ -20,6 +20,7 @@ interface XaiVideoStatus {
         duration?: number;
         respect_moderation?: boolean;
     };
+    usage?: { cost_in_usd_ticks?: number };
     error?: { code?: string; message?: string };
 }
 
@@ -121,11 +122,23 @@ export async function callXaiVideoAPI(
     const completed = await pollXaiVideo(submitted.request_id, apiKey);
     const video = completed.video;
     if (video?.respect_moderation === false) {
+        // Bill a filtered render only when xAI's receipt shows a charge, for
+        // the duration xAI reports; never for the requested duration.
+        const charged =
+            (completed.usage?.cost_in_usd_ticks ?? 0) > 0 &&
+            Number.isFinite(video.duration) &&
+            (video.duration as number) > 0;
         throw UpstreamError.fromProvider(400, {
             message: "xAI filtered the generated video by moderation",
             errorCode: "content_policy_violation",
             responseBody: JSON.stringify(completed),
             requestUrl: new URL(submitUrl),
+            billedUsage: charged
+                ? {
+                      ...(startFrame ? { promptImageTokens: 1 } : {}),
+                      completionVideoSeconds: video.duration,
+                  }
+                : undefined,
         });
     }
     if (!video?.url) {

@@ -46,7 +46,7 @@ duplicate work but reserves nothing.
 ## 4. Build
 
 - Fork, branch, smallest correct change. The repo's
-  [Ponytail skill](https://github.com/pollinations/pollinations/blob/main/.agents/skills/ponytail/SKILL.md)
+  [Ponytail skill](https://raw.githubusercontent.com/pollinations/pollinations/main/.agents/skills/ponytail/SKILL.md)
   (repo-internal) encodes the house style: no speculative features, standard
   library first, minimal diff.
 - Follow existing patterns in the same directory - reviewers reward code that

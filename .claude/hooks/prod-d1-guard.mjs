@@ -8,14 +8,21 @@ const call = Array.isArray(command) ? command.join(" ") : String(command ?? "");
 
 // A remote query is production unless it targets the staging or development
 // environment or database: some configs (infra-watch) bind production D1 as
-// the default `DB`.
+// the default `DB`. Each chained command is judged on its own.
 const NON_PROD =
-    /(--env|-e)[=\s]+(staging|development)\b|(staging|development)-pollinations-enter-db/i;
-const wrangler =
-    /\bd1\s+(execute|export|migrations\s+apply)\b/.test(call) &&
-    call.includes("--remote") &&
-    (!NON_PROD.test(call) ||
-        /production|fc771b05-4e24-48bf-980c-d09f21279bd1/i.test(call));
+    /\s(--env|-e)[=\s]+(staging|development)(\s|$)|\s(staging|development)-pollinations-enter-db(\s|$)/i;
+const wrangler = call
+    .replaceAll("\\\n", " ")
+    .split(/&&|\|\||[;|\n]/)
+    .some(
+        (part) =>
+            /\bd1\s+(execute|export|migrations\s+apply)\b/.test(part) &&
+            part.includes("--remote") &&
+            (!NON_PROD.test(part) ||
+                /production|enter-prod|fc771b05-4e24-48bf-980c-d09f21279bd1/i.test(
+                    part,
+                )),
+    );
 const other =
     /migrate:production|check-fraud-bans|\/d1\/database\/\S+\/(query|raw|export)/i.test(
         call,

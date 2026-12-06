@@ -358,8 +358,10 @@ async function requireAgentWriteAccess(
         ),
     });
     if (existing && existing.id !== currentId) {
-        throw new HTTPException(400, {
-            message: "Community model name is already registered",
+        // 409 with the existing id, so a client can PATCH it instead of
+        // listing every agent to find the one that holds the name.
+        throw new HTTPException(409, {
+            message: `Community model name is already registered (id: ${existing.id})`,
         });
     }
     return owner?.githubUsername ?? null;
@@ -463,6 +465,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -566,6 +569,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 400: { description: "Invalid agent configuration" },
+                409: { description: "Agent name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Agent not found" },

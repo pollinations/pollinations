@@ -3,6 +3,7 @@ import { gen, paymentHint } from "./api.js";
 import { POLLI_CLIENT } from "./client.js";
 import { ENTER_URL, setKeyOverride } from "./config.js";
 import { fetchGen } from "./errors.js";
+import { setOutputMode } from "./output.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -78,3 +79,30 @@ it("marks direct generation requests with the CLI version", async () => {
     const init = fetch.mock.calls[0]?.[1];
     expect(new Headers(init?.headers).get("X-Polli-Client")).toBe(POLLI_CLIENT);
 });
+
+it.each([
+    ["HIT", "human", true],
+    ["MISS", "human", false],
+    ["HIT", "json", false],
+] as const)(
+    "explains a cached result is missing from usage (x-cache %s, %s mode)",
+    async (cache, mode, shown) => {
+        setKeyOverride("test-only");
+        setOutputMode(mode);
+        const stderr: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            stderr.push(String(value));
+            return true;
+        });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("audio", { headers: { "X-Cache": cache } }),
+        );
+        try {
+            const res = await fetchGen("/audio/Hello");
+            expect(await res.text()).toBe("audio");
+            expect(stderr.join("").includes("Served from cache")).toBe(shown);
+        } finally {
+            setOutputMode("human");
+        }
+    },
+);

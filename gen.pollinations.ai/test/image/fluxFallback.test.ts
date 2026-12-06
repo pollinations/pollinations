@@ -7,6 +7,8 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import { user as userTable } from "@shared/db/better-auth.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -79,6 +81,8 @@ function mockFetch(respond: (url: string) => Response) {
     });
     return calls;
 }
+
+const LEGACY_IMAGE_KEY = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
 
 const poolResponse = () =>
     new Response(
@@ -298,6 +302,99 @@ describe("Flux primary route", () => {
 });
 
 describe("Dreamshaper API response delivery", () => {
+    it("serves the legacy image key with an empty wallet and an exhausted key budget, billing it once", async () => {
+        const db = drizzle(env.DB);
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                tierBalance: 0,
+                packBalance: 0,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+                target: userTable.id,
+                set: { tierBalance: 0, packBalance: 0 },
+            });
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 0 });
+        await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
+            .bind(LEGACY_IMAGE_KEY, legacy.id)
+            .run();
+        setServerRegistryBinding(env.KV, "test");
+        await registerServer("https://dreamshaper-backend.test", "sana");
+        const tinybird = createMockTinybird();
+        let executions = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const url = new URL(
+                    input instanceof Request ? input.url : String(input),
+                );
+                if (url.host === "dreamshaper-backend.test") {
+                    executions++;
+                    return poolResponse();
+                }
+                if (url.pathname === "/v0/pipes/public_model_stats.json")
+                    return Response.json({ data: [] });
+                const handler = tinybird.handlerMap[url.host];
+                if (handler) return handler(new Request(input, init));
+                throw new Error(`Unexpected outbound request: ${url.host}`);
+            },
+        );
+        const refills = () =>
+            env.DB.prepare(
+                "SELECT COUNT(*) AS n FROM rewards WHERE user_id = ?",
+            )
+                .bind(id)
+                .first<{ n: number }>();
+        const refillsBefore = (await refills())?.n;
+
+        // The legacy API asks for the model by its old name.
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(
+                `https://gen.pollinations.ai/image/legacy-${crypto.randomUUID()}?model=sana&width=512&height=512&safe=false`,
+                { headers: { authorization: `Bearer ${legacy.key}` } },
+            ),
+            env,
+            ctx,
+        );
+        const output = await response.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        expect(response.status, new TextDecoder().decode(output)).toBe(200);
+        expect(executions).toBe(1);
+
+        // No refill and no hold: an empty wallet would refuse a hold.
+        expect((await refills())?.n).toBe(refillsBefore);
+        const holds = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(id)
+            .first<{ n: number }>();
+        expect(holds?.n).toBe(0);
+        const billed = tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: LEGACY_IMAGE_KEY,
+            modelUsed: "lykon/dreamshaper-8-lcm",
+        });
+        const after = await getUserBalance(db, id);
+        expect(after.packBalance).toBe(0);
+        expect(-after.tierBalance).toBeCloseTo(billed[0].totalPrice, 8);
+        // The exhausted key budget is neither checked nor charged.
+        const budget = await env.DB.prepare(
+            "SELECT pollen_balance AS left FROM apikey WHERE id = ?",
+        )
+            .bind(LEGACY_IMAGE_KEY)
+            .first<{ left: number }>();
+        expect(budget?.left).toBe(0);
+    }, 30_000);
+
     it.each([false, true])(
         "preserves disconnect/rejoin, cache, billing and error attribution (broken body: %s)",
         async (brokenBody) => {

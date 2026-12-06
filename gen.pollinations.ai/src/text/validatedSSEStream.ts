@@ -19,7 +19,7 @@ export function validatedSSEStream(
             transform(chunk, controller) {
                 const incoming = decoder.decode(chunk, { stream: true });
                 pending += incoming;
-                let search = searchTail + incoming;
+                let search = searchTail ? searchTail + incoming : pending;
                 try {
                     // CRLF is one newline, not an empty line. Accept all SSE line
                     // endings, including separators split between network chunks.
@@ -30,7 +30,9 @@ export function validatedSSEStream(
                         if (!boundary) {
                             // A separator is at most four code units. Rescan
                             // only the tail that could cross the next chunk.
-                            searchTail = search.slice(-4);
+                            // Avoid extra tail allocations for ordinary short events.
+                            searchTail =
+                                pending.length > 4096 ? search.slice(-4) : "";
                             break;
                         }
                         const end =

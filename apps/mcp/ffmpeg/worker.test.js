@@ -9,6 +9,7 @@ import {
     MCP_USAGE_HEADERS,
 } from "../../../shared/registry/mcp.ts";
 import { runFfmpeg, runFfprobe } from "./container-runtime.js";
+import { FFMPEG_MAX_MEDIA_BYTES } from "./ffmpeg.js";
 import { createWorker } from "./worker.js";
 
 const SOURCE = "https://media.pollinations.ai/source";
@@ -504,6 +505,32 @@ test("rejects source responses without a known size", async () => {
         calls.responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost),
         false,
     );
+    await client.close();
+});
+
+test("cancels an oversized source body before rejecting it", async (t) => {
+    let canceled = 0;
+    const body = new ReadableStream({
+        cancel() {
+            canceled += 1;
+        },
+    });
+    const { calls, env, worker } = createHarness({
+        sourceResponse: new Response(body, {
+            headers: {
+                "Content-Length": String(FFMPEG_MAX_MEDIA_BYTES + 1),
+            },
+        }),
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "probeMedia",
+        arguments: { source: SOURCE },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /exceeds 100 MB/);
+    assert.equal(canceled, 1);
+    assert.equal(calls.probe.length, 0);
     await client.close();
 });
 

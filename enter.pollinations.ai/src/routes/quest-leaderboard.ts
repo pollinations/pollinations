@@ -1,9 +1,8 @@
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import * as schema from "@shared/db/better-auth.ts";
 import { rewards as rewardsTable } from "@shared/db/better-auth.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
-import { and, eq, gt, isNotNull, lte, notInArray, sql } from "drizzle-orm";
+import { gt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
@@ -27,26 +26,16 @@ const EXCLUDED_QUEST_IDS = new Set<string>([
 ]);
 const SUPPORTER_QUEST_IDS = new Set<string>(TOP_UP_QUEST_IDS);
 
-// Admins and the pollinations-ai GitHub user don't compete.
-const LEADERBOARD_USER = and(
-    notInArray(schema.user.id, ADMIN_USER_IDS),
-    sql`coalesce(${schema.user.role}, '') not like '%admin%'`,
-    sql`coalesce(${schema.user.githubId}, 0) != ${POLLINATIONS_AI_GITHUB_ID}`,
-);
-
 const LEADERBOARD_CACHE_KEY = "quests:leaderboard:v1";
 const STANDINGS_CACHE_KEY = "quests:standings:v2";
 const LEADERBOARD_LIMIT = 50;
-// A rebuild reads every counted reward. Read in one go (141k rewards, 4.7s),
-// it used up D1's 10-second resource window and failed other requests. The
-// cron reads small rowid slices with a pause between them instead.
-const LEADERBOARD_SLICE_ROWS = 5_000;
-const LEADERBOARD_SLICE_PAUSE_MS = 5_000;
 // Rewards copied to Tinybird so far, as the last copied rowid.
 const REWARD_COPY_CURSOR_KEY = "quests:reward-copy:v2";
-// 10 pages a run: the first copy of all rewards finishes within a few runs.
+// 10 pages a run, paused so a full recopy never fills D1's 10-second
+// resource window: a recopy of every reward finishes within a few runs.
 const REWARD_COPY_PAGE_ROWS = 5_000;
 const REWARD_COPY_MAX_PAGES = 10;
+const REWARD_COPY_PAGE_PAUSE_MS = 5_000;
 const REWARD_COPY_TIMEOUT_MS = 30_000;
 
 const log = getLogger(["enter", "quest-boards"]);
@@ -103,25 +92,28 @@ export const questLeaderboardRoutes = new Hono<Env>().get(
     },
 );
 
+// The cron copies new rewards to Tinybird, then publishes both boards from
+// Tinybird's totals. Until a refresh succeeds, visitors keep the last boards.
+// Tinybird's user list syncs every 4 hours, so a new player can take that
+// long to appear.
 export async function refreshQuestBoards(
     env: CloudflareBindings,
-    slicePauseMs = LEADERBOARD_SLICE_PAUSE_MS,
+    pagePauseMs = REWARD_COPY_PAGE_PAUSE_MS,
     now = new Date(),
 ): Promise<void> {
-    const boards = await buildQuestBoards(env, slicePauseMs, now);
-    await Promise.all([
-        env.KV.put(LEADERBOARD_CACHE_KEY, JSON.stringify(boards.leaderboard)),
-        env.KV.put(STANDINGS_CACHE_KEY, JSON.stringify(boards.standings)),
-    ]);
-    // Phase 1 of moving the boards off D1: after publishing, copy rewards to
-    // Tinybird and check its boards against D1's. A stalled Tinybird can only
-    // delay this part, never the published boards.
     try {
-        if (await copyRewardsToTinybird(env, slicePauseMs)) {
-            await compareTinybirdQuestBoards(env, boards, now);
-        }
+        // Publish only once Tinybird has every reward, never partial boards.
+        if (!(await copyRewardsToTinybird(env, pagePauseMs))) return;
+        const boards = await fetchQuestBoards(env, now);
+        await Promise.all([
+            env.KV.put(
+                LEADERBOARD_CACHE_KEY,
+                JSON.stringify(boards.leaderboard),
+            ),
+            env.KV.put(STANDINGS_CACHE_KEY, JSON.stringify(boards.standings)),
+        ]);
     } catch (error) {
-        log.error("QUEST_BOARDS_TINYBIRD_FAILED: {error}", { error });
+        log.error("QUEST_BOARDS_REFRESH_FAILED: {error}", { error });
     }
 }
 
@@ -208,12 +200,12 @@ export async function copyRewardsToTinybird(
     return false;
 }
 
-// Rank Tinybird's rows the same way and log whether both boards match D1's.
-async function compareTinybirdQuestBoards(
+// Admins and the pollinations-ai GitHub user don't compete; the query takes
+// the quest groups and these IDs so the rules stay defined here.
+async function fetchQuestBoards(
     env: CloudflareBindings,
-    d1: QuestBoards,
     now: Date,
-): Promise<void> {
+): Promise<QuestBoards> {
     const { monthStart, todayStart } = questBoardCutoffs(now);
     const rows = await fetchTinybirdRows<
         Omit<QuestBoardRow, "supporter"> & { supporter: number }
@@ -232,38 +224,9 @@ async function compareTinybirdQuestBoards(
             supporter_quest_ids: [...SUPPORTER_QUEST_IDS].join(","),
         },
     );
-    const tinybird = rankQuestBoards(
+    return rankQuestBoards(
         rows.map((row) => ({ ...row, supporter: row.supporter === 1 })),
         now,
-    );
-    const ranking = (boards: QuestBoards) =>
-        boards.standings.ranking.map((row) => JSON.stringify(row));
-    const d1Ranking = ranking(d1);
-    const tinybirdRanking = ranking(tinybird);
-    const firstDiff = d1Ranking.findIndex(
-        (row, index) => row !== tinybirdRanking[index],
-    );
-    log.info(
-        "QUEST_BOARDS_COMPARE: leaderboardMatch={leaderboardMatch} standingsMatch={standingsMatch} d1Totals={d1Totals} tinybirdTotals={tinybirdTotals} d1Participants={d1Participants} tinybirdParticipants={tinybirdParticipants} firstDiff={firstDiff}",
-        {
-            leaderboardMatch:
-                JSON.stringify(d1.leaderboard) ===
-                JSON.stringify(tinybird.leaderboard),
-            standingsMatch:
-                d1Ranking.length === tinybirdRanking.length && firstDiff < 0,
-            d1Totals: d1.leaderboard.totals,
-            tinybirdTotals: tinybird.leaderboard.totals,
-            d1Participants: d1Ranking.length,
-            tinybirdParticipants: tinybirdRanking.length,
-            firstDiff:
-                firstDiff < 0
-                    ? null
-                    : {
-                          rank: firstDiff + 1,
-                          d1: d1Ranking[firstDiff],
-                          tinybird: tinybirdRanking[firstDiff] ?? null,
-                      },
-        },
     );
 }
 
@@ -298,88 +261,6 @@ type QuestBoards = {
     leaderboard: QuestLeaderboardResponse;
     standings: QuestStandingsRace;
 };
-
-// Build both boards from D1 in one paced pass, counting rewards earned up to
-// `now`. A visitor never runs this scan.
-export async function buildQuestBoards(
-    env: CloudflareBindings,
-    slicePauseMs: number,
-    now = new Date(),
-    sliceRows = LEADERBOARD_SLICE_ROWS,
-): Promise<QuestBoards> {
-    const { monthStart, todayStart } = questBoardCutoffs(now);
-    const db = drizzle(env.DB);
-    const githubLogin = sql<string>`lower(${schema.user.githubUsername})`;
-    const rowid = sql<number>`${rewardsTable}.rowid`;
-    const competing = sql<number>`case when ${LEADERBOARD_USER} then 1 else 0 end`;
-    const [{ lastRowid }] = await db
-        .select({ lastRowid: sql<number>`coalesce(max(${rowid}), 0)` })
-        .from(rewardsTable);
-
-    const byLogin = new Map<
-        string,
-        Omit<QuestBoardRow, "quests"> & { quests: Set<string> }
-    >();
-    for (let from = 0; from < lastRowid; from += sliceRows) {
-        if (from > 0 && slicePauseMs > 0) await scheduler.wait(slicePauseMs);
-        const rows = await db
-            .select({
-                githubLogin,
-                competing,
-                questId: rewardsTable.questId,
-                pollen: sql<number>`sum(${rewardsTable.pollenAmount})`.mapWith(
-                    Number,
-                ),
-                monthly:
-                    sql<number>`sum(case when ${rewardsTable.earnedAt} >= ${sql.param(monthStart, rewardsTable.earnedAt)} then ${rewardsTable.pollenAmount} else 0 end)`.mapWith(
-                        Number,
-                    ),
-                yesterday:
-                    sql<number>`sum(case when ${rewardsTable.earnedAt} >= ${sql.param(monthStart, rewardsTable.earnedAt)} and ${rewardsTable.earnedAt} < ${sql.param(todayStart, rewardsTable.earnedAt)} then ${rewardsTable.pollenAmount} else 0 end)`.mapWith(
-                        Number,
-                    ),
-            })
-            .from(rewardsTable)
-            .innerJoin(schema.user, eq(rewardsTable.userId, schema.user.id))
-            .where(
-                and(
-                    gt(rowid, from),
-                    lte(rowid, from + sliceRows),
-                    lte(rewardsTable.earnedAt, now),
-                    isNotNull(schema.user.githubUsername),
-                ),
-            )
-            .groupBy(githubLogin, rewardsTable.questId, competing);
-        for (const row of rows) {
-            const entry = byLogin.get(row.githubLogin) ?? {
-                githubLogin: row.githubLogin,
-                quests: new Set<string>(),
-                pollen: 0,
-                monthly: 0,
-                yesterday: 0,
-                supporter: false,
-            };
-            byLogin.set(row.githubLogin, entry);
-            if (row.questId && SUPPORTER_QUEST_IDS.has(row.questId)) {
-                entry.supporter = true;
-            }
-            if (!row.competing) continue;
-            entry.monthly += row.monthly;
-            entry.yesterday += row.yesterday;
-            if (row.questId === null || EXCLUDED_QUEST_IDS.has(row.questId))
-                continue;
-            entry.quests.add(row.questId);
-            entry.pollen += row.pollen;
-        }
-    }
-    return rankQuestBoards(
-        [...byLogin.values()].map((entry) => ({
-            ...entry,
-            quests: entry.quests.size,
-        })),
-        now,
-    );
-}
 
 function rankQuestBoards(rows: QuestBoardRow[], now: Date): QuestBoards {
     const { period } = questBoardCutoffs(now);

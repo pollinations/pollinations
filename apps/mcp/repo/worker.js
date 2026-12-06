@@ -9,8 +9,8 @@ import { pathForKey } from "./keys.js";
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
 const REPO = "pollinations/pollinations";
 const MAX_LINES = 400;
-// app.json and package-lock.json are already over 512 KiB.
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+// The same 10 MiB as sync-index.js, so any file search_code finds can be read.
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 const json = (value) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
@@ -81,7 +81,7 @@ async function readFile({ path, startLine, endLine }) {
         text = await readResponseText(
             response,
             MAX_FILE_BYTES,
-            () => new Error(`${path} is larger than 2 MiB.`),
+            () => new Error(`${path} is larger than 10 MiB.`),
         );
     } finally {
         await response.body?.cancel();

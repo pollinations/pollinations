@@ -917,6 +917,39 @@ describe("selection safety and composition", () => {
         ).toBe("costs more than this model");
     });
 
+    it("counts a vision fallback's unrated image tokens at its text rate", () => {
+        const primary = {
+            modality: "text" as const,
+            imagePricing: "request" as const,
+            paidOnly: false,
+            // promptImagePrice defaults to an explicit 0.
+            prices: communityEndpointPrices({
+                promptTextPrice: 1e-6,
+                completionTextPrice: 2e-6,
+            }),
+        };
+        const target = fakeModel({
+            inputModalities: ["text", "image"],
+            outputModalities: ["text"],
+            paidOnly: false,
+        });
+        // A text-only primary never forwards image tokens to the target.
+        expect(staticFallbackRejection(primary, target)).toBeNull();
+        const visionPrimary = {
+            ...primary,
+            inputModalities: ["text", "image"] as const,
+        };
+        expect(staticFallbackRejection(visionPrimary, target)).toBe(
+            "costs more than this model",
+        );
+        expect(
+            staticFallbackRejection(visionPrimary, {
+                ...target,
+                cost: { ...target.cost, promptImageTokens: 0 },
+            }),
+        ).toBeNull();
+    });
+
     it("applies the serving multiplier to provider cost while preserving the fallback quote", () => {
         const billing = calculateUsageBilling({
             model: "quoted-model",

@@ -4,8 +4,10 @@ TOKEN tinybird_read READ
 DESCRIPTION >
     Copy of the Enter D1 rewards table for the quest boards. Every 15 minutes
     Enter's cron sends the rewards inserted since its saved rowid cursor. A
-    resent reward replaces its earlier copy, so read with FINAL. Nothing in Enter deletes rewards; anything that starts deleting them
-    in D1 must delete them here too. Deleted users drop out through the d1_user
+    resent reward replaces its earlier copy, so read with FINAL. Nothing in Enter deletes rewards. Any D1 rewards cleanup or restore
+    must truncate this datasource and delete Enter's quests:reward-copy:v2 KV
+    cursor, so the next runs copy everything again: a replay alone keeps
+    deleted rewards and can skip a reused rowid. Deleted users drop out through the d1_user
     join.
 
 SCHEMA >

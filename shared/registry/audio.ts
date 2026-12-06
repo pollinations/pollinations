@@ -330,6 +330,23 @@ const AUDIO_BASE_SERVICES = {
         outputModalities: ["text"],
         supportedEndpoints: ["/v1/audio/transcriptions"],
     },
+    "microsoft/mai-transcribe-2.5": {
+        aliases: [],
+        provider: "vercel",
+        publisher: "Microsoft",
+        category: "audio",
+        addedDate: new Date("2026-12-07").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway's Azure endpoint: $0.10/hour (2026-12-07).
+        cost: { promptAudioSeconds: 0.1 / 3600 },
+        title: "MAI Transcribe 2.5",
+        description:
+            "Transcribe a recording with segment timestamps and automatic language detection. Successor to MAI Transcribe 2.",
+        inputModalities: ["audio"],
+        outputModalities: ["text"],
+        supportedEndpoints: ["/v1/audio/transcriptions"],
+    },
     "elevenlabs/eleven-v4": {
         aliases: [],
         provider: "elevenlabs",

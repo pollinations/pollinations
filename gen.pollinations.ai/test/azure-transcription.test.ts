@@ -163,3 +163,45 @@ describe("MAI request validation", () => {
         },
     );
 });
+
+describe("MAI 2.5 gateway transcription", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.clearAllMocks();
+    });
+
+    it("sends the gateway model id and bills the reported duration", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(
+            Response.json({
+                text: "hello",
+                durationInSeconds: 60,
+                providerMetadata: { gateway: { cost: 0.0016667 } },
+                language: "en",
+                segments: [{ text: "hello", startSecond: 0, endSecond: 1 }],
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = await transcribeMai({
+            file: new File(["audio"], "audio.wav", { type: "audio/wav" }),
+            modelId: "microsoft/mai-transcribe-2.5",
+            apiKey: "test-key",
+            responseFormat: "json",
+        });
+
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe(
+            "https://ai-gateway.vercel.sh/v4/ai/transcription-model",
+        );
+        const headers = init.headers as Record<string, string>;
+        expect(headers.Authorization).toBe("Bearer test-key");
+        expect(headers["ai-model-id"]).toBe("microsoft/mai-transcribe-2.5");
+        expect(init.body).toBeTypeOf("string");
+
+        expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe("60");
+        await expect(response.json()).resolves.toEqual({
+            text: "hello",
+            usage: { type: "duration", seconds: 60 },
+        });
+    });
+});

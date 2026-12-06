@@ -159,6 +159,15 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     expect(new Set(receipts.map((row) => row.stored_at))).toEqual(
         new Set([a.headers.get("X-Media-Stored-At")]),
     );
+    // Fresh and cached deliveries record the model that made the file.
+    expect(
+        new Set(
+            receipts.map(({ model, content_type }) =>
+                [model, content_type].join(),
+            ),
+        ),
+    ).toEqual(new Set([[a.headers.get("x-model-used"), "image/png"].join()]));
+    expect(a.headers.get("x-model-used")).toBeTruthy();
     await provider.drain();
 }, 30_000);
 
@@ -169,6 +178,8 @@ it("retries unconfirmed receipt batches and accepts rows held in Tinybird quaran
         id: "stored-image",
         stored_at: new Date().toISOString(),
         received_at: Math.floor(Date.now() / 1000),
+        model: "bytedance/seedream-4.0",
+        content_type: "image/png",
     };
     const batch = createMessageBatch("test-receipts", [
         { id: "receipt-1", timestamp: Date.now(), attempts: 1, body },

@@ -183,11 +183,21 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
+const OVERLOADED = /overloaded|queued/i;
+
 function errorCode(error: unknown): string {
     const message = error instanceof Error ? error.message : String(error);
     if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
+    if (OVERLOADED.test(message)) return "D1_OVERLOADED";
     return "D1_FAILED";
+}
+
+/** D1 refused the query because its queue was full; Drizzle wraps it in `cause`. */
+export function isD1Overloaded(error: unknown): boolean {
+    for (let e = error; e instanceof Error; e = e.cause) {
+        if (OVERLOADED.test(e.message)) return true;
+    }
+    return false;
 }
 
 // A short stable id for the statement, so its text is sent once per isolate

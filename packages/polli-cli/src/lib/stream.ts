@@ -59,26 +59,60 @@ export async function* sseEvents(
 
     const decoder = new TextDecoder();
     let buffer = "";
+    let dataLines: string[] = [];
+    let skipLF = false;
     try {
         while (true) {
             const { done, value } = await reader.read();
-            if (done) throw new Error("Stream interrupted before [DONE]");
+            if (done) {
+                // Retain compatibility with a terminal marker followed by a
+                // line ending and EOF, but never dispatch unfinished JSON.
+                if (
+                    buffer === "" &&
+                    dataLines.length === 1 &&
+                    dataLines[0].trim() === "[DONE]"
+                ) {
+                    return;
+                }
+                throw new Error("Stream interrupted before [DONE]");
+            }
 
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
+            let text = decoder.decode(value, { stream: true });
+            if (!text) continue;
+            // A CRLF pair can straddle two network chunks.
+            if (skipLF && text.startsWith("\n")) text = text.slice(1);
+            skipLF = text.endsWith("\r");
+            buffer += text;
+            const lines = buffer.split(/\r\n|\r|\n/);
             buffer = lines.pop() ?? "";
 
             for (const line of lines) {
-                if (!line.startsWith("data:")) continue;
-                const data = line.slice(5).trim();
-                if (data === "[DONE]") return;
-                let parsed: Record<string, unknown>;
+                if (line !== "") {
+                    if (line === "data") dataLines.push("");
+                    else if (line.startsWith("data:"))
+                        dataLines.push(line.slice(5).replace(/^ /, ""));
+                    continue;
+                }
+
+                // SSE dispatches on a blank line, joining data fields with LF.
+                const data = dataLines.join("\n");
+                dataLines = [];
+                if (!data.trim()) continue;
+                if (data.trim() === "[DONE]") return;
+                let parsed: unknown;
                 try {
                     parsed = JSON.parse(data);
                 } catch {
-                    continue;
+                    throw new Error("Invalid JSON in SSE event");
                 }
-                yield parsed;
+                if (
+                    parsed === null ||
+                    typeof parsed !== "object" ||
+                    Array.isArray(parsed)
+                ) {
+                    throw new Error("Invalid SSE event payload");
+                }
+                yield parsed as Record<string, unknown>;
             }
         }
     } finally {

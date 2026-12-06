@@ -1,9 +1,9 @@
 ## Image Generation
 
-Generate images from text prompts via a simple GET request. Returns JPEG, PNG, or SVG depending on the selected model.
+Generate images from text prompts via a simple GET request. Returns JPEG, PNG, or SVG depending on the selected model. A cached image may be fetched without a key; a cache miss needs one, as a `key` query parameter in the URL or an `Authorization: Bearer` header from code.
 
 ```
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
+https://gen.pollinations.ai/image/a%20cat%20in%20orbit?model=black-forest-labs/flux.1-schnell&key=YOUR_API_KEY
 ```
 
 **Available models:** {{IMAGE_MODELS}}

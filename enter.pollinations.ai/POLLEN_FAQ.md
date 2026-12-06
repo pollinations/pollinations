@@ -26,9 +26,9 @@ Yes. The code is public on [GitHub](https://github.com/pollinations/pollinations
 
 You can chat with text models and make images, video and audio in your browser without writing code.
 
-- **[Chat](https://openwebui.pollinations.app)** Talk to text models and agents.
-- **[Play](https://pollinations.ai/play)** Make images, video and audio.
-- **[App gallery](https://pollinations.ai/apps)** Try apps other people built.
+- **[Chat](https://openwebui.pollinations.app):** talk to text models and agents.
+- **[Play](https://pollinations.ai/play):** make images, video and audio.
+- **[App gallery](https://pollinations.ai/apps):** try apps other people built.
 
 Pollinations is built first for developers who want AI in their app without managing many providers and bills. You must be 16 or older to use the service.
 

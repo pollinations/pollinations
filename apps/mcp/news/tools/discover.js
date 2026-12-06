@@ -35,12 +35,38 @@ function attributes(tag) {
     return found;
 }
 
+// Return whole tags, ending only at a > outside a quoted attribute. A plain
+// /<link[^>]*>/ stops at a > inside a title such as "News > World".
+function findTags(html, name) {
+    const tags = [];
+    const opening = new RegExp(`<${name}\\b`, "gi");
+    for (const match of html.matchAll(opening)) {
+        let quote = "";
+        for (
+            let index = match.index + match[0].length;
+            index < html.length;
+            index++
+        ) {
+            const character = html[index];
+            if (quote) {
+                if (character === quote) quote = "";
+            } else if (character === '"' || character === "'") {
+                quote = character;
+            } else if (character === ">") {
+                tags.push(html.slice(match.index, index + 1));
+                break;
+            }
+        }
+    }
+    return tags;
+}
+
 // A page can change the base for its relative links with <base href>. Feed
 // links then resolve against that base, not the page URL.
 function documentBase(html, fallback) {
-    const match = html.match(/<base\b[^>]*>/i);
-    if (!match) return fallback;
-    const href = attributes(match[0]).href;
+    const [tag] = findTags(html, "base");
+    if (!tag) return fallback;
+    const href = attributes(tag).href;
     if (!href) return fallback;
     try {
         return new URL(href, fallback).href;
@@ -51,8 +77,8 @@ function documentBase(html, fallback) {
 
 function declaredFeeds(html, base) {
     const feeds = [];
-    for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
-        const found = attributes(match[0]);
+    for (const tag of findTags(html, "link")) {
+        const found = attributes(tag);
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.
         const type = (found.type ?? "").toLowerCase().split(";")[0].trim();

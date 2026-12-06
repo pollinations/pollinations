@@ -12,14 +12,16 @@ export function validatedSSEStream(
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     const encoder = new TextEncoder();
     let pending = "";
-    let searchTail = "";
+    let searchTail: string | undefined;
 
     return body.pipeThrough(
         new TransformStream({
             transform(chunk, controller) {
                 const incoming = decoder.decode(chunk, { stream: true });
                 pending += incoming;
-                let search = searchTail ? searchTail + incoming : pending;
+                // Only an already scanned long buffer needs an overlap search.
+                let search =
+                    searchTail === undefined ? pending : searchTail + incoming;
                 try {
                     // CRLF is one newline, not an empty line. Accept all SSE line
                     // endings, including separators split between network chunks.
@@ -32,16 +34,20 @@ export function validatedSSEStream(
                             // only the tail that could cross the next chunk.
                             // Avoid extra tail allocations for ordinary short events.
                             searchTail =
-                                pending.length > 4096 ? search.slice(-4) : "";
+                                pending.length > 4096
+                                    ? search.slice(-4)
+                                    : undefined;
                             break;
                         }
                         const end =
-                            pending.length -
-                            search.length +
                             boundary.index +
-                            boundary[0].length;
+                            boundary[0].length +
+                            (searchTail === undefined
+                                ? 0
+                                : pending.length - search.length);
                         const event = pending.slice(0, end);
                         pending = pending.slice(end);
+                        searchTail = undefined;
                         search = pending;
                         // The parser holds a trailing CR until the next byte.
                         // Complete it for validation only; preserve wire bytes.

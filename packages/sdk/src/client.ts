@@ -135,8 +135,23 @@ export function getEnvVar(name: string): string | undefined {
 }
 
 // Sleep helper for device-flow polling
-function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(signal.reason);
+            return;
+        }
+        const abort = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", abort);
+            reject(signal?.reason);
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", abort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", abort, { once: true });
+    });
 }
 
 // Fetch with timeout using AbortController
@@ -1860,12 +1875,27 @@ export class Pollinations {
                 "CANCELLED",
                 499,
             );
+        const expired = () =>
+            new PollinationsError(
+                "Device code expired. Call Pollinations.authorizeDevice() again.",
+                "EXPIRED_TOKEN",
+                400,
+            );
         const poll = async (): Promise<string> => {
-            while (Date.now() < expiresAt.getTime()) {
-                await sleep(pollMs);
+            while (true) {
                 if (options.signal?.aborted) throw cancelled();
+                const remaining = expiresAt.getTime() - Date.now();
+                if (!(remaining > 0)) throw expired();
+                await sleep(Math.min(pollMs, remaining), options.signal).catch(
+                    () => {
+                        throw cancelled();
+                    },
+                );
+                if (options.signal?.aborted) throw cancelled();
+                const requestTime = expiresAt.getTime() - Date.now();
+                if (!(requestTime > 0)) throw expired();
 
-                const tokenRes = await fetch(
+                const { tokenRes, body } = await fetchWithTimeout(
                     `${AUTH_BASE_URL}/api/oauth/token`,
                     {
                         method: "POST",
@@ -1878,16 +1908,22 @@ export class Pollinations {
                             device_code: code.device_code,
                             client_id: clientId,
                         }).toString(),
-                        signal: options.signal,
                     },
+                    requestTime,
+                    options.signal,
+                    async (tokenRes) => ({
+                        tokenRes,
+                        body: (await tokenRes
+                            .json()
+                            .catch(() => ({}))) as DeviceTokenResponse,
+                    }),
                 ).catch((error) => {
-                    throw options.signal?.aborted ? cancelled() : error;
+                    if (options.signal?.aborted) throw cancelled();
+                    if (Date.now() >= expiresAt.getTime()) throw expired();
+                    throw error;
                 });
-
-                const body = (await tokenRes
-                    .json()
-                    .catch(() => ({}))) as DeviceTokenResponse;
                 if (options.signal?.aborted) throw cancelled();
+                if (Date.now() >= expiresAt.getTime()) throw expired();
 
                 if (tokenRes.ok && body.access_token) {
                     return body.access_token;
@@ -1908,11 +1944,6 @@ export class Pollinations {
                     tokenRes.status,
                 );
             }
-            throw new PollinationsError(
-                "Device code expired. Call Pollinations.authorizeDevice() again.",
-                "EXPIRED_TOKEN",
-                400,
-            );
         };
 
         return {

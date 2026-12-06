@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { isD1Overloaded } from "./d1-calls.ts";
 import {
     getTinybirdDatasourceIngestUrl,
     sendErrorEventToTinybird,
@@ -321,6 +322,15 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
 
     // Set the error on the context for it to be tracked
     c.set("error", err);
+
+    // D1 runs one query at a time and refuses work while its queue is full,
+    // usually for a few seconds. Ask clients to back off instead of retrying,
+    // whichever error wraps the overload.
+    if (isD1Overloaded(err)) {
+        await emitServerError(c, err, 503, timestamp, log);
+        c.header("Retry-After", "5");
+        return c.json(createInternalErrorResponse(err, 503, timestamp), 503);
+    }
 
     if (err instanceof UpstreamError) {
         const status = err.status;

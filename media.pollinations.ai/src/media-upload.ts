@@ -1,8 +1,12 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import {
+    DELETABLE_CACHE_CONTROL,
+    IMMUTABLE_CACHE_CONTROL,
+} from "@shared/http/cache-control.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
+    matchR2UploadTime,
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
@@ -19,7 +23,15 @@ export function storedFileName(fileName: string | undefined): string {
         .join("");
 }
 
+export function mediaUrl(
+    id: string,
+    origin = "https://media.pollinations.ai",
+): string {
+    return `${origin}/${id}`;
+}
+
 type MediaStorageEnv = {
+    MEDIA_ORIGIN?: string;
     MEDIA_BUCKET: R2Bucket;
     MAX_FILE_SIZE: string;
 };
@@ -33,6 +45,8 @@ export type UnlistedMediaUpload = {
     keyType?: string;
     keyId?: string;
     userId?: string;
+    /** Defaults to immutable: only an owner's upload can be deleted. */
+    cacheControl?: string;
 };
 
 export type UnlistedMediaUploadResult = {
@@ -67,6 +81,7 @@ export async function uploadUnlistedMedia(
     env: MediaStorageEnv,
     body: ReadableStream<Uint8Array>,
     input: UnlistedMediaUpload,
+    storedAt = new Date().toISOString(),
 ): Promise<UnlistedMediaUploadResult> {
     const maxSize = parseInt(env.MAX_FILE_SIZE, 10) || DEFAULT_MAX_SIZE;
     if (!Number.isSafeInteger(input.size) || input.size <= 0) {
@@ -84,7 +99,7 @@ export async function uploadUnlistedMedia(
     if (input.id && (await env.MEDIA_BUCKET.head(id))) {
         return {
             id,
-            url: `https://media.pollinations.ai/${id}`,
+            url: mediaUrl(id, env.MEDIA_ORIGIN),
             contentType,
             size: input.size,
         };
@@ -96,10 +111,10 @@ export async function uploadUnlistedMedia(
             env.MEDIA_BUCKET.put(id, upload.readable, {
                 httpMetadata: {
                     contentType,
-                    cacheControl: IMMUTABLE_CACHE_CONTROL,
+                    cacheControl: input.cacheControl ?? IMMUTABLE_CACHE_CONTROL,
                 },
                 customMetadata: {
-                    uploadedAt: new Date().toISOString(),
+                    uploadedAt: storedAt,
                     originalName: storedFileName(input.fileName),
                     uploadedBy: input.uploadedBy || "pollinations-service",
                     keyType: input.keyType || "service",
@@ -117,7 +132,7 @@ export async function uploadUnlistedMedia(
 
     return {
         id,
-        url: `https://media.pollinations.ai/${id}`,
+        url: mediaUrl(id, env.MEDIA_ORIGIN),
         contentType,
         size: input.size,
     };
@@ -143,7 +158,10 @@ export async function readMedia(
     ctx: Pick<ExecutionContext, "waitUntil">,
     method = "GET",
     rangeHeader?: string,
+    download = false,
 ): Promise<Response | null> {
+    // Only public file IDs are addressable. Slash-separated keys are internal storage.
+    if (id.includes("/")) return null;
     const isHead = method === "HEAD";
 
     // Range requests need the full size before fetching bytes, so read the
@@ -152,7 +170,7 @@ export async function readMedia(
     if (method === "GET" && rangeHeader) {
         const meta = await env.MEDIA_BUCKET.head(id);
         if (!meta) return null;
-        const headers = await mediaHeaders(env.MEDIA_BUCKET, meta, id);
+        const headers = await mediaHeaders(env, meta, id, download);
         const range = requestedByteRange(rangeHeader, meta.size);
         if (range === "unsatisfiable") {
             headers.set("Content-Range", `bytes */${meta.size}`);
@@ -171,6 +189,7 @@ export async function readMedia(
             if (!ranged) return null;
             // Refresh retention when playback starts, not on every seek.
             if (
+                !download &&
                 range.offset === 0 &&
                 Date.now() - meta.uploaded.getTime() >=
                     DEFAULT_R2_TTL_REFRESH_AGE_MS
@@ -186,15 +205,17 @@ export async function readMedia(
         : env.MEDIA_BUCKET.get(id));
     if (!object) return null;
 
-    const headers = await mediaHeaders(env.MEDIA_BUCKET, object, id);
+    const headers = await mediaHeaders(env, object, id, download);
     if (!("body" in object)) {
         headers.set("Content-Length", object.size.toString());
         return new Response(null, { headers });
     }
+    const stored = object as R2ObjectBody;
+    if (download) return new Response(stored.body, { headers });
     const body = refreshR2ObjectTtl(
         env.MEDIA_BUCKET,
         id,
-        object as R2ObjectBody,
+        stored,
         (promise) => ctx.waitUntil(promise),
         (error) => console.error("Media TTL refresh failed", error),
     );
@@ -263,22 +284,31 @@ export async function storedMediaContentType(
     return contentType;
 }
 
+// Owned uploads stored before owners could delete them kept the one-year
+// header, and read renewal copies it forward, so serve them like new ones.
+export function servedCacheControl(object: R2Object): string {
+    const stored = object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL;
+    return stored === IMMUTABLE_CACHE_CONTROL && object.customMetadata?.userId
+        ? DELETABLE_CACHE_CONTROL
+        : stored;
+}
+
 async function mediaHeaders(
-    bucket: R2Bucket,
+    env: MediaStorageEnv,
     object: R2Object,
     id: string,
+    download: boolean,
 ): Promise<Headers> {
-    const contentType = await storedMediaContentType(bucket, object);
+    const contentType = await storedMediaContentType(env.MEDIA_BUCKET, object);
     const disposition = opensInline(contentType) ? "inline" : "attachment";
     const originalName = object.customMetadata?.originalName;
     const headers = new Headers({
         "Content-Type": contentType,
-        "Cache-Control":
-            object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL,
+        "Cache-Control": servedCacheControl(object),
         "Accept-Ranges": "bytes",
         "X-Content-Id": id,
         "X-Content-Size": object.size.toString(),
-        Link: `<https://media.pollinations.ai/${id}>; rel="enclosure"`,
+        Link: `<${mediaUrl(id, env.MEDIA_ORIGIN)}>; rel="enclosure"`,
         "Content-Disposition": originalName
             ? `${disposition}; filename*=UTF-8''${encodeURIComponent(originalName)}`
             : disposition,
@@ -299,6 +329,19 @@ async function mediaHeaders(
                 filename.replace(/\.png"$/, '.jpeg"'),
             );
         }
+    }
+    if (
+        object.customMetadata?.keyType === "generation" &&
+        object.customMetadata.uploadedAt
+    ) {
+        headers.set("X-Media-Stored-At", object.customMetadata.uploadedAt);
+    }
+    if (download) {
+        const disposition = headers.get("Content-Disposition") || "inline";
+        headers.set(
+            "Content-Disposition",
+            disposition.replace(/^[^;]*/, "attachment"),
+        );
     }
     // Set last: no stored header may let a file run script.
     headers.set("X-Content-Type-Options", "nosniff");
@@ -324,10 +367,29 @@ async function refreshAgedMedia(
             storageClass: object.storageClass,
             // A concurrent delete or replacement must win, or the refresh
             // would resurrect an object no API can delete any more.
-            onlyIf: { etagMatches: object.etag },
+            onlyIf: matchR2UploadTime(object),
         }),
         object.body.pipeTo(upload.writable),
     ]);
+}
+
+function generationMediaOptions(id: string, headers: Headers) {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid generation ID");
+    const customMetadata: Record<string, string> = {
+        uploadedAt: new Date().toISOString(),
+        keyType: "generation",
+    };
+    for (const [name, value] of headers) {
+        if (name !== "content-type") customMetadata[`header_${name}`] = value;
+    }
+    return {
+        httpMetadata: {
+            contentType:
+                headers.get("content-type") || "application/octet-stream",
+            cacheControl: IMMUTABLE_CACHE_CONTROL,
+        },
+        customMetadata,
+    };
 }
 
 export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
@@ -347,7 +409,9 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
     }
 
     async has(id: string): Promise<boolean> {
-        return (await this.env.MEDIA_BUCKET.head(id)) !== null;
+        return (
+            !id.includes("/") && (await this.env.MEDIA_BUCKET.head(id)) !== null
+        );
     }
 
     /** Trusted generation write; the caller selects headers safe for public replay. */
@@ -356,35 +420,46 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
         response: Response,
         requestId?: string,
     ): Promise<void> {
-        if (!/^[a-f0-9]{64}$/.test(id))
-            throw new Error("Invalid generation ID");
+        const options = generationMediaOptions(id, response.headers);
         const body = await response.arrayBuffer();
         if (!body.byteLength)
             throw new Error("Refusing to store empty generated media");
-        const metadata: Record<string, string> = {
-            uploadedAt: new Date().toISOString(),
-            keyType: "generation",
-        };
-        for (const [name, value] of response.headers) {
-            if (name !== "content-type") {
-                metadata[`header_${name}`] = value;
-            }
-        }
         await putGenerationResult(
             this.env.MEDIA_BUCKET,
             id,
             body,
-            {
-                httpMetadata: {
-                    contentType:
-                        response.headers.get("content-type") ||
-                        "application/octet-stream",
-                    cacheControl: IMMUTABLE_CACHE_CONTROL,
-                },
-                customMetadata: metadata,
-            },
+            options,
             "MEDIA_BUCKET",
             requestId,
         );
+    }
+
+    /** Consume a known-length generation exactly once without buffering it. */
+    async putStream(
+        id: string,
+        body: ReadableStream<Uint8Array>,
+        length: number,
+        headers: Headers,
+    ): Promise<void> {
+        const options = generationMediaOptions(id, headers);
+        if (!Number.isSafeInteger(length) || length <= 0) {
+            throw new Error("Invalid generated media length");
+        }
+        options.customMetadata["header_content-length"] = String(length);
+        const stream = new FixedLengthStream(length);
+        const controller = new AbortController();
+        const pipe = body.pipeTo(stream.writable, {
+            signal: controller.signal,
+        });
+        try {
+            await Promise.all([
+                this.env.MEDIA_BUCKET.put(id, stream.readable, options),
+                pipe,
+            ]);
+        } catch (error) {
+            controller.abort();
+            await pipe.catch(() => undefined);
+            throw error;
+        }
     }
 }

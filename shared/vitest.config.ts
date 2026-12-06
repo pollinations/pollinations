@@ -13,6 +13,7 @@ export default defineConfig({
             "shared/providers.test.ts",
             "shared/agent-json.test.ts",
             "shared/response-bytes.test.ts",
+            "shared/mcp-usage.test.ts",
         ],
     },
 });

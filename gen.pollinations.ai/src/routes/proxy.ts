@@ -116,6 +116,7 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -255,7 +256,7 @@ const chatCompletionHandlers = factory.createHandlers(
     }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
@@ -269,7 +270,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateDecision,
 );
@@ -294,7 +295,7 @@ const responsesHandlers = factory.createHandlers(
     resolveModel("generate.text", { supportedEndpoint: "/v1/responses" }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -422,9 +423,19 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         paid_only: entry.info.paid_only,
         pricing: entry.info.pricing,
         pricing_units: entry.info.pricing_units,
+        ...(entry.info.pricing_variants && {
+            pricing_variants: entry.info.pricing_variants,
+        }),
+        ...(entry.info.pricing_default_label && {
+            pricing_default_label: entry.info.pricing_default_label,
+        }),
+        ...(entry.info.pricing_dimensions && {
+            pricing_dimensions: entry.info.pricing_dimensions,
+        }),
         ...(entry.info.pricing_adjustments && {
             pricing_adjustments: entry.info.pricing_adjustments,
         }),
+        ...(entry.info.is_specialized && { is_specialized: true }),
         top_provider: {
             max_completion_tokens: entry.info.max_completion_tokens ?? null,
         },
@@ -770,13 +781,13 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf) and base64 input_audio.data on thinkingmachines/inkling. For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
                 "Metadata is passed unchanged to endpoint agents; see the agent’s documentation for supported keys.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
                 "",
                 mediaResponseDescription,
             ].join("\n"),
@@ -958,7 +969,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Use `/v1/chat/completions` when you need the full OpenAI-compatible JSON response.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -973,7 +984,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateTextContent,
@@ -988,7 +999,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "This is a simplified alternative to the OpenAI-compatible `/v1/chat/completions` endpoint for quick prototyping or simple integrations.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -1015,7 +1026,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateSimpleText,
@@ -1031,7 +1042,7 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate an image from a text prompt. Returns JPEG, PNG, WebP, GIF, or SVG depending on the selected model.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new image.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new image.",
                 "",
                 `**Available models:** ${imageModelNames}. \`${DEFAULT_IMAGE_MODEL}\` is the default.`,
                 "",
@@ -1314,7 +1325,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         validator("json", CreateImageRequestSchema),
@@ -1370,7 +1381,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         // Editing defaults to a cheap model that reads the source image; the

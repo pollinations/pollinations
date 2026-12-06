@@ -16,9 +16,34 @@ export function publicUrl(value) {
     return checked.url;
 }
 
+// The first MAX_BYTES of a body of any size, for HTML pages whose <head> is
+// all that is needed.
+async function readStart(response) {
+    const reader = response.body?.getReader();
+    if (!reader) return "";
+    const chunks = [];
+    let total = 0;
+    try {
+        while (total < MAX_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            total += value.byteLength;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return new Blob(chunks).slice(0, MAX_BYTES).text();
+}
+
 // This Worker has no private-network bindings. Revalidate every redirect and
 // let Workers route strictly over the public Internet, as for media fetches.
-export async function getText(value, signal = AbortSignal.timeout(10_000)) {
+// `partial` returns the first 512 KiB instead of rejecting a larger body.
+export async function getText(
+    value,
+    signal = AbortSignal.timeout(10_000),
+    partial = false,
+) {
     let url = publicUrl(value);
     for (let redirects = 0; redirects <= 3; redirects++) {
         const response = await fetch(url, {
@@ -39,17 +64,22 @@ export async function getText(value, signal = AbortSignal.timeout(10_000)) {
         }
         if (!response.ok) {
             await response.body?.cancel();
-            throw new Error(
-                `${url.hostname} returned HTTP ${response.status}${response.status === 429 ? "; rate limited, try later" : ""}.`,
+            throw Object.assign(
+                new Error(
+                    `${url.hostname} returned HTTP ${response.status}${response.status === 429 ? "; rate limited, try later" : ""}.`,
+                ),
+                { status: response.status },
             );
         }
         try {
             return {
-                text: await readResponseText(
-                    response,
-                    MAX_BYTES,
-                    () => new Error("Upstream response exceeds 512 KiB."),
-                ),
+                text: partial
+                    ? await readStart(response)
+                    : await readResponseText(
+                          response,
+                          MAX_BYTES,
+                          () => new Error("Upstream response exceeds 512 KiB."),
+                      ),
                 url: url.href,
             };
         } finally {

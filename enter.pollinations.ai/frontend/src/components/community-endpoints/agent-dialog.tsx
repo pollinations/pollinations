@@ -275,15 +275,11 @@ export function AgentDialog({
                                                       icon={<RefreshIcon />}
                                                       type="button"
                                                       intent="commit"
-                                                      aria-busy={
+                                                      loading={
                                                           syncStatus ===
                                                           "syncing"
                                                       }
-                                                      disabled={
-                                                          isSubmitting ||
-                                                          syncStatus ===
-                                                              "syncing"
-                                                      }
+                                                      disabled={isSubmitting}
                                                       title="Redeploy the latest commit from GitHub"
                                                       onClick={() =>
                                                           void handleSync()

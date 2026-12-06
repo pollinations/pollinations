@@ -68,8 +68,15 @@ function App() {
             window.location.hash.slice(1),
         );
         const keyFromUrl = fragmentParams.get("api_key");
+        const state = fragmentParams.get("state");
 
-        if (keyFromUrl) {
+        // Accept only a key from the sign-in this tab started.
+        if (
+            keyFromUrl &&
+            state &&
+            state === sessionStorage.getItem("pollinations_auth_state")
+        ) {
+            sessionStorage.removeItem("pollinations_auth_state");
             sessionStorage.setItem("pollinations_api_key", keyFromUrl);
             setApiKey(keyFromUrl);
             window.history.replaceState(
@@ -86,9 +93,12 @@ function App() {
     }, []);
 
     const handleAuthenticate = () => {
+        const state = crypto.randomUUID();
+        sessionStorage.setItem("pollinations_auth_state", state);
         const params = new URLSearchParams({
-            redirect_url: window.location.href,
+            redirect_url: window.location.href.split("#")[0],
             app_key: APP_KEY,
+            state,
         });
         window.location.href = `${POLLINATIONS_AUTH_URL}?${params}`;
     };

@@ -6,11 +6,20 @@ import { getText } from "../fetch.js";
 const array = (value) =>
     value === undefined ? [] : Array.isArray(value) ? value : [value];
 const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
+const cutCharacters = (value, limit) => {
+    const characters = [...value];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : value;
+};
 const parser = new XMLParser({
     ignoreAttributes: false,
     parseTagValue: false,
     parseAttributeValue: false,
     removeNSPrefix: true,
+    // Also decodes numeric references such as &#8217;, which WordPress feeds
+    // use for apostrophes and quotes.
+    htmlEntities: true,
 });
 const xmlBase = (element, fallback) => {
     const declared = element?.["@_base"] ?? element?.["@_xml:base"];
@@ -47,10 +56,13 @@ export function parseFeed(xml, base, limit) {
         );
     }
     const parsed = parser.parse(xml);
-    const root = parsed.rss?.channel ?? parsed.feed;
-    if (!root) throw new Error("Response is not an RSS 2.0 or Atom feed.");
-    const rootBase = xmlBase(root, xmlBase(parsed.rss, base));
-    const entries = array(root.item ?? root.entry);
+    // RSS 1.0 (RDF) keeps the channel and its items as separate children of
+    // the RDF root; feed_discover already recognizes the format.
+    const rdf = parsed.RDF;
+    const root = parsed.rss?.channel ?? parsed.feed ?? rdf?.channel;
+    if (!root) throw new Error("Response is not an RSS 1.0/2.0 or Atom feed.");
+    const rootBase = xmlBase(root, xmlBase(parsed.rss ?? rdf, base));
+    const entries = array(root.item ?? root.entry ?? rdf?.item);
     return {
         title: text(root.title),
         link: link(root.link, rootBase),
@@ -61,14 +73,15 @@ export function parseFeed(xml, base, limit) {
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
-            summary: (
+            summary: cutCharacters(
                 text(
                     entry.description ??
                         entry.encoded ??
                         entry.summary ??
                         entry.content,
-                ) ?? ""
-            ).slice(0, 2000),
+                ) ?? "",
+                2000,
+            ),
         })),
         more: entries.length > limit,
     };
@@ -77,7 +90,7 @@ export function parseFeed(xml, base, limit) {
 export const feeds = [
     [
         "feed_read",
-        "Read an RSS 2.0 or Atom feed in source order. Summaries may contain untrusted HTML, capped at 2,000 characters. No page scraping.",
+        "Read an RSS 1.0/2.0 or Atom feed in source order. Summaries may contain untrusted HTML, capped at 2,000 characters. No page scraping.",
         z.object({
             url: z.string().url().max(2048),
             limit: z.number().int().min(1).max(30).default(10),

@@ -38,7 +38,7 @@ async function readTags(page: string) {
 
 test.each([
     "/news",
-    "/faq",
+    "/help",
     "/models",
     "/quests",
     "/grant",

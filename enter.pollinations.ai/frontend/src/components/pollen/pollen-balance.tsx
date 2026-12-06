@@ -235,8 +235,8 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                 What you've purchased plus what you've earned.{" "}
                                 <InlineLink
                                     as={Link}
-                                    to="/faq"
-                                    hash="how-does-my-pollen-wallet-work"
+                                    to="/help"
+                                    hash="how-do-i-pay"
                                     external={false}
                                 >
                                     How it works

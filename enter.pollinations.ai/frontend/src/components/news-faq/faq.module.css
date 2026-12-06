@@ -69,14 +69,17 @@
     transform: rotate(45deg);
 }
 
-.earnings > ul > li > strong {
-    font-size: 1.25rem;
-    line-height: 1.25;
-    font-variant-numeric: tabular-nums;
+.answer table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    text-align: left;
 }
 
-.earnings > ul > li:last-child {
-    background: var(--polli-color-app-bg);
+.answer :is(th, td) {
+    padding: 0.4rem 0.75rem 0.4rem 0;
+    border-bottom: 1px solid var(--polli-color-surface-block);
+    vertical-align: top;
 }
 
 @container (min-width: 25rem) {

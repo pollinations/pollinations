@@ -5,7 +5,7 @@ import { DashboardShell } from "./dashboard-shell.tsx";
 
 const pageTitles: Record<string, readonly string[]> = {
     "/news": ["Updates", "Changelog"],
-    "/faq": ["FAQ"],
+    "/help": ["How Pollinations works", "Start here"],
     "/models": ["Models"],
     "/agents": ["Agents"],
     "/my-models": ["My listings"],

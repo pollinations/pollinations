@@ -5,7 +5,7 @@ import type { FileRoutesByFullPath } from "./routeTree.gen";
 export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/": "Dashboard",
     "/news": "News",
-    "/faq": "FAQ",
+    "/help": "Help",
     "/models": "Models",
     "/agents": "Agents & MCP",
     "/quests": "Quests",
@@ -43,7 +43,8 @@ export function pageTitle(path: keyof FileRoutesByFullPath) {
 const DESCRIPTIONS: Partial<Record<keyof FileRoutesByFullPath, string>> = {
     "/news":
         "See Pollinations product updates and the changelog for models and API endpoints.",
-    "/faq": "Answers to common questions about getting started with Pollinations, credits and billing, and building apps.",
+    "/help":
+        "Pollinations Help: how the API, models, keys, balances, Quests and app earnings work, and how your data is handled.",
     "/models":
         "Browse Pollinations models, capabilities, and pricing for image, text, video, and audio generation.",
     "/quests":

@@ -5,7 +5,7 @@ Provides authentication, payment infrastructure and authorizing API gateway that
 
 - **[API Authentication Guide](../gen.pollinations.ai/src/docs/authentication.md)** - How to use API keys for server-to-server requests
 - **[API Documentation](https://gen.pollinations.ai/docs)** - Interactive API reference
-- **[FAQ](./POLLEN_FAQ.md)** - Frequently asked questions about billing and pricing
+- **[Help](./POLLEN_FAQ.md)** - Source of the dashboard Help page: the API, balances, Quests, earnings and data
 
 ## Layout
 

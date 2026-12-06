@@ -109,9 +109,9 @@ export const DASHBOARD_NAV_ITEMS = [
         group: "resources",
     },
     {
-        id: "faq",
-        to: "/faq",
-        label: "FAQ",
+        id: "help",
+        to: "/help",
+        label: "Help",
         icon: ChatIcon,
         group: "resources",
     },

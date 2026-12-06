@@ -12,7 +12,7 @@ export const enterPages = [
     "/terms",
     "/refunds",
     "/news",
-    "/faq",
+    "/help",
     "/pollen",
     "/keys",
     "/models",

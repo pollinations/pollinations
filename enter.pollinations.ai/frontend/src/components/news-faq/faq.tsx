@@ -1,58 +1,52 @@
 import {
-    CardIcon,
-    ChatIcon,
     ChevronIcon,
-    CloudUploadIcon,
+    CodeIcon,
     cn,
     EarningsIcon,
+    Eyebrow,
     GlobeIcon,
-    KeyIcon,
-    LayersIcon,
-    MailIcon,
-    PlayIcon,
-    PlusIcon,
-    ReceiptIcon,
+    InlineLink,
     Section,
     ShieldCheckIcon,
-    SproutIcon,
-    WarningIcon,
+    SparklesIcon,
+    Text,
+    WalletIcon,
 } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { useEffect, useRef, useState } from "react";
+import { CatalogSearchInput } from "../catalog-search-input.tsx";
 import { PollenExamples } from "../models/pollen-examples.tsx";
 import styles from "./faq.module.css";
-import { faqTopics, findFaqTopic } from "./faq-topics.ts";
+import {
+    type FaqQuestion,
+    faqIntro,
+    faqSections,
+    featuredQuestions,
+    findFaqQuestion,
+    searchFaq,
+} from "./faq-topics.ts";
 
-const questionIcons: Partial<
-    Record<string, ComponentType<{ className?: string }>>
-> = {
-    "what-can-i-create-with-pollen": PlayIcon,
-    "can-i-try-pollinations-without-a-credit-card": CardIcon,
-    "how-do-quests-work": SproutIcon,
-    "how-do-i-add-or-earn-credit": PlusIcon,
-    "how-much-does-a-generation-cost": ReceiptIcon,
-    "what-are-quest-and-paid-balances": LayersIcon,
-    "why-was-my-request-refused-when-i-still-have-credit": WarningIcon,
-    "which-api-key-should-i-use": KeyIcon,
-    "what-is-pollinations-pay": EarningsIcon,
-    "is-pollinations-a-coding-tool-or-app-builder": GlobeIcon,
-    "can-i-build-my-own-agent": CloudUploadIcon,
-    "who-can-see-my-uploaded-files": ShieldCheckIcon,
-    "where-can-i-get-help": MailIcon,
+const sectionIcons: Record<string, ComponentType<{ className?: string }>> = {
+    about: GlobeIcon,
+    "what-you-can-use": SparklesIcon,
+    "using-the-api": CodeIcon,
+    paying: WalletIcon,
+    "building-and-earning": EarningsIcon,
+    trust: ShieldCheckIcon,
 };
 
-function openAnswer(
+function selectAnswer(
     previous: ReadonlyMap<string, boolean>,
-    questionId: string,
+    questionId?: string,
 ) {
     // Keep visited answers mounted so they can animate closed.
     const next = new Map(previous);
     for (const [id, isOpen] of previous) {
         if (isOpen) next.set(id, false);
     }
-    return next.set(questionId, true);
+    return questionId ? next.set(questionId, true) : next;
 }
 
 function keepQuestionInView(questionId: string, closingId: string) {
@@ -81,6 +75,8 @@ function keepQuestionInView(questionId: string, closingId: string) {
 
 export function FAQ() {
     const [expanded, setExpanded] = useState(() => new Map<string, boolean>());
+    const [query, setQuery] = useState("");
+    const [browsing, setBrowsing] = useState(false);
     const openedByClick = useRef<string>(null);
     const hash = useRouterState({ select: (state) => state.location.hash });
     const navigate = useNavigate();
@@ -91,7 +87,7 @@ export function FAQ() {
         setExpanded((prev) =>
             isOpen
                 ? new Map(prev).set(questionId, false)
-                : openAnswer(prev, questionId),
+                : selectAnswer(prev, questionId),
         );
         if (!isOpen) {
             const closing = [...expanded].find(([, isOpen]) => isOpen);
@@ -101,7 +97,7 @@ export function FAQ() {
             const nextHash = isOpen ? "" : questionId;
             openedByClick.current = nextHash;
             void navigate({
-                to: "/faq",
+                to: "/help",
                 hash: nextHash,
                 resetScroll: false,
                 hashScrollIntoView: false,
@@ -109,17 +105,18 @@ export function FAQ() {
         }
     };
 
-    // Expand the answer before scrolling to a linked question.
+    // A link to a question shows it, opens it, then scrolls to it.
+    // Going back to the bare page closes the open answer.
     useEffect(() => {
         const clickedHash = openedByClick.current;
         openedByClick.current = null;
-        if (!hash || hash === clickedHash) return;
-        const item = findFaqTopic(hash)?.questions.find((item) =>
-            item.anchors.includes(hash),
-        );
-        if (!item) return;
-        const [questionId] = item.anchors;
-        setExpanded((prev) => openAnswer(prev, questionId));
+        if (hash === clickedHash) return;
+        const item = findFaqQuestion(hash);
+        const questionId = item?.anchors[0];
+        setExpanded((prev) => selectAnswer(prev, questionId));
+        if (!item || !questionId) return;
+        setQuery("");
+        if (!featuredQuestions.includes(item)) setBrowsing(true);
         const timeout = window.setTimeout(() => {
             document.getElementById(questionId)?.scrollIntoView({
                 behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -132,35 +129,79 @@ export function FAQ() {
         return () => window.clearTimeout(timeout);
     }, [hash]);
 
+    const results = query.trim() ? searchFaq(query) : undefined;
+    const showAll = browsing && !results;
+    const questionList = (questions: FaqQuestion[]) => (
+        <div className="flex flex-col gap-2 sm:gap-2.5">
+            {questions.map((item) => (
+                <FAQQuestion
+                    key={item.anchors[0]}
+                    item={item}
+                    open={expanded.get(item.anchors[0])}
+                    onToggle={() => toggleQuestion(item.anchors)}
+                />
+            ))}
+        </div>
+    );
+
     return (
         <div
             id="faq"
             className="flex scroll-mt-16 flex-col gap-3 lg:scroll-mt-10"
         >
-            {faqTopics.map(({ id, title, questions }) => (
-                <Section
-                    key={id}
-                    id={`faq-${id}`}
-                    title={title}
-                    className="polli:scroll-mt-20"
-                >
-                    <div className="flex flex-col gap-2 sm:gap-2.5">
-                        {questions.map((item) => {
-                            const [questionId] = item.anchors;
-                            return (
-                                <FAQQuestion
-                                    key={questionId}
-                                    item={item}
-                                    open={expanded.get(questionId)}
-                                    onToggle={() =>
-                                        toggleQuestion(item.anchors)
-                                    }
-                                />
-                            );
-                        })}
-                    </div>
+            <Section title="How Pollinations works">
+                <Markdown className={styles.answer}>{faqIntro}</Markdown>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <CatalogSearchInput
+                        label="Search help"
+                        value={query}
+                        onChange={setQuery}
+                    />
+                    <InlineLink
+                        as="button"
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                            setQuery("");
+                            setBrowsing(!showAll);
+                        }}
+                    >
+                        {showAll
+                            ? "Show starting questions"
+                            : "Browse all topics"}
+                    </InlineLink>
+                </div>
+            </Section>
+            {results ? (
+                <Section title="Search results">
+                    {results.length > 0 ? (
+                        questionList(results)
+                    ) : (
+                        <Text>
+                            No answer matches these words. Try other words or
+                            browse all topics.
+                        </Text>
+                    )}
                 </Section>
-            ))}
+            ) : showAll ? (
+                faqSections.map(({ id, title, groups }) => (
+                    <Section key={id} title={title}>
+                        {groups.map((group) => (
+                            <div
+                                key={group.title}
+                                className="flex flex-col gap-2"
+                            >
+                                <Eyebrow as="h3">{group.title}</Eyebrow>
+                                {questionList(group.questions)}
+                            </div>
+                        ))}
+                    </Section>
+                ))
+            ) : (
+                <Section title="Start here">
+                    {questionList(featuredQuestions)}
+                </Section>
+            )}
         </div>
     );
 }
@@ -170,15 +211,16 @@ function FAQQuestion({
         anchors: [questionId],
         question,
         answer,
+        sectionId,
     },
     open,
     onToggle,
 }: {
-    item: (typeof faqTopics)[number]["questions"][number];
+    item: FaqQuestion;
     open: boolean | undefined;
     onToggle: () => void;
 }) {
-    const Icon = questionIcons[questionId] ?? ChatIcon;
+    const Icon = sectionIcons[sectionId];
     const isOpen = open === true;
 
     return (
@@ -220,13 +262,7 @@ function FAQQuestion({
                 <div className="min-h-0 overflow-clip">
                     {open !== undefined && (
                         <div className="flex flex-col gap-4 p-3.5 font-normal text-theme-text-base sm:p-4">
-                            <Markdown
-                                className={cn(
-                                    styles.answer,
-                                    questionId === "what-is-pollinations-pay" &&
-                                        styles.earnings,
-                                )}
-                            >
+                            <Markdown className={styles.answer}>
                                 {answer}
                             </Markdown>
                             {questionId ===

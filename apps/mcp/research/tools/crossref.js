@@ -29,7 +29,11 @@ function extractDate(item) {
         item["published-online"]?.["date-parts"]?.[0] ||
         item.created?.["date-parts"]?.[0];
     if (Array.isArray(parts) && parts.length > 0) {
-        return parts.join("-");
+        return parts
+            .map((part, index) =>
+                index === 0 ? String(part) : String(part).padStart(2, "0"),
+            )
+            .join("-");
     }
     return null;
 }
@@ -48,7 +52,9 @@ function formatWork(item) {
         type: item.type ?? null,
         citations: item["is-referenced-by-count"] ?? null,
         url: item.URL || (item.DOI ? `https://doi.org/${item.DOI}` : null),
-        abstract: abstract ? abstract.slice(0, ABSTRACT_LIMIT) : null,
+        abstract: abstract
+            ? [...abstract].slice(0, ABSTRACT_LIMIT).join("")
+            : null,
     };
 }
 

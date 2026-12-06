@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import {
+    chmodSync,
+    mkdtempSync,
+    readFileSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -107,5 +113,16 @@ describe("upsertEnvFile", () => {
         expect(text).toContain("POLLI_KEY=two");
         expect(text).toContain("OTHER=x");
         expect(text).not.toContain("POLLI_KEY=one");
+    });
+
+    it("replaces an exported value instead of adding a second line", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-mcp-"));
+        const file = join(dir, ".env");
+        writeFileSync(file, "export POLLI_KEY=old\nOTHER=keep\n");
+        upsertEnvFile(file, { POLLI_KEY: "new" });
+        const text = readFileSync(file, "utf-8");
+        expect(text.match(/POLLI_KEY=/g)).toHaveLength(1);
+        expect(text).toContain("POLLI_KEY=new");
+        expect(text).toContain("OTHER=keep");
     });
 });

@@ -5,7 +5,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { getText } from "./fetch.js";
+import { getJson, getText } from "./fetch.js";
 import { parseFeed } from "./tools/feeds.js";
 import worker from "./worker.js";
 
@@ -602,6 +602,16 @@ test("caller URL policy rejects credentials, localhost, IPs, and unsafe redirect
     assert.equal(mock.mock.callCount(), 0);
     await assert.rejects(getText("https://example.com"), /public HTTP/);
     assert.equal(mock.mock.callCount(), 1);
+});
+
+test("a non-JSON error preview is cut on code points", async (t) => {
+    const text = `${"a".repeat(199)}\u{1F600}tail`;
+    t.mock.method(globalThis, "fetch", async () => new Response(text));
+    await assert.rejects(getJson("https://example.com/data"), (error) => {
+        assert.match(error.message, /returned non-JSON/);
+        assert.equal(error.message.endsWith("\u{1F600}"), true);
+        return true;
+    });
 });
 
 test("redirects are bounded and relative locations resolve against current hop", async (t) => {

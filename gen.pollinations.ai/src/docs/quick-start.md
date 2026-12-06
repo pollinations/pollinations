@@ -9,10 +9,12 @@ response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=
 print(response.choices[0].message.content)
 ```
 
-### Image (URL — no code needed)
+### Image (URL)
+
+A cached image may be fetched without a key. A cache miss needs one, as a `key` query parameter in the URL or an `Authorization: Bearer` header from code.
 
 ```plaintext
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
+https://gen.pollinations.ai/image/a%20cat%20in%20orbit?model=black-forest-labs/flux.1-schnell&key=YOUR_API_KEY
 ```
 
 ### Audio (cURL)

@@ -1042,7 +1042,7 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate an image from a text prompt. Returns JPEG, PNG, WebP, GIF, or SVG depending on the selected model.",
                 "",
-                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new image.",
+                "Identical requests may be answered from a shared cache without an API key. A cache miss requires a valid API key, sent as an `Authorization: Bearer` header or a `key` query parameter. Change the prompt or `seed` to get a new image.",
                 "",
                 `**Available models:** ${imageModelNames}. \`${DEFAULT_IMAGE_MODEL}\` is the default.`,
                 "",

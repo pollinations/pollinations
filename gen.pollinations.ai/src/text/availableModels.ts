@@ -15,7 +15,6 @@ import {
     remapReasoningEffort,
 } from "./transforms/createReasoningEffortTransform.ts";
 import { createSystemPromptTransform } from "./transforms/createSystemPromptTransform.js";
-import { inputAudioToFireworks } from "./transforms/inputAudioToFireworks.js";
 import { mediaToBedrock } from "./transforms/mediaToBedrock.ts";
 import { mediaToVercelFiles } from "./transforms/mediaToVercelFiles.ts";
 import {
@@ -317,8 +316,8 @@ const models: ModelDefinition[] = [
         transform: gptOssEffort,
     },
     {
-        name: "openai/gpt-oss-20b:aws",
-        config: portkeyConfig["openai/gpt-oss-20b:aws"],
+        name: "openai/gpt-oss-20b:openrouter:parasail",
+        config: portkeyConfig["openai/gpt-oss-20b:openrouter:parasail"],
         transform: gptOssEffort,
     },
     {
@@ -1514,12 +1513,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "thinkingmachines/inkling",
-        config: portkeyConfig["accounts/fireworks/models/inkling"],
-        transform: pipe(
-            stripFireworksCacheControl,
-            inputAudioToFireworks,
-            mandatoryReasoning,
-        ),
+        config: portkeyConfig["thinkingmachines/inkling"],
+        transform: mandatoryReasoning,
+    },
+    {
+        name: "thinkingmachines/inkling:vercel:togetherai",
+        config: portkeyConfig["thinkingmachines/inkling:vercel:togetherai"],
+        transform: pipe(mediaToVercelFiles, mandatoryReasoning),
     },
     {
         name: "nvidia/nemotron-3-ultra",

@@ -86,6 +86,10 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: python3 operations/infrastructure/gpu/flux/test_dimensions.py
 
+      - name: Test Flux GPU thread runner
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/flux/test_threads.py
+
   lint:
     name: Lint and build
     runs-on: ubuntu-latest
@@ -222,15 +226,14 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Get changed TypeScript files in enter.pollinations.ai
-        id: enter-ts-files
+      # Code, config and the UI packages Enter builds against, including
+      # deleted files and the old paths of renamed ones.
+      - name: Get changed files that affect enter.pollinations.ai
+        id: enter-files
         run: |
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '^(enter.pollinations.ai/|shared/).*\.(ts|tsx)$' || true)
-          echo "Changed TypeScript files:"
+          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^((enter\.pollinations\.ai|shared|packages/(sdk|ui))/.*\.(ts|tsx|mts|js|mjs|json)|package(-lock)?\.json|\.github/workflows/ci-pull-request-checks\.yml)$' || true)
+          echo "Changed files that affect enter.pollinations.ai:"
           echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
           if [ -n "$FILES" ]; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
@@ -245,7 +248,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        if: steps.enter-ts-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -253,50 +256,24 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        if: steps.enter-ts-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
         run: npm ci
 
       - name: Test enter.pollinations.ai
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true'
         working-directory: enter.pollinations.ai
         run: npm test
 
       - name: Validate Enter API request examples
-        if: steps.enter-ts-files.outputs.any_changed != 'true' && steps.enter-docs.outputs.changed == 'true'
+        if: steps.enter-files.outputs.any_changed != 'true' && steps.enter-docs.outputs.changed == 'true'
         working-directory: enter.pollinations.ai
         run: npm test -- test/docs-redirect.test.ts
 
-      - name: Typecheck changed files only
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+      # npm test's pretest has already built the UI packages tsc resolves.
+      - name: Typecheck
+        if: steps.enter-files.outputs.any_changed == 'true'
         working-directory: enter.pollinations.ai
-        run: |
-          echo "Running typecheck and filtering for changed files..."
-
-          # Run typecheck, capture output (don't fail yet)
-          npx tsc --noEmit 2>&1 | tee /tmp/typecheck-output.txt || true
-
-          # Check if any errors are in the changed files
-          CHANGED_FILES="${{ steps.enter-ts-files.outputs.files }}"
-          FOUND_ERROR=false
-
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            enter_file="${file#enter.pollinations.ai/}"
-            # Look for this file in the typecheck output
-            if grep -q "$enter_file\|$file" /tmp/typecheck-output.txt 2>/dev/null; then
-              echo "❌ Type error in changed file: $file"
-              grep -E "$enter_file|$file" /tmp/typecheck-output.txt || true
-              FOUND_ERROR=true
-            fi
-          done <<< "$CHANGED_FILES"
-
-          if [ "$FOUND_ERROR" = true ]; then
-            echo ""
-            echo "❌ Type errors found in changed files. Please fix them."
-            exit 1
-          else
-            echo "✅ No type errors in changed files"
-          fi
+        run: npm run typecheck
 
   gen:
     name: Test gen.pollinations.ai (${{ matrix.shard }}/3)

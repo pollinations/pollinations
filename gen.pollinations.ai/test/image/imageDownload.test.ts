@@ -135,6 +135,8 @@ describe("downloadUserImage", () => {
     // refused there cannot be reached through an image request instead.
     it.each([
         "http://localhost/image.png",
+        "http://localhost./image.png",
+        "http://foo.localhost./image.png",
         "http://127.0.0.1/image.png",
         "http://169.254.169.254/latest/meta-data/",
         "http://[::1]/image.png",

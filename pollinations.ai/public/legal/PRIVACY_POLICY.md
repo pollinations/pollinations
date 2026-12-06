@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-11-28**
+**Last updated: 2026-12-04**
 
 ## 1) Scope & Roles
 
@@ -17,6 +17,7 @@ This policy covers (a) the paid dashboard/API, (b) the pollinations.ai community
 * **Free API Classic usage (no account):** timestamps, endpoints, request status, IP address and country, and the referring site or app name a request carries. We use the IP address to apply the free limit and prevent abuse. Usage records keep a keyed hash and the network prefix of the IP address instead of the full address; the hash counts distinct callers.
 * **Quests & rewards (commercial/community):** quest availability, progress, completions, reward amounts, credited balance bucket, source references, and display/audit metadata such as quest titles, app names/URLs, app-directory approval records, GitHub issue/PR numbers, issue titles/URLs, assignees, labels, and completion timestamps.
 * **Prompts/outputs (commercial & demos):** processed transiently to deliver results; not retained beyond what's necessary to run the Service, except configuration you save and short-lived response caches. Generated responses may be cached temporarily for performance, reliability, cost control, and abuse prevention. Generated media cache identifiers and image metadata may include prompt-derived data.
+* **Media library (commercial):** We associate your account and, where applicable, the connected app with files you upload or receive from image, video and audio generation. This includes results served from cache. Your library lists file links, types, dates and expiry. It does not record your prompt. Anyone with a file link can open it. Tags publish uploads to public galleries.
 * **Community identifiers (community):** Discord ID/username (if you link or use our bots); GitHub ID/username and public GitHub profile/repository/activity signals if you link GitHub, contribute, identify an app, or complete GitHub-based quests; email if you contact us.
 * **Analytics processing:** we also use the data categories above (account identifiers, email, name, GitHub identity where linked, account balance attributes, API key metadata, session metadata, and payment-provider event records including customer email) for product analytics, billing attribution, abuse prevention, and developer-earnings reporting. We do not use passwords, password hashes, OAuth tokens, API key secrets, session tokens, or IP addresses for these analytics purposes; Free API Classic analytics use only the keyed IP hash described above.
 * **Telemetry:** aggregated counters and performance metrics.
@@ -89,6 +90,7 @@ Community providers may process data in other countries. Before sending personal
 * **Website and dashboard usage measurement (§7):** 24 months.
 * **Quest and reward records:** reward ledger records follow the retention periods for account balances and accounting records where needed for balance, audit, fraud, and dispute purposes. Synced public GitHub quest issue records are retained while needed to display, process, and audit quest rewards.
 * **Generated response caches (text, image, audio, video):** typically up to 30 days, plus any downstream public/browser caches.
+* **Personal media library:** Recent generation records have a 30-day retention period. Extending an eligible file renews its storage for 30 days and keeps it available in your list. Opening the dashboard table does not renew files. Qualifying reads of a public file can also refresh its storage. On account deletion, access to the private list ends, upload and extension associations are removed, and recent generation records expire on their normal schedule. Shared files and downstream caches may remain available through existing links.
 * **Community providers:** each provider sets its own retention policy. Review it before sending sensitive content.
 * **Uploaded media files (media.pollinations.ai):** a 30-day lifecycle applies from upload or the latest refresh. Retrieving the file body refreshes the lifecycle only when the file is at least 15 days old, so actively accessed uploads can remain longer.
 * **App authorization records:** while active. Related usage, billing, security, and dispute records may be retained under the retention periods above.

@@ -1,0 +1,14 @@
+{
+    "hooks": {
+        "PreToolUse": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node \"$(git rev-parse --show-toplevel)/.claude/hooks/prod-d1-guard.mjs\""
+                    }
+                ]
+            }
+        ]
+    }
+}

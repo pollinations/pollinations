@@ -60,6 +60,7 @@ import logoPruna from "../../brand/organizations/pruna.svg";
 import logoQuiverai from "../../brand/organizations/quiverai.svg";
 import logoQwen from "../../brand/organizations/qwen.svg";
 import logoRecraft from "../../brand/organizations/recraft.svg";
+import logoRecursive from "../../brand/organizations/recursive.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
@@ -146,6 +147,7 @@ const logos: Record<string, string> = {
     "QuiverAI": logoQuiverai,
     "Qwen": logoQwen,
     "Recraft": logoRecraft,
+    "Recursive": logoRecursive,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
     "Scaleway": logoScaleway,

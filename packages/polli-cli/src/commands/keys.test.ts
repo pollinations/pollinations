@@ -243,3 +243,72 @@ describe("keys update", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 });
+
+describe("keys list empty output", () => {
+    it("prints a JSON array for an empty successful list", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+        fetch.mockResolvedValue(Response.json({ data: [] }));
+
+        await keysCommand.parseAsync(["list"], { from: "user" });
+
+        const output = stdout.mock.calls
+            .map(([chunk]) => String(chunk))
+            .join("");
+        expect(output).toBe("[]\n");
+        expect(JSON.parse(output)).toEqual([]);
+    });
+
+    it("keeps the human-readable empty-list message", async () => {
+        const { fetch, stdout } = prepare(null);
+        const stderr = vi.mocked(process.stderr.write);
+        fetch.mockResolvedValue(Response.json({ data: [] }));
+
+        await keysCommand.parseAsync(["list"], { from: "user" });
+
+        expect(stdout).not.toHaveBeenCalled();
+        expect(
+            stderr.mock.calls.map(([chunk]) => String(chunk)).join(""),
+        ).toContain("No API keys found.");
+    });
+
+    it("preserves non-empty JSON rows without table formatting", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+        const rows = [{ id: "test-id", name: "example", enabled: true }];
+        fetch.mockResolvedValue(Response.json({ data: rows }));
+
+        await keysCommand.parseAsync(["list"], { from: "user" });
+
+        const output = stdout.mock.calls
+            .map(([chunk]) => String(chunk))
+            .join("");
+        expect(JSON.parse(output)).toEqual(rows);
+    });
+
+    it("does not report an authorization failure as an empty list", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+        fetch.mockResolvedValue(
+            Response.json({ error: "Forbidden" }, { status: 403 }),
+        );
+
+        await expect(
+            keysCommand.parseAsync(["list"], { from: "user" }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(stdout).not.toHaveBeenCalled();
+    });
+    it.each([{}, { data: null }, { data: {} }])(
+        "rejects an invalid list envelope in JSON mode: %j",
+        async (payload) => {
+            const { fetch, stdout } = prepare(null);
+            setOutputMode("json");
+            fetch.mockResolvedValue(Response.json(payload));
+
+            await expect(
+                keysCommand.parseAsync(["list"], { from: "user" }),
+            ).rejects.toMatchObject({ code: 1 });
+            expect(stdout).not.toHaveBeenCalled();
+        },
+    );
+});

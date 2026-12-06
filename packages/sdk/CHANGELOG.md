@@ -2,6 +2,19 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.44] - 2026-12-05
+
+### Fixed
+
+- `chat()` and `generateText(prompt, { raw: true })` return the refusal as
+  `text` for refusal-only completions, like `text()` already does.
+- `Retry-After` is read only as delay-seconds (digits) or an HTTP date.
+  Values such as `5e2`, `0x10`, `30.5` or `+9999` no longer set
+  `retryAfter`, and asctime dates are read as GMT instead of local time.
+- `connectRealtime()` rejects and closes the socket when the initial session
+  update cannot be sent, instead of never settling. JSON frames that are not
+  event objects are ignored.
+
 ## [5.1.0-alpha.43] - 2026-12-05
 
 ### Removed

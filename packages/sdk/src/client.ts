@@ -836,7 +836,7 @@ export class Pollinations {
                         unknown
                     >;
                     if (
-                        typeof job.id !== "string" ||
+                        typeof job?.id !== "string" ||
                         !/^[0-9a-f]{64}$/.test(job.id) ||
                         (job.status !== "pending" &&
                             job.status !== "succeeded") ||

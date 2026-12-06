@@ -269,44 +269,29 @@
     "21217": {
       "merge_sha": "667b64247e0d20ffdf8b46d6ccdec2f4cfe40e4f",
       "merged_at": "2026-12-05T23:36:57Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     },
     "21423": {
       "merge_sha": "6534bb60f5eb8e28ee915c1a135d6d93650dac2e",
       "merged_at": "2026-12-05T18:02:34Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter"
-      ]
+      "required": []
     },
     "21426": {
       "merge_sha": "6cbf4cf9f2ff72e88ebf5bb44e3350ad1c490712",
       "merged_at": "2026-12-06T00:54:22Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra_watch",
-        "deploy-cloudflare-production.yml:deploy-media"
+        "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
     },
     "21469": {
       "merge_sha": "1e69d2c18e3ba0d65227feafb582c63b016e738c",
       "merged_at": "2026-12-06T11:54:09Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "21470": {
       "merge_sha": "e9bdb68f0d67b62860d980c302acadfe69ba0b78",
       "merged_at": "2026-12-06T14:01:08Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "8c98d38dd5ed52975ccfe64066894703d07a9d9d",

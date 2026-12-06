@@ -88,13 +88,18 @@ export function createComputerMcpServer(workspace: WorkspaceClient): McpServer {
 }
 
 // Runs one call on the workspace: bash by default, or the named backend.
-async function run(
+export async function run(
     workspace: WorkspaceClient,
     source: string,
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
 ): Promise<CallToolResult> {
     try {
+        if (signal.aborted)
+            return {
+                isError: true,
+                content: [{ type: "text", text: "The command was cancelled." }],
+            };
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
             .catch(() => undefined);
@@ -105,7 +110,8 @@ async function run(
             timeoutMs: COMMAND_TIMEOUT_MS,
         });
         const onAbort = () => void handle.kill().catch(() => undefined);
-        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
         try {
             const result = await handle.result();
             return {
@@ -114,10 +120,6 @@ async function run(
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
-            // /tmp does not persist: it is emptied after every call.
-            await workspace.fs
-                .rm(TMP_DIR, { recursive: true })
-                .catch(() => undefined);
         }
     } catch (error) {
         return {
@@ -130,6 +132,12 @@ async function run(
                 },
             ],
         };
+    } finally {
+        // /tmp does not persist: it is emptied after every call, including
+        // one whose exec failed or was cancelled before it started.
+        await workspace.fs
+            .rm(TMP_DIR, { recursive: true })
+            .catch(() => undefined);
     }
 }
 

@@ -3,7 +3,6 @@ import {
     Button,
     Chip,
     ClockIcon,
-    CloudUploadIcon,
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
@@ -16,7 +15,6 @@ import {
     LinkIcon,
     Section,
     SegmentedControl,
-    SparklesIcon,
     Surface,
     Table,
     TableBody,
@@ -114,11 +112,12 @@ function MediaLibrary() {
 
 // The list is always newest first: other orders would need every page.
 const columns = ["File", "Date", "Size", "Expires"];
-type Source = "all" | "uploaded" | "generated";
+// Uploads and generated files follow different rules (Delete vs. expiry,
+// searchable names vs. none), so the page never mixes them.
+type Source = "generated" | "uploaded";
 const sources = [
-    { value: "all", label: "All" },
-    { value: "uploaded", label: "Uploaded" },
     { value: "generated", label: "Generated" },
+    { value: "uploaded", label: "Uploaded" },
 ] as const;
 const mediaTypes = {
     image: { label: "Image", icon: ImageIcon },
@@ -156,10 +155,8 @@ function describeFile(item: MediaLibraryItem) {
         type === "image" || type === "video" || type === "audio"
             ? mediaTypes[type]
             : undefined;
-    const source = item.source === "uploaded" ? "Uploaded" : "Generated";
     return {
         item,
-        source,
         type: mediaType?.label ?? "File",
         icon: mediaType?.icon,
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
@@ -168,7 +165,7 @@ function describeFile(item: MediaLibraryItem) {
 }
 
 function MediaResults() {
-    const [source, setSource] = useState<Source>("all");
+    const [source, setSource] = useState<Source>("generated");
     const [search, setSearch] = useState("");
     const [query, setQuery] = useState("");
     useEffect(() => {
@@ -178,26 +175,24 @@ function MediaResults() {
     return (
         <>
             <div className="flex flex-wrap items-center gap-3">
-                {/* Generated files have no name or tags to search. */}
-                {source !== "generated" && (
-                    <CatalogSearchInput
-                        label="Search uploads by name or tag"
-                        value={search}
-                        onChange={setSearch}
-                    />
-                )}
                 <SegmentedControl
                     ariaLabel="Source"
                     options={sources}
                     value={source}
                     onChange={(value) => {
                         setSource(value);
-                        if (value === "generated") {
-                            setSearch("");
-                            setQuery("");
-                        }
+                        setSearch("");
+                        setQuery("");
                     }}
                 />
+                {/* Generated files have no name or tags to search. */}
+                {source === "uploaded" && (
+                    <CatalogSearchInput
+                        label="Search by name or tag"
+                        value={search}
+                        onChange={setSearch}
+                    />
+                )}
             </div>
             {/* A new filter starts again from the first page. */}
             <MediaList
@@ -235,8 +230,8 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                     query: {
                         cursor,
                         limit: String(pageSize),
+                        source,
                         ...(query && { q: query }),
-                        ...(source !== "all" && { source }),
                     },
                 },
                 { init: { signal: controller.signal } },
@@ -417,10 +412,8 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                                         "No uploads match your search."
                                     ) : source === "uploaded" ? (
                                         "No uploads yet."
-                                    ) : source === "generated" ? (
-                                        "No generated files yet."
                                     ) : (
-                                        "No media yet."
+                                        "No generated files yet."
                                     )}
                                 </TableCell>
                             </TableRow>
@@ -495,8 +488,6 @@ function MediaRow({
 }) {
     const { item, icon: TypeIcon } = file;
     const addedDate = new Date(item.createdAt);
-    const SourceIcon =
-        item.source === "uploaded" ? CloudUploadIcon : SparklesIcon;
     const remaining = Date.parse(item.expiresAt) - Date.now();
     const days = Math.ceil(remaining / DAY_MS);
     const wait = Math.ceil(
@@ -568,24 +559,17 @@ function MediaRow({
             </TableCell>
             <TableCell>
                 <Tooltip
-                    content={`${file.source} · ${dateFormat.format(addedDate)}`}
-                    ariaLabel={`${file.source} ${formatAddedDate(addedDate)}`}
+                    content={dateFormat.format(addedDate)}
+                    ariaLabel={formatAddedDate(addedDate)}
                     tapEnabled
                     className="whitespace-nowrap"
                 >
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <SourceIcon
-                            aria-hidden="true"
-                            className={
-                                item.source === "uploaded"
-                                    ? "h-4 w-4 shrink-0 text-intent-info-text"
-                                    : "h-4 w-4 shrink-0 text-intent-warning-text"
-                            }
-                        />
-                        <time dateTime={item.createdAt}>
-                            {formatAddedDate(addedDate)}
-                        </time>
-                    </span>
+                    <time
+                        dateTime={item.createdAt}
+                        className="whitespace-nowrap"
+                    >
+                        {formatAddedDate(addedDate)}
+                    </time>
                 </Tooltip>
             </TableCell>
             <TableCell className="whitespace-nowrap tabular-nums">

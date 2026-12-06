@@ -124,6 +124,7 @@ export async function checkBalance(
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
+            reservesFunds: reservesAttempts,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&

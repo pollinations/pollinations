@@ -12,6 +12,7 @@ import { getRequiredSafetyFeatures, resolveModel } from "@/middleware/model.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { textCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
+import { model3dRequestCost } from "@/model3d/handler.ts";
 import {
     MediaChatCompletionSchema,
     MediaResponseSchema,
@@ -240,7 +241,7 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dCache,
-    generationAccess,
+    every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
     apiKeyBudgetReservation,
     generateModel3d,
@@ -1242,7 +1243,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
         track("generate.image"),
         every(prepareGenerationRequest, model3dCache),
-        generationAccess,
+        every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
         every(apiKeyBudgetReservation, generateModel3d),
     )

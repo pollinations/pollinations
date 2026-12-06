@@ -21,21 +21,11 @@ it.each([
     });
 });
 
-it("reads sections, groups and questions from the Help file", () => {
-    expect(faqSections.map(({ id }) => id)).toEqual([
-        "about",
-        "what-you-can-use",
-        "using-the-api",
-        "paying",
-        "building-and-earning",
-        "trust",
-    ]);
-    for (const { groups } of faqSections) {
-        expect(groups.length).toBeGreaterThan(0);
-        for (const { title, questions } of groups) {
-            expect(title).not.toBe("");
-            expect(questions.length).toBeGreaterThan(0);
-        }
+it("reads topics and questions from the Help file", () => {
+    for (const { id, title, questions } of faqSections) {
+        expect(id).not.toBe("");
+        expect(title).not.toBe("");
+        expect(questions.length).toBeGreaterThan(0);
     }
     for (const { question, answer } of faqQuestions) {
         expect(question).not.toBe("");

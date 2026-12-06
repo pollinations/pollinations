@@ -1,13 +1,17 @@
 import {
+    CardIcon,
     ChevronIcon,
-    CodeIcon,
     cn,
     EarningsIcon,
-    Eyebrow,
+    EyeIcon,
     GlobeIcon,
+    KeyIcon,
+    LayersIcon,
+    RefreshIcon,
     Section,
     ShieldCheckIcon,
     SparklesIcon,
+    TerminalIcon,
     Text,
     WalletIcon,
 } from "@pollinations/ui";
@@ -28,11 +32,16 @@ import {
 
 const sectionIcons: Record<string, ComponentType<{ className?: string }>> = {
     about: GlobeIcon,
-    "what-you-can-use": SparklesIcon,
-    "using-the-api": CodeIcon,
-    paying: WalletIcon,
+    "try-and-generate": SparklesIcon,
+    "build-and-run": TerminalIcon,
+    "getting-started-and-keys": KeyIcon,
+    "models-and-limits": LayersIcon,
+    "caching-and-reliability": RefreshIcon,
+    "balances-and-quests": WalletIcon,
+    payment: CardIcon,
     "building-and-earning": EarningsIcon,
-    trust: ShieldCheckIcon,
+    "privacy-and-content": EyeIcon,
+    "security-and-help": ShieldCheckIcon,
 };
 
 function selectAnswer(
@@ -163,17 +172,9 @@ export function FAQ() {
                     )}
                 </Section>
             ) : (
-                faqSections.map(({ id, title, groups }) => (
+                faqSections.map(({ id, title, questions }) => (
                     <Section key={id} title={title}>
-                        {groups.map((group) => (
-                            <div
-                                key={group.title}
-                                className="flex flex-col gap-2"
-                            >
-                                <Eyebrow as="h3">{group.title}</Eyebrow>
-                                {questionList(group.questions)}
-                            </div>
-                        ))}
+                        {questionList(questions)}
                     </Section>
                 ))
             )}

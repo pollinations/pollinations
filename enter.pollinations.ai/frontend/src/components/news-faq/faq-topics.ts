@@ -2,40 +2,32 @@ import faqMarkdown from "../../../../POLLEN_FAQ.md?raw";
 import { parseHeading } from "./faq-heading.ts";
 
 // POLLEN_FAQ.md: text before the first "## " is the opening, then
-// "## Section", "### Group" and "#### Question" with its answer.
-const [opening, ...sectionBlocks] = faqMarkdown.split(/^## /m);
+// "## Topic" and "### Question" with its answer.
+const [opening, ...topics] = faqMarkdown.split(/^## /m);
 
 export const faqIntro = opening.replace(/^# .*\n/, "").trim();
 
-export const faqSections = sectionBlocks.map((sectionBlock) => {
-    const [sectionHeading, ...groupBlocks] = sectionBlock.split(/^### /m);
+export const faqSections = topics.map((topic) => {
+    const [topicHeading, ...entries] = topic.split(/^### /m);
     const {
         question: title,
         anchors: [id],
-    } = parseHeading(sectionHeading.trim());
-    const groups = groupBlocks.map((groupBlock) => {
-        const [groupHeading, ...entries] = groupBlock.split(/^#### /m);
-        const group = groupHeading.trim();
-        const questions = entries.map((entry) => {
-            const [heading, ...answer] = entry.split("\n");
-            return {
-                ...parseHeading(heading.trim()),
-                answer: answer.join("\n").trim(),
-                sectionId: id,
-                group,
-            };
-        });
-        return { title: group, questions };
+    } = parseHeading(topicHeading.trim());
+    const questions = entries.map((entry) => {
+        const [heading, ...answer] = entry.split("\n");
+        return {
+            ...parseHeading(heading.trim()),
+            answer: answer.join("\n").trim(),
+            sectionId: id,
+            topic: title,
+        };
     });
-    return { id, title, groups };
+    return { id, title, questions };
 });
 
-export type FaqQuestion =
-    (typeof faqSections)[number]["groups"][number]["questions"][number];
+export type FaqQuestion = (typeof faqSections)[number]["questions"][number];
 
-export const faqQuestions = faqSections.flatMap(({ groups }) =>
-    groups.flatMap(({ questions }) => questions),
-);
+export const faqQuestions = faqSections.flatMap(({ questions }) => questions);
 
 export function findFaqQuestion(hash: string) {
     return faqQuestions.find(({ anchors }) => anchors.includes(hash));
@@ -58,7 +50,7 @@ const STOP_WORDS = new Set(
 const searchable = faqQuestions.map((item) => ({
     item,
     title: item.question.toLowerCase(),
-    body: `${item.group} ${item.answer}`.toLowerCase(),
+    body: `${item.topic} ${item.answer}`.toLowerCase(),
 }));
 
 /** Questions that match the most search words, title matches first. */

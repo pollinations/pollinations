@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.44] - 2026-12-06
+
+### Fixed
+
+- Device authorization respects the device-code expiry during polling and
+  cancels pending waits and token requests when the caller aborts.
+
 ## [5.1.0-alpha.43] - 2026-12-05
 
 ### Removed

@@ -194,10 +194,11 @@ function errorCode(error: unknown): string {
 
 /** D1 refused the query because its queue was full; Drizzle wraps it in `cause`. */
 export function isD1Overloaded(error: unknown): boolean {
-    for (let e = error; e instanceof Error; e = e.cause) {
-        if (OVERLOADED.test(e.message)) return true;
-    }
-    return false;
+    // One level only: causes can be circular.
+    const cause = error instanceof Error ? error.cause : undefined;
+    return [error, cause].some(
+        (e) => e instanceof Error && OVERLOADED.test(e.message),
+    );
 }
 
 // A short stable id for the statement, so its text is sent once per isolate

@@ -511,7 +511,7 @@ describe("resolveModelConfig", () => {
 
     it("pins Beam 1.0 to the listed-rate OpenRouter endpoints without fallback", () => {
         const result = resolveModelConfig(messages, {
-            model: "beam-1.0",
+            model: "reflection/beam-1.0",
         });
 
         expect(result.options.model).toBe("reflection/beam-1.0-501b-a23b");

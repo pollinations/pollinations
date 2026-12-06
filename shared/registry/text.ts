@@ -3273,7 +3273,7 @@ const TEXT_BASE_SERVICES = {
     },
     "reflection/beam-1.0": {
         supportedParameters: CHAT_PARAMETERS.openRouterBeam,
-        aliases: ["beam-1.0"],
+        aliases: [],
         provider: "openrouter",
         publisher: "Reflection",
         category: "text",

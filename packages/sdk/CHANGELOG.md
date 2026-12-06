@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.45] - 2026-12-06
+
+### Fixed
+
+- Return the typed invalid-response error for a null asynchronous media job
+  response.
+
 ## [5.1.0-alpha.44] - 2026-12-07
 
 ### Fixed

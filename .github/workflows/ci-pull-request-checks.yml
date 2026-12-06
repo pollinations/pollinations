@@ -364,6 +364,42 @@ jobs:
         working-directory: media.pollinations.ai
         run: npm test
 
+  infra-watch:
+    name: Test Infra Watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for Infra Watch changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- operations/monitoring/infra-watch shared enter.pollinations.ai/drizzle .github/workflows/ci-pull-request-checks.yml package.json package-lock.json; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            operations/monitoring/infra-watch/package-lock.json
+
+      - name: Install dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          npm ci
+          npm ci --prefix operations/monitoring/infra-watch
+
+      - name: Test Infra Watch
+        if: steps.changes.outputs.changed == 'true'
+        run: npm test --prefix operations/monitoring/infra-watch
+
   # The production deploy runs these suites only after a merge. Select servers
   # the way it does: the app folder plus its deploy.json `watch` paths.
   mcp:
@@ -469,7 +505,7 @@ jobs:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, mcp, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website]
     if: always()
 
     steps:

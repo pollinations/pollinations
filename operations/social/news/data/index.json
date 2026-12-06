@@ -1,159 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T06:08:49.969798+00:00",
+  "generated_at": "2026-12-06T06:12:53.756000+00:00",
   "models": [
-    {
-      "id": "2026-11-05:openai/gpt-image-2.6-flare",
-      "model_id": "openai/gpt-image-2.6-flare",
-      "title": "GPT Image 2.6 Flare",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-05",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 16
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000005",
-            "promptCachedTokens": "0.00000125",
-            "promptImageTokens": "0.000008",
-            "completionImageTokens": "0.00003"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-05:openai/gpt-image-2.6-sunburst",
-      "model_id": "openai/gpt-image-2.6-sunburst",
-      "title": "GPT Image 2.6 Sunburst",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-05",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 16
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000005",
-            "promptCachedTokens": "0.00000125",
-            "promptImageTokens": "0.000008",
-            "completionImageTokens": "0.00003"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-05:meta/muse-spark-open",
-      "model_id": "meta/muse-spark-open",
-      "title": "Muse Spark Open",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "text",
-      "date": "2026-11-05",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": [
-            "tool_calling",
-            "reasoning"
-          ]
-        },
-        "context_length": {
-          "before": null,
-          "after": 1048576
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": false
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000125",
-            "promptCachedTokens": "0.00000015",
-            "completionTextTokens": "0.00000425"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-09:anthropic/claude-fable-5.2",
       "model_id": "anthropic/claude-fable-5.2",
@@ -4170,6 +4018,113 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-05:google/gemini-2.5-flash-lite:search",
+      "model_id": "google/gemini-2.5-flash-lite:search",
+      "title": "Gemini 2.5 Flash Lite Search",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-05",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image",
+            "video"
+          ],
+          "after": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-05:thinkingmachines/inkling",
+      "model_id": "thinkingmachines/inkling",
+      "title": "Inkling",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-05",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "context_length": {
+          "before": 1048576,
+          "after": 524288
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000001",
+            "promptCachedTokens": "0.00000017",
+            "promptAudioTokens": "0.000001",
+            "promptImageTokens": "0.000001",
+            "completionTextTokens": "0.00000405"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000001055",
+            "promptCachedTokens": "0.00000017935",
+            "promptAudioTokens": "0.000001055",
+            "promptImageTokens": "0.000001055",
+            "completionTextTokens": "0.00000427275"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-05:microsoft/mai-transcribe-2-streaming",
+      "model_id": "microsoft/mai-transcribe-2-streaming",
+      "title": "MAI Transcribe 2 Streaming",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "realtime",
+      "date": "2026-12-05",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [],
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "audio"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": false,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptAudioSeconds": "0.0001125"
+          },
+          "after": null
+        }
+      }
     }
   ],
   "api": [
@@ -4409,9 +4364,82 @@
       "date": "2026-11-12",
       "pr": 19610,
       "url": "https://github.com/pollinations/pollinations/pull/19610"
+    },
+    {
+      "id": "pr-21394:GET /media/mine",
+      "endpoint": "GET /media/mine",
+      "summary": "List your media library",
+      "action": "ADD",
+      "breaking": false,
+      "changes": [],
+      "date": "2026-12-05",
+      "pr": 21394,
+      "url": "https://github.com/pollinations/pollinations/pull/21394"
+    },
+    {
+      "id": "pr-21394:POST /media/{id}/extend",
+      "endpoint": "POST /media/{id}/extend",
+      "summary": "Extend a file in your media library",
+      "action": "ADD",
+      "breaking": false,
+      "changes": [],
+      "date": "2026-12-05",
+      "pr": 21394,
+      "url": "https://github.com/pollinations/pollinations/pull/21394"
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-05",
+      "emoji": "🎨",
+      "title": "Your private Media library",
+      "text": "Find uploads and generated files in one searchable Media page. Download them or extend eligible files during their final 15 days; anyone with a file link can still access it. [Open the dashboard](https://enter.pollinations.ai/keys).",
+      "prs": [
+        14671,
+        21367
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-05",
+      "emoji": "🔗",
+      "title": "List your files by API",
+      "text": "Use `GET /media/mine` to list uploads and stored generation results, including authenticated cached deliveries. `POST /media/{id}/extend` extends an eligible file using its `storedAt` value; connected apps can list only their own activity. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21367
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-05",
+      "emoji": "🤖",
+      "title": "Find trending GitHub repos",
+      "text": "Agents can use the News MCP's `github_trending` tool to search repositories created in the last 1–30 days. Filter by language and sort by stars or forks. [Explore MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        19462
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-05",
+      "emoji": "🤖",
+      "title": "Code Mode for external agents",
+      "text": "External agents with a funded API key can call `https://gen.pollinations.ai/mcp/pollinations-code` to run a JavaScript function combining `pollinations.listModels` and `pollinations.generateImage`. Scripts allow four tool calls, and accounts share a limit of about ten executions per minute per Cloudflare location. [Explore MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        20507
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-05",
+      "emoji": "🔗",
+      "title": "Discover prepaid keys with x402",
+      "text": "x402 clients can discover payable prepaid-key URLs at `/.well-known/x402`, starting with the $1 key and followed by Pollen packs. Payment challenges include metadata that lets x402 indexes describe each route. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21348
+      ],
+      "kind": "api"
+    },
     {
       "date": "2026-12-04",
       "emoji": "🎨",
@@ -5719,76 +5747,6 @@
         18153
       ],
       "kind": "api"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "🎨",
-      "title": "GPT Image 2.6 Flare",
-      "text": "Generate and edit images with `openai/gpt-image-2.6-flare`, using up to 16 reference images, transparency, and 4K output. It requires purchased Pollen. [View the model](https://enter.pollinations.ai/models?q=openai/gpt-image-2.6-flare).",
-      "prs": [
-        19224
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "🎨",
-      "title": "GPT Image 2.6 Sunburst",
-      "text": "Generate and edit images with `openai/gpt-image-2.6-sunburst`, using up to 16 reference images, transparency, and 4K output. It requires purchased Pollen. [View the model](https://enter.pollinations.ai/models?q=openai/gpt-image-2.6-sunburst).",
-      "prs": [
-        19224
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "🔗",
-      "title": "Invite friends for Pollen",
-      "text": "The new Invite friends quest awards 2 Quest Pollen for each qualifying referral whose purchases total more than 2 Pollen. Connect GitHub to copy your invite link from the Quests page.",
-      "prs": [
-        18370
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "💡",
-      "title": "Contribution quests get reward labels",
-      "text": "From November 5, eligible PRs merged into main earn the PR's reward label, the highest label on a quest issue they close, or 5 Pollen by default. Eligible issue authors earn 2 Pollen.",
-      "prs": [
-        18750
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "🤖",
-      "title": "Pollinations agents in ACP editors",
-      "text": "Use `polli acp [agent]` in CLI 0.1.80 to run Pollinations agents in ACP editors such as Zed and JetBrains IDEs. Prompts can include images and files, and local tool calls require permission. [Get the CLI](https://www.npmjs.com/package/@pollinations/cli).",
-      "prs": [
-        19154
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "🤖",
-      "title": "Code agents call your tools",
-      "text": "Pass function tools to a code agent through `/v1/responses`. The agent can return a call for your client to execute, then continue when you send the matching `function_call_output`. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        19157
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-05",
-      "emoji": "📱",
-      "title": "Barbara sends early warnings",
-      "text": "Mama Barbara sends a Telegram warning when an owner's sign-in is within two days of expiry or the remaining Pollen budget falls below one day of rent for running boxes. The warning includes `/signin`.",
-      "prs": [
-        19196
-      ],
-      "kind": "product"
     }
   ]
 }

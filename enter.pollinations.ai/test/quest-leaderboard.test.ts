@@ -16,6 +16,7 @@ import { QuestStandings } from "../frontend/src/components/quests/quest-standing
 import worker from "../src/index.ts";
 import {
     buildQuestBoards,
+    copyRewardsToTinybird,
     getQuestStandings,
     type QuestStandingsResponse,
     refreshQuestBoards,
@@ -24,7 +25,10 @@ import { test } from "./fixtures.ts";
 
 type ApiResponse = QuestLeaderboardData;
 
-test("leaderboard limits rows without truncating aggregate totals", async () => {
+test("leaderboard limits rows without truncating aggregate totals", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
     const db = drizzle(env.DB, { schema });
     const builders = Array.from({ length: 51 }, (_, index) => {
         const rank = index + 1;
@@ -172,7 +176,10 @@ test("leaderboard limits rows without truncating aggregate totals", async () => 
     );
 });
 
-test("visitors read both scheduled quest snapshots until the next run", async () => {
+test("visitors read both scheduled quest snapshots until the next run", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
     const db = drizzle(env.DB, { schema });
     await db.insert(schema.user).values({
         id: "scheduled-builder",
@@ -233,7 +240,10 @@ test("rendered leaderboard shows its heading and CTA while loading", () => {
     expect(html).toContain('aria-busy="true"');
 });
 
-test("admins and pollinations-ai are left out of both quest leaderboards", async () => {
+test("admins and pollinations-ai are left out of both quest leaderboards", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
     const db = drizzle(env.DB, { schema });
     await db.insert(schema.user).values(
         [
@@ -299,7 +309,9 @@ test("admins and pollinations-ai are left out of both quest leaderboards", async
 
 test("monthly standings show the podium and the rows around the viewer", async ({
     sessionToken,
+    mocks,
 }) => {
+    await mocks.enable("tinybird");
     const db = drizzle(env.DB, { schema });
     const viewer = await db.query.user.findFirst();
     if (!viewer?.githubUsername) throw new Error("Viewer has no GitHub login");
@@ -514,7 +526,10 @@ test("rendered standings show the minimum increment for a tied row", () => {
     );
 });
 
-test("monthly standings show movement since the start of today from the ledger", async () => {
+test("monthly standings show movement since the start of today from the ledger", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
     const db = drizzle(env.DB, { schema });
     const now = new Date("2030-03-15T12:00:00.000Z");
     const day = (date: string) => new Date(`${date}T08:00:00.000Z`);
@@ -644,4 +659,96 @@ test("rendered standings give the podium medals and show movement", () => {
     expect(html).toContain("New on the board today");
     // An unchanged rank stays quiet.
     expect(html.match(/title="(Up|Down) /g)).toHaveLength(2);
+});
+
+test("rewards copy to Tinybird from a confirmed cursor and resend only the overlap", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const db = drizzle(env.DB, { schema });
+    const now = new Date("2030-03-15T12:00:00.000Z");
+    const minutesAgo = (minutes: number) =>
+        new Date(now.getTime() - minutes * 60_000);
+    await db.insert(schema.user).values({
+        id: "copy-builder",
+        name: "Copy builder",
+        email: "copy-builder@example.com",
+        githubId: 7_100_000,
+        githubUsername: "copy-builder",
+    });
+    const addRewards = (rewards: [string, Date][]) =>
+        db.insert(schema.rewards).values(
+            rewards.map(([id, earnedAt]) => ({
+                id,
+                idempotencyKey: id,
+                userId: "copy-builder",
+                questId: "merged_pr",
+                title: id,
+                pollenAmount: 1,
+                balanceBucket: "tier",
+                earnedAt,
+            })),
+        );
+    const copiedIds = () =>
+        mocks.tinybird.state.questRewardEvents.map((row) => row.id);
+    const cursor = () => env.KV.get("quests:reward-copy:v1");
+
+    await addRewards([
+        ["copy-a", minutesAgo(120)],
+        ["copy-b", minutesAgo(30)],
+        ["copy-c", minutesAgo(5)],
+        ["copy-future", minutesAgo(-60)],
+    ]);
+    // Two-row pages: the third reward needs a second page.
+    expect(await copyRewardsToTinybird(env, now, 0, 2)).toBe(true);
+    expect(copiedIds()).toEqual(["copy-a", "copy-b", "copy-c"]);
+    expect(mocks.tinybird.state.questRewardEvents[0]).toEqual({
+        environment: env.ENVIRONMENT,
+        id: "copy-a",
+        user_id: "copy-builder",
+        quest_id: "merged_pr",
+        pollen_amount: 1,
+        earned_at: "2030-03-15 10:00:00",
+    });
+    expect(await cursor()).toBe(String(minutesAgo(5).getTime() / 1000));
+
+    // A reward saved late, inside the 10-minute overlap, still gets copied;
+    // the next run resends the overlap and nothing older.
+    mocks.tinybird.state.questRewardEvents = [];
+    await addRewards([["copy-late", minutesAgo(8)]]);
+    mocks.tinybird.state.questBoardRowsResponse = [
+        {
+            githubLogin: "copy-builder",
+            quests: 1,
+            pollen: 4,
+            monthly: 4,
+            yesterday: 0,
+            supporter: 0,
+        },
+    ];
+    await refreshQuestBoards(env, 0, now);
+    expect(copiedIds()).toEqual(["copy-late", "copy-c"]);
+    const boardCall = mocks.tinybird.state.pipeCalls.find((call) =>
+        call.url.includes("quest_board_rows"),
+    );
+    expect(boardCall?.query).toMatchObject({
+        environment: env.ENVIRONMENT,
+        before: "2030-03-15 12:00:00",
+        month_start: "2030-03-01 00:00:00",
+        today_start: "2030-03-15 00:00:00",
+    });
+
+    // Tinybird refusing a row keeps the cursor, so the next run resends it,
+    // and D1 keeps publishing the boards.
+    await addRewards([["copy-simulate_tinybird_error", minutesAgo(1)]]);
+    await expect(copyRewardsToTinybird(env, now, 0)).rejects.toThrow(
+        "Tinybird took 2/3 rewards",
+    );
+    expect(await cursor()).toBe(String(minutesAgo(5).getTime() / 1000));
+    await refreshQuestBoards(env, 0, now);
+    expect((await getQuestStandings(env, "copy-builder", now)).you).toEqual({
+        githubLogin: "copy-builder",
+        rank: 1,
+        totalPollen: 5,
+    });
 });

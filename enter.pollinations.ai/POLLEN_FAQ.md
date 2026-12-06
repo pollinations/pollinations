@@ -1,11 +1,8 @@
 # Pollinations Help
 
-Pollinations gives developers one API to add AI models to their apps. You can also try the models in your browser or explore apps built by the community.
+Pollinations is a platform for building AI apps. One account gives you models for text, images, video, audio and 3D, plus sandboxes, site hosting, file storage, user sign-in and payments.
 
-- **[Chat](https://openwebui.pollinations.app)** A ready-made app to test the text models and agents.
-- **[Play](https://pollinations.ai/play)** A ready-made app to test the image, video and audio models.
-- **[Apps](https://pollinations.ai/apps)** Apps the community built with Pollinations.
-- **[Quick start](https://gen.pollinations.ai/docs#tag/quick-start)** Build your own app with the API.
+Search for an answer or browse the topics below.
 
 ## About
 
@@ -13,7 +10,7 @@ Pollinations gives developers one API to add AI models to their apps. You can al
 
 #### What is Pollinations?
 
-Pollinations is one API for AI models. With one account and one key, your app can generate text, images, video, audio and 3D from many models, and use sandboxes, site hosting and file storage.
+Pollinations is a platform for building AI apps. With one account and one key, your app can generate text, images, video, audio and 3D from many models, and use sandboxes, site hosting and file storage.
 
 For example, a story app can write a chapter with a text model, illustrate it with an image model and read it aloud with a speech model, all with the same key. You build and host your app. Pollinations provides the models, the sign-in for your users and the billing. Start with the [quick start](https://gen.pollinations.ai/docs#tag/quick-start).
 

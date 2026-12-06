@@ -594,7 +594,7 @@ test("feed_discover ignores base and link tags inside scripts", async (t) => {
         const url = String(input);
         if (url === "https://scripted.example/post")
             return new Response(
-                `<html><head><script>const t = '<base href="https://wrong.example/"><link rel="alternate" type="application/rss+xml" href="bogus.xml">';</script><base href="https://right.example/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>`,
+                `<html><head><script>const t = '<base href="https://wrong.example/"><link rel="alternate" type="application/rss+xml" href="bogus.xml">';</script\t\n bar><base href="https://right.example/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>`,
             );
         if (url === "https://right.example/feed.xml")
             return new Response(

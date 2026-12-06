@@ -99,9 +99,10 @@ function declaredFeeds(html, base) {
 // Script and style bodies are text, not markup; template strings often contain
 // fake tags such as a base or feed link.
 function withoutScripts(text) {
+    // HTML accepts an end tag such as </script\t\n bar>, not only </script>.
     return text
-        .replace(/<script\b[\s\S]*?<\/script\s*>/gi, " ")
-        .replace(/<style\b[\s\S]*?<\/style\s*>/gi, " ");
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, " ")
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi, " ");
 }
 
 // A comment can contain its own opening marker, so remove them by scanning for

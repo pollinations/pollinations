@@ -562,6 +562,11 @@ export const deviceCode = sqliteTable("device_code", {
   status: text("status").notNull(),
   clientId: text("client_id"),
   scope: text("scope"),
+  // Key defaults requested by the client: comma-separated models, budget in
+  // dollars and lifetime in days. The consent page pre-fills them.
+  models: text("models"),
+  budget: real("budget"),
+  expiryDays: real("expiry_days"),
 }, (table) => [
   index("idx_device_code_device_code").on(table.deviceCode),
   index("idx_device_code_user_code").on(table.userCode),

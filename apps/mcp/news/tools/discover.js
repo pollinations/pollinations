@@ -150,8 +150,11 @@ export const discoverTools = [
             const direct = describeFeed(page.text, page.url);
             if (direct) return { url: page.url, feeds: [direct] };
 
+            // Ignore tags that the page commented out; they do not declare a
+            // base or a feed.
+            const markup = withoutComments(page.text);
             const candidates = [
-                ...declaredFeeds(page.text, documentBase(page.text, page.url)),
+                ...declaredFeeds(markup, documentBase(markup, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post
                 // URL would probe /2024/01/post/feed instead of /feed.
                 ...CONVENTIONAL_PATHS.map(

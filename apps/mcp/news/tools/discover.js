@@ -96,6 +96,14 @@ function declaredFeeds(html, base) {
     return [...new Set(feeds)];
 }
 
+// Script and style bodies are text, not markup; template strings often contain
+// fake tags such as a base or feed link.
+function withoutScripts(text) {
+    return text
+        .replace(/<script\b[\s\S]*?<\/script\s*>/gi, " ")
+        .replace(/<style\b[\s\S]*?<\/style\s*>/gi, " ");
+}
+
 // A comment can contain its own opening marker, so remove them by scanning for
 // each pair instead of trusting one regex pass.
 function withoutComments(text) {
@@ -176,9 +184,9 @@ export const discoverTools = [
             const direct = describeFeed(page.text, page.url);
             if (direct) return { url: page.url, feeds: [direct] };
 
-            // Ignore tags that the page commented out; they do not declare a
-            // base or a feed.
-            const markup = withoutComments(page.text);
+            // Ignore tags that the page commented out or put in a script;
+            // they do not declare a base or a feed.
+            const markup = withoutScripts(withoutComments(page.text));
             const candidates = [
                 ...declaredFeeds(markup, documentBase(markup, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post

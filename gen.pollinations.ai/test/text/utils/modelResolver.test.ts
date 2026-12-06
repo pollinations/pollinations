@@ -801,6 +801,25 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("routes LingSante 3.1 Air VL through DeepInfra with a pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "inclusionai/lingsante-3.1-air-vl",
+        });
+        expect(primary.options.model).toBe("inclusionAI/LingSante-3.1-air-VL");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://api.deepinfra.com/v1/openai/chat/completions",
+        );
+
+        const fallback = resolveModelConfig(messages, {
+            model: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        });
+        expect(fallback.options.model).toBe("inclusionai/lingsante-3.1-air-vl");
+        expect(fallback.options.provider).toEqual({
+            only: ["deepinfra/fp4"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("routes Ling 3.0 Flash VL directly with a pinned OpenRouter fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "inclusionai/ling-3.0-flash-vl",

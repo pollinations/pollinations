@@ -3,19 +3,22 @@
 // that needs D1 (AGENTS.md, "Production D1 Query Safety").
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const call = JSON.stringify(JSON.parse(input).tool_input ?? {});
+const { command } = JSON.parse(input).tool_input ?? {};
+const call = Array.isArray(command) ? command.join(" ") : String(command ?? "");
 
-const PROD = /production|fc771b05-4e24-48bf-980c-d09f21279bd1/;
+// A remote query is production unless it names staging or development: some
+// configs (infra-watch) bind production D1 as the default `DB`.
 const wrangler =
     /\bd1\s+(execute|export|migrations\s+apply)\b/.test(call) &&
     call.includes("--remote") &&
-    PROD.test(call);
-// The D1 REST API, e.g. /accounts/<id>/d1/database/<id>/query.
-const rest = /fc771b05-4e24-48bf-980c-d09f21279bd1\/(query|raw|export)/.test(
-    call,
-);
+    (!/staging|development/i.test(call) ||
+        /production|fc771b05-4e24-48bf-980c-d09f21279bd1/i.test(call));
+const other =
+    /migrate:production|check-fraud-bans|\/d1\/database\/\S+\/(query|raw|export)/i.test(
+        call,
+    );
 
-if (wrangler || rest) {
+if (wrangler || other) {
     console.error(
         "Blocked: agents do not query production D1. Use the Tinybird d1_* snapshots or staging D1, or ask a maintainer to run one indexed single-record lookup.",
     );

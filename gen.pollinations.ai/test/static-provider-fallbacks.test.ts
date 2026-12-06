@@ -2020,11 +2020,11 @@ describe("static provider fallbacks", () => {
             completionTextTokens: 0.18 / 1_000_000,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.039 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.0039 / 1_000_000) * 1.055,
-            promptImageTokens: (0.039 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.039 / 1_000_000) * 1.055,
-            completionTextTokens: (1.25 / 1_000_000) * 1.055,
+            promptTextTokens: (0.0234 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.00234 / 1_000_000) * 1.055,
+            promptImageTokens: (0.0234 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.0234 / 1_000_000) * 1.055,
+            completionTextTokens: (0.75 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(
             "fallbacks",

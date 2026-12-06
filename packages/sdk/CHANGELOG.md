@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.45] - 2026-12-06
+
+### Fixed
+
+- Reject malformed account key-list responses instead of returning an empty
+  list or an invalid result.
+
 ## [5.1.0-alpha.44] - 2026-12-07
 
 ### Fixed

@@ -404,10 +404,10 @@ const jsonClients: McpClientAdapter[] = [
     jsonClient({
         id: "antigravity",
         label: "Antigravity",
-        description: "Antigravity (~/.gemini/antigravity/mcp_config.json)",
+        description: "Antigravity (~/.gemini/config/mcp_config.json)",
         target: {
             file: (ctx) =>
-                join(ctx.home, ".gemini", "antigravity", "mcp_config.json"),
+                join(ctx.home, ".gemini", "config", "mcp_config.json"),
             table: "mcpServers",
             entry: (server, key) => ({
                 serverUrl: server.url,

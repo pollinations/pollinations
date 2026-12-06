@@ -4,12 +4,14 @@ import {
     type CommunityEndpointRuntime,
     normalizeCommunityEndpointBearerToken,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     getOpenAIEmbeddingUsage,
 } from "@shared/registry/usage-headers.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { decryptSecret } from "@shared/secret-encryption.ts";
 import { CreateEmbeddingResponseSchema } from "@/schemas/embeddings.ts";
 import { badRequest, inputToText, normalizeInputs } from "./input.ts";
@@ -79,7 +81,20 @@ export async function generateCommunityEmbeddings(
     }
 
     await ensureUpstreamOk(response, upstreamUrl);
-    const body = await response.json().catch(() => null);
+    const text = await readResponseText(
+        response,
+        MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+        () =>
+            UpstreamError.fromProvider(502, {
+                message: "Community embedding response is too large",
+            }),
+    );
+    let body: unknown = null;
+    try {
+        body = JSON.parse(text);
+    } catch {
+        body = null;
+    }
     const usage = getOpenAIEmbeddingUsage(body);
 
     const parsed = CreateEmbeddingResponseSchema.safeParse({

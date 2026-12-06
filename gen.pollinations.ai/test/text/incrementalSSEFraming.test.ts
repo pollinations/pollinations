@@ -3,7 +3,8 @@ import { requireChatStreamUsage } from "../../src/text/chat/usage.js";
 import { requireResponsesStreamUsage } from "../../src/text/responses/stream.js";
 
 const encoder = new TextEncoder();
-const chatDelta = 'data: {"choices":[{"delta":{"content":"ação 🌼 中文"}}]}\n\n';
+const chatDelta =
+    'data: {"choices":[{"delta":{"content":"ação 🌼 中文"}}]}\n\n';
 const chatEnd =
     'data: {"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}\n\ndata: [DONE]\n\n';
 const responsesDelta =
@@ -31,12 +32,7 @@ function fragmented(input: string, seed: number) {
 
 describe.each([
     ["Chat", requireChatStreamUsage, chatDelta, chatEnd],
-    [
-        "Responses",
-        requireResponsesStreamUsage,
-        responsesDelta,
-        responsesEnd,
-    ],
+    ["Responses", requireResponsesStreamUsage, responsesDelta, responsesEnd],
 ] as const)("%s incremental stream framing", (_name, validate, delta, end) => {
     it.each([1, 17, 24680, 65537])(
         "preserves randomized fragments with seed %i",

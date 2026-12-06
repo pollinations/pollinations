@@ -14,6 +14,7 @@ import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
+import { fetchVercelSonar } from "./vercelSonar.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -36,6 +37,7 @@ export type DirectResponsesTarget = {
      * long JSON answer only sends them at the end.
      */
     streamUpstream?: true;
+    vercelSonar?: true;
 };
 
 /** Build a Responses target from an already-resolved model configuration. */
@@ -70,6 +72,7 @@ export function responsesTargetFromConfig(
             ? { serviceTier: config.serviceTier }
             : {}),
         headers: authHeader,
+        ...(config.vercelSonar === true ? { vercelSonar: true } : {}),
         model,
         ...(config.requiresBase64ImageUrls === true
             ? { imageConversionModel: model }
@@ -222,11 +225,10 @@ export async function callDirectResponses(
         };
     }
 
+    const requestBody = buildDirectResponsesRequestBody(request, target);
     let response: Response;
     try {
-        const body = JSON.stringify(
-            buildDirectResponsesRequestBody(request, target),
-        );
+        const body = JSON.stringify(requestBody);
         let headers: Record<string, string> = {
             "Content-Type": "application/json",
             ...target.headers,
@@ -239,12 +241,14 @@ export async function callDirectResponses(
                 target.aws,
             );
         }
-        response = await fetcher(target.endpoint, {
-            method: "POST",
-            redirect: "manual",
-            headers,
-            body,
-        });
+        response = target.vercelSonar
+            ? await fetchVercelSonar(request, requestBody, target, fetcher)
+            : await fetcher(target.endpoint, {
+                  method: "POST",
+                  redirect: "manual",
+                  headers,
+                  body,
+              });
     } catch (thrown) {
         const error =
             thrown instanceof Error

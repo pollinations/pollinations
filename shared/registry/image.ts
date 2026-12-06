@@ -213,10 +213,13 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "lykon/dreamshaper-8-lcm": {
-        // Kept for the legacy image proxy worker, which calls it as "sana", and
-        // for existing callers: hidden from the catalog, still served.
+        // Classic API (image.pollinations.ai) only: it calls this model as
+        // "sana". Reserved for its key's account so other callers cannot skip
+        // the Classic per-IP free limit and fill the same GPU pool.
         aliases: ["sana", "dreamshaper"],
         hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "vast",
         publisher: "Lykon",
         category: "image",

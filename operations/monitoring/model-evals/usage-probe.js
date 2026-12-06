@@ -218,6 +218,10 @@ async function main(argv = process.argv.slice(2)) {
     const pairs = parsePairs(opts.pairs);
     if (pairs.length === 0) throw new Error(`Give --pairs.\n\n${USAGE}`);
     const seed = Number(opts.seed ?? Math.floor(Math.random() * 2 ** 31));
+    // The report records the seed so a run can be repeated; NaN would be
+    // written as null and sent as a null seed to every request.
+    if (!Number.isInteger(seed))
+        throw new Error(`--seed must be an integer.\n\n${USAGE}`);
     console.log(
         `Seed ${seed}: corpus v${CORPUS_VERSION} (${CORPUS.length} items) x ${pairs.length} pair(s)`,
     );

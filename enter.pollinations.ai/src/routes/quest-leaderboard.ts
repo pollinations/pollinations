@@ -42,12 +42,12 @@ const LEADERBOARD_LIMIT = 50;
 // cron reads small rowid slices with a pause between them instead.
 const LEADERBOARD_SLICE_ROWS = 5_000;
 const LEADERBOARD_SLICE_PAUSE_MS = 5_000;
-// Rewards copied to Tinybird so far, as the last copied earned_at (seconds).
-const REWARD_COPY_CURSOR_KEY = "quests:reward-copy:v1";
-const REWARD_COPY_OVERLAP_SECONDS = 600;
+// Rewards copied to Tinybird so far, as the last copied rowid.
+const REWARD_COPY_CURSOR_KEY = "quests:reward-copy:v2";
 // 10 pages a run: the first copy of all rewards finishes within a few runs.
 const REWARD_COPY_PAGE_ROWS = 5_000;
 const REWARD_COPY_MAX_PAGES = 10;
+const REWARD_COPY_TIMEOUT_MS = 30_000;
 
 const log = getLogger(["enter", "quest-boards"]);
 
@@ -108,46 +108,45 @@ export async function refreshQuestBoards(
     slicePauseMs = LEADERBOARD_SLICE_PAUSE_MS,
     now = new Date(),
 ): Promise<void> {
-    // Phase 1 of moving the boards off D1: copy rewards to Tinybird and check
-    // its boards against D1's. D1 keeps publishing until they match.
-    const copied = await copyRewardsToTinybird(env, now, slicePauseMs).catch(
-        (error) => {
-            log.error("QUEST_REWARD_COPY_FAILED: {error}", { error });
-            return false;
-        },
-    );
     const boards = await buildQuestBoards(env, slicePauseMs, now);
     await Promise.all([
         env.KV.put(LEADERBOARD_CACHE_KEY, JSON.stringify(boards.leaderboard)),
         env.KV.put(STANDINGS_CACHE_KEY, JSON.stringify(boards.standings)),
     ]);
-    if (!copied) return;
-    await compareTinybirdQuestBoards(env, boards, now).catch((error) =>
-        log.error("QUEST_BOARDS_COMPARE_FAILED: {error}", { error }),
-    );
+    // Phase 1 of moving the boards off D1: after publishing, copy rewards to
+    // Tinybird and check its boards against D1's. A stalled Tinybird can only
+    // delay this part, never the published boards.
+    try {
+        if (await copyRewardsToTinybird(env, slicePauseMs)) {
+            await compareTinybirdQuestBoards(env, boards, now);
+        }
+    } catch (error) {
+        log.error("QUEST_BOARDS_TINYBIRD_FAILED: {error}", { error });
+    }
 }
 
-// Send rewards earned since the saved cursor, oldest first, in pages Tinybird
-// confirms before the cursor moves. Each run starts 10 minutes before the
-// cursor, so a reward saved a little after its earned_at is still sent; a
-// resent reward replaces its copy. Returns true once every reward earned up
-// to `before` is in Tinybird.
+// Send rewards in insertion (rowid) order, in pages Tinybird confirms before
+// the cursor moves; a resent reward replaces its copy. Insertion order also
+// covers rewards saved late or backdated. Rewards are never deleted, so
+// rowids only grow; if a table rebuild ever renumbers them below the cursor,
+// copy everything again. Returns true once every reward is in Tinybird.
 export async function copyRewardsToTinybird(
     env: CloudflareBindings,
-    before: Date,
     pagePauseMs: number,
     pageRows = REWARD_COPY_PAGE_ROWS,
 ): Promise<boolean> {
     const db = drizzle(env.DB);
-    const saved = Number((await env.KV.get(REWARD_COPY_CURSOR_KEY)) ?? 0);
-    let after = {
-        earnedAt: Math.max(0, saved - REWARD_COPY_OVERLAP_SECONDS),
-        id: "",
-    };
+    const rowid = sql<number>`${rewardsTable}.rowid`;
+    const [{ lastRowid }] = await db
+        .select({ lastRowid: sql<number>`coalesce(max(${rowid}), 0)` })
+        .from(rewardsTable);
+    let after = Number((await env.KV.get(REWARD_COPY_CURSOR_KEY)) ?? 0);
+    if (after > lastRowid) after = 0;
     for (let page = 0; page < REWARD_COPY_MAX_PAGES; page++) {
         if (page > 0 && pagePauseMs > 0) await scheduler.wait(pagePauseMs);
         const rows = await db
             .select({
+                rowid,
                 id: rewardsTable.id,
                 userId: rewardsTable.userId,
                 questId: rewardsTable.questId,
@@ -155,13 +154,8 @@ export async function copyRewardsToTinybird(
                 earnedAt: rewardsTable.earnedAt,
             })
             .from(rewardsTable)
-            .where(
-                and(
-                    sql`(${rewardsTable.earnedAt}, ${rewardsTable.id}) > (${after.earnedAt}, ${after.id})`,
-                    lte(rewardsTable.earnedAt, before),
-                ),
-            )
-            .orderBy(rewardsTable.earnedAt, rewardsTable.id)
+            .where(gt(rowid, after))
+            .orderBy(rowid)
             .limit(pageRows);
         if (rows.length === 0) return true;
 
@@ -190,6 +184,7 @@ export async function copyRewardsToTinybird(
                     }),
                 )
                 .join("\n"),
+            signal: AbortSignal.timeout(REWARD_COPY_TIMEOUT_MS),
         });
         const result = response.ok
             ? await response.json<{
@@ -206,9 +201,8 @@ export async function copyRewardsToTinybird(
             );
         }
 
-        const last = rows[rows.length - 1];
-        after = { earnedAt: last.earnedAt.getTime() / 1000, id: last.id };
-        await env.KV.put(REWARD_COPY_CURSOR_KEY, String(after.earnedAt));
+        after = rows[rows.length - 1].rowid;
+        await env.KV.put(REWARD_COPY_CURSOR_KEY, String(after));
         if (rows.length < pageRows) return true;
     }
     return false;

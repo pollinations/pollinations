@@ -1,4 +1,6 @@
 DESCRIPTION >
+    D1 LIKE ignores ASCII case and ClickHouse LIKE does not, so the role is
+    lowercased; null and '' quest IDs stay distinct as in D1.
     One row per GitHub login for Enter's quest boards, from quest_reward and the
     d1_user copy (up to 4 hours behind). Enter passes the quest groups and
     admin IDs so the rules stay defined in one place.
@@ -17,17 +19,17 @@ SQL >
         sumIf(pollen_amount, counted) AS pollen,
         sumIf(pollen_amount, competing AND this_month) AS monthly,
         sumIf(pollen_amount, competing AND this_month AND before_today) AS yesterday,
-        max(quest IN {{ Array(supporter_quest_ids, 'String', required=True) }}) AS supporter
+        max(ifNull(quest, '') IN {{ Array(supporter_quest_ids, 'String', required=True) }}) AS supporter
     FROM (
         SELECT
             lower(assumeNotNull(u.github_username)) AS githubLogin,
-            coalesce(r.quest_id, '') AS quest,
+            r.quest_id AS quest,
             r.pollen_amount AS pollen_amount,
-            coalesce(u.role, '') NOT LIKE '%admin%'
+            lower(coalesce(u.role, '')) NOT LIKE '%admin%'
                 AND u.id NOT IN {{ Array(admin_user_ids, 'String', required=True) }}
                 AND coalesce(u.github_id, 0) != {{ Int64(excluded_github_id, required=True) }} AS competing,
-            competing AND quest != ''
-                AND quest NOT IN {{ Array(excluded_quest_ids, 'String', required=True) }} AS counted,
+            competing AND isNotNull(quest)
+                AND ifNull(quest, '') NOT IN {{ Array(excluded_quest_ids, 'String', required=True) }} AS counted,
             r.earned_at >= {{ DateTime(month_start, required=True) }} AS this_month,
             r.earned_at < {{ DateTime(today_start, required=True) }} AS before_today
         FROM quest_reward AS r FINAL

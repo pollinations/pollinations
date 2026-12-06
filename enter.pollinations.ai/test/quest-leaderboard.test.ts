@@ -661,7 +661,7 @@ test("rendered standings give the podium medals and show movement", () => {
     expect(html.match(/title="(Up|Down) /g)).toHaveLength(2);
 });
 
-test("rewards copy to Tinybird from a confirmed cursor and resend only the overlap", async ({
+test("rewards copy to Tinybird in insertion order from a confirmed cursor", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird");
@@ -691,17 +691,24 @@ test("rewards copy to Tinybird from a confirmed cursor and resend only the overl
         );
     const copiedIds = () =>
         mocks.tinybird.state.questRewardEvents.map((row) => row.id);
-    const cursor = () => env.KV.get("quests:reward-copy:v1");
+    const cursor = () => env.KV.get("quests:reward-copy:v2");
+    const lastRowid = async () =>
+        String(
+            await env.DB.prepare("SELECT max(rowid) AS r FROM rewards").first(
+                "r",
+            ),
+        );
 
+    // Future-dated rewards are copied too; the board query applies the cutoff.
     await addRewards([
         ["copy-a", minutesAgo(120)],
         ["copy-b", minutesAgo(30)],
         ["copy-c", minutesAgo(5)],
         ["copy-future", minutesAgo(-60)],
     ]);
-    // Two-row pages: the third reward needs a second page.
-    expect(await copyRewardsToTinybird(env, now, 0, 2)).toBe(true);
-    expect(copiedIds()).toEqual(["copy-a", "copy-b", "copy-c"]);
+    // Two-row pages: the copy needs a second page.
+    expect(await copyRewardsToTinybird(env, 0, 2)).toBe(true);
+    expect(copiedIds()).toEqual(["copy-a", "copy-b", "copy-c", "copy-future"]);
     expect(mocks.tinybird.state.questRewardEvents[0]).toEqual({
         environment: env.ENVIRONMENT,
         id: "copy-a",
@@ -710,24 +717,24 @@ test("rewards copy to Tinybird from a confirmed cursor and resend only the overl
         pollen_amount: 1,
         earned_at: "2030-03-15 10:00:00",
     });
-    expect(await cursor()).toBe(String(minutesAgo(5).getTime() / 1000));
+    expect(await cursor()).toBe(await lastRowid());
 
-    // A reward saved late, inside the 10-minute overlap, still gets copied;
-    // the next run resends the overlap and nothing older.
+    // A backdated reward is still new in insertion order, and nothing older
+    // is resent. The refresh publishes D1's boards, then copies and compares.
     mocks.tinybird.state.questRewardEvents = [];
-    await addRewards([["copy-late", minutesAgo(8)]]);
+    await addRewards([["copy-backdated", minutesAgo(2 * 24 * 60)]]);
     mocks.tinybird.state.questBoardRowsResponse = [
         {
             githubLogin: "copy-builder",
             quests: 1,
             pollen: 4,
             monthly: 4,
-            yesterday: 0,
+            yesterday: 1,
             supporter: 0,
         },
     ];
     await refreshQuestBoards(env, 0, now);
-    expect(copiedIds()).toEqual(["copy-late", "copy-c"]);
+    expect(copiedIds()).toEqual(["copy-backdated"]);
     const boardCall = mocks.tinybird.state.pipeCalls.find((call) =>
         call.url.includes("quest_board_rows"),
     );
@@ -738,13 +745,22 @@ test("rewards copy to Tinybird from a confirmed cursor and resend only the overl
         today_start: "2030-03-15 00:00:00",
     });
 
+    // A cursor past the last rowid means the table was renumbered: copy
+    // everything again (resent rewards replace their copies).
+    mocks.tinybird.state.questRewardEvents = [];
+    await env.KV.put("quests:reward-copy:v2", "999999");
+    expect(await copyRewardsToTinybird(env, 0)).toBe(true);
+    expect(copiedIds()).toHaveLength(5);
+    expect(await cursor()).toBe(await lastRowid());
+
     // Tinybird refusing a row keeps the cursor, so the next run resends it,
     // and D1 keeps publishing the boards.
+    const confirmed = await cursor();
     await addRewards([["copy-simulate_tinybird_error", minutesAgo(1)]]);
-    await expect(copyRewardsToTinybird(env, now, 0)).rejects.toThrow(
-        "Tinybird took 2/3 rewards",
+    await expect(copyRewardsToTinybird(env, 0)).rejects.toThrow(
+        "Tinybird took 0/1 rewards",
     );
-    expect(await cursor()).toBe(String(minutesAgo(5).getTime() / 1000));
+    expect(await cursor()).toBe(confirmed);
     await refreshQuestBoards(env, 0, now);
     expect((await getQuestStandings(env, "copy-builder", now)).you).toEqual({
         githubLogin: "copy-builder",

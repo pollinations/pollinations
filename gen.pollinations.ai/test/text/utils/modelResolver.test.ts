@@ -792,9 +792,7 @@ describe("resolveModelConfig", () => {
         const fallback = resolveModelConfig(messages, {
             model: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
         });
-        expect(fallback.options.model).toBe(
-            "inclusionai/lingsante-3.1-air-vl",
-        );
+        expect(fallback.options.model).toBe("inclusionai/lingsante-3.1-air-vl");
         expect(fallback.options.provider).toEqual({
             only: ["deepinfra/fp4"],
             allow_fallbacks: false,

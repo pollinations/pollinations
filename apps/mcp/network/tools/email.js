@@ -50,24 +50,27 @@ function parseMx(response) {
 }
 
 function parseDmarc(record) {
-    const tags = Object.fromEntries(
-        record
-            .split(";")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => {
-                const separator = part.indexOf("=");
-                return separator < 0
-                    ? [part.toLowerCase(), ""]
-                    : [
-                          part.slice(0, separator).trim().toLowerCase(),
-                          part.slice(separator + 1).trim(),
-                      ];
-            }),
-    );
-    const policy = tags.p?.toLowerCase() ?? null;
+    const pairs = record
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+            const separator = part.indexOf("=");
+            return separator < 0
+                ? [part.toLowerCase(), ""]
+                : [
+                      part.slice(0, separator).trim().toLowerCase(),
+                      part.slice(separator + 1).trim(),
+                  ];
+        });
+    // RFC 7489 allows each tag once; a repeated p= is ambiguous, so do not
+    // pick the last one and call the record valid.
+    const duplicate = new Set(pairs.map(([key]) => key)).size !== pairs.length;
+    const tags = Object.fromEntries(pairs);
+    const policy = duplicate ? null : (tags.p?.toLowerCase() ?? null);
     return {
         valid:
+            !duplicate &&
             tags.v?.toLowerCase() === "dmarc1" &&
             ["none", "quarantine", "reject"].includes(policy),
         policy,

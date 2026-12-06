@@ -618,6 +618,36 @@ test("email domain check reports absent and duplicate records without guessing",
     );
 });
 
+test("email domain check rejects a DMARC record with duplicate tags", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const name = url.searchParams.get("name");
+        const type = url.searchParams.get("type");
+        if (type === "MX") return Response.json({ Status: 0, Answer: [] });
+        if (name.startsWith("_dmarc."))
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    {
+                        type: 16,
+                        data: '"v=DMARC1; p=reject; p=none"',
+                    },
+                ],
+            });
+        return Response.json({
+            Status: 0,
+            Answer: [{ type: 16, data: '"v=spf1 -all"' }],
+        });
+    });
+
+    const result = await inspectEmailDomain("example.com");
+    assert.equal(result.dmarc.status, "invalid");
+    assert.equal(result.dmarc.policy, null);
+    assert.ok(
+        result.findings.some((item) => item.code === "invalid_dmarc_record"),
+    );
+});
+
 test("email domain check preserves DNS lookup failures and rejects URL input", async (t) => {
     const stub = t.mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);

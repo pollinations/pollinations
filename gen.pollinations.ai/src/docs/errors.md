@@ -20,7 +20,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
 | `403` | `FORBIDDEN` | API key lacks required permission |
 | `404` | `NOT_FOUND` | Unknown path or resource, such as a file or sandbox (an unknown model returns `400`) |
-| `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds the size limit (32 MiB on chat) |
+| `413` | `PAYLOAD_TOO_LARGE` | Request body or inline media exceeds the size limit |
 | `422` | `UNPROCESSABLE_ENTITY` | Content policy violation |
 | `429` | `RATE_LIMITED` | Rate limited; wait for `Retry-After` when present |
 | `500` | `INTERNAL_ERROR` | Internal server error |

@@ -162,6 +162,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
             );
         }
         await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
+        if (Date.now() >= deadlineAt) continue;
         prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
             method: "GET",
             url: pollUrl,

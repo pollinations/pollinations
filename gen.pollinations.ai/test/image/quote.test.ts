@@ -135,18 +135,116 @@ describe("quoteMediaRequest", () => {
         expect(quote("minimax/minimax-h3-max")).toBeUndefined();
     });
 
-    it("gives no price when the reference media sets the charge", () => {
+    it("quotes the longest length the provider can pick from a reference video", () => {
         const withVideo = { reference_videos: referenceVideo };
+        const inVideo = { hasReferenceVideo: true };
 
-        expect(quote("mirelo/sfx-2.0", withVideo)).toBeUndefined();
-        expect(quote("bytedance/seedance-2.5", withVideo)).toBeUndefined();
-        expect(quote("alibaba/wan-3.0", withVideo)).toBeUndefined();
+        // Replicate picks up to 30 s of a Seedance 2.5 edit, even when 4 is passed.
+        const edit = billed(
+            "bytedance/seedance-2.5",
+            { completionVideoSeconds: 30 },
+            inVideo,
+        );
+        expect(quote("bytedance/seedance-2.5", withVideo)).toBe(edit);
+        expect(
+            quote("bytedance/seedance-2.5", { ...withVideo, duration: 4 }),
+        ).toBe(edit);
+        // Seedance 2.0 picks up to 15 s only when the duration is omitted.
+        expect(quote("bytedance/seedance-2.0", withVideo)).toBe(
+            billed(
+                "bytedance/seedance-2.0",
+                { completionVideoSeconds: 15 },
+                inVideo,
+            ),
+        );
+        expect(
+            quote("bytedance/seedance-2.0", { ...withVideo, duration: 6 }),
+        ).toBe(
+            billed(
+                "bytedance/seedance-2.0",
+                { completionVideoSeconds: 6 },
+                inVideo,
+            ),
+        );
+        // A fixed aspect ratio turns auto-length off: the default length is billed.
+        expect(
+            quote("bytedance/seedance-2.5", {
+                ...withVideo,
+                aspectRatio: "16:9",
+            }),
+        ).toBe(
+            billed(
+                "bytedance/seedance-2.5",
+                { completionVideoSeconds: 4 },
+                inVideo,
+            ),
+        );
+        expect(
+            quote("bytedance/seedance-2.5", {
+                ...withVideo,
+                aspectRatio: "adaptive",
+            }),
+        ).toBe(edit);
+        const seedance2Default = billed(
+            "bytedance/seedance-2.0",
+            { completionVideoSeconds: 5 },
+            inVideo,
+        );
+        expect(
+            quote("bytedance/seedance-2.0", {
+                ...withVideo,
+                aspectRatio: "9:16",
+            }),
+        ).toBe(seedance2Default);
+        expect(
+            quote("bytedance/seedance-2.0", {
+                ...withVideo,
+                width: 1280,
+                height: 720,
+            }),
+        ).toBe(seedance2Default);
+        // Mirelo returns at most the requested seconds of the source, 120 by default.
+        expect(quote("mirelo/sfx-2.0", withVideo)).toBe(
+            billed("mirelo/sfx-2.0", { completionVideoSeconds: 120 }, inVideo),
+        );
+        expect(quote("mirelo/sfx-2.0", { ...withVideo, duration: 10 })).toBe(
+            billed("mirelo/sfx-2.0", { completionVideoSeconds: 10 }, inVideo),
+        );
+        // The source sets the length, up to the model's maximum.
+        expect(quote("prunaai/p-video-upscale", withVideo)).toBe(
+            billed(
+                "prunaai/p-video-upscale",
+                { completionVideoSeconds: 100 },
+                inVideo,
+            ),
+        );
+        // Wan 3.0 also bills up to 15 s of reference video.
+        expect(
+            quote("alibaba/wan-3.0", {
+                ...withVideo,
+                duration: 5,
+                resolution: "1080p",
+            }),
+        ).toBe(
+            billed(
+                "alibaba/wan-3.0",
+                { completionVideoSeconds: 5, promptVideoSeconds: 15 },
+                { ...inVideo, resolution: "1080p" },
+            ),
+        );
+        // Without a reference video the options alone set the length.
+        expect(quote("bytedance/seedance-2.5")).toBe(
+            billed("bytedance/seedance-2.5", { completionVideoSeconds: 4 }),
+        );
+        expect(quote("alibaba/wan-3.0")).toBe(
+            billed("alibaba/wan-3.0", { completionVideoSeconds: 5 }),
+        );
+    });
+
+    it("gives no price when the reference media sets the charge", () => {
         expect(
             quote("black-forest-labs/flux.2-pro", { image: referenceImage }),
         ).toBeUndefined();
-        // The same models are quotable when the options alone set the length.
-        expect(quote("bytedance/seedance-2.5")).toBeGreaterThan(0);
-        expect(quote("alibaba/wan-3.0")).toBeGreaterThan(0);
     });
 
     it.each([

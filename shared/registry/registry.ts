@@ -253,7 +253,9 @@ export type ModelDefinition = {
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
-    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
+    maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration
+    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts and bills
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Models with image input: effective accepted reference images

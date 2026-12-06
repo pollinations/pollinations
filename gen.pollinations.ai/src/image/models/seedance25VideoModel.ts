@@ -33,7 +33,7 @@ interface Seedance25Input {
     reference_audios?: string[];
 }
 
-function resolveAspectRatio(safeParams: ImageParams): string {
+function resolveAspectRatio(safeParams: Omit<ImageParams, "model">): string {
     if (safeParams.aspectRatio) return safeParams.aspectRatio;
     // Unless the caller chose a ratio, a reference video means an edit.
     if (safeParams.reference_videos?.length) return "adaptive";
@@ -45,6 +45,15 @@ function resolveAspectRatio(safeParams: ImageParams): string {
     );
 }
 
+/**
+ * Replicate's video edit mode needs "adaptive" and duration -1. Edit,
+ * extension and motion transfer all look alike here, so with a reference
+ * video "adaptive" lets the model pick the length for all three.
+ */
+export const seedance25PicksLength = (params: Omit<ImageParams, "model">) =>
+    !!params.reference_videos?.length &&
+    resolveAspectRatio(params) === "adaptive";
+
 export async function callSeedance25API(
     prompt: string,
     safeParams: ImageParams,
@@ -55,11 +64,7 @@ export async function callSeedance25API(
 
     const images = safeParams.image ?? [];
     const aspectRatio = resolveAspectRatio(safeParams);
-    // Replicate's video edit mode needs "adaptive" and duration -1. Edit,
-    // extension and motion transfer all look alike here, so with a reference
-    // video "adaptive" lets the model pick the length for all three.
-    const autoDuration =
-        aspectRatio === "adaptive" && !!safeParams.reference_videos?.length;
+    const autoDuration = seedance25PicksLength(safeParams);
 
     const input: Seedance25Input = {
         prompt,

@@ -15,7 +15,6 @@ import { QuestLeaderboard } from "../../pollinations.ai/src/ui/components/QuestL
 import { QuestStandings } from "../frontend/src/components/quests/quest-standings.tsx";
 import worker from "../src/index.ts";
 import {
-    buildQuestBoards,
     copyRewardsToTinybird,
     getQuestStandings,
     type QuestStandingsResponse,
@@ -25,122 +24,42 @@ import { test } from "./fixtures.ts";
 
 type ApiResponse = QuestLeaderboardData;
 
+// One login's totals as the quest_board_rows pipe returns them.
+const boardRow = (
+    githubLogin: string,
+    totals: Partial<{
+        quests: number;
+        pollen: number;
+        monthly: number;
+        yesterday: number;
+        supporter: number;
+    }>,
+) => ({
+    githubLogin,
+    quests: 0,
+    pollen: 0,
+    monthly: 0,
+    yesterday: 0,
+    supporter: 0,
+    ...totals,
+});
+
 test("leaderboard limits rows without truncating aggregate totals", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird");
-    const db = drizzle(env.DB, { schema });
-    const builders = Array.from({ length: 51 }, (_, index) => {
-        const rank = index + 1;
-        return {
-            id: `leaderboard-user-${rank}`,
-            name: `Builder ${rank}`,
-            email: `leaderboard-${rank}@example.com`,
-            githubId: 9_000_000 + rank,
-            githubUsername: `builder-${rank}`,
-        };
-    });
-
-    for (let index = 0; index < builders.length; index += 10) {
-        await db.insert(schema.user).values(builders.slice(index, index + 10));
-    }
-    const rewards: (typeof schema.rewards.$inferInsert)[] = builders.map(
-        (builder, index) => {
-            const reward = index + 1;
-            return {
-                id: `leaderboard-reward-${reward}`,
-                idempotencyKey: `quest:github:issue:${20_000 + reward}`,
-                userId: builder.id,
-                questId: `github:issue:${20_000 + reward}`,
-                title: `Quest ${20_000 + reward}`,
-                url: `https://github.com/pollinations/pollinations/issues/${20_000 + reward}`,
-                pollenAmount: reward,
-                balanceBucket: "tier",
-            };
-        },
-    );
-    for (let index = 0; index < rewards.length; index += 10) {
-        await db
-            .insert(schema.rewards)
-            .values(rewards.slice(index, index + 10));
-    }
-
-    // GitHub logins are case-insensitive, including across linked accounts.
-    await db.insert(schema.user).values({
-        id: "leaderboard-user-51-alias",
-        name: "Builder 51 alias",
-        email: "leaderboard-51-alias@example.com",
-        githubId: 9_100_051,
-        githubUsername: "Builder-51",
-    });
-    await db.insert(schema.rewards).values([
-        {
-            id: "leaderboard-reward-51-decimal-a",
-            idempotencyKey: "quest:github:issue:30001",
-            userId: "leaderboard-user-51",
-            questId: "github:issue:30001",
-            title: "Decimal quest A",
-            pollenAmount: 0.1,
-            balanceBucket: "tier",
-        },
-        {
-            id: "leaderboard-reward-51-decimal-b",
-            idempotencyKey: "quest:github:issue:30002",
-            userId: "leaderboard-user-51-alias",
-            questId: "github:issue:30002",
-            title: "Decimal quest B",
-            pollenAmount: 0.2,
-            balanceBucket: "tier",
-        },
-        {
-            id: "leaderboard-reward-51-bonus",
-            idempotencyKey: "manual:github:issue:30002:bonus",
-            userId: "leaderboard-user-51-alias",
-            questId: "github:issue:30002",
-            title: "Quest 30002 bonus",
-            pollenAmount: 0.5,
-            balanceBucket: "tier",
-        },
-    ]);
-
-    // Every quest reward counts except BYOP app growth and BYOM model/agent use.
-    await db.insert(schema.rewards).values(
-        [
-            { questId: "merged_pr", pollenAmount: 5 },
-            { questId: "github:reported_issue:40001", pollenAmount: 3 },
-            { questId: "app_listed", pollenAmount: 10 },
-            { questId: "first_top_up", pollenAmount: 1_000 },
-            { questId: "use_image_model", pollenAmount: 500 },
-            { questId: "app_active", pollenAmount: 700 },
-            { questId: "create_used_community_model", pollenAmount: 200 },
-        ].map(({ questId, pollenAmount }) => ({
-            id: `leaderboard-51-${questId}`,
-            idempotencyKey: `quest:${questId}:leaderboard-user-51`,
-            userId: "leaderboard-user-51",
-            questId,
-            title: questId,
-            pollenAmount,
-            balanceBucket: "tier" as const,
-        })),
-    );
-
-    // A GitHub-shaped reward without a public GitHub login must stay private.
-    await db.insert(schema.user).values({
-        id: "leaderboard-private-user",
-        name: "Private Builder",
-        email: "leaderboard-private@example.com",
-        githubId: 9_999_999,
-        githubUsername: null,
-    });
-    await db.insert(schema.rewards).values({
-        id: "leaderboard-private-reward",
-        idempotencyKey: "quest:github:issue:29999",
-        userId: "leaderboard-private-user",
-        questId: "github:issue:29999",
-        title: "Private quest",
-        pollenAmount: 999,
-        balanceBucket: "tier",
-    });
+    mocks.tinybird.state.questBoardRowsResponse = [
+        ...Array.from({ length: 51 }, (_, index) =>
+            boardRow(`builder-${index + 1}`, {
+                quests: 1,
+                pollen: index + 1,
+            }),
+        ),
+        // Float sums from Tinybird are rounded to the ledger precision.
+        boardRow("decimal-builder", { quests: 2, pollen: 0.1 + 0.2 }),
+        // Only excluded quests: on the monthly race, not the leaderboard.
+        boardRow("app-builder", { monthly: 700 }),
+    ];
 
     await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
@@ -152,56 +71,39 @@ test("leaderboard limits rows without truncating aggregate totals", async ({
     expect(payload.leaderboard).toHaveLength(50);
     expect(payload.leaderboard[0]).toEqual({
         githubLogin: "builder-51",
-        completedQuests: 8,
-        totalPollen: 1569.8,
+        completedQuests: 1,
+        totalPollen: 51,
     });
     expect(payload.leaderboard.at(-1)).toEqual({
         githubLogin: "builder-2",
         completedQuests: 1,
         totalPollen: 2,
     });
-
-    // 1 + ... + 51 + 0.1 + 0.2 + 0.5 + 5 + 3 + 10 + 1000 + 500 = 2844.8.
-    // The bonus contributes Pollen without counting the same quest twice.
+    // 1 + ... + 51 + 0.3 = 1326.3, past the 50 shown rows.
     expect(payload.totals).toEqual({
-        contributors: 51,
-        completedQuests: 58,
-        totalPollen: 2844.8,
+        contributors: 52,
+        completedQuests: 53,
+        totalPollen: 1326.3,
     });
-
-    // The cron reads rewards in rowid slices; one-row slices split the alias,
-    // the bonus and every exclusion apart and must give the same board.
-    expect((await buildQuestBoards(env, 0, new Date(), 1)).leaderboard).toEqual(
-        payload,
-    );
 });
 
 test("visitors read both scheduled quest snapshots until the next run", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird");
-    const db = drizzle(env.DB, { schema });
-    await db.insert(schema.user).values({
-        id: "scheduled-builder",
-        name: "Scheduled builder",
-        email: "scheduled-builder@example.com",
-        githubId: 9_200_001,
-        githubUsername: "scheduled-builder",
-    });
-    const addReward = (issue: number) =>
-        db.insert(schema.rewards).values({
-            id: `scheduled-reward-${issue}`,
-            idempotencyKey: `quest:github:issue:${issue}`,
-            userId: "scheduled-builder",
-            questId: `github:issue:${issue}`,
-            title: `Quest ${issue}`,
-            pollenAmount: 1,
-            balanceBucket: "tier",
-        });
     const runSchedule = async () => {
         const ctx = createExecutionContext();
         await worker.scheduled(createScheduledController(), env, ctx);
         await waitOnExecutionContext(ctx);
+    };
+    const setPollen = (pollen: number) => {
+        mocks.tinybird.state.questBoardRowsResponse = [
+            boardRow("scheduled-builder", {
+                quests: pollen,
+                pollen,
+                monthly: pollen,
+            }),
+        ];
     };
     const pollen = async () => {
         const response = await SELF.fetch(
@@ -216,7 +118,7 @@ test("visitors read both scheduled quest snapshots until the next run", async ({
     const standingPollen = async () =>
         (await getQuestStandings(env, "scheduled-builder")).you?.totalPollen;
 
-    await addReward(60_001);
+    setPollen(1);
     expect(await pollen()).toBeUndefined();
     expect(await standingPollen()).toBe(0);
 
@@ -224,7 +126,7 @@ test("visitors read both scheduled quest snapshots until the next run", async ({
     expect(await pollen()).toBe(1);
     expect(await standingPollen()).toBe(1);
 
-    await addReward(60_002);
+    setPollen(2);
     expect(await pollen()).toBe(1);
     expect(await standingPollen()).toBe(1);
 
@@ -240,73 +142,6 @@ test("rendered leaderboard shows its heading and CTA while loading", () => {
     expect(html).toContain('aria-busy="true"');
 });
 
-test("admins and pollinations-ai are left out of both quest leaderboards", async ({
-    mocks,
-}) => {
-    await mocks.enable("tinybird");
-    const db = drizzle(env.DB, { schema });
-    await db.insert(schema.user).values(
-        [
-            ["admin-role-user", "staff-admin", "admin"],
-            ["multi-role-user", "staff-multi", "user, admin"],
-            ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv", "staff-by-id", null],
-            ["community-user", "community-builder", "user"],
-        ].map(([id, githubUsername, role], index) => ({
-            id: id as string,
-            name: githubUsername as string,
-            email: `${githubUsername}@example.com`,
-            githubId: 8_800_000 + index,
-            githubUsername,
-            role,
-        })),
-    );
-    await db.insert(schema.user).values({
-        id: "pollinations-ai-leaderboard-user",
-        name: "Pollinations AI",
-        email: "pollinations-ai-leaderboard@example.com",
-        githubId: 314960022,
-        githubUsername: "pollinations-ai",
-        role: "user",
-    });
-    await db.insert(schema.rewards).values(
-        [
-            ["admin-role-user", 100],
-            ["multi-role-user", 50],
-            ["Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv", 25],
-            ["community-user", 3],
-            ["pollinations-ai-leaderboard-user", 200],
-        ].map(([userId, pollenAmount]) => ({
-            id: `admin-test-${userId}`,
-            idempotencyKey: `admin-test-${userId}`,
-            userId: userId as string,
-            questId: "first_top_up",
-            title: "Top up",
-            pollenAmount: pollenAmount as number,
-            balanceBucket: "tier" as const,
-        })),
-    );
-
-    await refreshQuestBoards(env, 0);
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/quests/leaderboard",
-    );
-    const leaderboard = (await response.json()) as ApiResponse;
-    expect(leaderboard.leaderboard.map((row) => row.githubLogin)).toEqual([
-        "community-builder",
-    ]);
-    expect(leaderboard.totals).toEqual({
-        contributors: 1,
-        completedQuests: 1,
-        totalPollen: 3,
-    });
-
-    const standings = await getQuestStandings(env, null);
-    expect(standings.participants).toBe(1);
-    expect(standings.rows.map((row) => row.githubLogin)).toEqual([
-        "community-builder",
-    ]);
-});
-
 test("monthly standings show the podium and the rows around the viewer", async ({
     sessionToken,
     mocks,
@@ -316,66 +151,20 @@ test("monthly standings show the podium and the rows around the viewer", async (
     const viewer = await db.query.user.findFirst();
     if (!viewer?.githubUsername) throw new Error("Viewer has no GitHub login");
 
-    // Pollen this month: rival-1..6 earn 60, 50, ..., 10; the viewer earns 25,
-    // which ranks them 5th between rival-4 (30) and rival-5 (20).
-    const rivals = Array.from({ length: 6 }, (_, index) => ({
-        id: `standings-user-${index + 1}`,
-        name: `Rival ${index + 1}`,
-        email: `standings-${index + 1}@example.com`,
-        githubId: 8_000_000 + index,
-        githubUsername: `rival-${index + 1}`,
-    }));
-    await db.insert(schema.user).values(rivals);
-    const reward = (
-        id: string,
-        userId: string,
-        questId: string,
-        pollenAmount: number,
-        earnedAt = new Date(),
-    ) => ({
-        id,
-        idempotencyKey: id,
-        userId,
-        questId,
-        title: id,
-        pollenAmount,
-        balanceBucket: "tier",
-        earnedAt,
-    });
-    await db.insert(schema.rewards).values([
-        ...rivals.map((rival, index) =>
-            reward(
-                `standings-${rival.id}`,
-                rival.id,
-                "merged_pr",
-                60 - index * 10,
-            ),
+    // This month: rival-1..6 earn 60, 50, 40, 35, 20, 10; the viewer earns
+    // 25, which ranks them 5th between rival-4 and rival-5. Rival-4 and
+    // rival-5 completed a top-up quest, in any month.
+    mocks.tinybird.state.questBoardRowsResponse = [
+        ...[60, 50, 40, 35, 20, 10].map((monthly, index) =>
+            boardRow(`rival-${index + 1}`, {
+                monthly,
+                supporter: index === 3 || index === 4 ? 1 : 0,
+            }),
         ),
-        // A top-up makes rival-4 a supporter and counts like any quest.
-        reward(
-            "standings-top-up",
-            "standings-user-4",
-            "top_up_since_launch",
-            5,
-        ),
-        reward("standings-viewer", viewer.id, "merged_pr", 25),
-        // Prior-month top-ups still confer supporter status.
-        reward(
-            "standings-old-top-up",
-            "standings-user-5",
-            "top_up_since_launch",
-            5,
-            new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
-        ),
-        // Last month's rewards do not count this month.
-        reward(
-            "standings-old",
-            "standings-user-6",
-            "merged_pr",
-            1_000,
-            new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
-        ),
-    ]);
+        boardRow(viewer.githubUsername.toLowerCase(), { monthly: 25 }),
+        // Rewards only from earlier months stay off this month's race.
+        boardRow("last-month", { quests: 1, pollen: 1_000 }),
+    ];
 
     await refreshQuestBoards(env, 0);
     const response = await SELF.fetch(
@@ -530,43 +319,17 @@ test("monthly standings show movement since the start of today from the ledger",
     mocks,
 }) => {
     await mocks.enable("tinybird");
-    const db = drizzle(env.DB, { schema });
     const now = new Date("2030-03-15T12:00:00.000Z");
     const day = (date: string) => new Date(`${date}T08:00:00.000Z`);
-    const names = ["alice", "bob", "carol", "dave"];
-    await db.insert(schema.user).values(
-        names.map((name, index) => ({
-            id: `movement-${name}`,
-            name,
-            email: `movement-${name}@example.com`,
-            githubId: 7_000_000 + index,
-            githubUsername: `movement-${name}`,
-        })),
-    );
-    const reward = (id: string, name: string, pollen: number, at: Date) => ({
-        id: `movement-${id}`,
-        idempotencyKey: `movement-${id}`,
-        userId: `movement-${name}`,
-        questId: "merged_pr",
-        title: id,
-        pollenAmount: pollen,
-        balanceBucket: "tier",
-        earnedAt: at,
-    });
-    await db.insert(schema.rewards).values([
-        // Before today: alice 10, bob 8, carol 5.
-        reward("alice-1", "alice", 10, day("2030-03-03")),
-        reward("bob-1", "bob", 8, day("2030-03-05")),
-        reward("carol-1", "carol", 5, day("2030-03-10")),
-        // Last month never counts, so it cannot fake an old rank.
-        reward("dave-old", "dave", 50, day("2030-02-20")),
-        // Today: carol jumps to the top and dave joins the race.
-        reward("carol-2", "carol", 6, day("2030-03-15")),
-        reward("dave-1", "dave", 3, day("2030-03-15")),
-    ]);
+    // Before today: alice 10, bob 8, carol 5. Today carol earns 6 and jumps
+    // to the top, and dave joins the race with 3.
+    mocks.tinybird.state.questBoardRowsResponse = [
+        boardRow("movement-alice", { monthly: 10, yesterday: 10 }),
+        boardRow("movement-bob", { monthly: 8, yesterday: 8 }),
+        boardRow("movement-carol", { monthly: 11, yesterday: 5 }),
+        boardRow("movement-dave", { monthly: 3 }),
+    ];
 
-    const whole = await buildQuestBoards(env, 0, now);
-    expect(await buildQuestBoards(env, 0, now, 1)).toEqual(whole);
     await refreshQuestBoards(env, 0, now);
     const standings = await getQuestStandings(env, "Movement-Dave", now);
     expect(
@@ -720,29 +483,34 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
     expect(await cursor()).toBe(await lastRowid());
 
     // A backdated reward is still new in insertion order, and nothing older
-    // is resent. The refresh publishes D1's boards, then copies and compares.
+    // is resent. The refresh copies it, then publishes Tinybird's boards.
     mocks.tinybird.state.questRewardEvents = [];
     await addRewards([["copy-backdated", minutesAgo(2 * 24 * 60)]]);
-    mocks.tinybird.state.questBoardRowsResponse = [
-        {
-            githubLogin: "copy-builder",
-            quests: 1,
-            pollen: 4,
-            monthly: 4,
-            yesterday: 1,
-            supporter: 0,
-        },
-    ];
-    await refreshQuestBoards(env, 0, now);
+    const publishMonthly = async (monthly: number) => {
+        mocks.tinybird.state.questBoardRowsResponse = [
+            boardRow("copy-builder", { quests: 1, pollen: monthly, monthly }),
+        ];
+        await refreshQuestBoards(env, 0, now);
+        return (await getQuestStandings(env, "copy-builder", now)).you
+            ?.totalPollen;
+    };
+    expect(await publishMonthly(4)).toBe(4);
     expect(copiedIds()).toEqual(["copy-backdated"]);
     const boardCall = mocks.tinybird.state.pipeCalls.find((call) =>
         call.url.includes("quest_board_rows"),
     );
+    // Enter passes the competition rules, so they stay defined in one place.
     expect(boardCall?.query).toMatchObject({
         environment: env.ENVIRONMENT,
         before: "2030-03-15 12:00:00",
         month_start: "2030-03-01 00:00:00",
         today_start: "2030-03-15 00:00:00",
+        admin_user_ids: expect.stringContaining(
+            "Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv",
+        ),
+        excluded_github_id: "314960022",
+        excluded_quest_ids: expect.stringContaining("app_active"),
+        supporter_quest_ids: expect.stringContaining("first_top_up"),
     });
 
     // A cursor past the last rowid means the table was renumbered: copy
@@ -754,17 +522,12 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
     expect(await cursor()).toBe(await lastRowid());
 
     // Tinybird refusing a row keeps the cursor, so the next run resends it,
-    // and D1 keeps publishing the boards.
+    // and visitors keep the last published boards meanwhile.
     const confirmed = await cursor();
     await addRewards([["copy-simulate_tinybird_error", minutesAgo(1)]]);
     await expect(copyRewardsToTinybird(env, 0)).rejects.toThrow(
         "Tinybird took 0/1 rewards",
     );
     expect(await cursor()).toBe(confirmed);
-    await refreshQuestBoards(env, 0, now);
-    expect((await getQuestStandings(env, "copy-builder", now)).you).toEqual({
-        githubLogin: "copy-builder",
-        rank: 1,
-        totalPollen: 5,
-    });
+    expect(await publishMonthly(5)).toBe(4);
 });

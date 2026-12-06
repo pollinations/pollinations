@@ -1,6 +1,11 @@
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
 import { CommandExitError, Sandbox } from "e2b";
 import { z } from "zod";
+import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 
 const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
 const DEFAULT_TEMPLATE = "pollinations";
@@ -397,23 +402,10 @@ export default {
         const token = readBearerToken(request);
         if (!token) return unauthorizedResponse();
 
-        if (
-            request.method === "POST" &&
-            Array.isArray(
-                await request
-                    .clone()
-                    .json()
-                    .catch(() => null),
-            )
-        ) {
-            return Response.json(
-                {
-                    error: "invalid_request",
-                    message: "Batch requests are not supported.",
-                },
-                { status: 400 },
-            );
-        }
+        // Parse through the shared 4 MiB cap instead of cloning and parsing the
+        // whole body first; this also rejects JSON-RPC batches.
+        const body = await readMcpRequestBody(request, readRequestBody);
+        if (body instanceof Response) return body;
 
         const handler = createMcpHandler(() => buildServer(token, env), {
             legacy: "stateless",
@@ -421,6 +413,7 @@ export default {
         });
 
         return handler.fetch(request, {
+            ...body,
             authInfo: {
                 token,
                 clientId: "pollinations-api-key",

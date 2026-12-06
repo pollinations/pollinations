@@ -243,3 +243,12 @@ describe("gen text truncation warning", () => {
         }
     });
 });
+
+it("does not print successful JSON when a streamed event is malformed", async () => {
+    await expect(
+        run(["--stream"], false, true, {
+            stream: 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\ndata: {invalid-json}\n\ndata: [DONE]\n\n',
+        }),
+    ).rejects.toMatchObject({ code: 1 });
+    expect(process.stdout.write).not.toHaveBeenCalled();
+});

@@ -78,8 +78,8 @@ the server output with `warn`.
 
 ## Credits
 
-- [xiaotian1171](https://github.com/xiaotian1171) built Pollen Village and Sage
-  ([#15708](https://github.com/pollinations/pollinations/issues/15708)): the
+- xiaotian1171 built Pollen Village and Sage
+  (#15708): the
   persona, prompt rules, name addressing, reply cleanup and in-character error lines.
 - [Drjacky](https://github.com/Drjacky)
   ([#16734](https://github.com/pollinations/pollinations/pull/16734)): listening

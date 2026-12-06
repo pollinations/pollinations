@@ -238,3 +238,20 @@ test("isolates keys across concurrent external clients", async (t) => {
         ],
     );
 });
+
+test("keeps truncated error text on a character boundary", async () => {
+    // The 32,768th UTF-16 unit lands inside an astral character here, so a
+    // plain code-unit slice leaves half of that character at the end of the
+    // error text the client receives.
+    const result = await run(
+        "async () => { throw new Error('a' + '\u{1F600}'.repeat(20_000)); }",
+    );
+    assert.equal(result.isError, true);
+    const text = result.content[0].text;
+    assert.ok(text.length <= 32_768, `length ${text.length}`);
+    assert.equal(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(text),
+        false,
+        "truncated error text contains a lone high surrogate",
+    );
+});

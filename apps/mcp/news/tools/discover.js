@@ -35,6 +35,20 @@ function attributes(tag) {
     return found;
 }
 
+// A page can change the base for its relative links with <base href>. Feed
+// links then resolve against that base, not the page URL.
+function documentBase(html, fallback) {
+    const match = html.match(/<base\b[^>]*>/i);
+    if (!match) return fallback;
+    const href = attributes(match[0]).href;
+    if (!href) return fallback;
+    try {
+        return new URL(href, fallback).href;
+    } catch {
+        return fallback;
+    }
+}
+
 function declaredFeeds(html, base) {
     const feeds = [];
     for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
@@ -137,7 +151,7 @@ export const discoverTools = [
             if (direct) return { url: page.url, feeds: [direct] };
 
             const candidates = [
-                ...declaredFeeds(page.text, page.url),
+                ...declaredFeeds(page.text, documentBase(page.text, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post
                 // URL would probe /2024/01/post/feed instead of /feed.
                 ...CONVENTIONAL_PATHS.map(

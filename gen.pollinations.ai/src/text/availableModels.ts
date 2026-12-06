@@ -1668,6 +1668,12 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
     },
     {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
+    },
+    {
         name: "inclusionai/ling-3.1-flash",
         config: portkeyConfig["inclusionai/ling-3.1-flash"],
         transform: separateNovitaReasoning,

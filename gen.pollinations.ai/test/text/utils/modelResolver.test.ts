@@ -780,15 +780,24 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("routes LingSante 3.1 Air VL directly to OpenRouter", () => {
-        const result = resolveModelConfig(messages, {
+    it("routes LingSante 3.1 Air VL through DeepInfra with a pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
             model: "inclusionai/lingsante-3.1-air-vl",
         });
+        expect(primary.options.model).toBe("inclusionAI/LingSante-3.1-air-VL");
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://api.deepinfra.com/v1/openai/chat/completions",
+        );
 
-        expect(result.options.model).toBe("inclusionai/lingsante-3.1-air-vl");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openrouter",
-            model: "inclusionai/lingsante-3.1-air-vl",
+        const fallback = resolveModelConfig(messages, {
+            model: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        });
+        expect(fallback.options.model).toBe(
+            "inclusionai/lingsante-3.1-air-vl",
+        );
+        expect(fallback.options.provider).toEqual({
+            only: ["deepinfra/fp4"],
+            allow_fallbacks: false,
         });
     });
 

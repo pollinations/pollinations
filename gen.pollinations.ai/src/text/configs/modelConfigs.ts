@@ -700,9 +700,16 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "inclusionai/ling-3.2-air",
         }),
     "inclusionai/lingsante-3.1-air-vl": () =>
-        createOpenRouterModelConfig({
-            model: "inclusionai/lingsante-3.1-air-vl",
+        createDeepInfraModelConfig({
+            model: "inclusionAI/LingSante-3.1-air-VL",
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
         }),
+    "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4":
+        createPinnedOpenRouterConfig(
+            "inclusionai/lingsante-3.1-air-vl",
+            "deepinfra/fp4",
+        ),
     "inclusionai/ling-3.1-flash": () =>
         createNovitaModelConfig({ model: "inclusionai/ling-3.1-flash" }),
     "inclusionai/ling-3.1-flash:vercel:novita": () =>

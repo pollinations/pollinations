@@ -3191,32 +3191,32 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "inclusionai/lingsante-3.1-air-vl": {
-        // DeepInfra fp4 is the only OpenRouter endpoint (2026-12-05); it
-        // accepts every Ling 3.2 parameter.
-        supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+        supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: [],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "inclusionAI",
         category: "text",
         addedDate: new Date("2026-12-05").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter list rates (2026-12-05) for the DeepInfra fp4
-            // endpoint, including the mandatory 5.5% OpenRouter credit fee.
-            promptTextTokens: perMillion(0.06) * 1.055,
-            promptCachedTokens: perMillion(0.012) * 1.055,
-            completionTextTokens: perMillion(0.18) * 1.055,
+            // DeepInfra direct token rates (2026-12-06); image input uses the
+            // same provider prompt total as text.
+            promptTextTokens: perMillion(0.06),
+            promptCachedTokens: perMillion(0.012),
+            promptImageTokens: perMillion(0.06),
+            completionTextTokens: perMillion(0.18),
         },
         title: "LingSante 3.1 Air VL",
         description:
-            "Read medical text and images such as scans, skin photos and lab reports.",
+            "Read medical text and images such as scans, skin photos and lab reports. A research model, not a medical device: have qualified professionals review its output.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
+        maxReferenceImages: 16,
         tools: true,
         reasoning: true,
         contextLength: 131072,
-        isSpecialized: false,
+        isSpecialized: true,
     },
     "inclusionai/ling-3.1-flash": {
         supportedParameters: CHAT_PARAMETERS.openRouterLing31,

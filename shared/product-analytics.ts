@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { enterPages, websitePages } from "./product-pages.ts";
 
 // Route templates only: never accept a URL, arbitrary properties or a user ID
 // from the browser. This list is not derived from routeTree.gen.ts: a new
@@ -12,29 +13,7 @@ import { z } from "zod";
 // public app key of an OAuth or device entry, read from the page URL. Values
 // are length-capped, not filtered.
 export const productPageViewSchema = z.strictObject({
-    page: z.enum([
-        "/",
-        "/top-up",
-        "/sign-in",
-        "/app/sign-in",
-        "/authorize",
-        "/device",
-        "/edit-key",
-        "/error",
-        "/privacy",
-        "/terms",
-        "/refunds",
-        "/news",
-        "/faq",
-        "/pollen",
-        "/keys",
-        "/models",
-        "/agents",
-        "/my-models",
-        "/quests",
-        "/activity",
-        "/account",
-    ]),
+    page: z.enum(enterPages),
     client_id: z.string().max(100).optional(),
     referrer_host: z.string().max(253).optional(),
     utm_source: z.string().max(100).optional(),
@@ -48,14 +27,5 @@ export const productPageViewSchema = z.strictObject({
 export const websitePageViewSchema = productPageViewSchema
     .omit({ client_id: true })
     .extend({
-        page: z.enum([
-            "/",
-            "/apps",
-            "/community",
-            "/play",
-            "/privacy",
-            "/refunds",
-            "/subprocessors",
-            "/terms",
-        ]),
+        page: z.enum(websitePages),
     });

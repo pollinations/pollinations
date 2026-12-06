@@ -10,6 +10,7 @@ const pageTitles: Record<string, readonly string[]> = {
     "/agents": ["Agents"],
     "/my-models": ["My listings"],
     "/sandboxes": ["Sandboxes"],
+    "/media": ["Media"],
     "/keys": ["Keys"],
     "/pollen": ["Balances", "Top-up", "Billing"],
     "/activity": ["Overview", "Last events"],

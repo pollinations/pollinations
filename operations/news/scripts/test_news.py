@@ -1543,9 +1543,9 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertIn(f"deploy-cloudflare-production.yml:{target}", targets)
         self.assertIn("deploy-website-cloudflare.yml:deploy", targets)
         self.assertEqual(deploy_posts.required_targets(["operations/news/scripts/posts.py"]), [])
-        self.assertEqual(deploy_posts.required_targets(["apps/mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/pollinations/worker.js"]),
                          ["deploy-applications.yml:Deploy apps/mcp"])
-        self.assertEqual(deploy_posts.required_targets(["apps/ask-jev-mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/ask-jev/worker.js"]),
                          ["deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp"])
         self.assertEqual(deploy_posts.required_targets(["operations/infrastructure/e2b/Dockerfile"]),
                          ["deploy-e2b-templates.yml:build"])

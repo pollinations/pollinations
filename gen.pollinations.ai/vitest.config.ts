@@ -6,9 +6,9 @@ import { loadEnv } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { codeAgentSdk } from "../enter.pollinations.ai/scripts/code-agent-sdk.mjs";
 import {
+    COMPOSIO_TOOL_CALL_PRICE,
     MCP_SERVERS,
     type McpServerDefinition,
-    REPO_SEARCH_PRICE,
 } from "../shared/registry/mcp.ts";
 
 const genSrc = fileURLToPath(new URL("./src/", import.meta.url));
@@ -224,6 +224,11 @@ export default defineConfig(async ({ mode }) => {
                                 },
                             });
                         },
+                        POLLINATIONS_CODE_MCP: (request: Request) =>
+                            Response.json({
+                                authorization:
+                                    request.headers.get("authorization"),
+                            }),
                         ASK_JEV_MCP: async (request: Request) =>
                             Response.json({
                                 pathname: new URL(request.url).pathname,
@@ -290,6 +295,38 @@ export default defineConfig(async ({ mode }) => {
                                 { headers },
                             );
                         },
+                        // Reports browser time as the Visuals Worker does.
+                        VISUALS_MCP: async (request: Request) => {
+                            const payload = (await request.json()) as {
+                                id?: string | number;
+                            };
+                            return Response.json(
+                                {
+                                    jsonrpc: "2.0",
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: "visuals proxied",
+                                            },
+                                        ],
+                                    },
+                                },
+                                {
+                                    headers: {
+                                        "x-pollinations-mcp-cost": "0.125",
+                                        "x-pollinations-mcp-tool":
+                                            "renderChart",
+                                        "x-pollinations-mcp-status": "200",
+                                        "x-pollinations-mcp-adjustment-id":
+                                            "cloudflare.browser_run.v1",
+                                        "x-pollinations-mcp-adjustment-units":
+                                            "4",
+                                    },
+                                },
+                            );
+                        },
                         REPO_MCP: async (request: Request) => {
                             const url = new URL(request.url);
                             if (
@@ -310,10 +347,8 @@ export default defineConfig(async ({ mode }) => {
                                 "Content-Type": "application/json",
                             });
                             if (payload.params?.name === "search_code") {
-                                headers.set(
-                                    "x-pollinations-mcp-cost",
-                                    String(REPO_SEARCH_PRICE),
-                                );
+                                // The deployed Repo Worker reports 0.
+                                headers.set("x-pollinations-mcp-cost", "0");
                                 headers.set(
                                     "x-pollinations-mcp-tool",
                                     "search_code",
@@ -394,22 +429,56 @@ export default defineConfig(async ({ mode }) => {
                             const payload = (await request.json()) as {
                                 jsonrpc: string;
                                 id?: string | number;
+                                method?: string;
+                                params?: {
+                                    name?: string;
+                                    arguments?: { tools?: unknown[] };
+                                };
                             };
                             const identity = request.headers.get(
                                 "x-pollinations-user-id",
                             );
-                            return Response.json({
-                                jsonrpc: payload.jsonrpc,
-                                id: payload.id,
-                                result: {
-                                    content: [
-                                        {
-                                            type: "text",
-                                            text: identity,
-                                        },
-                                    ],
+                            // The deployed Worker's receipt: one unit per
+                            // action in a multi-execute call, none otherwise.
+                            const headers = new Headers();
+                            if (payload.method === "tools/call") {
+                                const tool = payload.params?.name ?? "";
+                                const actions =
+                                    payload.params?.arguments?.tools;
+                                const units =
+                                    tool === "COMPOSIO_MULTI_EXECUTE_TOOL"
+                                        ? Math.max(1, actions?.length ?? 1)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(units * COMPOSIO_TOOL_CALL_PRICE),
+                                );
+                                headers.set("x-pollinations-mcp-tool", tool);
+                                headers.set("x-pollinations-mcp-status", "200");
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-id",
+                                    "composio.tool_call.v1",
+                                );
+                                headers.set(
+                                    "x-pollinations-mcp-adjustment-units",
+                                    String(units),
+                                );
+                            }
+                            return Response.json(
+                                {
+                                    jsonrpc: payload.jsonrpc,
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: identity,
+                                            },
+                                        ],
+                                    },
                                 },
-                            });
+                                { headers },
+                            );
                         },
                         COMPUTER_MCP: async (request: Request) => {
                             if (
@@ -466,6 +535,10 @@ export default defineConfig(async ({ mode }) => {
         ],
         resolve,
         test: {
+            // Prebundle the browser build so Workerd can load the URL reader.
+            deps: {
+                optimizer: { ssr: { include: ["mediabunny"], enabled: true } },
+            },
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,

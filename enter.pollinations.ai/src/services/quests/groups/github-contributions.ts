@@ -31,7 +31,7 @@ import {
 const PR_REWARD = 5;
 const ISSUE_REPORT_REWARD = 2;
 // PRs merged before this earn the old one-time first-PR reward instead. Same
-// date as REWARDS_START in operations/infrastructure/project-manager/project_manager.py.
+// date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
 const ISSUE_REPORT_EXCLUDED_LABELS = new Set([
     "DRAFT-QUEST",
@@ -251,6 +251,15 @@ type ReportedIssueNode = {
             repository: { nameWithOwner: string };
         }[];
     };
+    timelineItems: {
+        nodes: ({
+            willCloseTarget: boolean;
+            source: {
+                mergedAt: string | null;
+                repository: { nameWithOwner: string };
+            } | null;
+        } | null)[];
+    };
 };
 
 type SurveyIssueNode = {
@@ -342,6 +351,14 @@ query($query:String!,$after:String){
         labels(first:20){ nodes{ name } }
         closedByPullRequestsReferences(first:10){
           nodes{ mergedAt repository{ nameWithOwner } }
+        }
+        timelineItems(first:20,itemTypes:[CROSS_REFERENCED_EVENT]){
+          nodes{
+            ... on CrossReferencedEvent{
+              willCloseTarget
+              source{ ... on PullRequest{ mergedAt repository{ nameWithOwner } } }
+            }
+          }
         }
       }
     }
@@ -637,8 +654,16 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
         ) {
             continue;
         }
+        // A manual close can win the merge race and leave the direct closer
+        // list empty; keep GitHub's closing-keyword intent.
+        const closingPullRequests = [
+            ...issue.closedByPullRequestsReferences.nodes,
+            ...issue.timelineItems.nodes.flatMap((event) =>
+                event?.willCloseTarget && event.source ? [event.source] : [],
+            ),
+        ];
         // Only a merge into this repository after the issue opened fixed it.
-        const fixed = issue.closedByPullRequestsReferences.nodes.some(
+        const fixed = closingPullRequests.some(
             (pr) =>
                 pr.mergedAt !== null &&
                 pr.repository.nameWithOwner === REPO &&

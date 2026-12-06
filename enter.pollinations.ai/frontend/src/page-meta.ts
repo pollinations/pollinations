@@ -11,6 +11,7 @@ export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/quests": "Quests",
     "/account": "Account",
     "/activity": "Activity",
+    "/media": "Media",
     "/keys": "Keys",
     "/my-apps": "My listings",
     "/my-models": "My listings",

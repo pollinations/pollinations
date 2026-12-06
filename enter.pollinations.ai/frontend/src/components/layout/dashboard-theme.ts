@@ -7,6 +7,7 @@ import {
     BotIcon,
     ChatIcon,
     CloudUploadIcon,
+    ImageIcon,
     LockIcon,
     McpIcon,
     NewspaperIcon,
@@ -47,6 +48,13 @@ export const DASHBOARD_NAV_ITEMS = [
         group: "yours",
     },
     { id: "keys", to: "/keys", label: "Keys", icon: LockIcon, group: "yours" },
+    {
+        id: "media",
+        to: "/media",
+        label: "Media",
+        icon: ImageIcon,
+        group: "yours",
+    },
     {
         id: "activity",
         to: "/activity",

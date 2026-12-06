@@ -97,6 +97,14 @@ export const timeTools = [
                 throw new Error(
                     "changes needs at least one unit, for example { days: 1 }",
                 );
+            const changeValues = Object.values(changes ?? {}).filter(
+                (value) => value !== undefined,
+            );
+            if (
+                changeValues.some((value) => value > 0) &&
+                changeValues.some((value) => value < 0)
+            )
+                throw new Error("changes values must have the same sign");
             const from = instant(start).toZonedDateTimeISO("UTC");
             if (end !== undefined) {
                 const to = instant(end).toZonedDateTimeISO("UTC");

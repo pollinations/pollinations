@@ -54,9 +54,15 @@ export function withMcpUsageHeaders(
         String(receipt.adjustmentUnits),
     );
     if (receipt.error) {
+        // Header values are ByteStrings. A tool error can contain non-ASCII
+        // text (a language name, an emoji); Headers.set throws on those, so
+        // replace them before attaching the receipt.
         result.headers.set(
             MCP_USAGE_HEADERS.error,
-            receipt.error.replace(/[\r\n]+/g, " ").slice(0, 1000),
+            receipt.error
+                .replace(/[\r\n]+/g, " ")
+                .replace(/[^\t\x20-\x7e]/gu, "?")
+                .slice(0, 1000),
         );
     }
     return result;

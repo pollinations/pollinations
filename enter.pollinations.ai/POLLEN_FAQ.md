@@ -2,10 +2,10 @@
 
 Pollinations gives developers one API to add AI models to their apps. You can also try the models in your browser or explore apps built by the community.
 
-- **[Chat](https://openwebui.pollinations.app)** Talk to text models and agents.
-- **[Play](https://pollinations.ai/play)** Make images, video and audio.
-- **[Apps](https://pollinations.ai/apps)** Try what the community built.
-- **[Quick start](https://gen.pollinations.ai/docs#tag/quick-start)** Build your own app.
+- **[Chat](https://openwebui.pollinations.app)** A ready-made app to test the text models and agents.
+- **[Play](https://pollinations.ai/play)** A ready-made app to test the image, video and audio models.
+- **[Apps](https://pollinations.ai/apps)** Apps the community built with Pollinations.
+- **[Quick start](https://gen.pollinations.ai/docs#tag/quick-start)** Build your own app with the API.
 
 ## About
 

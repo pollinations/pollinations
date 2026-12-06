@@ -41,16 +41,6 @@ export function findFaqQuestion(hash: string) {
     return faqQuestions.find(({ anchors }) => anchors.includes(hash));
 }
 
-// The six questions shown before anyone searches or browses.
-export const featuredQuestions = [
-    "what-can-i-make-without-coding",
-    "can-i-try-it-without-a-credit-card",
-    "where-do-i-start-building-my-own-app",
-    "how-much-does-a-generation-cost",
-    "who-pays-when-i-connect-to-an-app",
-    "who-can-see-what-i-upload-or-generate",
-].flatMap((anchor) => findFaqQuestion(anchor) ?? []);
-
 // Words people type that the answers do not use.
 const SEARCH_ALIASES: Record<string, string[]> = {
     pollen: ["balance"],

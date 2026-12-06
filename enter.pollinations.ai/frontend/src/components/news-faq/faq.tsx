@@ -5,7 +5,6 @@ import {
     EarningsIcon,
     Eyebrow,
     GlobeIcon,
-    InlineLink,
     Section,
     ShieldCheckIcon,
     SparklesIcon,
@@ -23,7 +22,6 @@ import {
     type FaqQuestion,
     faqIntro,
     faqSections,
-    featuredQuestions,
     findFaqQuestion,
     searchFaq,
 } from "./faq-topics.ts";
@@ -76,7 +74,6 @@ function keepQuestionInView(questionId: string, closingId: string) {
 export function FAQ() {
     const [expanded, setExpanded] = useState(() => new Map<string, boolean>());
     const [query, setQuery] = useState("");
-    const [browsing, setBrowsing] = useState(false);
     const openedByClick = useRef<string>(null);
     const hash = useRouterState({ select: (state) => state.location.hash });
     const navigate = useNavigate();
@@ -116,7 +113,6 @@ export function FAQ() {
         setExpanded((prev) => selectAnswer(prev, questionId));
         if (!item || !questionId) return;
         setQuery("");
-        if (!featuredQuestions.includes(item)) setBrowsing(true);
         const timeout = window.setTimeout(() => {
             document.getElementById(questionId)?.scrollIntoView({
                 behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -130,7 +126,6 @@ export function FAQ() {
     }, [hash]);
 
     const results = query.trim() ? searchFaq(query) : undefined;
-    const showAll = browsing && !results;
     const questionList = (questions: FaqQuestion[]) => (
         <div className="flex flex-col gap-2 sm:gap-2.5">
             {questions.map((item) => (
@@ -151,26 +146,11 @@ export function FAQ() {
         >
             <Section title="How Pollinations works">
                 <Markdown className={styles.answer}>{faqIntro}</Markdown>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <CatalogSearchInput
-                        label="Search help"
-                        value={query}
-                        onChange={setQuery}
-                    />
-                    <InlineLink
-                        as="button"
-                        type="button"
-                        size="sm"
-                        onClick={() => {
-                            setQuery("");
-                            setBrowsing(!showAll);
-                        }}
-                    >
-                        {showAll
-                            ? "Show starting questions"
-                            : "Browse all topics"}
-                    </InlineLink>
-                </div>
+                <CatalogSearchInput
+                    label="Search help"
+                    value={query}
+                    onChange={setQuery}
+                />
             </Section>
             {results ? (
                 <Section title="Search results">
@@ -178,12 +158,11 @@ export function FAQ() {
                         questionList(results)
                     ) : (
                         <Text>
-                            No answer matches these words. Try other words or
-                            browse all topics.
+                            No answer matches these words. Try other words.
                         </Text>
                     )}
                 </Section>
-            ) : showAll ? (
+            ) : (
                 faqSections.map(({ id, title, groups }) => (
                     <Section key={id} title={title}>
                         {groups.map((group) => (
@@ -197,10 +176,6 @@ export function FAQ() {
                         ))}
                     </Section>
                 ))
-            ) : (
-                <Section title="Start here">
-                    {questionList(featuredQuestions)}
-                </Section>
             )}
         </div>
     );

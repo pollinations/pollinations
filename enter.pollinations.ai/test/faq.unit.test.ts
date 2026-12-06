@@ -3,7 +3,6 @@ import { parseHeading } from "../frontend/src/components/news-faq/faq-heading.ts
 import {
     faqQuestions,
     faqSections,
-    featuredQuestions,
     findFaqQuestion,
     searchFaq,
 } from "../frontend/src/components/news-faq/faq-topics.ts";
@@ -55,10 +54,6 @@ it("links inside answers point at a question", () => {
             expect(findFaqQuestion(anchor), anchor).toBeDefined();
         }
     }
-});
-
-it("shows six starting questions", () => {
-    expect(featuredQuestions).toHaveLength(6);
 });
 
 // Links that pages, emails and other sites already use.

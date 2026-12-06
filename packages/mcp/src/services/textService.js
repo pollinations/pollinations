@@ -195,6 +195,14 @@ const messageSchema = z.object({
         .describe(
             "Message content. String for text, or array for multimodal (images, audio, video). May be null or omitted for assistant tool calls",
         ),
+    refusal: z
+        .string()
+        .nullish()
+        .describe("Refusal text from an earlier assistant response"),
+    reasoning_content: z
+        .string()
+        .nullish()
+        .describe("Reasoning context returned by a previous assistant turn"),
     name: z
         .string()
         .optional()

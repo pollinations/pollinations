@@ -255,17 +255,17 @@ function buildServer(env, dependencies, reportUsage) {
                 sources: z
                     .array(sourceUrl)
                     .min(1)
-                    // Room for slideshows of generated images; inputs stream into
-                    // the billed container, not Worker memory.
-                    .max(64, "at most 64 sources per run")
+                    // Room for slideshows and concat manifests; inputs stream
+                    // into the billed container, not Worker memory.
+                    .max(128, "at most 128 sources per run")
                     .describe(
                         "Ordered source URLs, saved as input0, input1, and so on.",
                     ),
                 args: z
                     .array(z.string().min(1).max(1024))
                     .min(2, "args must include at least -i and input0")
-                    // 64 "-i inputN" pairs plus filters and codec flags.
-                    .max(256)
+                    // 128 "-i inputN" pairs plus filters and codec flags.
+                    .max(512)
                     .describe(
                         'FFmpeg arguments before the output path. Reference downloaded sources by their exact names, such as ["-i", "input0"]. Do not include ffmpeg, source URLs, or an output path.',
                     ),

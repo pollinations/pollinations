@@ -933,6 +933,68 @@ describe("Chat Completions over Responses", () => {
         ]);
     });
 
+    it.each([
+        ["response.completed", "failed", { message: "Provider failed" }],
+        ["response.completed", "completed", { message: "Provider failed" }],
+        ["response.incomplete", "failed", { message: "Provider failed" }],
+        ["response.completed", "cancelled", undefined],
+        ["response.completed", "in_progress", undefined],
+        ["response.incomplete", "completed", undefined],
+    ])(
+        "rejects a contradictory terminal event (%s, %s, %j)",
+        async (type, status, error) => {
+            mockStream([
+                'data: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+                `data: ${JSON.stringify({
+                    type,
+                    response: { status, error, output: [], usage: usage() },
+                })}\n\n`,
+            ]);
+            const completion = await callChatViaResponses(
+                [{ role: "user", content: "Hi" }],
+                { model: "provider-model", modelConfig, stream: true },
+            );
+            const events = await streamEvents(completion);
+            expect(events.at(-1)).toMatchObject({
+                error: {
+                    message: error?.message ?? expect.any(String),
+                    type: "upstream_error",
+                },
+            });
+            expect(events).not.toContain("[DONE]");
+            expect(events.some((event) => event?.usage)).toBe(false);
+            expect(
+                events
+                    .flatMap((event) => event.choices ?? [])
+                    .some((choice) => choice.finish_reason),
+            ).toBe(false);
+        },
+    );
+
+    it("keeps the incomplete finish reason for a valid terminal event", async () => {
+        mockStream([
+            `data: ${JSON.stringify({
+                type: "response.incomplete",
+                response: {
+                    status: "incomplete",
+                    incomplete_details: { reason: "max_output_tokens" },
+                    output: [],
+                    usage: usage(),
+                },
+            })}\n\n`,
+        ]);
+        const events = await streamEvents(
+            await callChatViaResponses([{ role: "user", content: "Hi" }], {
+                model: "provider-model",
+                modelConfig,
+                stream: true,
+            }),
+        );
+        expect(events.at(-3).choices[0].finish_reason).toBe("length");
+        expect(events.at(-2).usage.total_tokens).toBe(15);
+        expect(events.at(-1)).toBe("[DONE]");
+    });
+
     it("fails closed when non-streaming usage is absent", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
             Response.json({

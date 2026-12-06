@@ -1,8 +1,9 @@
 DESCRIPTION >
     One row per GitHub login for Enter's quest boards: every claimed reward,
     dated by its claim, from quest_reward and the d1_user copy (up to 4 hours
-    behind). Admins and the excluded GitHub account don't compete; Enter passes
-    their IDs and the top-up quests so the rules stay defined in one place.
+    behind). The excluded GitHub account (internal automation) doesn't compete;
+    Enter passes its ID and the top-up quests so the rules stay defined in one
+    place.
     quests: distinct quests claimed; pollen: all claimed credit (all-time
     board). monthly and yesterday: credit claimed this month, and the part
     claimed before today (monthly race). supporter: any top-up quest.
@@ -29,8 +30,6 @@ SQL >
       AND r.claimed_at <= {{ DateTime(before, required=True) }}
       AND u.github_username IS NOT NULL
       AND u.synced_at = (SELECT max(synced_at) FROM d1_user)
-      AND lower(coalesce(u.role, '')) NOT LIKE '%admin%'
-      AND u.id NOT IN {{ Array(admin_user_ids, 'String', required=True) }}
       AND coalesce(u.github_id, 0) != {{ Int64(excluded_github_id, required=True) }}
     GROUP BY githubLogin
 

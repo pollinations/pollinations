@@ -133,4 +133,4 @@ This app is licensed under the MIT License - see the LICENSE file for details.
 
 ---
 
-Made with ❤️ for [Pollinations Hacktoberfest 2025](https://github.com/pollinations/pollinations/tree/master/apps)
+Made with ❤️ for [Pollinations Hacktoberfest 2025](https://github.com/pollinations/pollinations/tree/main/apps)

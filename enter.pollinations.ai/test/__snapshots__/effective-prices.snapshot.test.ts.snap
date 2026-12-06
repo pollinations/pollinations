@@ -5496,18 +5496,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "qwen/qwen3.8-27b": {
     "cost": {
-      "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000041145,
-      "promptImageTokens": 0.000000041145,
-      "promptTextTokens": 0.000000041145,
-      "promptVideoTokens": 0.000000041145,
+      "completionTextTokens": 0.00000079125,
+      "promptCachedTokens": 0.0000000024687,
+      "promptImageTokens": 0.000000024687,
+      "promptTextTokens": 0.000000024687,
+      "promptVideoTokens": 0.000000024687,
     },
     "price": {
-      "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000041145,
-      "promptImageTokens": 0.000000041145,
-      "promptTextTokens": 0.000000041145,
-      "promptVideoTokens": 0.000000041145,
+      "completionTextTokens": 0.00000079125,
+      "promptCachedTokens": 0.0000000024687,
+      "promptImageTokens": 0.000000024687,
+      "promptTextTokens": 0.000000024687,
+      "promptVideoTokens": 0.000000024687,
     },
   },
   "qwen/qwen3.8-flash": {

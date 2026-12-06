@@ -1,0 +1,332 @@
+{
+  "date": "2026-12-05",
+  "period_start": "2026-12-05",
+  "period_end": "2026-12-05",
+  "title": "A private library for uploads and generated files",
+  "summary": "A private Media library, two new agent tools, and x402 key discovery led a day of model and API repairs.\n\nEnter added a searchable Media page for uploads and stored image, video, and audio results. Users can copy links, download files, and extend eligible files during their final 15 days. The alpha API adds `GET /media/mine` and `POST /media/{id}/extend`; connected apps see only their own activity. Files are stored for 30 days, though cached files may have less time left, and anyone with a file link can still access it. Related work improved app-scoped listing and clarified upload limits: base64 JSON files are capped at 25 MiB, while multipart and raw uploads retain a 400 MiB limit.\n\nThe News MCP gained `github_trending`, which searches recently created public repositories by language, stars, or forks. External agents also gained a Code Mode MCP endpoint for combining model discovery and image generation in a JavaScript function. Community contributions tightened Unicode handling across MCP tools and expanded the research tool's support for older arXiv IDs. Connector callbacks now return people to the dashboard.\n\nA new `/.well-known/x402` route lists payable prepaid-key URLs, starting with the $1 key, and payment challenges now carry discovery metadata for x402 indexes. Separate billing work corrected Azure sandbox lease timing. The legacy DreamShaper 8 LCM image key and Luna Classic text key now use direct settlement instead of wallet holds; other keys keep ordinary admission rules.",
+  "pr_count": 62,
+  "prs": [
+    {
+      "number": 14671,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 15752,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 19462,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 19543,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 19650,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 19838,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20340,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20378,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20446,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20507,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20614,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20665,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20706,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20759,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 20964,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21065,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21137,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21138,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21157,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21161,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21168,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21172,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21174,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21194,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21280,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21285,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21307,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21310,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21311,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21312,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21314,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21317,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21318,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21320,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21321,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21322,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21323,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21337,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21338,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21346,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21348,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21349,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21352,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21365,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21367,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21368,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21369,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21370,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21371,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21377,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21385,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21386,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21394,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21395,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21396,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21411,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21413,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21414,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21415,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21421,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21423,
+      "date": "2026-12-05"
+    },
+    {
+      "number": 21425,
+      "date": "2026-12-05"
+    }
+  ],
+  "generated_at": "2026-12-06T06:09:19.077117+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Your private Media library",
+      "text": "Find uploads and generated files in one searchable Media page. Download them or extend eligible files during their final 15 days; anyone with a file link can still access it. [Open the dashboard](https://enter.pollinations.ai/keys).",
+      "prs": [
+        14671,
+        21367
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "List your files by API",
+      "text": "Use `GET /media/mine` to list uploads and stored generation results, including authenticated cached deliveries. `POST /media/{id}/extend` extends an eligible file using its `storedAt` value; connected apps can list only their own activity. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21367
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Find trending GitHub repos",
+      "text": "Agents can use the News MCP's `github_trending` tool to search repositories created in the last 1–30 days. Filter by language and sort by stars or forks. [Explore MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        19462
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Code Mode for external agents",
+      "text": "External agents with a funded API key can call `https://gen.pollinations.ai/mcp/pollinations-code` to run a JavaScript function combining `pollinations.listModels` and `pollinations.generateImage`. Scripts allow four tool calls, and accounts share a limit of about ten executions per minute per Cloudflare location. [Explore MCP servers](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        20507
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Discover prepaid keys with x402",
+      "text": "x402 clients can discover payable prepaid-key URLs at `/.well-known/x402`, starting with the $1 key and followed by Pollen packs. Payment challenges include metadata that lets x402 indexes describe each route. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21348
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 21394,
+      "url": "https://github.com/pollinations/pollinations/pull/21394",
+      "merged_at": "2026-12-05T14:12:50Z",
+      "api_changes": [
+        {
+          "id": "pr-21394:GET /media/mine",
+          "endpoint": "GET /media/mine",
+          "summary": "List your media library",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        },
+        {
+          "id": "pr-21394:POST /media/{id}/extend",
+          "endpoint": "POST /media/{id}/extend",
+          "summary": "Extend a file in your media library",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        }
+      ]
+    }
+  ]
+}

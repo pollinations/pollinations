@@ -13,7 +13,11 @@ const NON_PROD =
     /\s(--env|-e)[=\s]+(staging|development)(\s|$)|\s(staging|development)-pollinations-enter-db(\s|$)/i;
 const wrangler = call
     .replaceAll("\\\n", " ")
-    .split(/&&|\|\||[;|\n]/)
+    // Split at shell separators outside quotes; SQL can contain them.
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"|(&&|\|\||[;|\n])/g, (m, sep) =>
+        sep ? "\0" : m,
+    )
+    .split("\0")
     .some(
         (part) =>
             /\bd1\s+(execute|export|migrations\s+apply)\b/.test(part) &&

@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
@@ -158,6 +159,12 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
+                // Requests configure logging in middleware; a cron-only
+                // isolate would otherwise drop every log line.
+                await ensureConfigured({
+                    level: env.LOG_LEVEL || "debug",
+                    format: env.LOG_FORMAT || "text",
+                });
                 // Track each cleanup separately from the quest board refresh.
                 ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
                 ctx.waitUntil(

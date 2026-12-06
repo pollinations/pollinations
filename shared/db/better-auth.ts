@@ -629,6 +629,8 @@ export const rewards = sqliteTable("rewards", {
   pollenAmount: real("pollen_amount").notNull(),
   // Which balance bucket will be credited when claimed: "tier" or "pack".
   balanceBucket: text("balance_bucket").notNull(),
+  // The default writes milliseconds; trigger rewards_earned_at_seconds
+  // (migration 0094) converts it to seconds, like every other timestamp here.
   earnedAt: integer("earned_at", { mode: "timestamp" })
     .defaultNow()
     .notNull(),

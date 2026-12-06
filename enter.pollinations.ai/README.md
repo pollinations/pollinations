@@ -21,3 +21,5 @@ Provides authentication, payment infrastructure and authorizing API gateway that
 3. Install dependencies: `npm install`
 4. Run the dev server: `npm run dev` (applies local migrations automatically)
 5. **Local balance**: after signing in, run `npm run seed:local` in `gen.pollinations.ai` to give every local account a Quest balance.
+
+**Frontend only**: `npm install`, then `npm run dev:frontend:production` serves the dashboard on port 3000 against production Enter and gen, with no secrets, migrations or local workers. You stay signed out (GitHub sign-in returns to enter.pollinations.ai, not localhost), so use it for public pages such as News, Models and sign-in.

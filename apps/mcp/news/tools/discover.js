@@ -45,8 +45,12 @@ function declaredFeeds(html, base) {
         if (!rel.includes("alternate") || !DECLARED_TYPES.has(type)) continue;
         if (!found.href) continue;
         try {
-            // HTML escapes & in attribute values, e.g. "/feed?a=1&amp;b=2".
-            const url = new URL(found.href.replaceAll("&amp;", "&"), base);
+            // HTML escapes & in attribute values, e.g. "/feed?a=1&amp;b=2";
+            // numeric forms such as &#38; are equally valid.
+            const url = new URL(
+                found.href.replace(/&(?:amp|#0*38|#x0*26);/gi, "&"),
+                base,
+            );
             if (url.protocol === "http:" || url.protocol === "https:")
                 feeds.push(url.href);
         } catch {

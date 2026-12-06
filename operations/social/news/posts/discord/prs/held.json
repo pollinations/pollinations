@@ -283,11 +283,7 @@
     "21527": {
       "merge_sha": "d641be57a3639370f76d06b250c15cf95dad34ef",
       "merged_at": "2026-12-06T21:27:52Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "5407ba3ea65dbabfa20ca58f004164079ed0a939",

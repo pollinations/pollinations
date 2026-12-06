@@ -56,6 +56,13 @@ export const mostReadTools = [
         }),
         async ({ date, language, limit }) => {
             const targetDate = date ?? yesterdayUtc();
+            // A day's most-read list is completed the following day; the feed
+            // for today or a future date is empty, which would look like a real
+            // "nothing was read" answer.
+            if (targetDate >= new Date().toISOString().slice(0, 10))
+                throw new Error(
+                    "date must be before today UTC; the most-read list for a day is complete the next day.",
+                );
             const lang = language.toLowerCase();
             // The feed for day D lists the most-read pages of D-1, so read the
             // next day's feed and report the day the feed itself names.

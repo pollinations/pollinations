@@ -100,7 +100,7 @@ export const rdapTools = [
         async ({ domain }) => {
             const target = domain.toLowerCase().replace(/\.$/, "");
             if (
-                !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/.test(
+                !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$/.test(
                     target,
                 )
             )

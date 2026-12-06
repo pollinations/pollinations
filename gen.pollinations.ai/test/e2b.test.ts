@@ -311,7 +311,7 @@ test("refuses oversized sandbox API bodies before any E2B call", async () => {
     const owner = await sandboxKey();
 
     const oversized = await createSandbox(owner.key, {
-        metadata: { pad: "x".repeat(2 * 1024 * 1024) },
+        metadata: { pad: "x".repeat(8 * 1024 * 1024) },
     });
     expect(oversized.status).toBe(413);
 
@@ -321,7 +321,7 @@ test("refuses oversized sandbox API bodies before any E2B call", async () => {
     const { sandboxID } = await created.json<{ sandboxID: string }>();
     const pause = await call(owner.key, `/sandboxes/${sandboxID}/pause`, {
         method: "POST",
-        body: new Blob([new Uint8Array(2 * 1024 * 1024 + 1)]).stream(),
+        body: new Blob([new Uint8Array(8 * 1024 * 1024 + 1)]).stream(),
     });
     expect(pause.status).toBe(413);
 
@@ -337,7 +337,7 @@ test("refuses oversized sandbox API bodies before any E2B call", async () => {
                 "e2b-sandbox-id": sandboxID,
                 "e2b-sandbox-port": "49983",
             },
-            body: new Uint8Array(3 * 1024 * 1024),
+            body: new Uint8Array(9 * 1024 * 1024),
         },
     );
     expect(upload.status).toBe(200);

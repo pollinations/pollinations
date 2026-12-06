@@ -783,13 +783,13 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
 }
 
 // readJson and forward buffer the body into the shared isolate, so cap it.
-// The largest real body is a create with envVars, and Linux caps a process's
-// whole environment near 2 MiB (ARG_MAX).
+// The largest real body is a create with envVars; 8 MiB leaves room for a
+// full process environment even after JSON escaping.
 const sandboxBodyLimit = bodyLimit({
-    maxSize: 2 * 1024 * 1024,
+    maxSize: 8 * 1024 * 1024,
     onError: () => {
         throw new HTTPException(413, {
-            message: "Request body exceeds the 2 MiB limit",
+            message: "Request body exceeds the 8 MiB limit",
         });
     },
 });

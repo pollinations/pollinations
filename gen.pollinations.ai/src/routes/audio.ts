@@ -5102,9 +5102,10 @@ export const audioRoutes = new Hono<Env>()
             },
         }),
         // resolveModel parses the multipart body into memory, so the cap
-        // comes first. 50 MB, like the voice changer and isolator uploads.
+        // comes first. 50 MB of audio, like the voice changer and isolator
+        // uploads, plus room for the multipart fields.
         bodyLimit({
-            maxSize: 50 * 1024 * 1024,
+            maxSize: 51 * 1024 * 1024,
             onError: () => {
                 throw new HTTPException(413, {
                     message: "Transcription audio must be 50 MB or smaller.",

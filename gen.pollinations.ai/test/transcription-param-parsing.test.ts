@@ -83,7 +83,7 @@ test("transcription refuses an upload over 50 MB before parsing it", async ({
     form.set("model", "google/gemini-3.5-transcribe");
     form.set(
         "file",
-        new File([new Uint8Array(50 * 1024 * 1024 + 1)], "long.wav", {
+        new File([new Uint8Array(51 * 1024 * 1024 + 1)], "long.wav", {
             type: "audio/wav",
         }),
     );

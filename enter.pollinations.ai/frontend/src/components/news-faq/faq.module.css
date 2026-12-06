@@ -1,0 +1,22 @@
+.answer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.answer > p {
+    margin: 0;
+}
+
+.answer table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    text-align: left;
+}
+
+.answer :is(th, td) {
+    padding: 0.4rem 0.75rem 0.4rem 0;
+    border-bottom: 1px solid var(--polli-color-surface-block);
+    vertical-align: top;
+}

@@ -4,7 +4,8 @@ import type { FileRoutesByFullPath } from "./routeTree.gen";
 // The generated route type makes adding a page require an entry here.
 export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/": "Dashboard",
-    "/news": "News & FAQ",
+    "/news": "News",
+    "/help": "Help",
     "/models": "Models",
     "/agents": "Agents & MCP",
     "/quests": "Quests",
@@ -41,7 +42,9 @@ export function pageTitle(path: keyof FileRoutesByFullPath) {
 
 const DESCRIPTIONS: Partial<Record<keyof FileRoutesByFullPath, string>> = {
     "/news":
-        "Pollinations updates and answers to common questions about API access, models, pricing, and building apps.",
+        "See Pollinations product updates and the changelog for models and API endpoints.",
+    "/help":
+        "Pollinations Help: how the API, models, keys, balances, Quests and app earnings work, and how your data is handled.",
     "/models":
         "Browse Pollinations models, capabilities, and pricing for image, text, video, and audio generation.",
     "/quests":

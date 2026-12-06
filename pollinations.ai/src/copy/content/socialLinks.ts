@@ -31,7 +31,7 @@ export const LINKS = {
     enterKeys: "https://enter.pollinations.ai/keys",
     enterDocs: "https://gen.pollinations.ai/docs",
     enterApiDocs: "https://gen.pollinations.ai/docs",
-    enterQuestsFaq: "https://enter.pollinations.ai/news#how-do-quests-work",
+    enterQuestsFaq: "https://enter.pollinations.ai/help#how-do-quests-work",
     enterModels: "https://enter.pollinations.ai/models",
     apidocsRaw:
         "https://raw.githubusercontent.com/pollinations/pollinations/production/APIDOCS.md",

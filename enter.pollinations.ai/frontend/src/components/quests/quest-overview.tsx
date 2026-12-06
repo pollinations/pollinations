@@ -389,11 +389,11 @@ function QuestBalanceNote() {
                 </span>{" "}
                 cannot pay for <PaidTerm>paid-only models</PaidTerm>. Those need
                 a <PaidTerm>paid balance</PaidTerm>.{" "}
-                {/* Same FAQ entry as the Credits page footnote. */}
+                {/* Same Help entry as the Credits page footnote. */}
                 <InlineLink
                     as={Link}
-                    to="/news"
-                    hash="how-does-my-pollen-wallet-work"
+                    to="/help"
+                    hash="how-do-i-pay"
                     external={false}
                     tone="quiet"
                 >

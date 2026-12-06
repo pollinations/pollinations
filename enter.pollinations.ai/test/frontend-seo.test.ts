@@ -36,29 +36,34 @@ async function readTags(page: string) {
     return { tags, body };
 }
 
-test.each(["/news", "/models", "/quests", "/grant", "/edit-key", "/top-up"])(
-    "%s has its own metadata before JavaScript runs",
-    async (path) => {
-        const meta = pageMeta(path);
-        if (!meta) throw new Error(`Missing page metadata: ${path}`);
-        const { tags, body } = await readTags(pageHtml(html, meta));
-        const canonical = `https://enter.pollinations.ai${path}`;
-        expect(tags['link[rel="canonical"]']).toEqual([canonical]);
-        expect(tags['meta[property="og:url"]']).toEqual([canonical]);
-        expect(tags['meta[property="og:title"]']).toEqual([meta.title]);
-        expect(tags['meta[name="twitter:title"]']).toEqual([meta.title]);
-        for (const selector of [
-            'meta[name="description"]',
-            'meta[property="og:description"]',
-            'meta[name="twitter:description"]',
-        ])
-            expect(tags[selector]).toEqual([meta.description]);
-        expect(body.match(/<title>(.*?)<\/title>/)?.[1]).toBe(
-            meta.title.replaceAll("&", "&amp;"),
-        );
-        expect(body).toContain('<div id="root"></div>');
-    },
-);
+test.each([
+    "/news",
+    "/help",
+    "/models",
+    "/quests",
+    "/grant",
+    "/edit-key",
+    "/top-up",
+])("%s has its own metadata before JavaScript runs", async (path) => {
+    const meta = pageMeta(path);
+    if (!meta) throw new Error(`Missing page metadata: ${path}`);
+    const { tags, body } = await readTags(pageHtml(html, meta));
+    const canonical = `https://enter.pollinations.ai${path}`;
+    expect(tags['link[rel="canonical"]']).toEqual([canonical]);
+    expect(tags['meta[property="og:url"]']).toEqual([canonical]);
+    expect(tags['meta[property="og:title"]']).toEqual([meta.title]);
+    expect(tags['meta[name="twitter:title"]']).toEqual([meta.title]);
+    for (const selector of [
+        'meta[name="description"]',
+        'meta[property="og:description"]',
+        'meta[name="twitter:description"]',
+    ])
+        expect(tags[selector]).toEqual([meta.description]);
+    expect(body.match(/<title>(.*?)<\/title>/)?.[1]).toBe(
+        meta.title.replaceAll("&", "&amp;"),
+    );
+    expect(body).toContain('<div id="root"></div>');
+});
 
 test("the 404 page has its own title and no canonical URL", async () => {
     const { tags, body } = await readTags(pageHtml(html, NOT_FOUND_META));

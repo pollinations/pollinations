@@ -262,7 +262,7 @@ describe("resolveModelConfig", () => {
         expect(result.options.service_tier).toBe("flex");
     });
 
-    it("routes GPT-OSS 20B to DeepInfra, then Bedrock Mantle", () => {
+    it("routes GPT-OSS 20B to DeepInfra, then Parasail through OpenRouter", () => {
         expect(
             resolveModelConfig(messages, { model: "openai/gpt-oss-20b" })
                 .options.modelConfig,
@@ -271,14 +271,13 @@ describe("resolveModelConfig", () => {
             model: "openai/gpt-oss-20b",
         });
         expect(
-            resolveModelConfig(messages, {
-                model: "openai/gpt-oss-20b:aws",
-            }).options.modelConfig,
+            findModelByName("openai/gpt-oss-20b:openrouter:parasail")?.config(),
         ).toMatchObject({
-            provider: "bedrock",
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            model: "openai.gpt-oss-20b",
+            provider: "openrouter",
+            model: "openai/gpt-oss-20b",
+            defaultOptions: {
+                provider: { only: ["parasail"], allow_fallbacks: false },
+            },
         });
     });
 
@@ -1538,17 +1537,24 @@ describe("resolveModelConfig", () => {
         expect(result.options.max_tokens).toBe(64000);
     });
 
-    it("routes full Inkling directly to Fireworks without fallback", () => {
-        const result = resolveModelConfig(messages, {
+    it("pins full Inkling to Together on OpenRouter with a Vercel backup", () => {
+        const primary = resolveModelConfig(messages, {
             model: "thinkingmachines/inkling",
         });
-
-        expect(result.options.model).toBe("accounts/fireworks/models/inkling");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
+        expect(primary.options.model).toBe("thinkingmachines/inkling");
+        expect(primary.options.provider).toEqual({
+            only: ["together"],
+            ignore: ["together/us"],
+            allow_fallbacks: false,
         });
-        expect(result.options.provider).toBeUndefined();
+
+        const fallback = resolveModelConfig(messages, {
+            model: "thinkingmachines/inkling:vercel:togetherai",
+        });
+        expect(fallback.options.model).toBe("thinkingmachines/inkling");
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["togetherai"] },
+        });
     });
 
     it("routes GLM-5.3 Flash directly to Fireworks without fallback", () => {

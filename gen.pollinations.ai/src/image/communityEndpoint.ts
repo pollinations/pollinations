@@ -159,7 +159,6 @@ async function imageEditFormData(
     const formData = new FormData();
     formData.append("model", endpoint.upstreamModel);
     formData.append("prompt", prompt);
-    formData.append("n", "1");
     formData.append("size", `${safeParams.width}x${safeParams.height}`);
     formData.append(
         "quality",

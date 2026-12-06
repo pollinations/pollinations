@@ -158,6 +158,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {

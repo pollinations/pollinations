@@ -293,7 +293,7 @@ export const opencode = {
                 label: LABEL,
                 existingKey: readKey(ctx) ?? legacyKey(ctx),
             },
-            { browser: options.browser },
+            options,
         );
         return configureOpenCode(ctx, { apiKey, model, models });
     },

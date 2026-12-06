@@ -2,6 +2,7 @@ import { keyIsValid, loginWithDeviceFlow } from "../commands/auth.js";
 import { gen } from "../lib/api.js";
 import { resolveApiKey } from "../lib/config.js";
 import { printInfo, printSuccess } from "../lib/output.js";
+import type { HarnessOnOptions } from "./types.js";
 
 /**
  * Key the harness will call gen with: the one already in its config if still
@@ -21,8 +22,14 @@ export const resolveHarnessKey = async (
         existingKey: string | null;
         accountPermissions?: string[];
     },
-    options: { browser?: boolean },
+    options: Pick<HarnessOnOptions, "browser" | "sessionKey">,
 ): Promise<string> => {
+    // A key minted for this run by the harness command: no reuse, no
+    // validation round trip. It is already bounded by the login's
+    // permissions, models and expiry.
+    if (options.sessionKey) {
+        return options.sessionKey;
+    }
     const existing = harness.existingKey;
     if (existing && (await keyIsValid(existing))) {
         printInfo(

@@ -17,6 +17,7 @@ polli harness <harness> off
 
 - `on` first checks that the harness can be launched, then connects it to Pollinations.
 - `status` shows whether the harness is ready to use Pollinations.
+- `--session` mints a child key that expires with the session (`--session-ttl`, `--session-budget`, `--session-models`), instead of a permanent harness key. `off` revokes it early.
 - `off` removes only the Pollinations setup and preserves unrelated configuration.
 
 If a harness cannot be launched, `on` stops before login, key creation, or configuration and shows its official installation command. If Polli is not installed yet, run the first setup through `npx @pollinations/cli@latest`. Login uses the browser device flow by default. Each harness receives its own API key instead of reusing the account key stored by `polli auth login`.

@@ -137,7 +137,7 @@ export const claudeCode: HarnessAdapter = {
                 label: LABEL,
                 existingKey: readEnv(ctx).ANTHROPIC_AUTH_TOKEN || null,
             },
-            { browser: options.browser },
+            options,
         );
         return configure(ctx, apiKey, model);
     },

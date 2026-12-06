@@ -22,10 +22,15 @@ import type { HarnessContext } from "./types.js";
 
 let server: Server;
 let resolveHarnessKey: typeof import("./keys.js").resolveHarnessKey;
+let mintHarnessSessionKey: typeof import("./session.js").mintHarnessSessionKey;
+let revokeHarnessSession: typeof import("./session.js").revokeHarnessSession;
+let readHarnessSession: typeof import("./session.js").readHarnessSession;
 let fetchHarnessModels: typeof import("./models.js").fetchHarnessModels;
 let setKeyOverride: typeof import("../lib/config.js").setKeyOverride;
 const requests: string[] = [];
 const createdNames: string[] = [];
+const createdBodies: Record<string, unknown>[] = [];
+const revoked: string[] = [];
 const previousBaseUrl = process.env.POLLINATIONS_BASE_URL;
 
 beforeAll(async () => {
@@ -105,10 +110,37 @@ beforeAll(async () => {
                 body += chunk;
             });
             request.on("end", () => {
-                createdNames.push(JSON.parse(body).name);
+                const parsed = JSON.parse(body);
+                createdNames.push(parsed.name);
+                createdBodies.push(parsed);
                 response.writeHead(200, { "Content-Type": "application/json" });
-                response.end('{"key":"sk_harness"}');
+                response.end(
+                    JSON.stringify({
+                        id: `key-${createdNames.length}`,
+                        key: "sk_harness",
+                        expiresAt: parsed.expiresIn
+                            ? new Date(
+                                  Date.now() + parsed.expiresIn * 1000,
+                              ).toISOString()
+                            : null,
+                    }),
+                );
             });
+            return;
+        }
+        if (
+            request.method === "DELETE" &&
+            request.url?.startsWith("/account/keys/")
+        ) {
+            const id = request.url.split("/").pop() ?? "";
+            if (revoked.includes(id)) {
+                response.writeHead(404, { "Content-Type": "application/json" });
+                response.end('{"error":"not found"}');
+                return;
+            }
+            revoked.push(id);
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.end('{"success":true}');
             return;
         }
         response.writeHead(503, { "Content-Type": "application/json" });
@@ -122,6 +154,8 @@ beforeAll(async () => {
         throw new Error("No test port");
     process.env.POLLINATIONS_BASE_URL = `http://127.0.0.1:${address.port}`;
     ({ resolveHarnessKey } = await import("./keys.js"));
+    ({ mintHarnessSessionKey, revokeHarnessSession, readHarnessSession } =
+        await import("./session.js"));
     ({ fetchHarnessModels } = await import("./models.js"));
     ({ setKeyOverride } = await import("../lib/config.js"));
 });
@@ -228,6 +262,88 @@ describe("harness keys", () => {
             setKeyOverride(undefined);
         }
         expect(requests).toEqual(calls);
+    });
+});
+
+describe("harness sessions", () => {
+    let home: string;
+    let ctx: HarnessContext;
+
+    beforeEach(() => {
+        home = mkdtempSync(join(tmpdir(), "polli-session-"));
+        ctx = { home, env: {} };
+        requests.length = 0;
+        createdNames.length = 0;
+        createdBodies.length = 0;
+        revoked.length = 0;
+        setKeyOverride("sk_mac_login");
+    });
+    afterEach(() => {
+        setKeyOverride(undefined);
+        rmSync(home, { recursive: true, force: true });
+    });
+
+    it("mints a short-lived child key with its own budget and models", async () => {
+        await expect(
+            mintHarnessSessionKey(
+                ctx,
+                { id: "vibe", label: "Vibe" },
+                {
+                    browser: false,
+                    sessionTtl: 3600,
+                    sessionBudget: 1.5,
+                    sessionModels: ["text"],
+                },
+            ),
+        ).resolves.toBe("sk_harness");
+
+        expect(createdBodies).toEqual([
+            {
+                name: "polli-harness-vibe-session",
+                type: "secret",
+                expiresIn: 3600,
+                pollenBudget: 1.5,
+                allowedModels: ["text"],
+            },
+        ]);
+        expect(readHarnessSession(ctx, "vibe")).toMatchObject({ budget: 1.5 });
+        expect(requests).toEqual(["GET /account/key", "POST /account/keys"]);
+    });
+
+    it("revokes the previous session key when a new session starts", async () => {
+        const options = { browser: false, sessionTtl: 600 };
+        await mintHarnessSessionKey(ctx, { id: "pi", label: "Pi" }, options);
+        await mintHarnessSessionKey(ctx, { id: "pi", label: "Pi" }, options);
+
+        expect(revoked).toEqual(["key-1"]);
+        expect(createdBodies).toHaveLength(2);
+        expect(createdBodies[1]).not.toHaveProperty("pollenBudget");
+    });
+
+    it("revokes the recorded key and forgets the session", async () => {
+        await mintHarnessSessionKey(
+            ctx,
+            { id: "pi", label: "Pi" },
+            { browser: false, sessionTtl: 600 },
+        );
+
+        await expect(revokeHarnessSession(ctx, "pi")).resolves.toBe(true);
+        expect(revoked).toEqual(["key-1"]);
+        expect(readHarnessSession(ctx, "pi")).toBeNull();
+    });
+
+    it("uses the login directly when it cannot create keys", async () => {
+        setKeyOverride("sk_sandbox_login");
+
+        await expect(
+            mintHarnessSessionKey(
+                ctx,
+                { id: "pi", label: "Pi" },
+                { browser: false },
+            ),
+        ).resolves.toBe("sk_sandbox_login");
+        expect(createdBodies).toEqual([]);
+        expect(readHarnessSession(ctx, "pi")).toBeNull();
     });
 });
 

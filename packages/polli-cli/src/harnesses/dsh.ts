@@ -291,7 +291,7 @@ export const dsh = {
 
         const apiKey = await resolveHarnessKey(
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configureDsh(ctx, {
             apiKey,

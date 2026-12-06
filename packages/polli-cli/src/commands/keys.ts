@@ -49,7 +49,7 @@ interface SingleKeyInfo {
     questPollenOnly?: boolean;
 }
 
-const MODELS_HELP =
+export const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const formatPerms = (p: KeyInfo["permissions"]) => {

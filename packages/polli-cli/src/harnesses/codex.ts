@@ -339,7 +339,7 @@ export const configureCodex = async (
                 label: LABEL,
                 existingKey: previousKey,
             },
-            { browser: options.browser },
+            options,
         );
         if (key !== previousKey || !credentialConfigured(ctx)) {
             setCredential(ctx, key);
@@ -418,7 +418,7 @@ export const codex: HarnessAdapter = {
         const { model } = await fetchHarnessModels(
             options.model ?? DEFAULT_MODEL,
         );
-        return configureCodex(ctx, model, { browser: options.browser });
+        return configureCodex(ctx, model, options);
     },
 
     off(ctx) {

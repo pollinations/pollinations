@@ -96,7 +96,7 @@ function App() {
         const state = crypto.randomUUID();
         sessionStorage.setItem("pollinations_auth_state", state);
         const params = new URLSearchParams({
-            redirect_url: window.location.href,
+            redirect_url: window.location.href.split("#")[0],
             app_key: APP_KEY,
             state,
         });

@@ -49,7 +49,10 @@ function ErrorPage() {
             ? linkError
             : error === "account_not_linked"
               ? "This email already has a Pollinations account. Sign in with GitHub."
-              : "Couldn’t sign you in. Please try again.";
+              : // Better Auth's sign-in state cookie lasts 5 minutes.
+                error === "state_mismatch"
+                ? "Sign-in timed out. Please start again."
+                : "Couldn’t sign you in. Please try again.";
 
     return (
         <AuthFlowScreen

@@ -133,7 +133,11 @@ it("coordinates identical media requests that carry a stray stream flag", async 
         .bind("lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz", legacy.id)
         .run();
     const bot = await createTestApiKey({ userId: INTERNAL_AUTOMATION_USER_ID });
-    for (const key of [legacy.key, bot.key]) {
+    for (const [key, added] of [
+        [legacy.key, 0],
+        [bot.key, 1],
+    ] as const) {
+        const before = send.mock.calls.length;
         const ctx = createExecutionContext();
         const hit = await worker.fetch(
             imageRequest(key, prompt, false),
@@ -143,6 +147,7 @@ it("coordinates identical media requests that carry a stray stream flag", async 
         expect(hit.headers.get("X-Cache")).toBe("HIT");
         await hit.arrayBuffer();
         await waitOnExecutionContext(ctx);
+        expect(send.mock.calls.length - before).toBe(added);
     }
     const receipts = send.mock.calls.map(([receipt]) => receipt);
     expect(receipts.map((row) => row.user_id).sort()).toEqual(

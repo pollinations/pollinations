@@ -32,6 +32,21 @@ test("the model's own links to an attached image are dropped, so it shows once",
     );
 });
 
+test("images past Discord's ten-attachment cap stay in the text as links", () => {
+    const urls = Array.from(
+        { length: 11 },
+        (_, index) => `https://media.pollinations.ai/chart${index}`,
+    );
+    const { text, images } = splitImages(
+        urls.map((url, index) => `![chart ${index}](<${url}>)`).join("\n\n"),
+    );
+    assert.equal(images.length, 10);
+    // The eleventh image cannot be attached, so it must not be deleted from the
+    // reply: it stays as the link the model wrote.
+    assert.ok(text.includes(urls[10]));
+    assert.equal(text.includes(urls[0]), false);
+});
+
 test("tool-call traces are dropped from a reply; the answer and media links stay", () => {
     const trace = (name) =>
         `\n\n<details type="tool_calls" done="true" id="c" name="${name}" arguments="{}">\n<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n`;

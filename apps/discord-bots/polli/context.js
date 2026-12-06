@@ -57,12 +57,17 @@ export function splitImages(text) {
     const images = [
         ...new Set([...text.matchAll(HOSTED_IMAGE)].map((match) => match[1])),
     ].slice(0, 10);
+    // Discord takes at most ten attachments per message, so an image past the
+    // cap has to stay in the text as a link: stripping it would delete it.
+    const attached = new Set(images);
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
     const rest = text
-        .replace(HOSTED_IMAGE, "")
+        .replace(HOSTED_IMAGE, (image, url) =>
+            attached.has(url) ? "" : image,
+        )
         .replace(HOSTED_LINK, (link, labelled, bare) =>
-            images.includes(labelled ?? bare) ? "" : link,
+            attached.has(labelled ?? bare) ? "" : link,
         );
     return { text: rest.trim(), images };
 }

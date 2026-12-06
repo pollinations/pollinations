@@ -49,7 +49,7 @@ gpu_semaphore = asyncio.Semaphore(1)  # Serialize GPU inference to prevent CUDA 
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 # Shed load instead of building unbounded backlog: beyond this many in-flight
 # requests, reply 503 so the gateway falls back to its secondary provider.
-QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "3"))
+QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 HEARTBEAT_ENABLED = os.getenv("HEARTBEAT_ENABLED", "true").lower() in {
     "1",
     "true",
@@ -195,6 +195,25 @@ async def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_t
         pending_requests -= 1
 
 
+def _render(request: ImageRequest, generator, width: int, height: int):
+    with torch.inference_mode():
+        output = pipe(
+            prompt=request.prompts[0],
+            generator=generator,
+            width=width,
+            height=height,
+            num_inference_steps=request.steps,
+        )
+
+    image = output.images[0]
+    concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
+
+    img_byte_arr = io.BytesIO()
+    image.save(img_byte_arr, format='JPEG', quality=95)
+    img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+    return img_base64, has_nsfw, concepts
+
+
 async def _generate(request: ImageRequest):
 
     seed = request.seed if request.seed is not None else int.from_bytes(os.urandom(2), "big")
@@ -216,23 +235,11 @@ async def _generate(request: ImageRequest):
 
     try:
         async with gpu_semaphore:
-            with torch.inference_mode():
-                output = pipe(
-                    prompt=request.prompts[0],
-                    generator=generator,
-                    width=width,
-                    height=height,
-                    num_inference_steps=request.steps,
-                )
-
-            # Check for NSFW content
-            image = output.images[0]
-            concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
-
-            # Convert image to base64
-            img_byte_arr = io.BytesIO()
-            image.save(img_byte_arr, format='JPEG', quality=95)
-            img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+            # Run the blocking GPU call in a thread so the event loop keeps
+            # accepting, queueing and shedding requests while an image renders.
+            img_base64, has_nsfw, concepts = await asyncio.to_thread(
+                _render, request, generator, width, height
+            )
 
         response_content = [{
             "image": img_base64,

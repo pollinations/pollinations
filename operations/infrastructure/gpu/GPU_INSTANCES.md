@@ -392,10 +392,11 @@ the replaced production worker, so it was recorded as existing Nunchaku
 behavior rather than a host regression.
 
 The replacement reconfirmed a queue caveat: the synchronous inference call
-blocks the FastAPI event loop, so `QUEUE_LIMIT=3` does not currently guarantee
-fast 503 shedding under concurrent load. DeepInfra handles retryable capacity
-failures from the single Vast worker; queue admission must still be hardened
-separately. There is no Replicate fallback.
+blocked the FastAPI event loop, so `QUEUE_LIMIT=3` did not guarantee fast 503
+shedding under concurrent load. Inference now runs in a worker thread and the
+default is `QUEUE_LIMIT=5` (one running, four waiting). In the two days before
+that change, "queue full" 503s sent 10–15% of successful Flux images
+(up to ~20% at peak hours) to DeepInfra. There is no Replicate fallback.
 
 A previous post-promotion audit found that `47259458` still had
 `HEARTBEAT_ENABLED=false` even though its named tunnel was healthy. That made
@@ -475,10 +476,10 @@ POLLINATIONS_API_KEY=... bash operations/infrastructure/gpu/flux/verify-vast.sh 
 ```
 
 **Key behavior:** FP4 nunchaku, 4 steps, full 1024x1024
-(`MAX_PIXELS=1048576`). `QUEUE_LIMIT=3` is configured, but the synchronous
-inference path currently prevents it from reliably shedding concurrent load.
-The single production worker must remain healthy; retryable failures spill to
-DeepInfra.
+(`MAX_PIXELS=1048576`). Inference runs in a worker thread, so `QUEUE_LIMIT=5`
+(one running, four waiting) is a real admission cap; the sixth concurrent
+request gets 503 and spills to DeepInfra. The single production worker must
+remain healthy.
 
 ## Provider: Vast.ai — Z-Image Turbo (RTX 5090)
 

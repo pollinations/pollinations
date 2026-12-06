@@ -933,8 +933,11 @@ describe("error observability", () => {
         const overloaded = new Error(
             "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
         );
+        const drizzle = new Error("Failed query: select 1", {
+            cause: overloaded,
+        });
         const app = new Hono<Env>();
-        // Drizzle wraps the D1 error; other paths wrap it in 500s or a 503.
+        // Drizzle wraps the D1 error; other paths wrap that in 500s or a 503.
         app.get("/key", () => {
             throw new Error("Failed query: select 1", { cause: overloaded });
         });
@@ -947,11 +950,11 @@ describe("error observability", () => {
         app.get("/upstream", () => {
             throw new UpstreamError(500, {
                 message: "Image generation failed",
-                cause: overloaded,
+                cause: drizzle,
             });
         });
         app.get("/wrapped", () => {
-            throw new HTTPException(500, { cause: overloaded });
+            throw new HTTPException(500, { cause: drizzle });
         });
         app.get("/other", () => {
             throw new Error("Failed query: select 1");

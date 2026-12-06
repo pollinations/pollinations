@@ -300,6 +300,51 @@ test("Wikidata uses the base language for labels and sitelinks on variants", asy
     );
 });
 
+test("Wikidata accepts numeric region variants such as es-419", async (t) => {
+    let sitefilter;
+    let languages;
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const action = url.searchParams.get("action");
+        if (action === "wbgetentities") {
+            sitefilter = url.searchParams.get("sitefilter");
+            languages = url.searchParams.get("languages");
+            return Response.json({
+                entities: {
+                    Q1: {
+                        type: "item",
+                        labels: {
+                            "es-419": { value: "Universo (Latinoamérica)" },
+                            es: { value: "Universo" },
+                        },
+                        sitelinks: {
+                            eswiki: {
+                                title: "Universo",
+                                url: "https://es.wikipedia.org/wiki/Universo",
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    const result = await call(c, "get_entity", {
+        id: "Q1",
+        language: "es-419",
+        resolve_labels: false,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(sitefilter, "es-419wiki|eswiki|enwiki");
+    assert.equal(languages, "es-419|es|en");
+    assert.equal(value(result).label, "Universo (Latinoamérica)");
+    assert.equal(
+        value(result).wikipedia.url,
+        "https://es.wikipedia.org/wiki/Universo",
+    );
+});
+
 test("Europe PMC keeps core journal titles, PMID source, abstract text and search filters", async (t) => {
     const queries = [];
     mock.method(globalThis, "fetch", async (input) => {

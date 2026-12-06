@@ -7,12 +7,16 @@ const MAX_RESOLVED_LABELS = 40;
 // The caller's Pollinations key authenticates the proxy. Wikidata is public,
 // so the key is never forwarded upstream.
 
+// BCP 47 variants can carry digits, such as es-419 for Latin American
+// Spanish, and Wikidata stores labels and descriptions under them.
 const languageSchema = z
     .string()
     .min(2)
     .max(16)
-    .regex(/^[a-z-]+$/)
-    .describe("Wikidata language code, for example en, de, or zh-hans.");
+    .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
+    .describe(
+        "Wikidata language code, for example en, de, zh-hans, or es-419.",
+    );
 
 // Wikidata stores many labels under the base language (zh) while its site
 // language is a variant (zh-hans), so try the exact code, the base language,

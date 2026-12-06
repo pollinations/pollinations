@@ -137,3 +137,33 @@ test("a failed session lookup reports the D1 cause, never the session token", as
     expect(events[0].message).toContain("no such table: session");
     expect(JSON.stringify(events)).not.toContain(token);
 });
+
+test("an existing session without staging access cannot mint a token", async ({
+    sessionToken,
+}) => {
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`${BASE}/api/session-token`, {
+            method: "POST",
+            headers: {
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+        }),
+        {
+            ...env,
+            ENVIRONMENT: "staging",
+            STAGING_ALLOWED_GITHUB_IDS: "",
+            STAGING_ALLOWED_EMAILS: "",
+        },
+        ctx,
+    );
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({
+        success: false,
+        error: { message: "staging is invite-only" },
+        status: 403,
+    });
+    expect(body).not.toHaveProperty("token");
+    await waitOnExecutionContext(ctx);
+});

@@ -1262,15 +1262,18 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.001054);
     });
 
-    it("quotes OpenAI's context tiers while accounting for OpenRouter's flat fallback cost", () => {
+    it("quotes Foundry's context tiers while accounting for each Luna Decisions fallback", () => {
         const primary = TEXT_SERVICES["openai/gpt-6-luna-decisions"];
         const fallback =
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
-            provider: "openai",
+            provider: "azure",
             paidOnly: true,
             aliases: [],
-            fallbacks: ["openai/gpt-6-luna-decisions:openrouter"],
+            fallbacks: [
+                "openai/gpt-6-luna-decisions:openai",
+                "openai/gpt-6-luna-decisions:openrouter",
+            ],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
@@ -1281,6 +1284,15 @@ describe("static provider fallbacks", () => {
         });
         expect(
             findModelByName("openai/gpt-6-luna-decisions")?.config(),
+        ).toMatchObject({
+            model: "gpt-6-luna",
+            directEndpoint:
+                "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+            directAuthHeader: "api-key",
+            decisionsProtocol: "openai",
+        });
+        expect(
+            findModelByName("openai/gpt-6-luna-decisions:openai")?.config(),
         ).toMatchObject({
             model: "gpt-6-luna",
             directEndpoint: "https://api.openai.com/v1/decisions",
@@ -1313,6 +1325,14 @@ describe("static provider fallbacks", () => {
             });
             expect(direct.cost.totalCost).toBeCloseTo(quote, 12);
             expect(direct.price.totalPrice).toBeCloseTo(quote, 8);
+            const viaOpenAI = calculateUsageBilling({
+                model: "openai/gpt-6-luna-decisions",
+                usage,
+                servedBy: TEXT_SERVICES["openai/gpt-6-luna-decisions:openai"],
+                quotedBy: primary,
+            });
+            expect(viaOpenAI.cost.totalCost).toBeCloseTo(quote, 12);
+            expect(viaOpenAI.price.totalPrice).toBeCloseTo(quote, 8);
             expect(viaOpenRouter.cost.totalCost).toBeCloseTo(
                 (promptTextTokens * 0.1055) / 1_000_000,
                 12,

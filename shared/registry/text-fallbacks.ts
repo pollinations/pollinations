@@ -172,6 +172,7 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-6-luna-decisions": {
+        "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.
         "openai/gpt-6-luna-decisions:openrouter": {
             provider: "openrouter",

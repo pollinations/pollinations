@@ -584,16 +584,16 @@ describe("System One adapter", () => {
     });
 
     it.each([false, true])(
-        "translates direct OpenAI decisions without losing confidence or legends (stream=%s)",
+        "translates Foundry decisions without losing confidence or legends (stream=%s)",
         async (stream) => {
             vi.spyOn(globalThis, "fetch").mockImplementationOnce(
                 async (input, init) => {
                     expect(String(input)).toBe(
-                        "https://api.openai.com/v1/decisions",
+                        "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
                     );
-                    expect(
-                        new Headers(init?.headers).get("authorization"),
-                    ).toBe("Bearer test-key");
+                    expect(new Headers(init?.headers).get("api-key")).toBe(
+                        "test-key",
+                    );
                     const request = JSON.parse(String(init?.body));
                     expect(request.model).toBe("gpt-6-luna");
                     expect(request.input).toBe(JSON.stringify(nativeState));

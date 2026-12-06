@@ -1,0 +1,14 @@
+{
+  "platform": "linkedin",
+  "scope": "weekly",
+  "date": "2026-12-06",
+  "period_start": "2026-11-29",
+  "period_end": "2026-12-05",
+  "generated_at": "2026-12-06T06:09:59.085989+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/44f2b6fe5b475681e5adee7750bf2994ed524145655f56d72609e20dc123046f"
+    }
+  ],
+  "text": "·˚✿ POLLINATIONS WEEKLY ✿˚·\nvol. 01: agents, media, and request accounting\n\nRepo and Visuals MCP servers were added, along with cost holds before billable requests and a searchable Media library.\n\n1. Repo MCP can search code and read files from main. The alpha Visuals MCP turns charts, diagrams, and tables into hosted PNGs. Community tools added sources, exact math, and package data.\n\n2. Eleven text and decision models were added. Decision models work through /alpha/decisions and Chat Completions. Model listings now flag specialists with is_specialized: true.\n\n3. Billable requests now hold an estimated cost before reaching a provider. Requests that cannot cover it get a 402 first. Final charges can still be higher. Accounting remains stubbornly real.\n\n4. Enter added searchable Media for uploads and stored results. Files are kept for 30 days, though cached files may have less time left. Anyone with a file link can access it.\n\n5. FLUX 3.1 Fast added 1K, 2K, and 4K image options. Three source-video models added person replacement, lip sync, and upscaling. Polli can also answer mentions in readable Discord channels.\n\nCode and contributions: https://github.com/pollinations/pollinations\n\n#OpenSource #AI #DevTools #BuildInPublic"
+}

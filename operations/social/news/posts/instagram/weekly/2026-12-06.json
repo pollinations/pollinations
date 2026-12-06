@@ -1,0 +1,23 @@
+{
+  "platform": "instagram",
+  "scope": "weekly",
+  "date": "2026-12-06",
+  "period_start": "2026-11-29",
+  "period_end": "2026-12-05",
+  "generated_at": "2026-12-06T06:09:59.085989+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/78b065aac0c28d9dc6dbe6d0353438c7cead111e7f7db720b9aa50d09bd1989e"
+    },
+    {
+      "url": "https://media.pollinations.ai/74a9279f62e149e9f2a7b8f60ea53aab4168a58b22588484c13a1b0463fa5300"
+    },
+    {
+      "url": "https://media.pollinations.ai/0472398563fc7179da6685ccb3a20ae2352db473429e946b084ff7e3178c4afa"
+    }
+  ],
+  "text": "This week's garden log: Repo MCP can search the code and read files from main. Visuals MCP turns charts and diagrams into hosted PNGs. Enter added a searchable Media page, FLUX 3.1 gained image options, and three models added source-video edits. Polli now answers mentions in Discord channels it can read. More community apps joined the catalog, too. The shed is getting crowded.\n\nFind the project at pollinations.ai.\n\n#pollinations #opensource #aitools #pixelart #creativecoding #indiedev #mcp #generativeart",
+  "metadata": {
+    "post_type": "carousel"
+  }
+}

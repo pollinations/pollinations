@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "weekly",
+  "date": "2026-12-06",
+  "period_start": "2026-11-29",
+  "period_end": "2026-12-05",
+  "generated_at": "2026-12-06T06:09:59.085989+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/2d9ae9d94bf66bfc47560b9203d0991fe08d187089ebceaac6b19a34283c977c"
+    }
+  ],
+  "text": "This week: Repo MCP can search our code and read files from main. Alpha Visuals MCP turns charts and diagrams into hosted PNGs. Media now lets you search uploads and generated files. The toolbox is developing its own toolbox."
+}

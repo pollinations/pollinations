@@ -1,0 +1,14 @@
+{
+  "platform": "discord",
+  "scope": "weekly",
+  "date": "2026-12-06",
+  "period_start": "2026-11-29",
+  "period_end": "2026-12-05",
+  "generated_at": "2026-12-06T06:09:59.085989+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/9ff97745da3052051aea069a0c42130edc3054d6a28e81f75b6c165d53908369"
+    }
+  ],
+  "text": "## Weekly Update - 2026-12-06\nHey <@&1424461167883194418>, here's what changed this week.\n\n🧰 **Agents and models**\n- Repo MCP can search code and read files from `main`, even with a zero-balance key. Alpha Visuals MCP turns charts, diagrams, and tables into hosted PNGs. Community tools grew across News, Research, Calculators, Packages, and Network.\n- Pollinations MCP added async media jobs, audio stem separation, and more transcription formats. Code Mode lets funded external agents combine model discovery and image generation.\n- Eleven paid text and decision models joined. Decision models use `/alpha/decisions` or Chat Completions. Listings now show pricing variants when present and flag specialists with `is_specialized: true`. Existing model routes also got repairs and fallbacks.\n\n💳 **Requests and files**\n- Billable requests now hold an estimated cost across your keys before provider calls or shared generations. If funds fall short, you get a clearer `402`. Final charges can exceed estimates. Accounts without a completed Stripe credit-pack purchase of at least $2 can run five paid requests at once across their keys.\n- Enter added searchable Media for uploads and stored results. Download files, copy links, or extend eligible files in their final 15 days. Alpha APIs: `GET /media/mine` and `POST /media/{id}/extend`. Connected apps see only their activity. Storage is 30 days, though cached files may have less left; anyone with a file link can access it.\n\n🎨 **Making and sharing**\n- Paid `black-forest-labs/flux-3-1-image` added 1K, 2K, 4K, and reference-image editing. Its fal fallback cannot handle 9:21. Three paid Pollen models edit source videos through person replacement, lip sync, or upscaling. Play added source-controlled settings and prompt-free model support.\n- Polli answers mentions in readable Discord channels, with a limit of 10 answers per person per rolling hour. More community apps landed, including BLOCKWORLD and Minefield Sprint. x402 added prepaid-key discovery.\n\nCode and changes: https://github.com/pollinations/pollinations"
+}

@@ -186,9 +186,9 @@ export const discoverTools = [
             const direct = describeFeed(page.text, page.url);
             if (direct) return { url: page.url, feeds: [direct] };
 
-            // Ignore tags that the page commented out or put in a script;
-            // they do not declare a base or a feed.
-            const markup = withoutScripts(withoutComments(page.text));
+            // Remove script bodies before looking for comment markers: a
+            // script string can contain "<!--" without a closing "-->".
+            const markup = withoutComments(withoutScripts(page.text));
             const candidates = [
                 ...declaredFeeds(markup, documentBase(markup, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post

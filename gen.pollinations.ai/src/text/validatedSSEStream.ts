@@ -12,29 +12,35 @@ export function validatedSSEStream(
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     const encoder = new TextEncoder();
     let pending = "";
-    const separator = /(?:\r\n|\n|\r(?!\n|$)){2}/g;
-    let searchFrom = 0;
+    let searchTail = "";
 
     return body.pipeThrough(
         new TransformStream({
             transform(chunk, controller) {
-                pending += decoder.decode(chunk, { stream: true });
+                const incoming = decoder.decode(chunk, { stream: true });
+                pending += incoming;
+                let search = searchTail + incoming;
                 try {
                     // CRLF is one newline, not an empty line. Accept all SSE line
                     // endings, including separators split between network chunks.
                     while (true) {
-                        separator.lastIndex = searchFrom;
-                        const boundary = separator.exec(pending);
+                        const boundary = /(?:\r\n|\n|\r(?!\n|$)){2}/.exec(
+                            search,
+                        );
                         if (!boundary) {
                             // A separator is at most four code units. Rescan
                             // only the tail that could cross the next chunk.
-                            searchFrom = Math.max(0, pending.length - 4);
+                            searchTail = search.slice(-4);
                             break;
                         }
-                        const end = boundary.index + boundary[0].length;
+                        const end =
+                            pending.length -
+                            search.length +
+                            boundary.index +
+                            boundary[0].length;
                         const event = pending.slice(0, end);
                         pending = pending.slice(end);
-                        searchFrom = 0;
+                        search = pending;
                         // The parser holds a trailing CR until the next byte.
                         // Complete it for validation only; preserve wire bytes.
                         validator.feed(

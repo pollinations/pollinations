@@ -14,8 +14,8 @@ import {
     InlineLink,
     LinkIcon,
     Section,
-    SegmentedControl,
     Surface,
+    TabButton,
     Table,
     TableBody,
     TableCell,
@@ -111,7 +111,7 @@ function MediaLibrary() {
 }
 
 // The list is always newest first: other orders would need every page.
-const columns = ["File", "Date", "Size", "Expires"];
+const columns = ["Date", "File", "Size", "Actions", "Expires"];
 // Uploads and generated files follow different rules (Delete vs. expiry,
 // searchable names vs. none), so the page never mixes them.
 type Source = "generated" | "uploaded";
@@ -174,24 +174,33 @@ function MediaResults() {
     }, [search]);
     return (
         <>
-            <div className="flex flex-wrap items-center gap-3">
-                <SegmentedControl
-                    ariaLabel="Source"
-                    options={sources}
-                    value={source}
-                    onChange={(value) => {
-                        setSource(value);
-                        setSearch("");
-                        setQuery("");
-                    }}
-                />
+            {/* Same tab buttons and search placement as Models. */}
+            <div className="flex flex-col items-start gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                    {sources.map(({ value, label }) => (
+                        <TabButton
+                            key={value}
+                            active={source === value}
+                            onClick={() => {
+                                setSource(value);
+                                setSearch("");
+                                setQuery("");
+                            }}
+                            ariaLabel={label}
+                        >
+                            {label}
+                        </TabButton>
+                    ))}
+                </div>
                 {/* Generated files have no name or tags to search. */}
                 {source === "uploaded" && (
-                    <CatalogSearchInput
-                        label="Search by name or tag"
-                        value={search}
-                        onChange={setSearch}
-                    />
+                    <div className="flex w-full">
+                        <CatalogSearchInput
+                            label="Search by name or tag"
+                            value={search}
+                            onChange={setSearch}
+                        />
+                    </div>
                 )}
             </div>
             {/* A new filter starts again from the first page. */}
@@ -388,15 +397,12 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                                     {label}
                                 </TableHeaderCell>
                             ))}
-                            <TableHeaderCell scope="col">
-                                Actions
-                            </TableHeaderCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
                         {!rows.length ? (
                             <TableRow className="hover:bg-transparent">
-                                <TableCell colSpan={columns.length + 1}>
+                                <TableCell colSpan={columns.length}>
                                     {loadError ? (
                                         <LoadError
                                             paths={mediaPaths}
@@ -506,6 +512,21 @@ function MediaRow({
     return (
         <TableRow className="hover:bg-transparent">
             <TableCell>
+                <Tooltip
+                    content={dateFormat.format(addedDate)}
+                    ariaLabel={formatAddedDate(addedDate)}
+                    tapEnabled
+                    className="whitespace-nowrap"
+                >
+                    <time
+                        dateTime={item.createdAt}
+                        className="whitespace-nowrap"
+                    >
+                        {formatAddedDate(addedDate)}
+                    </time>
+                </Tooltip>
+            </TableCell>
+            <TableCell>
                 <div className="flex max-w-48 flex-col items-start gap-1">
                     <Tooltip
                         content={`${file.type} · ${file.format}`}
@@ -557,37 +578,8 @@ function MediaRow({
                     ) : null}
                 </div>
             </TableCell>
-            <TableCell>
-                <Tooltip
-                    content={dateFormat.format(addedDate)}
-                    ariaLabel={formatAddedDate(addedDate)}
-                    tapEnabled
-                    className="whitespace-nowrap"
-                >
-                    <time
-                        dateTime={item.createdAt}
-                        className="whitespace-nowrap"
-                    >
-                        {formatAddedDate(addedDate)}
-                    </time>
-                </Tooltip>
-            </TableCell>
             <TableCell className="whitespace-nowrap tabular-nums">
                 {formatSize(item.size)}
-            </TableCell>
-            <TableCell className="whitespace-nowrap">
-                <Tooltip
-                    tapEnabled
-                    content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}
-                >
-                    <time dateTime={item.expiresAt}>
-                        {days <= 0
-                            ? "Expired"
-                            : days === 1
-                              ? "1 day"
-                              : `${days} days`}
-                    </time>
-                </Tooltip>
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-3">
@@ -671,6 +663,34 @@ function MediaRow({
                             </Button>
                         </Tooltip>
                     </span>
+                    {item.canDelete && (
+                        <IconButton
+                            title="Delete upload"
+                            variant="ghost"
+                            onClick={() => onDelete(item)}
+                        >
+                            <TrashIcon aria-hidden="true" className="h-4 w-4" />
+                        </IconButton>
+                    )}
+                </div>
+            </TableCell>
+            <TableCell className="whitespace-nowrap">
+                <div className="flex items-center gap-3">
+                    <Tooltip
+                        tapEnabled
+                        content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}
+                    >
+                        <time
+                            dateTime={item.expiresAt}
+                            className="inline-block w-14 tabular-nums"
+                        >
+                            {days <= 0
+                                ? "Expired"
+                                : days === 1
+                                  ? "1 day"
+                                  : `${days} days`}
+                        </time>
+                    </Tooltip>
                     {canExtend && (
                         <Button
                             size="sm"
@@ -682,15 +702,6 @@ function MediaRow({
                         >
                             {extending === item.id ? "Extending…" : "Extend"}
                         </Button>
-                    )}
-                    {item.canDelete && (
-                        <IconButton
-                            title="Delete upload"
-                            variant="ghost"
-                            onClick={() => onDelete(item)}
-                        >
-                            <TrashIcon aria-hidden="true" className="h-4 w-4" />
-                        </IconButton>
                     )}
                 </div>
             </TableCell>

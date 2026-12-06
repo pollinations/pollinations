@@ -146,21 +146,31 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
-test("the Classic GPT-6 Luna route exists only for its owner", async ({
-    apiKey,
-}) => {
-    const model = "openai/gpt-6-luna:classic";
-    const { ownerUserId } = getRegistryModelDefinition(model);
-    expect(ownerUserId).toBeDefined();
-    await expect(
-        resolveModelDefinition(model, "generate.text", env, ownerUserId),
-    ).resolves.toMatchObject({ resolved: model });
-    const denied = await fetchWorker(`/text/owner-check?model=${model}`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    expect(denied.status).toBe(400);
-    expect(await denied.text()).toContain("Invalid model or alias");
-});
+test.for([
+    ["openai/gpt-6-luna:classic", "openai/gpt-6-luna:classic", "text"],
+    // The Classic image API asks for DreamShaper by this alias
+    ["lykon/dreamshaper-8-lcm", "sana", "image"],
+] as const)(
+    "the Classic model %s exists only for its owner",
+    async ([model, requested, kind], { apiKey }) => {
+        const { ownerUserId } = getRegistryModelDefinition(model);
+        expect(ownerUserId).toBeDefined();
+        await expect(
+            resolveModelDefinition(
+                requested,
+                `generate.${kind}`,
+                env,
+                ownerUserId,
+            ),
+        ).resolves.toMatchObject({ resolved: model });
+        const denied = await fetchWorker(
+            `/${kind}/owner-check?model=${requested}`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+        );
+        expect(denied.status).toBe(400);
+        expect(await denied.text()).toContain("Invalid model or alias");
+    },
+);
 
 test("HEAD and GET validate the same query model before generation", async ({
     apiKey,

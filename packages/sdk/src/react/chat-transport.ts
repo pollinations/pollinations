@@ -277,6 +277,7 @@ function responseChunks(
                 controller.close();
             } finally {
                 await reader.cancel().catch(() => undefined);
+                reader.releaseLock();
                 release();
             }
         },

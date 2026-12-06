@@ -21,6 +21,7 @@ import base64
 from contextlib import asynccontextmanager
 
 from dimensions import nearest_valid_dimensions
+from threads import run_to_completion
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -214,24 +215,6 @@ def _render(request: ImageRequest, generator, width: int, height: int):
     return img_base64, has_nsfw, concepts
 
 
-async def _run_to_completion(fn, *args):
-    """asyncio.to_thread that keeps waiting for the thread when cancelled.
-
-    A cancelled caller must not release gpu_semaphore or pending_requests while
-    its render still occupies the GPU, or the next request would run alongside it.
-    """
-    task = asyncio.ensure_future(asyncio.to_thread(fn, *args))
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.wait({task})
-        except asyncio.CancelledError:
-            cancelled = True
-    if cancelled:
-        raise asyncio.CancelledError
-    return task.result()
-
-
 async def _generate(request: ImageRequest):
 
     seed = request.seed if request.seed is not None else int.from_bytes(os.urandom(2), "big")
@@ -255,7 +238,7 @@ async def _generate(request: ImageRequest):
         async with gpu_semaphore:
             # Run the blocking GPU call in a thread so the event loop keeps
             # accepting, queueing and shedding requests while an image renders.
-            img_base64, has_nsfw, concepts = await _run_to_completion(
+            img_base64, has_nsfw, concepts = await run_to_completion(
                 _render, request, generator, width, height
             )
 

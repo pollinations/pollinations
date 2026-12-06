@@ -362,14 +362,14 @@ test("accepts public HTTPS media and raw FFmpeg input arguments", async () => {
     await client.close();
 });
 
-test("caps FFmpeg at 32 sources before fetching or executing", async () => {
+test("caps FFmpeg at 64 sources before fetching or executing", async () => {
     const sources = Array.from(
-        { length: 32 },
+        { length: 64 },
         (_, index) => `https://media.pollinations.ai/source-${index}`,
     );
     const { calls, env, worker } = createHarness({ expectedSources: sources });
     const client = await connect(worker, env, calls);
-    const args = ["-i", "input31"];
+    const args = ["-i", "input63"];
     try {
         const rejected = await client.callTool({
             name: "runFfmpeg",
@@ -380,7 +380,7 @@ test("caps FFmpeg at 32 sources before fetching or executing", async () => {
             },
         });
         assert.equal(rejected.isError, true);
-        assert.match(rejected.content[0].text, /at most 32 sources per run/);
+        assert.match(rejected.content[0].text, /at most 64 sources per run/);
         assert.equal(calls.sourceFetches.length, 0);
         assert.equal(calls.run.length, 0);
         assert.equal(calls.upload.length, 0);
@@ -395,7 +395,7 @@ test("caps FFmpeg at 32 sources before fetching or executing", async () => {
         });
         assert.equal(result.isError, undefined);
         assert.deepEqual(calls.sourceFetches, sources);
-        assert.equal(calls.run[0].inputs.length, 32);
+        assert.equal(calls.run[0].inputs.length, 64);
     } finally {
         await client.close();
     }

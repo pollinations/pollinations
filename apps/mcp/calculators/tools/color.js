@@ -45,7 +45,9 @@ function rgbToHsl(r, g, b) {
     }
     if (hue < 0) hue += 360;
     return {
-        h: Math.round(hue),
+        // Hue is an angle; 359.6 rounds to 360, which is the same direction
+        // as 0 but is not in the usual [0, 360) range.
+        h: Math.round(hue) % 360,
         s: Math.round(saturation * 100),
         l: Math.round(lightness * 100),
     };

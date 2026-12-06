@@ -884,6 +884,13 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(workVal.work.container, "Genes & Development");
 });
 
+test("self-closing break tags separate abstract words", () => {
+    assert.equal(
+        abstractToText("One<br/>Two<br />Three"),
+        "One\n\nTwo\n\nThree",
+    );
+});
+
 test("PubChem looks up by name, CID or InChIKey and rejects malformed identifiers before fetch", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (input, init) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ensureUpstreamOk } from "./error.ts";
+import { ensureUpstreamOk, truncateString } from "./error.ts";
 
 describe("ensureUpstreamOk error bodies", () => {
     it("bounds an oversized upstream error body", async () => {
@@ -24,5 +24,14 @@ describe("ensureUpstreamOk error bodies", () => {
             upstreamStatus: 502,
             responseBody: "upstream detail",
         });
+    });
+});
+
+describe("truncateString", () => {
+    it("cuts diagnostics on code points, not UTF-16 halves", () => {
+        const value = `${"a".repeat(1999)}😀tail`;
+        const truncated = truncateString(value, 2000);
+        expect(truncated).toBe(`${"a".repeat(1999)}😀...`);
+        expect(truncated?.isWellFormed()).toBe(true);
     });
 });

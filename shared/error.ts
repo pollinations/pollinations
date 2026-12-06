@@ -776,11 +776,12 @@ function toTinybirdErrorEvent(
     };
 }
 
-function truncateString(
+export function truncateString(
     value: string | undefined,
     maxLength: number,
 ): string | undefined {
     if (!value) return undefined;
-    if (value.length <= maxLength) return value;
-    return `${value.slice(0, maxLength)}...`;
+    const characters = [...value];
+    if (characters.length <= maxLength) return value;
+    return `${characters.slice(0, maxLength).join("")}...`;
 }

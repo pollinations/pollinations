@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import test, { afterEach, mock } from "node:test";
 import {
     Client,
@@ -1057,6 +1057,35 @@ test("UniProt search scopes organism and review status and keeps curated functio
     assert.equal(urls[0].searchParams.get("size"), "5");
     assert.equal(urls[1].searchParams.get("query"), "(insulin)");
     assert.equal(urls[1].searchParams.get("size"), "2");
+});
+
+test("UniProt cuts curated function text on code points", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            results: [
+                {
+                    entryType: "UniProtKB reviewed (Swiss-Prot)",
+                    primaryAccession: "P1",
+                    comments: [
+                        {
+                            commentType: "FUNCTION",
+                            texts: [
+                                {
+                                    value: "a".repeat(1499) + "\u{1F600}" + "b",
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    const c = await client(t);
+    const result = await call(c, "uniprot_search", { query: "p53" });
+    const protein = value(result).proteins[0];
+    assert.equal([...protein.function].length, 1500);
+    assert.equal([...protein.function].at(-1), "\u{1F600}");
+    assert.equal(protein.functionTruncated, true);
 });
 
 test("openlibrary_search formats books, authors, ISBNs, and Open Library URLs", async (t) => {

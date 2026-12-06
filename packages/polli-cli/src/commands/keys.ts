@@ -78,13 +78,17 @@ const list = new Command("list")
                 apiKey: key,
             });
 
-            if (!res.data?.length) {
-                printInfo("No API keys found.");
-                return;
+            if (!Array.isArray(res.data)) {
+                fail("Invalid API key list response");
             }
 
             if (getOutputMode() === "json") {
                 printResult(res.data);
+                return;
+            }
+
+            if (res.data.length === 0) {
+                printInfo("No API keys found.");
                 return;
             }
 

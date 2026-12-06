@@ -15,6 +15,7 @@ import {
     InlineLink,
     LinkIcon,
     Section,
+    SegmentedControl,
     SparklesIcon,
     Surface,
     Table,
@@ -111,14 +112,14 @@ function MediaLibrary() {
     );
 }
 
-const columns = {
-    createdAt: "Date",
-    format: "Format",
-    tags: "Tags",
-    size: "Size",
-    expiresAt: "Expires",
-} as const;
-type SortKey = keyof typeof columns;
+// The list is always newest first: other orders would need every page.
+const columns = ["File", "Date", "Size", "Expires"];
+type Source = "all" | "uploaded" | "generated";
+const sources = [
+    { value: "all", label: "All" },
+    { value: "uploaded", label: "Uploaded" },
+    { value: "generated", label: "Generated" },
+] as const;
 const mediaTypes = {
     image: { label: "Image", icon: ImageIcon },
     audio: { label: "Audio", icon: AudioIcon },
@@ -162,66 +163,62 @@ function describeFile(item: MediaLibraryItem) {
         type: mediaType?.label ?? "File",
         icon: mediaType?.icon,
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
-        createdAt: item.createdAt,
-        expiresAt: item.expiresAt,
         tags: item.tags.join(", "),
     };
 }
 
 function MediaResults() {
-    const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
+    const [source, setSource] = useState<Source>("all");
     const [search, setSearch] = useState("");
-    const [sort, setSort] = useState<{
-        key: SortKey;
-        direction: "asc" | "desc";
-    }>({ key: "createdAt", direction: "desc" });
+    const [query, setQuery] = useState("");
+    useEffect(() => {
+        const timer = setTimeout(() => setQuery(search.trim()), 300);
+        return () => clearTimeout(timer);
+    }, [search]);
+    return (
+        <>
+            <div className="flex flex-wrap items-center gap-3">
+                {/* Generated files have no name or tags to search. */}
+                {source !== "generated" && (
+                    <CatalogSearchInput
+                        label="Search uploads by name or tag"
+                        value={search}
+                        onChange={setSearch}
+                    />
+                )}
+                <SegmentedControl
+                    ariaLabel="Source"
+                    options={sources}
+                    value={source}
+                    onChange={(value) => {
+                        setSource(value);
+                        if (value === "generated") {
+                            setSearch("");
+                            setQuery("");
+                        }
+                    }}
+                />
+            </div>
+            {/* A new filter starts again from the first page. */}
+            <MediaList
+                key={`${source}/${query}`}
+                source={source}
+                query={query}
+            />
+        </>
+    );
+}
+
+function MediaList({ source, query }: { source: Source; query: string }) {
+    const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
     const [visibleCount, setVisibleCount] = useState(pageSize);
-    const naturalOrder = sort.key === "createdAt" && sort.direction === "desc";
-    const terms = search.trim().toLowerCase();
-    const rows = useMemo(() => {
-        // A partially loaded library cannot give a reliable first page in a new order.
-        if (!naturalOrder && catalog?.hasMore) return [];
-        let files = (catalog?.items ?? []).map(describeFile);
-        if (terms) {
-            const words = terms.split(/\s+/);
-            files = files.filter(
-                ({ item, source, type, format, createdAt, expiresAt }) => {
-                    const text = [
-                        source,
-                        type,
-                        format,
-                        item.contentType,
-                        item.id,
-                        ...item.tags,
-                        formatAddedDate(new Date(createdAt)),
-                        dateFormat.format(new Date(createdAt)),
-                        dateFormat.format(new Date(expiresAt)),
-                    ]
-                        .join(" ")
-                        .toLowerCase();
-                    return words.every((word) => text.includes(word));
-                },
-            );
-        }
-        // The API already delivers newest first. Other orders need every page.
-        if (!naturalOrder) {
-            const { key, direction } = sort;
-            const order = direction === "asc" ? 1 : -1;
-            files.sort((a, b) => {
-                if (key !== "size") return a[key].localeCompare(b[key]) * order;
-                const left = a.item.size;
-                const right = b.item.size;
-                if (left === null) return right === null ? 0 : 1;
-                if (right === null) return -1;
-                return (left - right) * order;
-            });
-        }
-        return files;
-    }, [catalog, terms, naturalOrder, sort]);
+    const rows = useMemo(
+        () => (catalog?.items ?? []).map(describeFile),
+        [catalog],
+    );
     const cursor = catalog?.nextCursor ?? undefined;
     const needPage =
-        !catalog ||
-        (catalog.hasMore && (!naturalOrder || rows.length < visibleCount));
+        !catalog || (catalog.hasMore && rows.length < visibleCount);
     const [failure, setFailure] = useState<
         "signed-out" | "load" | "limited" | null
     >(null);
@@ -234,7 +231,14 @@ function MediaResults() {
         const controller = new AbortController();
         async function load() {
             const response = await apiClient.account.media.$get(
-                { query: { cursor, limit: String(pageSize) } },
+                {
+                    query: {
+                        cursor,
+                        limit: String(pageSize),
+                        ...(query && { q: query }),
+                        ...(source !== "all" && { source }),
+                    },
+                },
                 { init: { signal: controller.signal } },
             );
             if (controller.signal.aborted) return;
@@ -262,7 +266,7 @@ function MediaResults() {
             if (!controller.signal.aborted) setFailure("load");
         });
         return () => controller.abort();
-    }, [cursor, needPage, attempt]);
+    }, [cursor, needPage, attempt, query, source]);
 
     const [deleteTarget, setDeleteTarget] = useState<MediaLibraryItem | null>(
         null,
@@ -374,38 +378,19 @@ function MediaResults() {
               : null;
     const showMore =
         !!catalog && (catalog.hasMore || rows.length > visibleCount);
-    function changeSort(key: SortKey) {
-        setSort({
-            key,
-            direction:
-                sort.key === key && sort.direction === "asc" ? "desc" : "asc",
-        });
-        setVisibleCount(pageSize);
-    }
     return (
         <>
-            <CatalogSearchInput
-                label="Search media"
-                value={search}
-                onChange={(value) => {
-                    setSearch(value);
-                    setVisibleCount(pageSize);
-                }}
-            />
             <Surface className="max-w-full overflow-x-auto">
                 <Table aria-label="Your media">
                     <TableHead>
                         <TableRow className="hover:bg-transparent">
-                            {(Object.keys(columns) as SortKey[]).map((key) => (
+                            {columns.map((label) => (
                                 <TableHeaderCell
-                                    key={key}
+                                    key={label}
                                     className="whitespace-nowrap"
                                     scope="col"
-                                    active={sort.key === key}
-                                    sortDirection={sort.direction}
-                                    onSort={() => changeSort(key)}
                                 >
-                                    {columns[key]}
+                                    {label}
                                 </TableHeaderCell>
                             ))}
                             <TableHeaderCell scope="col">
@@ -416,9 +401,7 @@ function MediaResults() {
                     <TableBody>
                         {!rows.length ? (
                             <TableRow className="hover:bg-transparent">
-                                <TableCell
-                                    colSpan={Object.keys(columns).length + 1}
-                                >
+                                <TableCell colSpan={columns.length + 1}>
                                     {loadError ? (
                                         <LoadError
                                             paths={mediaPaths}
@@ -430,8 +413,12 @@ function MediaResults() {
                                         </LoadError>
                                     ) : needPage ? (
                                         <CardLoading />
-                                    ) : terms ? (
-                                        "No matching files."
+                                    ) : query ? (
+                                        "No uploads match your search."
+                                    ) : source === "uploaded" ? (
+                                        "No uploads yet."
+                                    ) : source === "generated" ? (
+                                        "No generated files yet."
                                     ) : (
                                         "No media yet."
                                     )}
@@ -528,6 +515,58 @@ function MediaRow({
     return (
         <TableRow className="hover:bg-transparent">
             <TableCell>
+                <div className="flex max-w-48 flex-col items-start gap-1">
+                    <Tooltip
+                        content={`${file.type} · ${file.format}`}
+                        ariaLabel={`${item.name || file.type}, ${file.format}`}
+                        tapEnabled
+                        className="min-w-0 max-w-full"
+                    >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                            {TypeIcon && (
+                                <TypeIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4 shrink-0"
+                                />
+                            )}
+                            {/* Generated files and unnamed uploads show their format. */}
+                            <span
+                                className={
+                                    item.name
+                                        ? "truncate"
+                                        : "text-theme-text-muted"
+                                }
+                            >
+                                {item.name || file.format}
+                            </span>
+                        </span>
+                    </Tooltip>
+                    {item.tags.length > 1 ? (
+                        <Tooltip
+                            content={file.tags}
+                            tapEnabled
+                            ariaLabel={file.tags}
+                        >
+                            <Chip
+                                size="sm"
+                                intent="neutral"
+                                className="whitespace-nowrap"
+                            >
+                                {item.tags[0]} +{item.tags.length - 1}
+                            </Chip>
+                        </Tooltip>
+                    ) : item.tags.length ? (
+                        <Chip
+                            size="sm"
+                            intent="neutral"
+                            className="whitespace-nowrap"
+                        >
+                            {item.tags[0]}
+                        </Chip>
+                    ) : null}
+                </div>
+            </TableCell>
+            <TableCell>
                 <Tooltip
                     content={`${file.source} · ${dateFormat.format(addedDate)}`}
                     ariaLabel={`${file.source} ${formatAddedDate(addedDate)}`}
@@ -549,54 +588,10 @@ function MediaRow({
                     </span>
                 </Tooltip>
             </TableCell>
-            <TableCell>
-                <Tooltip
-                    content={file.type}
-                    ariaLabel={`${file.type}, ${file.format}`}
-                    tapEnabled
-                >
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        {TypeIcon && (
-                            <TypeIcon
-                                aria-hidden="true"
-                                className="h-4 w-4 shrink-0"
-                            />
-                        )}
-                        {file.format}
-                    </span>
-                </Tooltip>
-            </TableCell>
-            <TableCell>
-                {item.tags.length > 1 ? (
-                    <Tooltip
-                        content={file.tags}
-                        tapEnabled
-                        ariaLabel={file.tags}
-                    >
-                        <Chip
-                            size="sm"
-                            intent="neutral"
-                            className="whitespace-nowrap"
-                        >
-                            {item.tags[0]} +{item.tags.length - 1}
-                        </Chip>
-                    </Tooltip>
-                ) : item.tags.length ? (
-                    <Chip
-                        size="sm"
-                        intent="neutral"
-                        className="whitespace-nowrap"
-                    >
-                        {item.tags[0]}
-                    </Chip>
-                ) : (
-                    "—"
-                )}
-            </TableCell>
             <TableCell className="whitespace-nowrap tabular-nums">
                 {formatSize(item.size)}
             </TableCell>
-            <TableCell>
+            <TableCell className="whitespace-nowrap">
                 <Tooltip
                     tapEnabled
                     content={`Expires ${dateFormat.format(new Date(item.expiresAt))}. ${eligibility}`}

@@ -20,12 +20,18 @@ import {
     vi,
 } from "vitest";
 import {
+    backfillUploadNames,
     PENDING_CATALOG_PREFIX,
     pruneExpiredUploads,
     retryUploadRecords,
 } from "../src/catalog-maintenance.ts";
 import app from "../src/index";
-import { extendLibrary, listLibrary, MediaLibrary } from "../src/library.ts";
+import {
+    extendLibrary,
+    type ListOptions,
+    listLibrary,
+    MediaLibrary,
+} from "../src/library.ts";
 import {
     MediaUpload,
     rawUploadFileName,
@@ -2754,6 +2760,109 @@ describe("media.pollinations.ai", () => {
         expect((await bucket.head(id)).customMetadata.uploadedAt).toBe(
             replacedTime,
         );
+    });
+
+    it("searches upload names and tags and filters by source", async () => {
+        const upload = async (fileName: string, n: number, tags?: string[]) =>
+            (
+                (
+                    await uploadViaForm("sk_alice", {
+                        fileName,
+                        bytes: variant(n),
+                        tags,
+                    })
+                ).body as UploadResponse
+            ).id;
+        const named = await upload("Beach_100%.png", 70);
+        const lookalike = await upload("beachx100.png", 71);
+        const tagged = await upload("other.png", 72, ["holiday-2026"]);
+
+        const generatedId = "d".repeat(64);
+        const generated = await env.MEDIA_BUCKET.put(generatedId, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date().toISOString(),
+            },
+        });
+        let receiptLookups = 0;
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async () => {
+                    receiptLookups++;
+                    return [
+                        {
+                            id: generatedId,
+                            stored_at: generated.customMetadata.uploadedAt,
+                            received_at: Math.floor(Date.now() / 1000),
+                        },
+                    ];
+                },
+            },
+        };
+        const list = async (options: Partial<ListOptions>) => {
+            const page = await listLibrary(library, "user_alice", null, {
+                limit: 25,
+                ...options,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items;
+        };
+        const ids = async (options: Partial<ListOptions>) =>
+            (await list(options)).map((item) => item.id);
+
+        // Case-insensitive; % and _ match themselves, not any character.
+        expect(await ids({ q: "beach_100%" })).toEqual([named]);
+        expect(await ids({ q: "X100" })).toEqual([lookalike]);
+        expect(await ids({ q: "holiday" })).toEqual([tagged]);
+        expect(await ids({ q: "no-such-file" })).toEqual([]);
+        // A search covers uploads only, so it never asks Tinybird.
+        expect(receiptLookups).toBe(0);
+
+        const all = await list({});
+        expect(all.find((item) => item.id === named)?.name).toBe(
+            "Beach_100%.png",
+        );
+        expect(all.find((item) => item.id === generatedId)?.name).toBeNull();
+        const uploaded = await ids({ source: "uploaded" });
+        expect(uploaded).toContain(named);
+        expect(uploaded).not.toContain(generatedId);
+        const generatedOnly = await ids({ source: "generated" });
+        expect(generatedOnly).toContain(generatedId);
+        expect(generatedOnly).not.toContain(named);
+    });
+
+    it("backfills names of uploads cataloged without one", async () => {
+        const storedAt = new Date().toISOString();
+        const add = async (id: string, version: string) => {
+            await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+                customMetadata: {
+                    uploadedAt: version,
+                    originalName: "old.png",
+                },
+            });
+            await env.DB.prepare(
+                "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES (?, 'user_alice', 'image/png', ?, ?)",
+            )
+                .bind(id, storedAt, Math.floor(Date.now() / 1000))
+                .run();
+        };
+        const current = `u_${crypto.randomUUID()}`;
+        const replaced = `u_${crypto.randomUUID()}`;
+        await add(current, storedAt);
+        // R2 now holds a newer file under this reused custom ID.
+        await add(replaced, new Date(Date.now() + 1000).toISOString());
+
+        await backfillUploadNames(env);
+        const name = async (id: string) =>
+            (
+                await env.DB.prepare("SELECT name FROM media_item WHERE id = ?")
+                    .bind(id)
+                    .first<{ name: string | null }>()
+            )?.name;
+        expect(await name(current)).toBe("old.png");
+        expect(await name(replaced)).toBe("");
     });
 
     it("GET /media/mine lists all of the owner's uploads with a secret key", async () => {

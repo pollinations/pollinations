@@ -19,6 +19,8 @@ export interface MediaLibraryItem {
     createdAt: string;
     contentType: string;
     size: number | null;
+    // The uploaded file's name; null for generated files and unnamed uploads.
+    name: string | null;
     tags: string[];
     canDelete: boolean;
     storedAt: string;

@@ -172,12 +172,15 @@ authenticated generation request adds its result to the end user's library,
 including on a cache hit. Requires a user-owned secret API key. A connected
 app sees only its own results. Anyone with a file URL can view it.
 
-**Query params:** `limit` (1–25, default 20), `cursor` (from a prior page).
+**Query params:** `limit` (1–25, default 20), `cursor` (from a prior page),
+`q` (part of an upload's file name or tag; a search lists uploads only, since
+generated files have neither), `source` (`uploaded` or `generated`).
 
 Listing and Extend share a limit of 60 requests per minute per account at each Cloudflare location. A throttled request returns `429` with `Retry-After: 60`.
 
 **Response:** `{ items, nextCursor, hasMore }`. Each item has `source`
-(`uploaded` or `generated`), its original `storedAt`, and `expiresAt`.
+(`uploaded` or `generated`), `name` (the upload's file name, or `null`), its
+original `storedAt`, and `expiresAt`.
 Listing reads metadata only. Expired and replaced files are skipped, so
 continue while `hasMore` is true even after a short page.
 

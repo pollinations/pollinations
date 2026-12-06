@@ -17,6 +17,8 @@ const querySchema = z.object({
         .max(MEDIA_LIBRARY_PAGE_SIZE)
         .default(20),
     cursor: z.string().min(1).max(1024).optional(),
+    q: z.string().trim().min(1).max(100).optional(),
+    source: z.enum(["uploaded", "generated"]).optional(),
 });
 
 export const mediaLibraryRoutes = new Hono<Env>()

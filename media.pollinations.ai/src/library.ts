@@ -27,6 +27,9 @@ export type ListOptions = {
     limit: number;
     cursor?: string;
     mediaOnly?: boolean;
+    // Searches upload names and tags. Generated files have neither.
+    q?: string;
+    source?: "uploaded" | "generated";
 };
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
@@ -82,35 +85,44 @@ export async function listLibrary(
     const before = cursor && cursor.createdAt.getTime() / 1000;
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
+    const withUploads = options.source !== "generated";
+    const withGenerated = options.source !== "uploaded" && !options.q;
     const [uploads, recent, extended] = await Promise.all([
-        listOwnerMedia(db, {
-            ownerUserId: userId,
-            appKeyId: appId,
-            cursor,
-            limit,
-            mediaOnly: options.mediaOnly,
-        }),
-        env.LIBRARY_RECEIPTS.list(userId, appId, {
-            limit: limit + 1,
-            ...(cursor && { before_time: before, before_id: cursor.id }),
-        }),
-        db
-            .select({
-                id: mediaExtension.id,
-                stored_at: mediaExtension.storedAt,
-                received_at: received,
-                expires: sql<number>`max(${mediaExtension.expiresAt})`,
-            })
-            .from(mediaExtension)
-            .where(extensionScope(userId, appId))
-            .groupBy(mediaExtension.id, mediaExtension.storedAt)
-            .having(
-                cursor
-                    ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
-                    : undefined,
-            )
-            .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
-            .limit(limit + 1),
+        withUploads
+            ? listOwnerMedia(db, {
+                  ownerUserId: userId,
+                  appKeyId: appId,
+                  cursor,
+                  limit,
+                  mediaOnly: options.mediaOnly,
+                  q: options.q,
+              })
+            : { items: [], hasMore: false, nextCursor: null },
+        withGenerated
+            ? env.LIBRARY_RECEIPTS.list(userId, appId, {
+                  limit: limit + 1,
+                  ...(cursor && { before_time: before, before_id: cursor.id }),
+              })
+            : [],
+        withGenerated
+            ? db
+                  .select({
+                      id: mediaExtension.id,
+                      stored_at: mediaExtension.storedAt,
+                      received_at: received,
+                      expires: sql<number>`max(${mediaExtension.expiresAt})`,
+                  })
+                  .from(mediaExtension)
+                  .where(extensionScope(userId, appId))
+                  .groupBy(mediaExtension.id, mediaExtension.storedAt)
+                  .having(
+                      cursor
+                          ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
+                          : undefined,
+                  )
+                  .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
+                  .limit(limit + 1)
+            : [],
     ]);
 
     const candidates: Candidate[] = [
@@ -226,6 +238,10 @@ export async function listLibrary(
                     object.httpMetadata?.contentType ??
                     "application/octet-stream",
                 size: object.size,
+                name:
+                    row.source === "uploaded"
+                        ? object.customMetadata?.originalName || null
+                        : null,
                 tags: tags.get(row.id) ?? [],
                 // The list is already scoped to this caller's own uploads,
                 // and DELETE accepts every one of them.

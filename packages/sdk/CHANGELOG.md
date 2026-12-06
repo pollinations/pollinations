@@ -2,12 +2,21 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.44] - 2026-12-06
+## [5.1.0-alpha.45] - 2026-12-07
 
 ### Fixed
 
-- Release the underlying response stream reader after the React Responses
-  chat transport completes, fails, or is cancelled.
+- Release the underlying response stream reader when the React Responses
+  chat transport finishes, fails, or is cancelled.
+
+## [5.1.0-alpha.44] - 2026-12-07
+
+### Fixed
+
+- `models(kind)` and `audioTransform({ operation })` URL-encode the kind and
+  operation like the SDK's other path segments, so an unchecked value from
+  plain JavaScript can no longer add `/`, `?` or `#` and send the key to a
+  different endpoint.
 
 ## [5.1.0-alpha.43] - 2026-12-05
 

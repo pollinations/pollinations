@@ -132,12 +132,13 @@ Retrieve a media file by its id.
 
 **Response:**
 - Binary file with correct `Content-Type`
-- Untagged uploads with a random ID: `Cache-Control: public, max-age=31536000, immutable`
-- Tagged uploads and custom-ID uploads: `Cache-Control: no-store` so deletion takes effect immediately
+- Tagged uploads and custom-ID uploads: `Cache-Control: no-store`
+- Other uploads made with a user-owned key: `Cache-Control: private, max-age=86400`, so a browser copy outlives a delete by at most a day
+- Generated files and ownerless uploads: `Cache-Control: public, max-age=31536000, immutable`
 
 **Headers:**
 - `Content-Type` - MIME type
-- `Cache-Control` - immutable for untagged random-ID uploads; `no-store` for tagged and custom-ID uploads
+- `Cache-Control` - `no-store` for tagged and custom-ID uploads; one day for other owned uploads; immutable otherwise
 - `X-Content-Id` - Media id
 - `X-Content-Size` - File size in bytes
 
@@ -194,15 +195,15 @@ returns 404.
 
 ### `DELETE /media/:id` (alpha)
 
-Delete a tagged or custom-ID file you uploaded with a user-owned key: removes the file, its catalog
+Delete a file you uploaded with a user-owned key: removes the file, its catalog
 entry, and all its tags — it disappears from your list and any galleries, and
 its URL 404s. **Requires your secret (`sk_`) API key**; publishable (`pk_`)
 keys are rejected since anyone can read them out of a public client. A key an
 app received through sign-in deletes only that app's uploads.
 
-Untagged random-ID uploads are listed but can't be deleted yet (they are cached by the
-CDN), and uploads made without a user-owned key have no owner — both expire on
-their own (see Retention Policy).
+Every upload made with your user-owned key can be deleted. Its URL 404s at once;
+browsers may keep a copy they already downloaded for up to a day. Uploads made
+without a user-owned key have no owner and expire on their own (see Retention Policy).
 
 **Response:** `{ "deleted": true, "id": "<id>" }`
 
@@ -210,7 +211,6 @@ their own (see Retention Policy).
 - `401` - Missing or invalid API key
 - `403` - Not a secret key, key has no user account, or you (or this app) didn't upload the item
 - `404` - Unknown id, or an upload made without a user-owned key
-- `409` - Untagged upload (listed, but not deletable yet)
 
 ### `GET /`
 
@@ -261,12 +261,12 @@ Production deploys run through the `Deploy / Cloudflare production` workflow.
 
 Each upload gets a unique id. That single id is the storage key, the retrieval id (`GET /:id`), and — for uploads made with a user-owned key — the catalog id you list and delete by. Re-uploading the same bytes yields a new id (no content deduplication).
 
-- **Immutable bytes:** random upload IDs are never reused. Untagged random-ID uploads use long-lived immutable caching; tagged and custom-ID uploads use `no-store` because owners can delete them.
+- **Immutable bytes:** random upload IDs are never reused. Owned random-ID uploads use a one-day browser cache because owners can delete them; tagged and custom-ID uploads use `no-store`; ownerless uploads use long-lived immutable caching.
 
 ## 📌 Retention Policy
 
 - **30-day lifecycle:** A GET refreshes an object once it is at least 15 days old, avoiding a storage rewrite on every access. **This applies to published (tagged) items too** — an expired published item keeps its catalog entry in the gallery, but the URL 404s.
-- **List and delete (alpha):** Owners list their uploads and generations with `GET /media/mine` and delete tagged or custom-ID uploads via `DELETE /media/:id` (secret key). Untagged random-ID uploads can't be deleted yet, and uploads made without a user-owned key can't be listed or deleted — they expire on their own.
+- **List and delete (alpha):** Owners list their uploads and generations with `GET /media/mine` and delete their uploads via `DELETE /media/:id` (secret key). Uploads made without a user-owned key can't be listed or deleted — they expire on their own.
 - **Publishing (alpha):** Tag uploads (via the `tags` field) to publish them, then list with `GET /media?tag=`. See the API Reference.
 - **Abuse/copyright:** For takedown requests, contact the Pollinations team.
 

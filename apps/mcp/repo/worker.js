@@ -2,13 +2,15 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { REPO_SEARCH_RATE } from "../../../shared/registry/mcp.ts";
+import { readResponseText } from "../../../shared/response-bytes.ts";
 import { pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
 const REPO = "pollinations/pollinations";
 const MAX_LINES = 400;
-const MAX_FILE_BYTES = 512 * 1024;
+// The same 10 MiB as sync-index.js, so any file search_code finds can be read.
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 const json = (value) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
@@ -72,9 +74,18 @@ async function readFile({ path, startLine, endLine }) {
         throw new Error(`${path} does not exist on main.`);
     if (!response.ok)
         throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
-    const text = await response.text();
-    if (text.length > MAX_FILE_BYTES)
-        throw new Error(`${path} is larger than 512 KiB.`);
+    // Cap the bytes actually read, not the decoded string length: one emoji is
+    // four bytes but two UTF-16 units, and the whole body must not be buffered.
+    let text;
+    try {
+        text = await readResponseText(
+            response,
+            MAX_FILE_BYTES,
+            () => new Error(`${path} is larger than 10 MiB.`),
+        );
+    } finally {
+        await response.body?.cancel();
+    }
     const lines = text.split("\n");
     if (startLine > lines.length)
         throw new Error(

@@ -53,7 +53,7 @@ function section(body, label) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = String(body || "").match(
         new RegExp(
-            `(?:^|\\n)### ${escaped}\\s*\\n([\\s\\S]*?)(?=\\n### |$)`,
+            `(?:^|\\n)### ${escaped}[^\\S\\n]*\\n([\\s\\S]*?)(?=\\n### |$)`,
             "i",
         ),
     );

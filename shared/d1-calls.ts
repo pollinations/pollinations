@@ -190,6 +190,18 @@ function errorCode(error: unknown): string {
     return "D1_FAILED";
 }
 
+/** D1 refused the query because its queue was full; callers may wrap it. */
+export function isD1Overloaded(error: unknown): boolean {
+    // A few levels only: causes can be circular.
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (/\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i.test(e.message))
+            return true;
+        e = e.cause;
+    }
+    return false;
+}
+
 // A short stable id for the statement, so its text is sent once per isolate
 // (to d1_query) instead of with every call. Placeholder lists of any length
 // count as one query.

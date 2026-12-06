@@ -1,4 +1,5 @@
 import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
+import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -48,4 +49,16 @@ export const wellKnownRoutes = new Hono<Env>()
             `${getCurrentGenOrigin(c)}/.well-known/api-catalog`,
             308,
         );
+    })
+    .get("/x402", (c) => {
+        // x402scan fan-out discovery: the payable prepaid-key URLs. Most x402
+        // payments are cents, so a $1 key comes before the Pollen packs.
+        const origin = getPublicOrigin(c);
+        c.header("Cache-Control", "public, max-age=3600");
+        return c.json({
+            version: 1,
+            resources: ["1", ...POLLEN_PACKS.map(({ packKey }) => packKey)].map(
+                (amount) => `${origin}/api/x402/keys/${amount}`,
+            ),
+        });
     });

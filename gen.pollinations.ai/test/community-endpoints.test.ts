@@ -1767,6 +1767,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -6940,7 +6943,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");

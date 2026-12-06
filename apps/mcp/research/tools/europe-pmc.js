@@ -70,6 +70,7 @@ export function abstractToText(html) {
                     .trim()
                     .replace(/^\//, "")
                     .split(/\s+/)[0]
+                    .replace(/\/$/, "")
                     .toLowerCase();
                 if (BREAK_TAGS.has(name)) text += "\n\n";
                 continue;
@@ -89,8 +90,9 @@ export function abstractToText(html) {
         .replace(/[ \t]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
-    return cleaned.length > ABSTRACT_LIMIT
-        ? `${cleaned.slice(0, ABSTRACT_LIMIT)}\n[cut at ${ABSTRACT_LIMIT} characters]`
+    const characters = [...cleaned];
+    return characters.length > ABSTRACT_LIMIT
+        ? `${characters.slice(0, ABSTRACT_LIMIT).join("")}\n[cut at ${ABSTRACT_LIMIT} characters]`
         : cleaned;
 }
 

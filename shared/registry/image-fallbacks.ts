@@ -383,6 +383,15 @@ export const IMAGE_FALLBACKS = {
             maxReferenceImages: 10,
         },
     },
+    "black-forest-labs/flux.2-klein-4b": {
+        "black-forest-labs/flux.2-klein-4b:fal": {
+            provider: "fal",
+            addedDate: new Date("2026-12-05").getTime(),
+            // fal bills $0.005/MP (edit $0.01/MP); larger and edited images
+            // cost more than the caller's $0.005 and are absorbed.
+            maxReferenceImages: 4,
+        },
+    },
     "heygen/heygen-avatar-6": {
         "heygen/heygen-avatar-6:openrouter": {
             provider: "openrouter",

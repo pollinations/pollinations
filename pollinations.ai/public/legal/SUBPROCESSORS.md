@@ -10,7 +10,7 @@ These providers process personal data for us. Some process it outside the EEA, i
 | --- | --- |
 | Cloudflare | Hosting, storage, caching, tool containers, and account email delivery |
 | Microsoft Azure | Managed PostgreSQL in Sweden for Open WebUI accounts, chats, and document search data |
-| Tinybird | Usage and billing analytics |
+| Tinybird | Usage and billing analytics, recent generated-file records for the personal Media library |
 | Amazon Bedrock | Prompt safety checks |
 | Stripe | Payments, invoices, and payment fraud prevention through Stripe Radar |
 | Google Workspace | Support email |

@@ -24,7 +24,7 @@ then choose a server:
 | Calculators | `https://gen.pollinations.ai/mcp/calculators` | Time, cron previews, Unicode, contrast checks, SVG QR codes, SHA text hashes, and ECB currency rates | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/calculators) |
 | Network | `https://gen.pollinations.ai/mcp/network` | Look up DNS records and RDAP registrations, inspect HTTP responses and redirects, and calculate IPv4/IPv6 subnets | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/network) |
 | Packages | `https://gen.pollinations.ai/mcp/packages` | npm/PyPI/Crates/RubyGems/Packagist/Go/NuGet/pub.dev/Homebrew/Clojars/CRAN/Hex versions and npm download counts, OSV vulnerabilities, end-of-life dates, SPDX license checks and public Hugging Face metadata | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/packages) |
-| News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, RSS/Atom feeds, archived snapshots and USGS earthquakes | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
+| News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, Lobsters, RSS/Atom feeds and feed discovery, archived snapshots, USGS earthquakes, US weather alerts, Wikipedia most-read articles and on-this-day events | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
 
@@ -150,27 +150,34 @@ with another endpoint from the table to use FFmpeg or Exa Search.
 ### Pollinations MCP
 
 The Pollinations server exposes the main Pollinations API as agent-friendly
-tools. Agents can discover live models, delegate text requests, generate and
-edit media, create embeddings and 3D assets, transcribe audio, and inspect
-model health, usage, earnings, quests, and API keys.
+tools. Agents can discover live models and the other hosted MCP servers,
+delegate text requests, generate and edit media, create embeddings and 3D
+assets, transcribe audio, isolate speech, change a speaker's voice, separate
+song stems, and inspect model health, usage, earnings, quests, and API keys.
 
 | Tool | Purpose |
 | --- | --- |
 | `listModels` | Search and list live models, aliases, capabilities, voices, endpoints, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` |
 | `getModelStatus` | Inspect recent requests, errors, and latency for a model |
+| `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing |
 | `generateText` | Generate text, use search-capable models, process multimodal input, or call a listed agent |
 | `generateImage` | Generate or edit images |
 | `generateVideo` | Generate video |
 | `generateAudio` | Generate speech, music, or sound |
 | `transcribeAudio` | Transcribe audio from a public HTTPS URL |
-| `generate3D` | Generate a GLB 3D model |
+| `isolateSpeech` | Remove background noise and music from a public HTTPS audio or video URL |
+| `changeVoice` | Transform the speaker identity of a public HTTPS audio URL |
+| `separateStems` | Split a public HTTPS audio URL into vocal and instrument stems (ZIP of MP3s) |
+| `generate3D` | Generate a 3D asset (GLB or PLY, depending on the model) |
+| `getGenerationJob` | Poll a media job started with `async=true`; returns the media link once it succeeds |
 | `createEmbeddings` | Create text or multimodal embeddings |
-| `getBalance` | Check the remaining balance; requires `account:usage` permission |
+| `getBalance` | Check the remaining balance; a key with its own budget sees that budget, the account-wide balance requires `account:usage` permission |
 | `getUsage` | List recent requests or a daily usage summary; requires `account:usage` permission |
 | `getEarnings` | Show developer earnings from apps using Pollinations Pay and community models; requires `account:usage` permission |
 | `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
+| `getProfile` | Show the account profile: linked GitHub username, image, community model access; name and email require `account:profile` permission |
 | `listKeys` | List API keys; requires `account:keys` permission |
-| `createKey` | Create a secret or publishable app key; requires `account:keys` permission |
+| `createKey` | Create a secret or publishable app key; requires `account:keys` permission and a sign-in session, so API keys get `session_required` |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
 | `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |

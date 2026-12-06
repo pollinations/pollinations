@@ -938,6 +938,27 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    // Fireworks dropped Inkling (502 "Model not found", 2026-12-03). The base
+    // slug also matches together/us, which is priced 25% higher.
+    "thinkingmachines/inkling": () =>
+        createOpenRouterModelConfig({
+            model: "thinkingmachines/inkling",
+            defaultOptions: {
+                provider: {
+                    only: ["together"],
+                    ignore: ["together/us"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
+    "thinkingmachines/inkling:vercel:togetherai": () =>
+        createVercelAIGatewayModelConfig({
+            model: "thinkingmachines/inkling",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["togetherai"] } },
+            },
+        }),
     "openai/gpt-4o-mini": () => ({
         provider: "openai",
         model: "gpt-4o-mini",
@@ -1602,10 +1623,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3.5-Lightning",
         }),
-    "accounts/fireworks/models/inkling": () =>
-        createFireworksModelConfig({
-            model: "accounts/fireworks/models/inkling",
-        }),
 
     // -- Vercel AI Gateway (Meta) --------------------------------------------
     "meta/llama-4-scout": () =>
@@ -1658,13 +1675,15 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- Azure (Myceli Prod — eastus, Meta Llama) ----------------------------
+    // Chat transport only: Azure's Responses API ignores instructions for these
+    // deployments and answers in Llama's tool format (`<|python_tag|>`).
     "Llama-3.3-70B-Instruct": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-3.3-70B-Instruct/chat/completions?api-version=2024-12-01-preview",
         ),
     "Llama-4-Maverick-17B-128E-Instruct-FP8": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
@@ -1756,25 +1775,18 @@ export const portkeyConfig: PortkeyConfigMap = {
     "inferenceport-lightning-text-v2.1": () =>
         createInferencePortModelConfig({ model: "lightning-text-v2.1" }),
 
-    // -- GPT-OSS 20B: DeepInfra, then Bedrock Mantle ----------------------------
+    // -- GPT-OSS 20B: DeepInfra, then Parasail through OpenRouter ------------
     "gpt-oss-20b": () =>
         createDeepInfraModelConfig({
             model: "openai/gpt-oss-20b",
             "max-tokens": 1500,
             responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
         }),
-    // Mantle, not bedrock-runtime: the runtime endpoint inlines
-    // <reasoning>...</reasoning> into the message content.
-    "openai/gpt-oss-20b:aws": () =>
-        createBedrockNativeConfig({
-            model: "openai.gpt-oss-20b",
-            "aws-region": "us-east-1",
-            "max-tokens": 1500,
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            responsesEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/responses",
-        }),
+    "openai/gpt-oss-20b:openrouter:parasail": createPinnedOpenRouterConfig(
+        "openai/gpt-oss-20b",
+        "parasail",
+        1500,
+    ),
 
     // -- OVHcloud -------------------------------------------------------------
     "Qwen3Guard-Gen-8B": () =>

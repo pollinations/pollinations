@@ -262,6 +262,11 @@ function DashboardLayout() {
                                   </Await>
                               </Suspense>
                           ),
+                          media: (
+                              <span className="text-xs font-medium text-theme-text-soft">
+                                  New!
+                              </span>
+                          ),
                           sandboxes: <SidebarSandboxes />,
                           keys: (
                               <Suspense fallback={null}>
@@ -357,6 +362,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("github")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "github"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
@@ -370,6 +376,7 @@ export function SignedOutAccountArea({
                 data-theme="accent"
                 onClick={() => void signIn("google")}
                 disabled={signingInWith !== null}
+                loading={signingInWith === "google"}
                 className="w-full justify-center gap-2 text-center"
             >
                 <GoogleIcon className="h-4 w-4 shrink-0" />

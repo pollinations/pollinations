@@ -25,6 +25,10 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `500` | Internal server error |
 | `502` / `503` | Upstream provider failed or is unavailable; safe to retry |
 
+### Text input size and provider capacity
+
+If a provider reports that the input exceeds the model’s context window, the request returns `400 context_length_exceeded`. Shorten the input before resubmitting. A confirmed temporary provider rate limit allows the configured fallback to run. If the final attempt is throttled, the request returns `503 provider_rate_limit`. Reduce concurrency and retry with backoff. The `Retry-After` header carries the provider’s delay when available. These codes apply to HTTP errors before streaming begins. Messages uses its protocol’s `invalid_request_error` and `overloaded_error` types.
+
 ### Budget and balance errors
 
 Requests refused before generation incur no charge. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.
@@ -60,10 +64,10 @@ This applies to cache-backed, non-streaming text, embedding, image, video, 3D, a
 
 Set `model` to a comma-separated list of up to four models of the same category. They are tried in order until one answers, and the `x-model-used` response header names that model. Each model has its own price. Earlier failed attempts are free; only the last model tried can be charged. Repeat a model (`a,a`) to retry it.
 
-- **Next model:** the provider fails (5xx, 401, 402, 403, 404, 408, 429, network error or timeout), your balance, key budget or concurrency limit can't cover this model, or your key may not use it (on the first model this returns `403` instead).
-- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), the settings don't fit the model (for example image size or voice), the model's Pollinations rate limit returns `429`, or output has started streaming. The last model's error is returned; when no model was affordable, it is `402`.
+- **Next model:** the provider fails (5xx, 401, 402, 403, 404, 408, 429, network error or timeout), your balance, key budget, concurrency limit or the model's Pollinations rate limit doesn't allow it, or your key may not use it.
+- **Stop:** the provider rejects the input (other 4xx, such as `400` or `422`, or content policy), the settings don't fit the model (for example image size or voice), or output has started streaming. The last model's error is returned. When no model could run, the first refusal among the models your key may use is returned, such as `402` or `429`; `403` when your key may use none of them.
 
-More than four models, an unknown model, mixed categories or a model that doesn't support the endpoint return `400`. A list replaces each model's own backup providers. Realtime uses only the first model. List responses are cached only for the same key or user.
+More than four models, an unknown model, mixed categories or a model that doesn't support the endpoint return `400`. A list replaces each model's own backup providers. Realtime accepts one model only. List responses are cached only for the same key or user.
 
 ```bash
 curl 'https://gen.pollinations.ai/image/a%20red%20fox?model=black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo' \

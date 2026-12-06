@@ -1,0 +1,29 @@
+DESCRIPTION >
+    Recent generated files received by one account, optionally within one connected app.
+
+TOKEN tinybird_read READ
+
+NODE media_library_receipts_node
+SQL >
+    %
+    SELECT id, original_time AS stored_at, delivery_time AS received_at
+    FROM (
+        SELECT
+            id,
+            max(stored_at) AS original_time,
+            argMax(received_at, (stored_at, received_at)) AS delivery_time
+        FROM media_library_receipts
+        WHERE user_id = {{ String(user_id) }}
+          AND received_at > toUnixTimestamp(now() - INTERVAL 30 DAY)
+          {% if defined(app_id) %} AND app_id = {{ String(app_id) }} {% end %}
+          {% if defined(id) %} AND id = {{ String(id) }} {% end %}
+          {% if defined(ids) %} AND id IN {{ Array(ids, 'String') }} {% end %}
+        GROUP BY id
+    )
+    {% if defined(before_time) and defined(before_id) %}
+        WHERE (delivery_time, id) < ({{ UInt32(before_time) }}, {{ String(before_id) }})
+    {% end %}
+    ORDER BY delivery_time DESC, id DESC
+    LIMIT {{ UInt32(limit, 21) }}
+
+TYPE endpoint

@@ -20,6 +20,7 @@ interface XaiVideoStatus {
         duration?: number;
         respect_moderation?: boolean;
     };
+    usage?: { cost_in_usd_ticks?: number };
     error?: { code?: string; message?: string };
 }
 
@@ -120,12 +121,26 @@ export async function callXaiVideoAPI(
 
     const completed = await pollXaiVideo(submitted.request_id, apiKey);
     const video = completed.video;
+    // Bill the duration xAI reports for the finished video.
+    const billedSeconds =
+        Number.isFinite(video?.duration) && (video?.duration as number) > 0
+            ? (video?.duration as number)
+            : duration;
+    const usage = {
+        ...(startFrame ? { promptImageTokens: 1 } : {}),
+        completionVideoSeconds: billedSeconds,
+    };
     if (video?.respect_moderation === false) {
+        // xAI renders before it moderates and reports what it charged.
+        const charged = (completed.usage?.cost_in_usd_ticks ?? 0) > 0;
         throw UpstreamError.fromProvider(400, {
-            message: "xAI filtered the generated video by moderation",
+            message: charged
+                ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
+                : "xAI filtered the generated video by moderation",
             errorCode: "content_policy_violation",
             responseBody: JSON.stringify(completed),
             requestUrl: new URL(submitUrl),
+            billedUsage: charged ? usage : undefined,
         });
     }
     if (!video?.url) {
@@ -140,11 +155,6 @@ export async function callXaiVideoAPI(
         errorLabel: "Failed to download xAI video",
     });
     const buffer = Buffer.from(await downloadResponse.arrayBuffer());
-    // Bill the duration xAI reports for the finished video.
-    const billedSeconds =
-        Number.isFinite(video.duration) && (video.duration as number) > 0
-            ? (video.duration as number)
-            : duration;
 
     logOps("xAI video generation complete", {
         duration: billedSeconds,
@@ -157,10 +167,7 @@ export async function callXaiVideoAPI(
         durationSeconds: billedSeconds,
         trackingData: {
             actualModel: safeParams.model,
-            usage: {
-                ...(startFrame ? { promptImageTokens: 1 } : {}),
-                completionVideoSeconds: billedSeconds,
-            },
+            usage,
         },
     };
 }

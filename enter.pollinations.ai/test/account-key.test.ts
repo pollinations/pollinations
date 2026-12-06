@@ -165,7 +165,7 @@ test("account reads share a key lookup, and a revoked key cannot write", {
         prepare.mockRestore();
     }
 
-    // Within the 2 seconds the reads may still pass; nothing else does.
+    // Within the 10 seconds the reads may still pass; nothing else does.
     await updateKey(id, { enabled: false });
     expect((await call("POST", "/quests/check")).status).toBe(401);
     expect((await call("GET", "/key")).status).toBe(401);

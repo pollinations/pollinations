@@ -509,13 +509,20 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Beam 1.0 to the listed-rate OpenRouter endpoints without fallback", () => {
-        const result = resolveModelConfig(messages, {
+    it("routes Beam 1.0 through the pinned Vercel endpoint with an OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
             model: "reflection/beam-1.0",
         });
+        expect(primary.options.model).toBe("reflection/beam");
+        expect(primary.options.modelConfig?.defaultOptions).toEqual({
+            providerOptions: { gateway: { only: ["reflection"] } },
+        });
 
-        expect(result.options.model).toBe("reflection/beam-1.0-501b-a23b");
-        expect(result.options.provider).toEqual({
+        const fallback = resolveModelConfig(messages, {
+            model: "reflection/beam-1.0:openrouter",
+        });
+        expect(fallback.options.model).toBe("reflection/beam-1.0-501b-a23b");
+        expect(fallback.options.provider).toEqual({
             only: ["nebius/fp4", "coreweave/nvfp4"],
             allow_fallbacks: false,
         });

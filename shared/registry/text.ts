@@ -3272,21 +3272,21 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "reflection/beam-1.0": {
-        supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+        supportedParameters: CHAT_PARAMETERS.vercelGlm54,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Reflection",
         category: "text",
         addedDate: new Date("2026-12-05").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter list rates (2026-12-05) for the pinned Nebius and
-            // CoreWeave endpoints (the higher of the two cache-read rates),
-            // including the mandatory 5.5% OpenRouter credit fee.
-            promptTextTokens: perMillion(0.3) * 1.055,
-            promptCachedTokens: perMillion(0.05) * 1.055,
-            completionTextTokens: perMillion(1) * 1.055,
+            // Vercel AI Gateway's Reflection endpoint list rates (2026-12-06):
+            // $0.125/M input, $0.015/M cache read, $0.40/M output. The Vercel
+            // gateway adds no credit fee.
+            promptTextTokens: perMillion(0.125),
+            promptCachedTokens: perMillion(0.015),
+            completionTextTokens: perMillion(0.4),
         },
         title: "Beam 1.0",
         description:

@@ -1486,6 +1486,14 @@ const models: ModelDefinition[] = [
         transform: createReasoningEffortTransform("toggle"),
     },
     {
+        name: "reflection/beam-1.0",
+        config: portkeyConfig["reflection/beam-1.0"],
+    },
+    {
+        name: "reflection/beam-1.0:openrouter",
+        config: portkeyConfig["reflection/beam-1.0:openrouter"],
+    },
+    {
         name: "tencent/hy4-flash",
         config: portkeyConfig["accounts/fireworks/models/hy4-flash"],
         transform: fireworksThinkingWithoutCacheControl,

@@ -286,6 +286,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "reflection/beam-1.0": {
+        // Separate gateway for a Vercel outage. The pinned endpoints cost more
+        // than the Vercel route, so fallback traffic is an accepted loss.
+        "reflection/beam-1.0:openrouter": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",

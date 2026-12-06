@@ -1,4 +1,4 @@
-import { isInternalAutomationAccount } from "@shared/billing/internal-automation.ts";
+import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import type { Context } from "hono";
 import type { GenerationCacheEnv } from "../middleware/generation-cache.ts";
@@ -24,9 +24,9 @@ export function recordMediaDelivery(
     const storedAt = result.headers.get("X-Media-Stored-At");
     if (
         !auth?.user ||
-        // The internal router's account has no library to browse, and its
-        // traffic would otherwise make up most receipts.
-        isInternalAutomationAccount(auth.user.id) ||
+        // Legacy API files belong to anonymous callers, not to the account
+        // that serves them, and would otherwise make up most receipts.
+        isLegacyApiKey(auth.user.id, auth.apiKey?.id) ||
         !storedAt ||
         c.req.method === "HEAD" ||
         !result.ok ||

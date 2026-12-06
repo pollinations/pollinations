@@ -124,22 +124,34 @@ it("coordinates identical media requests that carry a stray stream flag", async 
     );
     expect(replay.headers.get("X-Cache")).toBe("HIT");
     await replay.arrayBuffer();
-    // The internal router's account gets the file but writes no receipt.
-    const internal = await createTestApiKey({
+    // On the internal account, the Legacy Image API key gets the file but
+    // writes no receipt; its other keys still do.
+    const legacy = await createTestApiKey({
         user: { id: INTERNAL_AUTOMATION_USER_ID, packBalance: 100 },
     });
-    const internalCtx = createExecutionContext();
-    const internalReplay = await worker.fetch(
-        imageRequest(internal.key, prompt, false),
-        env,
-        internalCtx,
-    );
-    expect(internalReplay.headers.get("X-Cache")).toBe("HIT");
-    await internalReplay.arrayBuffer();
-    await waitOnExecutionContext(internalCtx);
+    await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
+        .bind("lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz", legacy.id)
+        .run();
+    const bot = await createTestApiKey({ userId: INTERNAL_AUTOMATION_USER_ID });
+    for (const key of [legacy.key, bot.key]) {
+        const ctx = createExecutionContext();
+        const hit = await worker.fetch(
+            imageRequest(key, prompt, false),
+            env,
+            ctx,
+        );
+        expect(hit.headers.get("X-Cache")).toBe("HIT");
+        await hit.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+    }
     const receipts = send.mock.calls.map(([receipt]) => receipt);
     expect(receipts.map((row) => row.user_id).sort()).toEqual(
-        [owner.userId, joiner.userId, joiner.userId].sort(),
+        [
+            owner.userId,
+            joiner.userId,
+            joiner.userId,
+            INTERNAL_AUTOMATION_USER_ID,
+        ].sort(),
     );
     expect(new Set(receipts.map((row) => row.id))).toEqual(
         new Set([a.headers.get("X-Content-Id")]),

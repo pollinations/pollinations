@@ -324,9 +324,13 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
     c.set("error", err);
 
     // D1 runs one query at a time and refuses work while its queue is full,
-    // usually for a few seconds. Ask clients to back off instead of retrying.
-    const d1Overloaded = isD1Overloaded(err);
-    if (d1Overloaded) c.header("Retry-After", "5");
+    // usually for a few seconds. Ask clients to back off instead of retrying,
+    // whichever error wraps the overload.
+    if (isD1Overloaded(err)) {
+        await emitServerError(c, err, 503, timestamp, log);
+        c.header("Retry-After", "5");
+        return c.json(createInternalErrorResponse(err, 503, timestamp), 503);
+    }
 
     if (err instanceof UpstreamError) {
         const status = err.status;
@@ -393,7 +397,7 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         return c.json(response, status);
     }
 
-    const status = d1Overloaded ? 503 : 500;
+    const status = 500;
     await emitServerError(c, err, status, timestamp, log);
     const response = createInternalErrorResponse(err, status, timestamp);
     return c.json(response, status);

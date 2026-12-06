@@ -183,12 +183,10 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
-const OVERLOADED = /overloaded|queued/i;
-
 function errorCode(error: unknown): string {
     const message = error instanceof Error ? error.message : String(error);
     if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (OVERLOADED.test(message)) return "D1_OVERLOADED";
+    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
     return "D1_FAILED";
 }
 
@@ -197,7 +195,7 @@ export function isD1Overloaded(error: unknown): boolean {
     // One level only: causes can be circular.
     const cause = error instanceof Error ? error.cause : undefined;
     return [error, cause].some(
-        (e) => e instanceof Error && OVERLOADED.test(e.message),
+        (e) => e instanceof Error && /D1.*(overloaded|queued)/i.test(e.message),
     );
 }
 

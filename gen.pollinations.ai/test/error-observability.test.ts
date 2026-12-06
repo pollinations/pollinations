@@ -934,7 +934,7 @@ describe("error observability", () => {
             "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
         );
         const app = new Hono<Env>();
-        // Drizzle wraps the D1 error; the balance check wraps it in a 503.
+        // Drizzle wraps the D1 error; other paths wrap it in 500s or a 503.
         app.get("/key", () => {
             throw new Error("Failed query: select 1", { cause: overloaded });
         });
@@ -943,6 +943,15 @@ describe("error observability", () => {
                 message: "Unable to verify balance. Please try again shortly.",
                 cause: overloaded,
             });
+        });
+        app.get("/upstream", () => {
+            throw new UpstreamError(500, {
+                message: "Image generation failed",
+                cause: overloaded,
+            });
+        });
+        app.get("/wrapped", () => {
+            throw new HTTPException(500, { cause: overloaded });
         });
         app.get("/other", () => {
             throw new Error("Failed query: select 1");
@@ -966,7 +975,7 @@ describe("error observability", () => {
             await waitOnExecutionContext(ctx);
             return response;
         };
-        for (const path of ["/key", "/balance"]) {
+        for (const path of ["/key", "/balance", "/upstream", "/wrapped"]) {
             const response = await fetchPath(path);
             expect(response.status).toBe(503);
             expect(response.headers.get("Retry-After")).toBe("5");

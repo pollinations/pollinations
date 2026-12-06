@@ -8,7 +8,7 @@ DESCRIPTION >
     earlier copy, so read with FINAL; rows copied before claim tracking have no
     claimed_at and are replaced when resent. Nothing in Enter deletes rewards.
     Any D1 rewards cleanup or restore must truncate this datasource and delete
-    Enter's quests:reward-copy KV cursor, so the next runs copy everything
+    Enter's quests:reward-copy:v3 KV cursor, so the next runs copy everything
     again. Deleted users drop out through the d1_user join.
 
 SCHEMA >

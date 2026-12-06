@@ -20,6 +20,7 @@ export interface MediaLibraryItem {
     contentType: string;
     size: number | null;
     tags: string[];
+    canDelete: boolean;
     storedAt: string;
     expiresAt: string;
 }

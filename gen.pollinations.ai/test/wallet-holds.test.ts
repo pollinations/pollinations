@@ -815,6 +815,40 @@ describe("text requests through the gateway", () => {
         expect(prepare).not.toHaveBeenCalled();
     });
 
+    it("records a failed wallet hold as ours, not as the model's provider", async () => {
+        const { key } = await account({ tier: 5 });
+        const events: Record<string, unknown>[] = [];
+        let dispatched = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (req.headers.get("x-portkey-azure-resource-name"))
+                    dispatched++;
+                return Response.json({ data: [] });
+            },
+        );
+        const prepare = env.DB.prepare.bind(env.DB);
+        vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+            if (query.includes("INSERT INTO wallet_hold"))
+                throw new Error("D1_ERROR: database is locked");
+            return prepare(query);
+        });
+        const result = await chat(key, request());
+        expect(result.status).toBe(500);
+        expect(dispatched).toBe(0);
+        const final = events.find((event) => event.isFinal);
+        expect(final).toMatchObject({
+            responseStatus: 500,
+            resolvedModelRequested: TEXT_MODEL,
+            modelProviderUsed: "pollinations",
+        });
+        expect(final?.modelUsed).toBeFalsy();
+    });
+
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>
             request({

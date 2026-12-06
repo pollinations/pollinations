@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 const STORAGE_KEY = "pollinations_api_key";
+const STATE_KEY = "pollinations_auth_state";
 const ENTER_URL = "https://enter.pollinations.ai";
 const APP_KEY = "pk_eEwhBUcGgIODbazu";
 
@@ -36,8 +37,16 @@ export function useAuth() {
         try {
             const params = new URLSearchParams(hash);
             const key = params.get("api_key");
+            const state = params.get("state");
 
-            if (key && isValidApiKey(key)) {
+            // Accept only a key from the sign-in this tab started.
+            if (
+                key &&
+                isValidApiKey(key) &&
+                state &&
+                state === sessionStorage.getItem(STATE_KEY)
+            ) {
+                sessionStorage.removeItem(STATE_KEY);
                 credentialStore.set(key);
                 setApiKey(key);
                 // Clean the fragment from the URL
@@ -48,7 +57,7 @@ export function useAuth() {
                 );
             } else if (key) {
                 console.error(
-                    "Invalid API key format in URL fragment. Expected an sk_ key.",
+                    "Ignored an API key in the URL fragment that this tab's sign-in did not request.",
                 );
             }
         } catch (error) {
@@ -58,7 +67,9 @@ export function useAuth() {
 
     const login = useCallback(() => {
         const currentUrl = window.location.href.split("#")[0];
-        const authUrl = `${ENTER_URL}/authorize?redirect_url=${encodeURIComponent(currentUrl)}&app_key=${APP_KEY}&permissions=profile,usage`;
+        const state = crypto.randomUUID();
+        sessionStorage.setItem(STATE_KEY, state);
+        const authUrl = `${ENTER_URL}/authorize?redirect_url=${encodeURIComponent(currentUrl)}&app_key=${APP_KEY}&permissions=profile,usage&state=${state}`;
         window.location.href = authUrl;
     }, []);
 

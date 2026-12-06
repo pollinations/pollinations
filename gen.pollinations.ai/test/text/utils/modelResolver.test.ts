@@ -262,7 +262,7 @@ describe("resolveModelConfig", () => {
         expect(result.options.service_tier).toBe("flex");
     });
 
-    it("routes GPT-OSS 20B to DeepInfra, then Bedrock Mantle", () => {
+    it("routes GPT-OSS 20B to DeepInfra, then Parasail through OpenRouter", () => {
         expect(
             resolveModelConfig(messages, { model: "openai/gpt-oss-20b" })
                 .options.modelConfig,
@@ -271,14 +271,13 @@ describe("resolveModelConfig", () => {
             model: "openai/gpt-oss-20b",
         });
         expect(
-            resolveModelConfig(messages, {
-                model: "openai/gpt-oss-20b:aws",
-            }).options.modelConfig,
+            findModelByName("openai/gpt-oss-20b:openrouter:parasail")?.config(),
         ).toMatchObject({
-            provider: "bedrock",
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            model: "openai.gpt-oss-20b",
+            provider: "openrouter",
+            model: "openai/gpt-oss-20b",
+            defaultOptions: {
+                provider: { only: ["parasail"], allow_fallbacks: false },
+            },
         });
     });
 

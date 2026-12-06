@@ -227,6 +227,9 @@ export async function listLibrary(
                     "application/octet-stream",
                 size: object.size,
                 tags: tags.get(row.id) ?? [],
+                // The list is already scoped to this caller's own uploads,
+                // and DELETE accepts every one of them.
+                canDelete: row.source === "uploaded",
                 storedAt,
                 createdAt: new Date(row.time * 1000).toISOString(),
                 expiresAt: new Date(expires).toISOString(),
@@ -394,16 +397,6 @@ export async function deleteUpload(
         return {
             error: "This media item was uploaded by another app",
             status: 403,
-        } as const;
-    }
-
-    // Untagged random-ID uploads are served as immutable and may sit in
-    // CDN caches, so deleting them would not take effect. They are listed
-    // but not deletable yet.
-    if (!id.startsWith("u_") && !(await tagsForItems(db, [id])).has(id)) {
-        return {
-            error: "Untagged uploads can't be deleted yet",
-            status: 409,
         } as const;
     }
 

@@ -662,13 +662,11 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
-/** Receipt-only accounting doesn't add a charge to an explicit fixed token quote. */
+/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
 export function hasAdditionalBilling(definition: ModelDefinition): boolean {
     const billing = definition.billing;
     return Boolean(
-        billing &&
-            (typeof billing.priceFromUsage !== "object" ||
-                billing.adjustments?.length),
+        billing && (!billing.priceFromUsage || billing.adjustments?.length),
     );
 }
 

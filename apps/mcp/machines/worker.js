@@ -7,10 +7,12 @@ const DEFAULT_TEMPLATE = "pollinations";
 const KEEP_SECONDS = 2 ** 31 - 1;
 const OUTPUT_LIMIT = 100_000;
 
-const cut = (text) =>
-    text.length > OUTPUT_LIMIT
-        ? `${text.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]`
+export const cut = (text) => {
+    const characters = [...text];
+    return characters.length > OUTPUT_LIMIT
+        ? `${characters.slice(0, OUTPUT_LIMIT).join("")}\n[cut at ${OUTPUT_LIMIT} characters]`
         : text;
+};
 
 function resolveApiUrl(env) {
     const baseUrl = (

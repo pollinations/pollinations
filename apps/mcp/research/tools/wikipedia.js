@@ -67,10 +67,12 @@ export const wikipediaTools = [
             const page = data.query.pages[0];
             if (page.missing)
                 throw new Error(`Wikipedia page not found: ${title}`);
+            const extract = page.extract ?? "";
+            const characters = [...extract];
             return {
                 title: page.title,
-                text: page.extract.slice(0, 20_000),
-                truncated: page.extract.length > 20_000,
+                text: characters.slice(0, 20_000).join(""),
+                truncated: characters.length > 20_000,
                 url: `https://${language}.wikipedia.org/wiki/${encodeURIComponent(page.title)}`,
             };
         },

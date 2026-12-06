@@ -536,6 +536,17 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
     );
 });
 
+test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
+    const summary = `${"a".repeat(1999)}😀`;
+    const parsed = parseFeed(
+        `<rss><channel><title>t</title><item><description><![CDATA[${summary}]]></description></item></channel></rss>`,
+        "https://example.com",
+        10,
+    );
+    assert.equal(parsed.entries[0].summary, summary);
+    assert.equal(parsed.entries[0].summary.isWellFormed(), true);
+});
+
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     for (const xml of [
         '<!DOCTYPE rss [<!ENTITY x "abc">]><rss/>',

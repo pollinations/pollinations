@@ -1186,7 +1186,10 @@ export const e2bRoutes = new Hono<Env>()
         ["/sandboxes", "/v2/sandboxes"],
         actionRateLimit("sandbox-create"),
     )
-    .route("/", sandboxApi(false, edgeRateLimit, auth()));
+    .route(
+        "/",
+        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+    );
 
 // Read again for every renewal, so deleting the key, letting it expire,
 // removing its machines permission or banning the account ends them. A keep

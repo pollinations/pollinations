@@ -23,26 +23,45 @@ const invalidReference =
 
 afterEach(teardownFetchMock);
 
+// fal is the fallback for a Klein 5xx; here it fails too, so nothing is charged.
+const falDown = {
+    state: null,
+    handlerMap: {
+        "queue.fal.run": async () =>
+            Response.json({ detail: "fal unavailable" }, { status: 503 }),
+    },
+    reset: () => {},
+};
+
 test.for([
-    [400, invalidReference],
-    [500, "Internal Server Error"],
-    [
-        503,
-        "GPU memory exhausted; use smaller dimensions or fewer reference images.",
-    ],
+    [400, 400, invalidReference],
+    [500, 502, "fal unavailable"],
+    [503, 502, "fal unavailable"],
 ] as const)(
-    "Klein preserves backend status %s without charging",
-    async ([status, detail]) => {
+    "Klein backend status %s returns %s without charging",
+    async ([backendStatus, status, detail]) => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
-        const mocks = createFetchMock({ tinybird: createMockTinybird() });
-        await mocks.enable("tinybird");
+        const mocks = createFetchMock({
+            tinybird: createMockTinybird(),
+            fal: falDown,
+        });
+        await mocks.enable("tinybird", "fal");
         const backend = vi.fn(async () =>
-            Response.json({ detail }, { status }),
+            Response.json(
+                {
+                    detail:
+                        backendStatus === 400
+                            ? invalidReference
+                            : "Internal Server Error",
+                },
+                { status: backendStatus },
+            ),
         );
         const bindings = withInlineGenerationCoordinator({
             ...env,
+            FAL_KEY: "test-fal-key",
             KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
         });
         const before = await getUserBalance(drizzle(env.DB), userId);
@@ -160,3 +179,79 @@ test.each([
         expect(before.packBalance - after.packBalance).toBeCloseTo(0.005, 8);
     },
 );
+
+test("Klein is served by fal and charged once when the Vast tunnel is down", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const falRequests: string[] = [];
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        fal: {
+            state: falRequests,
+            handlerMap: {
+                "queue.fal.run": async (request: Request) => {
+                    falRequests.push(request.url);
+                    if (request.method === "POST") {
+                        return Response.json({
+                            request_id: "klein",
+                            status_url:
+                                "https://queue.fal.run/requests/klein/status",
+                            response_url:
+                                "https://queue.fal.run/requests/klein",
+                        });
+                    }
+                    return request.url.endsWith("/status")
+                        ? Response.json({ status: "COMPLETED" })
+                        : Response.json({
+                              images: [{ url: "https://fal.media/klein.png" }],
+                              has_nsfw_concepts: [false],
+                          });
+                },
+                "fal.media": async () =>
+                    new Response(Buffer.from(png, "base64"), {
+                        headers: { "content-type": "image/png" },
+                    }),
+            },
+            reset: () => {
+                falRequests.length = 0;
+            },
+        },
+    });
+    await mocks.enable("tinybird", "fal");
+    const backend = vi.fn(
+        async () =>
+            new Response("ProxyError: destination_unavailable", {
+                status: 502,
+            }),
+    );
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        FAL_KEY: "test-fal-key",
+        KLEIN_VPC: { fetch: backend } as unknown as Fetcher,
+    });
+    const before = await getUserBalance(drizzle(env.DB), userId);
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/image/klein-${crypto.randomUUID()}?model=${model}`,
+            { headers: { authorization: `Bearer ${key}` } },
+        ),
+        bindings,
+        ctx,
+    );
+    expect(response.status, await response.clone().text()).toBe(200);
+    await waitOnExecutionContext(ctx);
+    expect(backend).toHaveBeenCalledTimes(1);
+    expect(falRequests[0]).toBe("https://queue.fal.run/fal-ai/flux-2/klein/4b");
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelProviderUsed: "fal",
+        totalPrice: 0.005,
+    });
+    const after = await getUserBalance(drizzle(env.DB), userId);
+    expect(before.packBalance - after.packBalance).toBeCloseTo(0.005, 8);
+}, 20_000);

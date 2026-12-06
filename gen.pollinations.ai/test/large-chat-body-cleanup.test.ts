@@ -3,9 +3,7 @@ import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
 
 describe("large chat input stream cleanup", () => {
     it("cancels unread input on invalid JSON without masking the error", async () => {
-        const cancel = vi.fn(() =>
-            Promise.reject(new Error("cancel failed")),
-        );
+        const cancel = vi.fn(() => Promise.reject(new Error("cancel failed")));
         const body = new ReadableStream<Uint8Array>({
             start(controller) {
                 controller.enqueue(new TextEncoder().encode("!"));
@@ -45,16 +43,12 @@ describe("large chat input stream cleanup", () => {
         const cancel = vi.fn();
         const body = new ReadableStream<Uint8Array>({
             start(controller) {
-                controller.enqueue(
-                    new TextEncoder().encode('{"messages":[]}'),
-                );
+                controller.enqueue(new TextEncoder().encode('{"messages":[]}'));
                 controller.close();
             },
             cancel,
         });
-        expect(await readLargeChatBody(body, vi.fn())).toBe(
-            '{"messages":[]}',
-        );
+        expect(await readLargeChatBody(body, vi.fn())).toBe('{"messages":[]}');
         expect(cancel).not.toHaveBeenCalled();
         expect(body.locked).toBe(false);
     });

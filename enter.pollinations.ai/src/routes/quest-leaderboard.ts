@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
+import { ADMIN_USER_IDS } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { TOP_UP_QUEST_IDS } from "../services/quests/groups/account-setup.ts";
 import { POLLINATIONS_AI_GITHUB_ID } from "../services/quests/groups/referrals.ts";
@@ -202,9 +203,9 @@ export async function copyRewardsToTinybird(
     return false;
 }
 
-// The pollinations-ai GitHub user (which also receives internal automation
-// credit) doesn't compete; the query takes its ID and the top-up quests so the
-// rules stay defined here.
+// Admins and the pollinations-ai GitHub user (which also receives internal
+// automation credit) don't compete; the query takes these IDs and the top-up
+// quests so the rules stay defined here.
 async function fetchQuestBoards(
     env: CloudflareBindings,
     now: Date,
@@ -221,6 +222,7 @@ async function fetchQuestBoards(
             before: tinybirdDateTime(now),
             month_start: tinybirdDateTime(monthStart),
             today_start: tinybirdDateTime(todayStart),
+            admin_user_ids: ADMIN_USER_IDS.join(","),
             excluded_github_id: String(POLLINATIONS_AI_GITHUB_ID),
             supporter_quest_ids: [...SUPPORTER_QUEST_IDS].join(","),
         },

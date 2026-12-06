@@ -6,6 +6,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,8 +58,8 @@ test("leaderboard limits rows without truncating aggregate totals", async ({
         ),
         // Float sums from Tinybird are rounded to the ledger precision.
         boardRow("decimal-builder", { quests: 2, pollen: 0.1 + 0.2 }),
-        // Only excluded quests: on the monthly race, not the leaderboard.
-        boardRow("app-builder", { monthly: 700 }),
+        // Credit without a quest (a grant) counts too.
+        boardRow("granted-builder", { pollen: 7 }),
     ];
 
     await refreshQuestBoards(env, 0);
@@ -74,16 +75,17 @@ test("leaderboard limits rows without truncating aggregate totals", async ({
         completedQuests: 1,
         totalPollen: 51,
     });
+    // The grant takes a row, so builder-2 drops below the shown 50.
     expect(payload.leaderboard.at(-1)).toEqual({
-        githubLogin: "builder-2",
+        githubLogin: "builder-3",
         completedQuests: 1,
-        totalPollen: 2,
+        totalPollen: 3,
     });
-    // 1 + ... + 51 + 0.3 = 1326.3, past the 50 shown rows.
+    // 1 + ... + 51 + 0.3 + 7 = 1333.3, past the 50 shown rows.
     expect(payload.totals).toEqual({
-        contributors: 52,
+        contributors: 53,
         completedQuests: 53,
-        totalPollen: 1326.3,
+        totalPollen: 1333.3,
     });
 });
 
@@ -424,7 +426,7 @@ test("rendered standings give the podium medals and show movement", () => {
     expect(html.match(/title="(Up|Down) /g)).toHaveLength(2);
 });
 
-test("rewards copy to Tinybird in insertion order from a confirmed cursor", async ({
+test("claimed rewards copy to Tinybird in claim order from a confirmed cursor", async ({
     mocks,
 }) => {
     await mocks.enable("tinybird");
@@ -439,9 +441,9 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
         githubId: 7_100_000,
         githubUsername: "copy-builder",
     });
-    const addRewards = (rewards: [string, Date][]) =>
+    const addRewards = (rewards: [string, Date | null][]) =>
         db.insert(schema.rewards).values(
-            rewards.map(([id, earnedAt]) => ({
+            rewards.map(([id, claimedAt]) => ({
                 id,
                 idempotencyKey: id,
                 userId: "copy-builder",
@@ -449,43 +451,47 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
                 title: id,
                 pollenAmount: 1,
                 balanceBucket: "tier",
-                earnedAt,
+                earnedAt: minutesAgo(3 * 24 * 60),
+                claimedAt,
             })),
         );
     const copiedIds = () =>
         mocks.tinybird.state.questRewardEvents.map((row) => row.id);
-    const cursor = () => env.KV.get("quests:reward-copy:v2");
-    const lastRowid = async () =>
-        String(
-            await env.DB.prepare("SELECT max(rowid) AS r FROM rewards").first(
-                "r",
-            ),
-        );
+    const cursor = () => env.KV.get("quests:reward-copy:v3", "json");
 
-    // Future-dated rewards are copied too; the board query applies the cutoff.
+    // Claim order decides. Unclaimed rewards wait, and so do claims from the
+    // last minute, which may still be saving.
     await addRewards([
-        ["copy-a", minutesAgo(120)],
-        ["copy-b", minutesAgo(30)],
-        ["copy-c", minutesAgo(5)],
-        ["copy-future", minutesAgo(-60)],
+        ["copy-a", minutesAgo(5)],
+        ["copy-b", minutesAgo(120)],
+        ["copy-c", minutesAgo(30)],
+        ["copy-unclaimed", null],
+        ["copy-settling", new Date(now.getTime() - 30_000)],
     ]);
     // Two-row pages: the copy needs a second page.
-    expect(await copyRewardsToTinybird(env, 0, 2)).toBe(true);
-    expect(copiedIds()).toEqual(["copy-a", "copy-b", "copy-c", "copy-future"]);
+    expect(await copyRewardsToTinybird(env, 0, now, 2)).toBe(true);
+    expect(copiedIds()).toEqual(["copy-b", "copy-c", "copy-a"]);
     expect(mocks.tinybird.state.questRewardEvents[0]).toEqual({
         environment: env.ENVIRONMENT,
-        id: "copy-a",
+        id: "copy-b",
         user_id: "copy-builder",
         quest_id: "merged_pr",
         pollen_amount: 1,
-        earned_at: "2030-03-15 10:00:00",
+        earned_at: "2030-03-12 12:00:00",
+        claimed_at: "2030-03-15 10:00:00",
     });
-    expect(await cursor()).toBe(await lastRowid());
+    expect(await cursor()).toEqual({
+        claimedAt: minutesAgo(5).getTime() / 1000,
+        id: "copy-a",
+    });
 
-    // A backdated reward is still new in insertion order, and nothing older
-    // is resent. The refresh copies it, then publishes Tinybird's boards.
+    // A reward claimed later is copied then, and nothing older is resent.
+    // The refresh copies it, then publishes Tinybird's boards.
     mocks.tinybird.state.questRewardEvents = [];
-    await addRewards([["copy-backdated", minutesAgo(2 * 24 * 60)]]);
+    await db
+        .update(schema.rewards)
+        .set({ claimedAt: minutesAgo(2) })
+        .where(eq(schema.rewards.id, "copy-unclaimed"));
     const publishMonthly = async (monthly: number) => {
         mocks.tinybird.state.questBoardRowsResponse = [
             boardRow("copy-builder", { quests: 1, pollen: monthly, monthly }),
@@ -495,12 +501,12 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
             ?.totalPollen;
     };
     expect(await publishMonthly(4)).toBe(4);
-    expect(copiedIds()).toEqual(["copy-backdated"]);
+    expect(copiedIds()).toEqual(["copy-unclaimed"]);
     const boardCall = mocks.tinybird.state.pipeCalls.find((call) =>
         call.url.includes("quest_board_rows"),
     );
     // Enter passes the competition rules, so they stay defined in one place.
-    expect(boardCall?.query).toMatchObject({
+    expect(boardCall?.query).toEqual({
         environment: env.ENVIRONMENT,
         before: "2030-03-15 12:00:00",
         month_start: "2030-03-01 00:00:00",
@@ -509,25 +515,25 @@ test("rewards copy to Tinybird in insertion order from a confirmed cursor", asyn
             "Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv",
         ),
         excluded_github_id: "314960022",
-        excluded_quest_ids: expect.stringContaining("app_active"),
         supporter_quest_ids: expect.stringContaining("first_top_up"),
     });
 
-    // A cursor past the last rowid means the table was renumbered: copy
-    // everything again (resent rewards replace their copies).
+    // Claims in the same second split across pages are all copied.
     mocks.tinybird.state.questRewardEvents = [];
-    await env.KV.put("quests:reward-copy:v2", "999999");
-    expect(await copyRewardsToTinybird(env, 0)).toBe(true);
-    expect(copiedIds()).toHaveLength(5);
-    expect(await cursor()).toBe(await lastRowid());
+    await addRewards([
+        ["copy-same-2", minutesAgo(1.5)],
+        ["copy-same-1", minutesAgo(1.5)],
+    ]);
+    expect(await copyRewardsToTinybird(env, 0, now, 1)).toBe(true);
+    expect(copiedIds()).toEqual(["copy-same-1", "copy-same-2"]);
 
     // Tinybird refusing a row keeps the cursor, so the next run resends it,
     // and visitors keep the last published boards meanwhile.
     const confirmed = await cursor();
-    await addRewards([["copy-simulate_tinybird_error", minutesAgo(1)]]);
-    await expect(copyRewardsToTinybird(env, 0)).rejects.toThrow(
+    await addRewards([["copy-simulate_tinybird_error", minutesAgo(1.2)]]);
+    await expect(copyRewardsToTinybird(env, 0, now)).rejects.toThrow(
         "Tinybird took 0/1 rewards",
     );
-    expect(await cursor()).toBe(confirmed);
+    expect(await cursor()).toEqual(confirmed);
     expect(await publishMonthly(5)).toBe(4);
 });

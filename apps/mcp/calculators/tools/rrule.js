@@ -432,6 +432,39 @@ function periodCandidates(rule, startDate, periodIndex, week0Start, startYm) {
     };
 }
 
+// A UTC offset jump of a full local day (Samoa dropped 2011-12-30; Kwajalein
+// skipped 1993-08-21) removes whole dates from the calendar: converting one of
+// them resolves to some other day's instant, and the slow path folds them into
+// that next occurrence. List the dates the zone jumped over between two local
+// dates so the fast path can leave them out of COUNT.
+function skippedLocalDates(fromDate, toDate, timezone) {
+    const skipped = new Set();
+    let cursor = Temporal.PlainDateTime.from(
+        `${fromDate.toString()}T00:00`,
+    ).toZonedDateTime(timezone);
+    const end = Temporal.PlainDateTime.from(
+        `${toDate.toString()}T00:00`,
+    ).toZonedDateTime(timezone);
+    while (cursor.epochNanoseconds < end.epochNanoseconds) {
+        const next = cursor.getTimeZoneTransition("next");
+        if (!next) break;
+        // The wall-clock dates just before and just after the transition:
+        // when the jump crosses a whole local day, every date strictly
+        // between the two is a calendar day the zone removed.
+        const lastExisting = next.subtract({ nanoseconds: 1 }).toPlainDate();
+        const firstExisting = next.toPlainDate();
+        for (
+            let day = lastExisting.add({ days: 1 });
+            Temporal.PlainDate.compare(day, firstExisting) < 0;
+            day = day.add({ days: 1 })
+        ) {
+            skipped.add(day.toString());
+        }
+        cursor = next;
+    }
+    return skipped;
+}
+
 function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
     const startZdt = parseZonedStart(dtstart, timezone);
     const startDate = startZdt.toPlainDate();
@@ -491,6 +524,14 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
               .toPlainDate()
               .subtract({ days: 1 })
         : null;
+    const afterLocalDate = afterInstant
+        ? afterInstant.toZonedDateTimeISO(timezone).toPlainDate()
+        : null;
+    // Whole local days the zone skipped never yield an occurrence, so neither
+    // the fast path nor this conversion may count them toward COUNT.
+    const skippedDays = afterLocalDate
+        ? skippedLocalDates(startDate, afterLocalDate, timezone)
+        : new Set();
 
     const runs = [];
     let emittedByRule = 0;
@@ -524,8 +565,10 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
         for (const candidateDate of list) {
             if (
                 skipBefore &&
-                Temporal.PlainDate.compare(candidateDate, skipBefore) < 0
+                Temporal.PlainDate.compare(candidateDate, skipBefore) < 0 &&
+                !skippedDays.has(candidateDate.toString())
             ) {
+                // A day the zone skipped yields no occurrence to count.
                 if (
                     Temporal.PlainDate.compare(candidateDate, countFrom) > 0 &&
                     (!countUntil ||
@@ -542,6 +585,7 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
             }
             // dtstart itself keeps its exact instant, which in a DST fold may be the later
             // of two equal wall-clock times.
+            if (skippedDays.has(candidateDate.toString())) continue;
             const zdt = candidateDate.equals(startDate)
                 ? startZdt
                 : candidateDate
@@ -551,6 +595,21 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
                       });
             const inst = zdt.toInstant();
 
+            if (
+                zdt.toPlainDate().toString() >= "2021-12-14" &&
+                zdt.toPlainDate().toString() <= "2021-12-22"
+            )
+                console.error(
+                    "[dbg2]",
+                    zdt.toPlainDate().toString(),
+                    "inst:",
+                    inst.toString(),
+                    "emitted:",
+                    emittedByRule,
+                    "passesAfter:",
+                    !afterInstant ||
+                        inst.epochNanoseconds > afterInstant.epochNanoseconds,
+                );
             if (inst.epochNanoseconds < startInstant.epochNanoseconds) continue;
             // A skipped local day (Samoa dropped 2011-12-30) resolves to the next day's
             // instant; one instant is one occurrence.

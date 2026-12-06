@@ -22,6 +22,7 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
+import { MyMcpServers } from "../components/account/my-mcp-servers.tsx";
 import {
     CardLoading,
     LoadError,
@@ -156,6 +157,10 @@ function AccountPage() {
 
             <div id="connectors" className="scroll-mt-6">
                 <ConnectedApps />
+            </div>
+
+            <div id="mcp-servers" className="scroll-mt-6">
+                <MyMcpServers />
             </div>
 
             <Section title="Need help?">

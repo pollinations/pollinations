@@ -7,7 +7,7 @@ import type { Env } from "../env.ts";
 import { DEVICE_CODE_GRANT } from "./oauth.ts";
 
 /** The gen origin for this enter host: enter.* maps to gen.*, over https. */
-export function getCurrentGenOrigin(c: Context<Env>): string {
+export function getCurrentGenOrigin(c: Context): string {
     const url = new URL(getPublicOrigin(c));
     url.protocol = "https:";
     url.hostname = url.hostname.replace(/(^|\.)enter\./, "$1gen.");

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
+import { AgentMcpServerSchema } from "../my-mcp.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
-import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     type BillingAdjustmentRule,
@@ -99,7 +99,7 @@ export const ModelInfoSchema = z.object({
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
     mcp_servers: z
-        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .array(AgentMcpServerSchema)
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),

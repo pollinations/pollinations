@@ -4290,7 +4290,12 @@ test("the sana alias routes to the dreamshaper pool and records its flat price",
 }) => {
     // DreamShaper is reserved for the Classic API's account
     const { key: classicApiKey } = await createTestApiKey({
-        user: { id: INTERNAL_AUTOMATION_USER_ID, packBalance: 10 },
+        // Above the account's refill line, so no refill runs
+        user: {
+            id: INTERNAL_AUTOMATION_USER_ID,
+            tierBalance: 50,
+            packBalance: 50,
+        },
     });
     const existing = await env.KV.list({ prefix: "image:server:test:sana:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));

@@ -468,6 +468,7 @@ describe("gen worker routing", () => {
             "bring-your-own-pollen",
             "quest-contributor",
             "pollinations-sdk",
+            "pollinations-async",
         ]);
         const [polli, apiSkill, byopSkill] = body.skills;
         expect(polli.description).toMatch(/^Generate images/);
@@ -516,6 +517,7 @@ describe("gen worker routing", () => {
             "index.json",
             "pollinations-api/SKILL.md",
             "pollinations-sdk/SKILL.md",
+            "pollinations-async/SKILL.md",
             "bring-your-own-pollen/SKILL.md",
             "quest-contributor/SKILL.md",
         ]) {

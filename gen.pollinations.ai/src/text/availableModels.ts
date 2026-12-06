@@ -316,8 +316,8 @@ const models: ModelDefinition[] = [
         transform: gptOssEffort,
     },
     {
-        name: "openai/gpt-oss-20b:aws",
-        config: portkeyConfig["openai/gpt-oss-20b:aws"],
+        name: "openai/gpt-oss-20b:openrouter:parasail",
+        config: portkeyConfig["openai/gpt-oss-20b:openrouter:parasail"],
         transform: gptOssEffort,
     },
     {

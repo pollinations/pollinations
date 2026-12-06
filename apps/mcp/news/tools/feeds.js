@@ -61,7 +61,7 @@ export function parseFeed(xml, base, limit) {
     const rdf = parsed.RDF;
     const root = parsed.rss?.channel ?? parsed.feed ?? rdf?.channel;
     if (!root) throw new Error("Response is not an RSS 1.0/2.0 or Atom feed.");
-    const rootBase = xmlBase(root, xmlBase(parsed.rss, base));
+    const rootBase = xmlBase(root, xmlBase(parsed.rss ?? rdf, base));
     const entries = array(root.item ?? root.entry ?? rdf?.item);
     return {
         title: text(root.title),

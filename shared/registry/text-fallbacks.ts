@@ -1530,33 +1530,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3-coder-next": {
-        "qwen/qwen3-coder-next:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenCoderNext,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.18) * 1.055,
-                promptCachedTokens: perMillion(0.036) * 1.055,
-                completionTextTokens: perMillion(0.9) * 1.055,
-            },
-        },
-    },
-    "deepseek/deepseek-v4-pro": {
-        "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterStreamLakeReasoning,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
-            cost: {
-                // OpenRouter StreamLake 50% promo rates (2026-10-12; list
-                // $1.32/$0.044/$3.96, no published end date), including the
-                // account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.66) * 1.055,
-                promptCachedTokens: perMillion(0.022) * 1.055,
-                completionTextTokens: perMillion(1.98) * 1.055,
-            },
-        },
-    },
     "z-ai/glm-5.2": {
         "z-ai/glm-5.2:openrouter:z-ai-fp8": {
             provider: "openrouter",

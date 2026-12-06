@@ -94,6 +94,25 @@ def test_filter_uses_endpoint_and_text_output_not_category():
     assert not plugin._is_chat_model(model(output_modalities=["audio"]))
 
 
+def test_malformed_catalog_entry_does_not_break_registration(monkeypatch):
+    catalog = [{"id": "broken"}, model("openai/test")]
+    monkeypatch.setattr(plugin.llm, "get_key", lambda *args: "sk_test")
+    monkeypatch.setattr(plugin, "fetch_models", lambda key: catalog)
+    registered = []
+    plugin.register_models(lambda *items: registered.extend(items))
+    assert [item.model_id for item in registered] == [
+        "pollinations/openai/test",
+        "pollinations/openai/test",
+    ]
+
+
+def test_fetch_models_without_data_key_returns_empty(monkeypatch):
+    monkeypatch.setattr(
+        plugin.httpx, "get", lambda *args, **kwargs: response(200, {})
+    )
+    assert plugin.fetch_models("sk_test") == []
+
+
 def test_registration_requires_key(monkeypatch):
     monkeypatch.setattr(llm, "get_key", lambda *args: None)
     monkeypatch.setattr(

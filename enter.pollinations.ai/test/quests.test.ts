@@ -2778,11 +2778,22 @@ test("a merged PR pays once, whatever changes after it paid", async ({
         reward: 10,
     });
     await env.KV.delete("quests:github-issues:v3");
-    expect(await checkPrRewards(user.id)).toEqual([
+    const repaid = [
         paid[0],
         { questId: "github:merged_pr:9799", pollenAmount: 5 },
         ...paid.slice(1),
-    ]);
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(repaid);
+
+    // The quest-paid PR later closes another open quest, then none at all.
+    const questPr = mocks.github.state.mergedPullRequests.find(
+        (merged) => merged.number === 9801,
+    );
+    expect(questPr).toBeDefined();
+    for (const closingIssues of [[9700], []]) {
+        if (questPr) questPr.closingIssues = closingIssues;
+        expect(await checkPrRewards(user.id)).toEqual(repaid);
+    }
 });
 
 test("per-PR quest bounties backfill only unpaid merges and preserve manual credits", async ({

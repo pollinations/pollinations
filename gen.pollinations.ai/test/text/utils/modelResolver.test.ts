@@ -782,7 +782,7 @@ describe("resolveModelConfig", () => {
 
     it("routes LingSante 3.1 Air VL directly to OpenRouter", () => {
         const result = resolveModelConfig(messages, {
-            model: "lingsante-3.1-air-vl",
+            model: "inclusionai/lingsante-3.1-air-vl",
         });
 
         expect(result.options.model).toBe("inclusionai/lingsante-3.1-air-vl");

@@ -3194,7 +3194,7 @@ const TEXT_BASE_SERVICES = {
         // DeepInfra fp4 is the only OpenRouter endpoint (2026-12-05); it
         // accepts every Ling 3.2 parameter.
         supportedParameters: CHAT_PARAMETERS.openRouterLing32,
-        aliases: ["lingsante-3.1-air-vl"],
+        aliases: [],
         provider: "openrouter",
         publisher: "inclusionAI",
         category: "text",

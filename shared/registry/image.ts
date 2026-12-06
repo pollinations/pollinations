@@ -24,6 +24,14 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
+// GPT Image 2.6 returns a short GIF for text-only prompts with output_format=gif.
+const GPT_IMAGE_26_GIF: NonNullable<ModelDefinition["outputFormats"]>[string] =
+    {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+
 // The fal fallback reports its complete USD charge, without token counts.
 const GPT_IMAGE_26_BILLING: BillingRules = {
     adjustments: [
@@ -157,6 +165,7 @@ const IMAGE_BASE_SERVICES = {
                 },
             ],
         },
+        outputFormats: { gif: { mode: "native", input_modalities: ["text"] } },
         title: "Hotshot-XL",
         description:
             "Generate a short 512×512 animated GIF from a text prompt.",
@@ -915,6 +924,9 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: { completionImageTokens: 0.01 }, // fal reports integer cents as billable units.
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
         title: "Ideogram Vector 1",
         description:
             "Create editable SVG artwork from a prompt and up to five reference images.",
@@ -1096,6 +1108,11 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            png: { mode: "default", input_modalities: ["text", "image"] },
+            webp: { mode: "selectable", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Flare",
         description:
             "Quickly generate or edit an image while keeping details from your reference pictures.",
@@ -1120,6 +1137,10 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            jpeg: { mode: "default", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Sunburst",
         description:
             "Arrange a detailed scene and refine individual elements while preserving details from your references.",
@@ -2037,6 +2058,7 @@ const IMAGE_BASE_SERVICES = {
         paidOnly: true,
         // Native, editable SVG; fal bills $0.30 per output vector.
         cost: { completionImageTokens: 0.3 },
+        outputFormats: { svg: { mode: "native", input_modalities: ["text"] } },
         title: "Recraft V4.1 Pro Vector",
         description:
             "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
@@ -2060,6 +2082,9 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.08 * 1.055, // fixed per output SVG
         },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
         title: "Recraft V4.1 Vector",
         description:
             "Turn text or a reference picture into an editable SVG that stays sharp at any size.",
@@ -2078,6 +2103,9 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             promptTextTokens: perMillion(4),
             completionTextTokens: perMillion(20),
+        },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
         },
         title: "Arrow 2",
         description:

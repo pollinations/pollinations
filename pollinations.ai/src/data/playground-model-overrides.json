@@ -184,16 +184,6 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         "defaultRatio": "16:9"
     },
-    "hotshotco/hotshot-xl": {
-        "reason": "Preview text-only native GIF until the catalog publishes the format.",
-        "source": "gen.pollinations.ai/src/image/models/hotshotXLModel.ts",
-        "imageFormats": { "gif": { "mode": "native", "input_modalities": ["text"] } }
-    },
-    "ideogram-ai/ideogram-vector-1": {
-        "reason": "Preview native SVG with optional image input until the catalog publishes the format.",
-        "source": "gen.pollinations.ai/src/image/models/ideogramVectorModel.ts",
-        "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text", "image"] } }
-    },
     "jaredpalmer/kev-4b": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
@@ -273,16 +263,6 @@
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
         "ratios": []
     },
-    "openai/gpt-image-2.6-flare": {
-        "reason": "Preview ordinary PNG and selectable WebP, plus the verified text-only GIF mode until the catalog publishes it.",
-        "source": "gen.pollinations.ai/src/image/createAndReturnImages.ts",
-        "imageFormats": { "png": { "mode": "default" }, "webp": { "mode": "selectable" }, "gif": { "mode": "selectable", "input_modalities": ["text"], "frame_defaults": { "frame_count": 8, "frame_duration_ms": 120 } } }
-    },
-    "openai/gpt-image-2.6-sunburst": {
-        "reason": "Preview ordinary opaque JPEG output and the verified text-only GIF mode until the catalog publishes it.",
-        "source": "gen.pollinations.ai/test/image/gptImageRouting.test.ts",
-        "imageFormats": { "jpeg": { "mode": "default" }, "gif": { "mode": "selectable", "input_modalities": ["text"], "frame_defaults": { "frame_count": 8, "frame_duration_ms": 120 } } }
-    },
     "openai/gpt-6-luna-decisions": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
@@ -325,21 +305,6 @@
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "ratios": [],
         "autoDurationWithReferenceVideo": true
-    },
-    "quiverai/arrow-2": {
-        "reason": "Preview native SVG with optional image input until the catalog publishes the format.",
-        "source": "gen.pollinations.ai/src/image/models/quiverSvgModel.ts",
-        "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text", "image"] } }
-    },
-    "recraft/recraft-v4.1-pro-vector": {
-        "reason": "Preview native SVG for text prompts until the catalog publishes the format.",
-        "source": "gen.pollinations.ai/src/image/models/recraftFalModel.ts",
-        "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text"] } }
-    },
-    "recraft/recraft-v4.1-vector": {
-        "reason": "Preview native SVG with optional image input until the catalog publishes the format.",
-        "source": "gen.pollinations.ai/src/image/models/recraftFalModel.ts",
-        "imageFormats": { "svg": { "mode": "native", "input_modalities": ["text", "image"] } }
     },
     "respan/span-01-lite": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",

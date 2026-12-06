@@ -102,7 +102,8 @@ function withoutScripts(text) {
     // HTML accepts an end tag such as </script\t\n bar>, not only </script>.
     return text
         .replace(/<script\b[^>]*>[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, " ")
-        .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi, " ");
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi, " ")
+        .replace(/<template\b[^>]*>[\s\S]*?<\/template(?=[\s/>])[^>]*>/gi, " ");
 }
 
 // A comment can contain its own opening marker, so remove them by scanning for

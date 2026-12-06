@@ -618,6 +618,35 @@ test("feed_discover ignores base and link tags inside scripts", async (t) => {
     await c.close();
 });
 
+test("feed_discover ignores base and link tags inside templates", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://template.example/post")
+            return new Response(
+                `<html><head><template><base href="https://wrong.example/"><link rel="alternate" type="application/rss+xml" href="bogus.xml"></template><base href="https://right.example/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>`,
+            );
+        if (url === "https://right.example/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Template</title></channel></rss>',
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://template.example/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://right.example/feed.xml",
+            type: "rss",
+            title: "Template",
+        },
+    ]);
+    await c.close();
+});
+
 test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate links", () => {
     const rss = parseFeed(
         '<rss version="2.0"><channel><title>News &amp; More&#8217;s</title><link>https://example.com</link><item id="one"><title><![CDATA[A < B]]></title><link>/story</link><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',

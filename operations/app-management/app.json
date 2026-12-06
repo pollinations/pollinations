@@ -8129,8 +8129,8 @@
   {
     "emoji": "🎨",
     "name": "AI Image Generator",
-    "url": "https://unique-chebakia-44dbdc.netlify.app/",
-    "description": "Generate images with AI Image Generator.",
+    "url": "https://cr-ai-image-generator.netlify.app/",
+    "description": "Type a prompt and generate an image in your browser. Sign in with Pollinations and pay with your own Pollen.",
     "language": "en",
     "category": "image",
     "platform": "web",

@@ -4040,7 +4040,7 @@ const TEXT_BASE_SERVICES = {
         },
         title: "Flint 1.1",
         description:
-            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer.",
+            "Drive coding agents with multi-turn tool use, returning reasoning alongside each answer. Prompts and outputs may be retained by the provider.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         tools: true,

@@ -222,11 +222,11 @@ export const wikidataTools = [
             )) {
                 if (wanted && !wanted.has(property)) continue;
                 const values = [];
-                for (const statement of statements.slice(
-                    0,
-                    max_claims_per_property,
-                )) {
-                    if (!statement.mainsnak?.datavalue) continue;
+                // Snaks without a datavalue (novalue/somevalue) produce no
+                // returned claim, so they must not consume the caller's cap.
+                for (const statement of statements
+                    .filter((statement) => statement.mainsnak?.datavalue)
+                    .slice(0, max_claims_per_property)) {
                     const value = simplifyValue(statement.mainsnak);
                     if (value?.id) referencedIds.add(value.id);
                     values.push({ value, rank: statement.rank });

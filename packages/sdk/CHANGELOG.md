@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.44] - 2026-12-06
+
+### Fixed
+
+- Release the underlying response stream reader after the React Responses
+  chat transport completes, fails, or is cancelled.
+
 ## [5.1.0-alpha.43] - 2026-12-05
 
 ### Removed

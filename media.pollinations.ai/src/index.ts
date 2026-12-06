@@ -58,6 +58,7 @@ import {
     mediaUrl,
     rawUploadFileName,
     readMedia,
+    servedCacheControl,
     storedFileName,
     storedMediaContentType,
     uploadUnlistedMedia,
@@ -1457,10 +1458,7 @@ api.get(
                 return c.json({ error: "Not found" }, 404);
             }
 
-            c.header(
-                "Cache-Control",
-                object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL,
-            );
+            c.header("Cache-Control", servedCacheControl(object));
             return c.json({
                 id,
                 contentType: await storedMediaContentType(

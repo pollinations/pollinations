@@ -1,5 +1,8 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import {
+    DELETABLE_CACHE_CONTROL,
+    IMMUTABLE_CACHE_CONTROL,
+} from "@shared/http/cache-control.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
@@ -281,6 +284,15 @@ export async function storedMediaContentType(
     return contentType;
 }
 
+// Owned uploads stored before owners could delete them kept the one-year
+// header, and read renewal copies it forward, so serve them like new ones.
+export function servedCacheControl(object: R2Object): string {
+    const stored = object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL;
+    return stored === IMMUTABLE_CACHE_CONTROL && object.customMetadata?.userId
+        ? DELETABLE_CACHE_CONTROL
+        : stored;
+}
+
 async function mediaHeaders(
     env: MediaStorageEnv,
     object: R2Object,
@@ -292,8 +304,7 @@ async function mediaHeaders(
     const originalName = object.customMetadata?.originalName;
     const headers = new Headers({
         "Content-Type": contentType,
-        "Cache-Control":
-            object.httpMetadata?.cacheControl || IMMUTABLE_CACHE_CONTROL,
+        "Cache-Control": servedCacheControl(object),
         "Accept-Ranges": "bytes",
         "X-Content-Id": id,
         "X-Content-Size": object.size.toString(),

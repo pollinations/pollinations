@@ -133,7 +133,7 @@ Retrieve a media file by its id.
 **Response:**
 - Binary file with correct `Content-Type`
 - Tagged uploads and custom-ID uploads: `Cache-Control: no-store`
-- Other uploads made with a user-owned key: `Cache-Control: public, max-age=86400`, so a browser copy outlives a delete by at most a day
+- Other uploads made with a user-owned key: `Cache-Control: private, max-age=86400`, so a browser copy outlives a delete by at most a day
 - Generated files and ownerless uploads: `Cache-Control: public, max-age=31536000, immutable`
 
 **Headers:**
@@ -195,7 +195,7 @@ returns 404.
 
 ### `DELETE /media/:id` (alpha)
 
-Delete a tagged or custom-ID file you uploaded with a user-owned key: removes the file, its catalog
+Delete a file you uploaded with a user-owned key: removes the file, its catalog
 entry, and all its tags — it disappears from your list and any galleries, and
 its URL 404s. **Requires your secret (`sk_`) API key**; publishable (`pk_`)
 keys are rejected since anyone can read them out of a public client. A key an

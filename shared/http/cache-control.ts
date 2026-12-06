@@ -4,5 +4,5 @@
 export const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 // An owner can delete their upload. The URL stops working at once because
 // Cloudflare does not cache Worker responses; this caps how long a browser
-// copy outlives the delete.
-export const DELETABLE_CACHE_CONTROL = "public, max-age=86400";
+// copy outlives the delete; private keeps shared proxies from holding one.
+export const DELETABLE_CACHE_CONTROL = "private, max-age=86400";

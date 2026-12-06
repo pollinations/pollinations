@@ -682,7 +682,7 @@ describe("media.pollinations.ai", () => {
         expect(getRes.status).toBe(200);
         expect(getRes.headers.get("content-type")).toBe("image/png");
         expect(getRes.headers.get("cache-control")).toBe(
-            "public, max-age=86400",
+            "private, max-age=86400",
         );
         expect(getRes.headers.get("content-disposition")).toBe(
             "inline; filename*=UTF-8''test.png",
@@ -2782,7 +2782,7 @@ describe("media.pollinations.ai", () => {
         // Owned uploads can be deleted, so browsers cache them for a day.
         const rawGet = await SELF.fetch(raw.url);
         expect(rawGet.headers.get("cache-control")).toBe(
-            "public, max-age=86400",
+            "private, max-age=86400",
         );
         await rawGet.arrayBuffer();
         await uploadViaForm("sk_app_bob", { bytes: variant(53) });
@@ -3052,6 +3052,22 @@ describe("media.pollinations.ai", () => {
             const getRes = await SELF.fetch(upload.url);
             expect(getRes.status).toBe(404);
             await getRes.arrayBuffer();
+        });
+
+        it("serves older owned uploads with the one-day header", async () => {
+            const id = crypto.randomUUID();
+            await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+                httpMetadata: {
+                    contentType: "image/png",
+                    cacheControl: "public, max-age=31536000, immutable",
+                },
+                customMetadata: { userId: "user_alice" },
+            });
+            const res = await SELF.fetch(`https://media.pollinations.ai/${id}`);
+            expect(res.headers.get("cache-control")).toBe(
+                "private, max-age=86400",
+            );
+            await res.arrayBuffer();
         });
 
         it("unknown and uncataloged (no user) ids answer 404", async () => {

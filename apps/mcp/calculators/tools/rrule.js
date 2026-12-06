@@ -197,6 +197,13 @@ function parseRRule(input, timezone) {
         }
         byMonthDay = [...days];
     }
+    // RFC 5545 section 3.3.10: with a weekly frequency the week is the
+    // period, so BYMONTHDAY has no defined meaning and must be rejected
+    // instead of returning only the dates that happen to share DTSTART's
+    // weekday.
+    if (freq === "WEEKLY" && byMonthDay) {
+        throw new Error("BYMONTHDAY cannot be used with WEEKLY frequency");
+    }
 
     let byDay = null;
     if (parts.has("BYDAY")) {

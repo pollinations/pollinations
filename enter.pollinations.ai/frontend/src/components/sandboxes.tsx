@@ -891,7 +891,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                             <PlayIcon />
                                         )
                                     }
-                                    aria-busy={creating}
+                                    loading={creating}
                                     disabled={!canConfirm}
                                 >
                                     {!pending

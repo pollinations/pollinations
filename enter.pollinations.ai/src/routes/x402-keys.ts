@@ -25,6 +25,50 @@ function paymentSignature(c: {
     return c.req.header("payment-signature") ?? c.req.header("x-payment");
 }
 
+const X402_DOCS_URL = "https://gen.pollinations.ai/docs/llm.txt?section=x402";
+
+// x402 Bazaar discovery metadata, in the shape @x402/extensions
+// declareDiscoveryExtension builds for a GET without query parameters, so
+// x402 indexes can describe what a buyer gets for the payment.
+const BAZAAR_DISCOVERY = {
+    bazaar: {
+        info: {
+            input: { type: "http", method: "GET" },
+            output: {
+                type: "json",
+                example: { id: "key_id", key: "sk_...", pollen: 0.5 },
+            },
+        },
+        schema: {
+            $schema: "https://json-schema.org/draft/2020-12/schema",
+            type: "object",
+            properties: {
+                input: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string", const: "http" },
+                        method: {
+                            type: "string",
+                            enum: ["GET", "HEAD", "DELETE"],
+                        },
+                    },
+                    required: ["type", "method"],
+                    additionalProperties: false,
+                },
+                output: {
+                    type: "object",
+                    properties: {
+                        type: { type: "string" },
+                        example: { type: "object" },
+                    },
+                    required: ["type"],
+                },
+            },
+            required: ["input"],
+        },
+    },
+};
+
 export const x402KeysRoutes = new Hono<Env>()
     .get(
         "/",
@@ -37,6 +81,8 @@ export const x402KeysRoutes = new Hono<Env>()
         (c) => {
             c.header("Cache-Control", "public, max-age=300");
             return c.json({
+                docs: X402_DOCS_URL,
+                amountUrl: `${new URL("/api/x402/keys/", c.req.url)}{amountUsd}`,
                 packs: POLLEN_PACKS.map((pack) => ({
                     packKey: pack.packKey,
                     priceUsd: pack.amountUsd,
@@ -129,7 +175,8 @@ export const x402KeysRoutes = new Hono<Env>()
                         price: `$${amountUsd}`,
                     },
                 ],
-                description: `Pollinations API key with $${amountUsd} prepaid`,
+                description: `Pollinations API key with $${amountUsd} prepaid. Send it as a Bearer token to gen.pollinations.ai for image, text, audio and video generation.`,
+                mimeType: "application/json",
             };
             const payment = (
                 weftPaymentMiddlewareHono as unknown as (
@@ -138,7 +185,7 @@ export const x402KeysRoutes = new Hono<Env>()
                 ) => MiddlewareHandler<Env>
             )(
                 {
-                    "GET *": paymentRoute,
+                    "GET *": { ...paymentRoute, extensions: BAZAAR_DISCOVERY },
                     "POST *": paymentRoute,
                 },
                 {

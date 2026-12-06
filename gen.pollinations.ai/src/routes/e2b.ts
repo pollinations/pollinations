@@ -552,7 +552,9 @@ async function extendLease(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
             timeout,
-            ...(azure && { idleTimeout }),
+            // Azure stores the end it was billed for, not one it works out
+            // later: a cron boundary passing in between would add 5 free minutes.
+            ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
         if (hold) await releaseHold(c, hold);
@@ -1184,7 +1186,10 @@ export const e2bRoutes = new Hono<Env>()
         ["/sandboxes", "/v2/sandboxes"],
         actionRateLimit("sandbox-create"),
     )
-    .route("/", sandboxApi(false, edgeRateLimit, auth()));
+    .route(
+        "/",
+        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+    );
 
 // Read again for every renewal, so deleting the key, letting it expire,
 // removing its machines permission or banning the account ends them. A keep

@@ -6,6 +6,7 @@ import {
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
@@ -70,6 +71,24 @@ export async function checkBalance(
         model.definition.paidOnly,
         reservesAttempts,
     );
+    const user = auth.user;
+    // A legacy API request on its own model skips wallet and key-budget
+    // admission: no balance read or refill, and no key budget reserved. The
+    // balance loaded at sign-in only labels the usage event's meter. An
+    // earlier model in a caller's list may have reserved key budget; this
+    // one is never charged against it, so that reservation goes back.
+    if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
+        balance.apiKeyBudgetEstimate = undefined;
+        await releaseApiKeyBudgetReservation(vars, env);
+        balance.balanceCheckResult = createBalanceCheckResult(
+            {
+                tierBalance: user.tierBalance ?? 0,
+                packBalance: user.packBalance ?? 0,
+            },
+            isPaidOnly,
+        );
+        return;
+    }
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
     // hold still decides. Live voice holds nothing and checks the model's
@@ -90,13 +109,12 @@ export async function checkBalance(
                 ? estimate
                 : (estimate?.atLeast ?? 0)
             : getEstimatedPrice(
-                  await getModelStats(env.KV, log),
+                  (await getModelStats(env.KV, log)) ?? { data: [] },
                   model.resolved,
                   model.definition,
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const user = auth.user;
     const loadedBalance = reservesAttempts
         ? balanceFromAuthenticatedUser(user)
         : undefined;
@@ -189,7 +207,7 @@ export async function requireModelAttemptAccess(
         );
         await reserveApiKeyBudget(c.var, c.env);
     }
-    await enforceModelRateLimit(c, candidate);
+    await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;

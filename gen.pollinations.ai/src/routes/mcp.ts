@@ -246,6 +246,7 @@ const bodyLimitedMcpServers = new Set([
     "exa",
     "ffmpeg",
     "pollinations",
+    "pollinations-code",
     "visuals",
 ]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
@@ -297,6 +298,24 @@ export const mcpRoutes = new Hono<Env>()
             throw new HTTPException(403, {
                 message: `Agents can't use ${server.name}`,
             });
+        }
+        // Code Mode runs a sandbox per call: an API key (not a session) and a
+        // per-account limit, then a spendable balance like any paid call.
+        if (server.id === "pollinations-code") {
+            if (!c.var.auth.apiKey) {
+                throw new HTTPException(401, {
+                    message: "Pollinations API key required",
+                });
+            }
+            if (message?.method === "tools/call") {
+                await limit(
+                    c,
+                    "ACTION_RATE_LIMITER",
+                    `code-mode:user:${user.id}`,
+                    60,
+                );
+                await requireAccountFunds(c, 0);
+            }
         }
         // A tool call reserves its fixed price (cost × multiplier) up front;
         // a cost known only from the receipt needs a positive paid balance.

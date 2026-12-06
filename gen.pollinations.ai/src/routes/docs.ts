@@ -427,6 +427,7 @@ const LLM_DOC_SECTIONS: Record<string, string> = {
     cli: CLI_SECTION,
     "coding-harnesses": CODING_HARNESSES_SECTION,
     mcp: MCP_SECTION,
+    "media-storage": MEDIA_STORAGE_DOCS,
     sandboxes: SANDBOXES_SECTION,
     sites: SITES_SECTION,
     x402: X402_PREPAID_KEYS_DOCS,

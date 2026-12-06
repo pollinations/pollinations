@@ -2902,12 +2902,10 @@ export function Playground({
                             size="lg"
                             intent="brand"
                             // The page's main action: nectar whether it signs
-                            // in or generates. Busy fills with honey and shows
-                            // Polli. aria-disabled, not disabled, so focus
-                            // stays on the button; generate() ignores repeats.
+                            // in or generates. Loading fills with honey, shows
+                            // Polli and keeps focus on the button.
                             disabled={!!blockedReason}
-                            aria-disabled={isGenerating || undefined}
-                            aria-busy={isGenerating}
+                            loading={isGenerating}
                             aria-describedby={
                                 clipError && blockedReason === clipError
                                     ? clipStatusId

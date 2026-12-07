@@ -73,8 +73,8 @@ const NoulQuestionSchema = z.object({
     }),
     criteria: z
         .object({
-            true: DecisionContentSchema.optional(),
-            false: DecisionContentSchema.optional(),
+            true: DecisionContentSchema.nullable().optional(),
+            false: DecisionContentSchema.nullable().optional(),
         })
         .optional()
         .meta({

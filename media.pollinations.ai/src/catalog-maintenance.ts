@@ -3,6 +3,7 @@ import {
     getDb,
     type InsertUploadParams,
     insertUploadCatalogItem,
+    matchesCatalogUpload,
 } from "./catalog.ts";
 
 type CatalogEnv = { DB: D1Database; MEDIA_BUCKET: R2Bucket };
@@ -100,6 +101,38 @@ export async function pruneExpiredUploads(env: CatalogEnv, now = Date.now()) {
                         "UPDATE media_item SET check_after = ? WHERE id = ? AND check_after = ?",
                     ).bind(Math.floor(nextCheck / 1000), id, check_after);
                 }
+            }),
+        );
+        await env.DB.batch(statements);
+    }
+}
+
+// One-off: copy names of uploads cataloged before the name column existed
+// from R2, so search finds them. Remove once no row has a NULL name.
+export async function backfillUploadNames(env: CatalogEnv) {
+    const rows = await env.DB.prepare(
+        "SELECT id, stored_at, created_at FROM media_item WHERE name IS NULL LIMIT 100",
+    ).all<{ id: string; stored_at: string | null; created_at: number }>();
+    for (let start = 0; start < rows.results.length; start += 25) {
+        const batch = rows.results.slice(start, start + 25);
+        const statements = await Promise.all(
+            batch.map(async (row) => {
+                const object = await env.MEDIA_BUCKET.head(row.id);
+                const storedAt = object?.customMetadata?.uploadedAt;
+                // A reused custom ID may hold a newer file than this row.
+                // Rows without their file get "" and leave the queue.
+                const name =
+                    storedAt &&
+                    matchesCatalogUpload(
+                        storedAt,
+                        row.stored_at,
+                        new Date(row.created_at * 1000),
+                    )
+                        ? (object.customMetadata?.originalName ?? "")
+                        : "";
+                return env.DB.prepare(
+                    "UPDATE media_item SET name = ? WHERE id = ? AND name IS NULL",
+                ).bind(name, row.id);
             }),
         );
         await env.DB.batch(statements);

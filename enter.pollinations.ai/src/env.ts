@@ -13,6 +13,8 @@ export type Env = {
                     limit: number;
                     cursor?: string;
                     mediaOnly?: boolean;
+                    q?: string;
+                    source?: "uploaded" | "generated";
                 },
             ): Promise<MediaLibraryPage | 429>;
             deleteUpload(

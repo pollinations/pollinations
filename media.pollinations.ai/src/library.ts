@@ -3,6 +3,7 @@ import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     type MediaLibraryPage,
+    type MediaType,
 } from "@shared/media-library.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
@@ -27,6 +28,10 @@ export type ListOptions = {
     limit: number;
     cursor?: string;
     mediaOnly?: boolean;
+    // Searches upload names and tags, and the model of generated files.
+    q?: string;
+    source?: "uploaded" | "generated";
+    type?: MediaType;
 };
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
@@ -44,6 +49,8 @@ export type LibraryEnv = {
                 ids?: string[];
                 before_time?: number;
                 before_id?: string;
+                model?: string;
+                media_type?: string;
             },
         ) => Promise<Receipt[]>;
     };
@@ -82,35 +89,47 @@ export async function listLibrary(
     const before = cursor && cursor.createdAt.getTime() / 1000;
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
+    const withUploads = options.source !== "generated";
+    const withGenerated = options.source !== "uploaded";
     const [uploads, recent, extended] = await Promise.all([
-        listOwnerMedia(db, {
-            ownerUserId: userId,
-            appKeyId: appId,
-            cursor,
-            limit,
-            mediaOnly: options.mediaOnly,
-        }),
-        env.LIBRARY_RECEIPTS.list(userId, appId, {
-            limit: limit + 1,
-            ...(cursor && { before_time: before, before_id: cursor.id }),
-        }),
-        db
-            .select({
-                id: mediaExtension.id,
-                stored_at: mediaExtension.storedAt,
-                received_at: received,
-                expires: sql<number>`max(${mediaExtension.expiresAt})`,
-            })
-            .from(mediaExtension)
-            .where(extensionScope(userId, appId))
-            .groupBy(mediaExtension.id, mediaExtension.storedAt)
-            .having(
-                cursor
-                    ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
-                    : undefined,
-            )
-            .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
-            .limit(limit + 1),
+        withUploads
+            ? listOwnerMedia(db, {
+                  ownerUserId: userId,
+                  appKeyId: appId,
+                  cursor,
+                  limit,
+                  mediaOnly: options.mediaOnly,
+                  q: options.q,
+                  mediaType: options.type,
+              })
+            : { items: [], hasMore: false, nextCursor: null },
+        withGenerated
+            ? env.LIBRARY_RECEIPTS.list(userId, appId, {
+                  limit: limit + 1,
+                  ...(cursor && { before_time: before, before_id: cursor.id }),
+                  model: options.q,
+                  media_type: options.type,
+              })
+            : [],
+        withGenerated
+            ? db
+                  .select({
+                      id: mediaExtension.id,
+                      stored_at: mediaExtension.storedAt,
+                      received_at: received,
+                      expires: sql<number>`max(${mediaExtension.expiresAt})`,
+                  })
+                  .from(mediaExtension)
+                  .where(extensionScope(userId, appId))
+                  .groupBy(mediaExtension.id, mediaExtension.storedAt)
+                  .having(
+                      cursor
+                          ? sql`(${received}, ${mediaExtension.id}) < (${before}, ${cursor.id})`
+                          : undefined,
+                  )
+                  .orderBy(sql`${received} DESC, ${mediaExtension.id} DESC`)
+                  .limit(limit + 1)
+            : [],
     ]);
 
     const candidates: Candidate[] = [
@@ -210,8 +229,24 @@ export async function listLibrary(
                     return null;
             }
             let expires = object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS;
+            const model =
+                row.source === "generated"
+                    ? object.customMetadata?.["header_x-model-used"] || null
+                    : null;
+            const contentType =
+                object.httpMetadata?.contentType ?? "application/octet-stream";
             if (row.source === "generated") {
                 if (object.customMetadata?.keyType !== "generation")
+                    return null;
+                // Extended files are filtered here, from the stored file.
+                if (
+                    (options.q &&
+                        !model
+                            ?.toLowerCase()
+                            .includes(options.q.toLowerCase())) ||
+                    (options.type &&
+                        !contentType.startsWith(`${options.type}/`))
+                )
                     return null;
                 const current = associations.get(`${row.id}/${storedAt}`);
                 if (!current || row.time !== current.time) return null;
@@ -222,11 +257,14 @@ export async function listLibrary(
                 id: row.id,
                 source: row.source,
                 url: mediaUrl(row.id, env.MEDIA_ORIGIN),
-                contentType:
-                    object.httpMetadata?.contentType ??
-                    "application/octet-stream",
+                contentType,
                 size: object.size,
+                name:
+                    row.source === "uploaded"
+                        ? object.customMetadata?.originalName || null
+                        : null,
                 tags: tags.get(row.id) ?? [],
+                model,
                 // The list is already scoped to this caller's own uploads,
                 // and DELETE accepts every one of them.
                 canDelete: row.source === "uploaded",

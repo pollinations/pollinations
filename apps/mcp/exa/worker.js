@@ -8,6 +8,10 @@ import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 
 const EXA_API_URL = "https://api.exa.ai";
+// Both values are billed per page onto the platform key, so a caller must
+// not choose them unbounded.
+const MAX_FETCH_URLS = 10;
+const MAX_FETCH_CHARACTERS = 50_000;
 
 class ExaFailure extends Error {
     constructor(status, message, cost = 0) {
@@ -170,8 +174,13 @@ function buildServer(env, fetchImpl, reportUsage) {
             description:
                 "Read one or more known webpages as clean text. Use after search when highlights are insufficient.",
             inputSchema: z.object({
-                urls: z.array(z.url()).min(1),
-                maxCharacters: z.number().int().positive().optional(),
+                urls: z.array(z.url()).min(1).max(MAX_FETCH_URLS),
+                maxCharacters: z
+                    .number()
+                    .int()
+                    .positive()
+                    .max(MAX_FETCH_CHARACTERS)
+                    .optional(),
             }),
         },
         (params) =>

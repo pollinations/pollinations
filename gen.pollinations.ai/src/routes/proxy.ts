@@ -1044,6 +1044,8 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new image.",
                 "",
+                "A key is required: only a prompt already held in the shared cache answers without one. Send `Authorization: Bearer YOUR_API_KEY`, or `?key=YOUR_API_KEY` where a header is impossible (`<img src>`, CSS `background-image`, HTML email).",
+                "",
                 `**Available models:** ${imageModelNames}. \`${DEFAULT_IMAGE_MODEL}\` is the default.`,
                 "",
                 "Browse all available models and their capabilities at [`/image/models`](https://gen.pollinations.ai/image/models).",

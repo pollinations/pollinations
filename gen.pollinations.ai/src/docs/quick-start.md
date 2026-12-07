@@ -9,11 +9,16 @@ response = client.chat.completions.create(model="openai/gpt-5.4-nano", messages=
 print(response.choices[0].message.content)
 ```
 
-### Image (URL — no code needed)
+### Image (URL — key in the query string)
 
 ```plaintext
-https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
+https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell&key=YOUR_API_KEY
 ```
+
+A key is required. `key=` is the form to use where no header can be sent — `<img src>`, CSS
+`background-image`, `<video poster>`, HTML email — while every other endpoint takes
+`Authorization: Bearer YOUR_API_KEY`. Without a key only a prompt already held in the shared cache
+answers; a new prompt returns `401`.
 
 ### Audio (cURL)
 

@@ -159,8 +159,8 @@ console.log(await response.text());`,
         {
             label: "HTML",
             lang: "HTML",
-            source: `<!-- No code needed — use as an image URL -->
-<img src="https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell" />`,
+            source: `<!-- Key in the URL: an <img> cannot send a header -->
+<img src="https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell&key=YOUR_API_KEY" />`,
         },
         {
             label: "cURL",

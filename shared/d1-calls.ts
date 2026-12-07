@@ -184,22 +184,51 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
 }
 
 function errorCode(error: unknown): string {
-    const message = error instanceof Error ? error.message : String(error);
+    // D1's own error, under wrappers such as Drizzle's "Failed query", whose
+    // SQL text could match by accident.
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (!(e.cause instanceof Error)) break;
+        e = e.cause;
+    }
+    const message = e instanceof Error ? e.message : String(e);
     if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
     if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
     return "D1_FAILED";
 }
 
-/** D1 refused the query because its queue was full; callers may wrap it. */
+/** D1 refused the query as overloaded; callers may wrap it. */
 export function isD1Overloaded(error: unknown): boolean {
+    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i);
+}
+
+/**
+ * The overloads that only mean waiting: the queue was full or a request sat
+ * in it too long. Not "Too many resources consumed", where a retry adds load.
+ */
+export function isD1Queued(error: unknown): boolean {
+    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*queued/i);
+}
+
+function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
     // A few levels only: causes can be circular.
     let e = error;
     for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
-        if (/\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i.test(e.message))
-            return true;
+        if (pattern.test(e.message)) return true;
         e = e.cause;
     }
     return false;
+}
+
+/**
+ * Records `call` once more as the query `name`, besides the queries it
+ * makes, so a retry's outcomes are counted apart from first attempts.
+ */
+export function timeD1Retry<T>(
+    name: string,
+    call: () => Promise<T>,
+): Promise<T> {
+    return timeCall(name, call);
 }
 
 // A short stable id for the statement, so its text is sent once per isolate

@@ -3452,7 +3452,7 @@ curl -X POST "https://media.pollinations.ai/upload" \
 
 **Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. Without it, files are stored byte for byte.
 
-Use `GET /media/mine` with your secret key to list uploads and generated files. Each page contains up to 25 files. Listing and Extend share a per-account limit of 60 requests per minute per Cloudflare location. On `429`, wait for the interval in `Retry-After`. The list includes the source, original storage timestamp and expiry of each file. A connected app can list only its own activity. To extend an item in the final 15 days, send its `storedAt` in a JSON body to `POST /media/{id}/extend`. The response contains the confirmed `expiresAt`. Each item's `canDelete` says whether `DELETE /media/{id}` can remove it: every upload made with your user-owned key can be deleted. Its URL stops working at once; browsers may keep a copy they already downloaded for up to a day. Generated files are shared by everyone who sends the same request, so they can't be deleted. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A `202` response for a tagged upload means the file is stored and gallery publication will retry automatically. Custom-ID and tagged files are served with `Cache-Control: no-store`, other uploads made with a user-owned key with `private, max-age=86400`, and generated or ownerless files with a one-year immutable cache.
+Use `GET /media/mine` with your secret key to list uploads and generated files. Each page contains up to 25 files. Add `q` (up to 100 characters) to search uploads by part of a file name or tag and generated files by part of the model ID, `type=image`, `type=video` or `type=audio` to list one media type, or `source=uploaded` or `source=generated` to list one kind. A filtered page can be short or empty while `hasMore` is true; keep following `nextCursor`. Listing and Extend share a per-account limit of 60 requests per minute per Cloudflare location. On `429`, wait for the interval in `Retry-After`. The list includes the source, original storage timestamp and expiry of each file. A connected app can list only its own activity. To extend an item in the final 15 days, send its `storedAt` in a JSON body to `POST /media/{id}/extend`. The response contains the confirmed `expiresAt`. Each item's `canDelete` says whether `DELETE /media/{id}` can remove it: every upload made with your user-owned key can be deleted. Its URL stops working at once; browsers may keep a copy they already downloaded for up to a day. Generated files are shared by everyone who sends the same request, so they can't be deleted. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A `202` response for a tagged upload means the file is stored and gallery publication will retry automatically. Custom-ID and tagged files are served with `Cache-Control: no-store`, other uploads made with a user-owned key with `private, max-age=86400`, and generated or ownerless files with a one-year immutable cache.
 
 **Tags publish (alpha).** An optional `tags` field (comma-separated string, or a JSON array in the JSON format) publishes the upload into each tag's public gallery, where anyone can list it via `GET /media?tag={tag}`. Untagged uploads stay unlisted; all retrieval URLs are public, not access-controlled. Knowing one custom URL makes other predictable names in that account guessable. Full endpoint reference: https://media.pollinations.ai/openapi.json
 
@@ -3594,6 +3594,9 @@ List your uploads and stored image, video and audio generation results, includin
 |---|---|---|---|
 | `limit` | `query` | `integer` | Page size, 1–25. Omitted → 20. · range: `1…25` |
 | `cursor` | `query` | `string` | Opaque pagination cursor from a previous response's nextCursor. |
+| `q` | `query` | `string` | Search by part of an upload's file name or tag, or of the model that generated a file. · length: `1…100` |
+| `source` | `query` | `"uploaded"` \| `"generated"` | List only uploads or only generated files. |
+| `type` | `query` | `"image"` \| `"video"` \| `"audio"` | List only images, videos or audio. |
 
 <sub>`*` = required parameter</sub>
 
@@ -3610,6 +3613,8 @@ List your uploads and stored image, video and audio generation results, includin
 | `items[].createdAt` * | `string` | ISO-8601 timestamp |
 | `items[].source` * | `"uploaded"` \| `"generated"` | — |
 | `items[].canDelete` * | `boolean` | true when DELETE /media/{id} with this key can delete the file as it exists now. |
+| `items[].name` * | `any` | The uploaded file's name, or null for generated files and uploads sent without one. |
+| `items[].model` * | `any` | The model that generated the file, or null for uploads. |
 | `items[].storedAt` * | `string` | Identifies the stored version of the file. Send it back to extend the file, so a replacement at the same URL is never renewed by mistake. |
 | `items[].expiresAt` * | `string` | — |
 | `nextCursor` * | `any` | Opaque cursor for the next page, null when exhausted. Treat it as a token: pass it back verbatim as `?cursor=` to fetch the next page — do not parse or construct it. |
@@ -3620,7 +3625,7 @@ List your uploads and stored image, video and audio generation results, includin
 💻 **Example**
 
 ```bash
-curl "https://media.pollinations.ai/media/mine" \
+curl "https://media.pollinations.ai/media/mine?source=uploaded&type=image" \
   -H "Authorization: Bearer $POLLINATIONS_KEY"
 ```
 
@@ -3636,6 +3641,8 @@ curl "https://media.pollinations.ai/media/mine" \
       ],
       "createdAt": "string",
       "source": "uploaded",
+      "name": "string",
+      "model": "string",
       "storedAt": "string",
       "expiresAt": "string"
     }

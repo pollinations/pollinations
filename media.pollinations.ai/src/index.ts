@@ -47,6 +47,7 @@ import {
 import {
     backfillUploadNames,
     pruneExpiredUploads,
+    purgeDeletedUploads,
     recordUpload,
     retryUploadRecords,
 } from "./catalog-maintenance.ts";
@@ -1625,6 +1626,7 @@ export default Object.assign(app, {
     ) {
         ctx.waitUntil(retryUploadRecords(env));
         ctx.waitUntil(pruneExpiredUploads(env));
+        ctx.waitUntil(purgeDeletedUploads(env));
         ctx.waitUntil(backfillUploadNames(env));
     },
 });

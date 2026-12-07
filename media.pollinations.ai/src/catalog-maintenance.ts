@@ -109,6 +109,26 @@ export async function pruneExpiredUploads(env: CatalogEnv, now = Date.now()) {
     }
 }
 
+// Deletes the files of uploads whose account was deleted; a D1 trigger saved
+// their IDs before the rows cascaded away. Generated files are never listed
+// there: other accounts may have received the same file.
+export async function purgeDeletedUploads(env: CatalogEnv) {
+    // D1 binds at most 100 values per statement.
+    const { results } = await env.DB.prepare(
+        "SELECT id, EXISTS (SELECT 1 FROM media_item WHERE media_item.id = media_deleted_upload.id) AS live FROM media_deleted_upload LIMIT 100",
+    ).all<{ id: string; live: number }>();
+    if (!results.length) return;
+    // A custom ID may already belong to another account's new upload.
+    const files = results.filter((row) => !row.live).map((row) => row.id);
+    if (files.length) await env.MEDIA_BUCKET.delete(files);
+    const ids = results.map((row) => row.id);
+    await env.DB.prepare(
+        `DELETE FROM media_deleted_upload WHERE id IN (${ids.map(() => "?").join(",")})`,
+    )
+        .bind(...ids)
+        .run();
+}
+
 // One-off: copy names of uploads cataloged before the name column existed
 // from R2, so search finds them. Remove once no row has a NULL name.
 export async function backfillUploadNames(env: CatalogEnv) {

@@ -1,9 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import {
-    mediaExtension,
-    mediaItem,
-    mediaTag,
-} from "@shared/db/media-catalog.ts";
+import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     type MediaLibraryPage,
@@ -302,7 +298,9 @@ export async function extendLibrary(
     )
         return 429 as const;
     const db = getDb(env.DB);
-    const generated = /^[0-9a-f]{64}$/.test(id);
+    // Chat inputs have hex IDs too, but their library row makes them uploads.
+    const owner = await catalogItemOwner(db, id);
+    const generated = !owner && /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
     if (generated) {
         const [saved] = await db
@@ -325,7 +323,6 @@ export async function extendLibrary(
                 ?.received_at;
         if (receivedAt === undefined) return null;
     } else {
-        const owner = await catalogItemOwner(db, id);
         if (
             owner?.ownerUserId !== userId ||
             (appId !== null && owner.appKeyId !== appId) ||
@@ -469,38 +466,6 @@ export async function deleteUpload(
     return { deleted: true, id } as const;
 }
 
-/**
- * Deletes every upload an account owns, files first, before the account is
- * deleted (its rows would otherwise cascade away with the files still in R2).
- * Generated files stay: other accounts may have received the same file.
- */
-export async function purgeUploads(
-    env: Pick<LibraryEnv, "DB" | "MEDIA_BUCKET">,
-    userId: string,
-) {
-    const db = getDb(env.DB);
-    let deleted = 0;
-    for (;;) {
-        // D1 binds at most 100 values per statement.
-        const ids = (
-            await db
-                .select({ id: mediaItem.id })
-                .from(mediaItem)
-                .where(eq(mediaItem.ownerUserId, userId))
-                .limit(100)
-        ).map((row) => row.id);
-        if (!ids.length) return { deleted };
-        // Files before rows, as in deleteUpload: a failure leaves the rows,
-        // so a retry finds the rest.
-        await env.MEDIA_BUCKET.delete(ids);
-        await db.batch([
-            db.delete(mediaTag).where(inArray(mediaTag.itemId, ids)),
-            db.delete(mediaItem).where(inArray(mediaItem.id, ids)),
-        ]);
-        deleted += ids.length;
-    }
-}
-
 export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
         return listLibrary(this.env, userId, appId, options);
@@ -517,9 +482,5 @@ export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
         storedAt: string,
     ) {
         return extendLibrary(this.env, userId, appId, id, storedAt);
-    }
-
-    purgeUploads(userId: string) {
-        return purgeUploads(this.env, userId);
     }
 }

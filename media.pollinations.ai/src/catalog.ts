@@ -286,7 +286,7 @@ export async function listOwnerMedia(
         );
     if (params.mediaOnly) {
         conditions.push(
-            sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%')`,
+            sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%' OR ${mediaItem.contentType} = 'application/pdf')`,
         );
     }
     if (params.appKeyId !== null) {

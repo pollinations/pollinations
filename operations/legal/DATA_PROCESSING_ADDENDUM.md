@@ -86,7 +86,7 @@ The following reflects the published Privacy Policy and must be reconciled with 
 
 - Generated response caches: **typically up to 30 days**. This is not a universal maximum for provider logs or downstream public/browser caches.
 - Uploaded media: a **30-day lifecycle from upload or latest refresh**. A body retrieval refreshes it when the upload is at least 15 days old; actively accessed files can remain longer.
-- Account deletion deletes every media upload the account owns, tagged or untagged, with its library records, before the account itself; if that fails, the account is not deleted. Generated files are not deleted, because other accounts may hold the same file; the account's delivery records for them expire after 30 days.
+- Account deletion, by the user or an administrator, records the IDs of every media upload the account owns, tagged or untagged, in the same database transaction that deletes the account. The media service deletes those files within minutes. Generated files are not deleted, because other accounts may hold the same file; the account's delivery records for them expire after 30 days.
 - Images, videos and PDFs inline in chat requests over 32 MiB are stored as uploads of the requesting account, listed in its library and deleted with it. Inputs stored before this change have no account index and expire through the lifecycle above.
 - Provider prompt, output, safety-review, and request-log retention: **route-specific; verification pending**. No blanket 30-day limit is established.
 - API usage metadata retained for Pollinations' controller purposes: **typically 24 months**; billing, wallet, and tax records: **up to 7 years where required**. These are not inference-content retention promises.

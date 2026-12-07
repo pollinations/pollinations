@@ -24,6 +24,7 @@ import {
     backfillUploadNames,
     PENDING_CATALOG_PREFIX,
     pruneExpiredUploads,
+    purgeDeletedUploads,
     retryUploadRecords,
 } from "../src/catalog-maintenance.ts";
 import app from "../src/index";
@@ -32,7 +33,6 @@ import {
     type ListOptions,
     listLibrary,
     MediaLibrary,
-    purgeUploads,
 } from "../src/library.ts";
 import {
     MediaUpload,
@@ -1480,7 +1480,7 @@ describe("media.pollinations.ai", () => {
         ).toBeNull();
     });
 
-    it("purges every upload of a deleted account in batches, and nothing else", async () => {
+    it("deletes the files of a deleted account's uploads, and nothing else", async () => {
         const db = drizzle(env.DB);
         const ids = Array.from({ length: 101 }, (_, i) => `purge-${i}`);
         for (const id of [...ids, "bob-file", "generated-file"]) {
@@ -1502,46 +1502,98 @@ describe("media.pollinations.ai", () => {
         });
         await db.insert(mediaTag).values({ itemId: "purge-0", tag: "gallery" });
 
-        expect(await purgeUploads(env, "user_alice")).toEqual({
-            deleted: 101,
-        });
-        const left = await env.MEDIA_BUCKET.list({ prefix: "purge-" });
-        expect(left.objects).toEqual([]);
+        // Any path that deletes the account, admin removal included.
+        await db.delete(userTable).where(eq(userTable.id, "user_alice"));
         expect(
             (await db.select().from(mediaItem)).map((row) => row.id),
         ).toEqual(["bob-file"]);
-        expect(await db.select().from(mediaTag)).toEqual([]);
+        // A custom ID reused by another account before the sweep keeps its file.
+        await db.insert(mediaItem).values({
+            id: "purge-0",
+            ownerUserId: "user_bob",
+            contentType: "image/png",
+            createdAt: new Date(),
+        });
+        await purgeDeletedUploads(env);
+        await purgeDeletedUploads(env);
+        const left = await env.MEDIA_BUCKET.list({ prefix: "purge-" });
+        expect(left.objects.map((object) => object.key)).toEqual(["purge-0"]);
+        expect(
+            await env.DB.prepare(
+                "SELECT COUNT(*) AS n FROM media_deleted_upload",
+            ).first("n"),
+        ).toBe(0);
         // Generated files can be shared with other accounts.
         expect(await env.MEDIA_BUCKET.head("bob-file")).not.toBeNull();
         expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
-        expect(await purgeUploads(env, "user_alice")).toEqual({ deleted: 0 });
     });
 
-    it("lists an internal upload with an owner in that account's library", async () => {
-        const storage = new MediaUpload(createExecutionContext(), env);
+    it("lists an app's chat inputs in the owner's library, even after a failed attempt", async () => {
+        // R2 stores the first attempt's bytes, then fails before its library row.
+        let failStoredHead = true;
+        const bucket = {
+            head: async (key: string) => {
+                const object = await env.MEDIA_BUCKET.head(key);
+                if (object && failStoredHead) {
+                    failStoredHead = false;
+                    throw new Error("simulated R2 failure");
+                }
+                return object;
+            },
+            put: env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET),
+        } as unknown as R2Bucket;
         const id = "c".repeat(64);
-        const upload = () =>
-            storage.upload(new Blob([TINY_PNG]).stream(), {
-                id,
-                contentType: "image/png",
+        const pdf = "d".repeat(64);
+        const upload = (key: string, contentType: string) =>
+            new MediaUpload(createExecutionContext(), {
+                ...env,
+                MEDIA_BUCKET: bucket,
+            }).upload(new Blob([TINY_PNG]).stream(), {
+                id: key,
+                contentType,
                 size: TINY_PNG.byteLength,
                 uploadedBy: "user_alice",
                 keyType: "chat-input",
                 userId: "user_alice",
+                appKeyId: "app-1",
             });
-        await upload();
-        await upload();
+        await expect(upload(id, "image/png")).rejects.toThrow();
         const db = drizzle(env.DB);
-        const rows = await db.select().from(mediaItem);
-        expect(rows.map((row) => [row.id, row.ownerUserId])).toEqual([
-            [id, "user_alice"],
-        ]);
+        expect(await db.select().from(mediaItem)).toEqual([]);
+        // Gen's retry records the stored file once.
+        await upload(id, "image/png");
+        await upload(id, "image/png");
+        await upload(pdf, "application/pdf");
         const object = await env.MEDIA_BUCKET.head(id);
         expect(object?.httpMetadata?.cacheControl).toBe(
             DELETABLE_CACHE_CONTROL,
         );
-        expect(await purgeUploads(env, "user_alice")).toEqual({ deleted: 1 });
+        const library = createMediaEnv(env.MEDIA_BUCKET);
+        const page = await listLibrary(library, "user_alice", "app-1", {
+            limit: 5,
+            source: "uploaded",
+            mediaOnly: true,
+        });
+        expect(page).toMatchObject({
+            items: expect.arrayContaining([
+                expect.objectContaining({ id, canDelete: true }),
+                expect.objectContaining({ id: pdf }),
+            ]),
+        });
+        expect(
+            await extendLibrary(
+                library,
+                "user_alice",
+                "app-1",
+                id,
+                object?.customMetadata?.uploadedAt ?? "",
+            ),
+        ).toHaveProperty("expiresAt");
+
+        await db.delete(userTable).where(eq(userTable.id, "user_alice"));
+        await purgeDeletedUploads(env);
         expect(await env.MEDIA_BUCKET.head(id)).toBeNull();
+        expect(await env.MEDIA_BUCKET.head(pdf)).toBeNull();
     });
 
     it("prunes missing untagged rows and reschedules live uploads using their latest R2 write", async () => {

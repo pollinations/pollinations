@@ -72,6 +72,9 @@ export interface InsertUploadParams {
     ownerUserId: string;
     appKeyId: string | null;
     contentType: string;
+    // Stored file name ("" when none). Markers written before names were
+    // cataloged lack it; the backfill fills those rows.
+    name?: string;
     size: number;
     storedAt: string;
     // May be empty: tags only decide which public galleries list the upload.
@@ -93,6 +96,7 @@ export async function insertUploadCatalogItem(
         ownerUserId: params.ownerUserId,
         appKeyId: params.appKeyId,
         contentType: params.contentType,
+        name: params.name ?? null,
         size: params.size,
         storedAt: params.storedAt,
         createdAt,
@@ -262,11 +266,24 @@ export async function listOwnerMedia(
         ownerUserId: string;
         appKeyId: string | null;
         mediaOnly?: boolean;
+        // Matches part of the file name or of a tag, ignoring ASCII case.
+        q?: string;
+        mediaType?: "image" | "video" | "audio";
         limit: number;
         cursor?: { createdAt: Date; id: string };
     },
 ): Promise<CatalogPage> {
     const conditions: SQL[] = [eq(mediaItem.ownerUserId, params.ownerUserId)];
+    if (params.q) {
+        const pattern = `%${params.q.replace(/[\\%_]/g, "\\$&")}%`;
+        conditions.push(
+            sql`(${mediaItem.name} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM ${mediaTag} WHERE ${mediaTag.itemId} = ${mediaItem.id} AND ${mediaTag.tag} LIKE ${pattern} ESCAPE '\\'))`,
+        );
+    }
+    if (params.mediaType)
+        conditions.push(
+            sql`${mediaItem.contentType} LIKE ${`${params.mediaType}/%`}`,
+        );
     if (params.mediaOnly) {
         conditions.push(
             sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%')`,

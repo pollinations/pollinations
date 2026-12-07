@@ -19,11 +19,18 @@ export interface MediaLibraryItem {
     createdAt: string;
     contentType: string;
     size: number | null;
+    // The uploaded file's name; null for generated files and unnamed uploads.
+    name: string | null;
     tags: string[];
+    // The model that generated the file; null for uploads.
+    model: string | null;
     canDelete: boolean;
     storedAt: string;
     expiresAt: string;
 }
+
+export const MEDIA_TYPES = ["image", "video", "audio"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
 
 export interface MediaLibraryPage {
     items: MediaLibraryItem[];

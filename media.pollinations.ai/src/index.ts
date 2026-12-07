@@ -7,6 +7,7 @@ import {
 } from "@shared/http/cache-control.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
+    MEDIA_TYPES,
     mediaLibraryRateLimited,
 } from "@shared/media-library.ts";
 import {
@@ -44,6 +45,7 @@ import {
     tagsForItems,
 } from "./catalog.ts";
 import {
+    backfillUploadNames,
     pruneExpiredUploads,
     recordUpload,
     retryUploadRecords,
@@ -452,6 +454,23 @@ const MediaListQuerySchema = z.object({
 
 const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
     limit: pageLimit(MEDIA_LIBRARY_PAGE_SIZE),
+    q: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+            "Search by part of an upload's file name or tag, or of the model that generated a file.",
+        ),
+    source: z
+        .enum(["uploaded", "generated"])
+        .optional()
+        .describe("List only uploads or only generated files."),
+    type: z
+        .enum(MEDIA_TYPES)
+        .optional()
+        .describe("List only images, videos or audio."),
 });
 
 // Emit query validation failures in the same {error} shape as every other
@@ -765,12 +784,13 @@ api.post(
 
             try {
                 const storedAt = new Date().toISOString();
+                const fileName = rawUploadFileName(c.req.raw.headers);
                 const upload = await uploadUnlistedMedia(
                     c.env,
                     body,
                     {
                         contentType: requestContentType,
-                        fileName: rawUploadFileName(c.req.raw.headers),
+                        fileName,
                         size: bodySize,
                         ...uploader,
                         ...(authResult.userId !== null && {
@@ -787,6 +807,7 @@ api.post(
                         ownerUserId: authResult.userId,
                         appKeyId: authResult.byopClientKeyId,
                         contentType: upload.contentType,
+                        name: storedFileName(fileName),
                         size: upload.size,
                         storedAt,
                         tags: [],
@@ -1048,6 +1069,7 @@ api.post(
                     ownerUserId: authResult.userId,
                     appKeyId: authResult.byopClientKeyId,
                     contentType,
+                    name: storedFileName(fileName),
                     size: fileSize,
                     storedAt,
                     tags,
@@ -1173,6 +1195,18 @@ api.get(
                                             .describe(
                                                 "true when DELETE /media/{id} with this key can delete the file as it exists now.",
                                             ),
+                                        name: z
+                                            .string()
+                                            .nullable()
+                                            .describe(
+                                                "The uploaded file's name, or null for generated files and uploads sent without one.",
+                                            ),
+                                        model: z
+                                            .string()
+                                            .nullable()
+                                            .describe(
+                                                "The model that generated the file, or null for uploads.",
+                                            ),
                                         storedAt: z
                                             .string()
                                             .describe(
@@ -1225,6 +1259,9 @@ api.get(
                 {
                     limit: query.limit ?? DEFAULT_LIMIT,
                     cursor: query.cursor,
+                    q: query.q,
+                    source: query.source,
+                    type: query.type,
                 },
             );
             return page === 429 ? mediaLibraryRateLimited(c) : c.json(page);
@@ -1588,5 +1625,6 @@ export default Object.assign(app, {
     ) {
         ctx.waitUntil(retryUploadRecords(env));
         ctx.waitUntil(pruneExpiredUploads(env));
+        ctx.waitUntil(backfillUploadNames(env));
     },
 });

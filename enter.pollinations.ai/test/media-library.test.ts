@@ -56,6 +56,20 @@ test("the dashboard lists and extends only for the signed-in account", async ({
         limit: 5,
         mediaOnly: true,
     });
+    const filtered = await request("?q=+beach+&source=uploaded&type=audio", {
+        headers,
+    });
+    expect(filtered.status).toBe(200);
+    await filtered.json();
+    expect(listLibrary).toHaveBeenLastCalledWith(userId, null, {
+        limit: 20,
+        q: "beach",
+        source: "uploaded",
+        type: "audio",
+        mediaOnly: true,
+    });
+    expect((await request("?source=shared", { headers })).status).toBe(400);
+    expect((await request("?type=document", { headers })).status).toBe(400);
     expect((await request("?cursor=bad", { headers })).status).toBe(400);
     const body = JSON.stringify({ storedAt, user_id: "another-account" });
     const extend = await request("/one/extend", {

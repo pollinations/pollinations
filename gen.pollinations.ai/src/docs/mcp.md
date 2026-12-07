@@ -15,6 +15,7 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
+| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines model discovery and image generation | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
@@ -27,6 +28,7 @@ then choose a server:
 | News & Feeds | `https://gen.pollinations.ai/mcp/news` | Hacker News, Lobsters, RSS/Atom feeds and feed discovery, archived snapshots, USGS earthquakes, US weather alerts, Wikipedia most-read articles and on-this-day events | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/news) |
 | Research | `https://gen.pollinations.ai/mcp/research` | Wikipedia, Wiktionary, Wikidata, RFCs, biomedical literature, arXiv, Crossref, DataCite, World Bank indicators, Open Library books, PubChem compounds, GBIF species, UniProt proteins and ClinicalTrials.gov studies. Thank you to arXiv for use of its open access interoperability. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/research) |
 | Pollinations Repo | `https://gen.pollinations.ai/mcp/repo` | Keyword and semantic search plus file reading over this repository on `main`: code, docs and configs. | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/repo) |
+| Visuals | `https://gen.pollinations.ai/mcp/visuals` | Render charts, diagrams and tables as PNG images | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/visuals) |
 
 Calculators is free but still requires a key. Time conversion rejects ambiguous or
 skipped local times: include an explicit
@@ -265,6 +267,23 @@ while paused, with no additional MCP fee.
 Command output and file reads are cut at 100,000 characters with a marker.
 Before a long command, extend the paid lease with `connect_sandbox`; a command's
 `timeoutMs` only controls how long it waits, not how long the sandbox stays up.
+
+### Code Mode MCP
+
+The Code Mode server runs one JavaScript async function in a sandbox. The
+function can call `pollinations.listModels` and `pollinations.generateImage`;
+each execution allows four tool calls, including failures. It needs a funded
+API key, and image calls bill the selected model normally. Endpoint
+`https://gen.pollinations.ai/mcp/pollinations-code`.
+
+### Visuals MCP
+
+The Visuals server renders `renderChart` (Vega-Lite), `renderDiagram` (Mermaid)
+and `renderTable` to PNG files hosted on
+[media.pollinations.ai](https://media.pollinations.ai). Data must be inline:
+the renderer has no network access. Browser time is billed per second; see the
+catalog for the current rate. Endpoint
+`https://gen.pollinations.ai/mcp/visuals`.
 
 ### Billing and permissions
 

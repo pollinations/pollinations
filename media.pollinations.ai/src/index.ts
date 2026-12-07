@@ -7,6 +7,7 @@ import {
 } from "@shared/http/cache-control.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
+    MEDIA_TYPES,
     mediaLibraryRateLimited,
 } from "@shared/media-library.ts";
 import {
@@ -460,12 +461,16 @@ const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
         .max(100)
         .optional()
         .describe(
-            "Search your uploads by part of the file name or a tag. Generated files have neither, so a search lists uploads only.",
+            "Search by part of an upload's file name or tag, or of the model that generated a file.",
         ),
     source: z
         .enum(["uploaded", "generated"])
         .optional()
         .describe("List only uploads or only generated files."),
+    type: z
+        .enum(MEDIA_TYPES)
+        .optional()
+        .describe("List only images, videos or audio."),
 });
 
 // Emit query validation failures in the same {error} shape as every other
@@ -1196,6 +1201,12 @@ api.get(
                                             .describe(
                                                 "The uploaded file's name, or null for generated files and uploads sent without one.",
                                             ),
+                                        model: z
+                                            .string()
+                                            .nullable()
+                                            .describe(
+                                                "The model that generated the file, or null for uploads.",
+                                            ),
                                         storedAt: z
                                             .string()
                                             .describe(
@@ -1250,6 +1261,7 @@ api.get(
                     cursor: query.cursor,
                     q: query.q,
                     source: query.source,
+                    type: query.type,
                 },
             );
             return page === 429 ? mediaLibraryRateLimited(c) : c.json(page);

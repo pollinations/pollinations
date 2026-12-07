@@ -111,7 +111,11 @@ function MediaLibrary() {
 }
 
 // The list is always newest first: other orders would need every page.
-const columns = ["Date", "File", "Size", "Actions", "Expires"];
+// Only generated files have a model.
+const columnsFor = (source: Source) =>
+    source === "generated"
+        ? ["Date", "File", "Model", "Size", "Actions", "Expires"]
+        : ["Date", "File", "Size", "Actions", "Expires"];
 // Uploads and generated files follow different rules (Delete vs. expiry,
 // searchable names vs. none), so the page never mixes them.
 type Source = "generated" | "uploaded";
@@ -119,6 +123,13 @@ const sources = [
     { value: "generated", label: "Generated" },
     { value: "uploaded", label: "Uploaded" },
 ] as const;
+const typeFilters = [
+    { value: "", label: "All" },
+    { value: "image", label: "Image" },
+    { value: "video", label: "Video" },
+    { value: "audio", label: "Audio" },
+] as const;
+type TypeFilter = (typeof typeFilters)[number]["value"];
 const mediaTypes = {
     image: { label: "Image", icon: ImageIcon },
     audio: { label: "Audio", icon: AudioIcon },
@@ -166,6 +177,7 @@ function describeFile(item: MediaLibraryItem) {
 
 function MediaResults() {
     const [source, setSource] = useState<Source>("generated");
+    const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
     const [query, setQuery] = useState("");
     useEffect(() => {
@@ -192,28 +204,53 @@ function MediaResults() {
                         </TabButton>
                     ))}
                 </div>
-                {/* Generated files have no name or tags to search. */}
-                {source === "uploaded" && (
-                    <div className="flex w-full">
+                <div className="flex w-full flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-[240px]">
                         <CatalogSearchInput
-                            label="Search by name or tag"
+                            label={
+                                source === "generated"
+                                    ? "Search by model"
+                                    : "Search by name or tag"
+                            }
                             value={search}
                             onChange={setSearch}
                         />
                     </div>
-                )}
+                    <div className="flex flex-wrap gap-1.5">
+                        {typeFilters.map(({ value, label }) => (
+                            <TabButton
+                                key={value || "all"}
+                                active={type === value}
+                                onClick={() => setType(value)}
+                                ariaLabel={`${label} files`}
+                            >
+                                {label}
+                            </TabButton>
+                        ))}
+                    </div>
+                </div>
             </div>
             {/* A new filter starts again from the first page. */}
             <MediaList
-                key={`${source}/${query}`}
+                key={`${source}/${type}/${query}`}
                 source={source}
+                type={type}
                 query={query}
             />
         </>
     );
 }
 
-function MediaList({ source, query }: { source: Source; query: string }) {
+function MediaList({
+    source,
+    type,
+    query,
+}: {
+    source: Source;
+    type: TypeFilter;
+    query: string;
+}) {
+    const columns = columnsFor(source);
     const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
     const [visibleCount, setVisibleCount] = useState(pageSize);
     const rows = useMemo(
@@ -240,6 +277,7 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                         cursor,
                         limit: String(pageSize),
                         source,
+                        ...(type && { type }),
                         ...(query && { q: query }),
                     },
                 },
@@ -270,7 +308,7 @@ function MediaList({ source, query }: { source: Source; query: string }) {
             if (!controller.signal.aborted) setFailure("load");
         });
         return () => controller.abort();
-    }, [cursor, needPage, attempt, query, source]);
+    }, [cursor, needPage, attempt, query, source, type]);
 
     const [deleteTarget, setDeleteTarget] = useState<MediaLibraryItem | null>(
         null,
@@ -414,8 +452,8 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                                         </LoadError>
                                     ) : needPage ? (
                                         <CardLoading />
-                                    ) : query ? (
-                                        "No uploads match your search."
+                                    ) : query || type ? (
+                                        "No files match your filters."
                                     ) : source === "uploaded" ? (
                                         "No uploads yet."
                                     ) : (
@@ -428,6 +466,7 @@ function MediaList({ source, query }: { source: Source; query: string }) {
                                 <MediaRow
                                     key={file.item.id}
                                     file={file}
+                                    showModel={source === "generated"}
                                     extending={extending}
                                     extend={extend}
                                     onDelete={(item) => {
@@ -483,11 +522,13 @@ function MediaList({ source, query }: { source: Source; query: string }) {
 
 function MediaRow({
     file,
+    showModel,
     extending,
     extend,
     onDelete,
 }: {
     file: ReturnType<typeof describeFile>;
+    showModel: boolean;
     extending: string | null;
     onDelete: (item: MediaLibraryItem) => void;
     extend: (item: MediaLibraryItem) => void;
@@ -578,6 +619,20 @@ function MediaRow({
                     ) : null}
                 </div>
             </TableCell>
+            {showModel && (
+                <TableCell>
+                    {item.model ? (
+                        // Drop the publisher prefix; the tooltip keeps the full id.
+                        <Tooltip content={item.model} tapEnabled>
+                            <span className="block max-w-40 truncate">
+                                {item.model.split("/").at(-1)}
+                            </span>
+                        </Tooltip>
+                    ) : (
+                        <span className="text-theme-text-muted">—</span>
+                    )}
+                </TableCell>
+            )}
             <TableCell className="whitespace-nowrap tabular-nums">
                 {formatSize(item.size)}
             </TableCell>

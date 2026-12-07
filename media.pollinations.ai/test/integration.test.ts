@@ -2762,7 +2762,7 @@ describe("media.pollinations.ai", () => {
         );
     });
 
-    it("searches upload names and tags and filters by source", async () => {
+    it("searches upload names and tags, generated models, and filters by source and type", async () => {
         const upload = async (fileName: string, n: number, tags?: string[]) =>
             (
                 (
@@ -2783,21 +2783,37 @@ describe("media.pollinations.ai", () => {
             customMetadata: {
                 keyType: "generation",
                 uploadedAt: new Date().toISOString(),
+                "header_x-model-used":
+                    "black-forest-labs/flux.1-schnell:deepinfra",
             },
         });
-        let receiptLookups = 0;
+        // Tinybird applies the model and type filters; this stands in for it.
+        const lookups: { model?: string; media_type?: string }[] = [];
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
-                list: async () => {
-                    receiptLookups++;
-                    return [
-                        {
-                            id: generatedId,
-                            stored_at: generated.customMetadata.uploadedAt,
-                            received_at: Math.floor(Date.now() / 1000),
-                        },
-                    ];
+                list: async (
+                    _owner: string,
+                    _app: string | null,
+                    options: { model?: string; media_type?: string },
+                ) => {
+                    lookups.push(options);
+                    const matches =
+                        (!options.model ||
+                            "black-forest-labs/flux.1-schnell".includes(
+                                options.model.toLowerCase(),
+                            )) &&
+                        (!options.media_type || options.media_type === "image");
+                    return matches
+                        ? [
+                              {
+                                  id: generatedId,
+                                  stored_at:
+                                      generated.customMetadata.uploadedAt,
+                                  received_at: Math.floor(Date.now() / 1000),
+                              },
+                          ]
+                        : [];
                 },
             },
         };
@@ -2817,20 +2833,88 @@ describe("media.pollinations.ai", () => {
         expect(await ids({ q: "X100" })).toEqual([lookalike]);
         expect(await ids({ q: "holiday" })).toEqual([tagged]);
         expect(await ids({ q: "no-such-file" })).toEqual([]);
-        // A search covers uploads only, so it never asks Tinybird.
-        expect(receiptLookups).toBe(0);
+        // A search also asks Tinybird for generated files by model.
+        expect(lookups.at(-1)).toMatchObject({ model: "no-such-file" });
+        expect(await ids({ q: "SCHNELL" })).toEqual([generatedId]);
+        expect(await ids({ q: "schnell", source: "uploaded" })).toEqual([]);
+        expect(await ids({ type: "audio" })).toEqual([]);
+        expect(lookups.at(-1)).toMatchObject({ media_type: "audio" });
+        expect(await ids({ type: "image", source: "uploaded" })).toEqual(
+            expect.arrayContaining([named, lookalike, tagged]),
+        );
 
         const all = await list({});
         expect(all.find((item) => item.id === named)?.name).toBe(
             "Beach_100%.png",
         );
-        expect(all.find((item) => item.id === generatedId)?.name).toBeNull();
+        expect(all.find((item) => item.id === generatedId)).toMatchObject({
+            name: null,
+            // A provider route counts as its model.
+            model: "black-forest-labs/flux.1-schnell",
+        });
+        expect(all.find((item) => item.id === named)?.model).toBeNull();
         const uploaded = await ids({ source: "uploaded" });
         expect(uploaded).toContain(named);
         expect(uploaded).not.toContain(generatedId);
         const generatedOnly = await ids({ source: "generated" });
         expect(generatedOnly).toContain(generatedId);
         expect(generatedOnly).not.toContain(named);
+    });
+
+    it("filters an extended file by its model and type after its receipt expires", async () => {
+        const id = "e".repeat(64);
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 16 * 86400000).toISOString(),
+                "header_x-model-used": "bytedance/seedream-4.0",
+            },
+        });
+        const storedAt = object.customMetadata.uploadedAt;
+        let receipts = [
+            {
+                id,
+                stored_at: storedAt,
+                received_at: Math.floor(Date.now() / 1000),
+            },
+        ];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: { list: async () => receipts },
+        };
+        expect(
+            await extendLibrary(
+                library,
+                "user_bob",
+                "app-filter",
+                id,
+                storedAt,
+            ),
+        ).not.toBeNull();
+        receipts = [];
+        const ids = async (options: Partial<ListOptions>) => {
+            const page = await listLibrary(library, "user_bob", "app-filter", {
+                limit: 5,
+                ...options,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items.map((item) => item.id);
+        };
+        expect(await ids({})).toEqual([id]);
+        expect(await ids({ q: "SEEDREAM" })).toEqual([id]);
+        expect(await ids({ q: "flux" })).toEqual([]);
+        expect(await ids({ type: "image" })).toEqual([id]);
+        expect(await ids({ type: "video" })).toEqual([]);
+        // Rows extended before the columns existed are checked against R2.
+        await env.DB.prepare(
+            "UPDATE media_extension SET model = NULL, content_type = NULL WHERE id = ?",
+        )
+            .bind(id)
+            .run();
+        expect(await ids({ q: "seedream", type: "image" })).toEqual([id]);
+        expect(await ids({ q: "flux" })).toEqual([]);
+        expect(await ids({ type: "audio" })).toEqual([]);
     });
 
     it("backfills names of uploads cataloged without one", async () => {

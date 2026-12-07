@@ -1,8 +1,10 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
+    baseModel,
     MEDIA_LIBRARY_PAGE_SIZE,
     type MediaLibraryPage,
+    type MediaType,
 } from "@shared/media-library.ts";
 import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
@@ -27,9 +29,10 @@ export type ListOptions = {
     limit: number;
     cursor?: string;
     mediaOnly?: boolean;
-    // Searches upload names and tags. Generated files have neither.
+    // Searches upload names and tags, and the model of generated files.
     q?: string;
     source?: "uploaded" | "generated";
+    type?: MediaType;
 };
 type Receipt = { id: string; received_at: number; stored_at: string };
 export type LibraryEnv = {
@@ -47,6 +50,8 @@ export type LibraryEnv = {
                 ids?: string[];
                 before_time?: number;
                 before_id?: string;
+                model?: string;
+                media_type?: string;
             },
         ) => Promise<Receipt[]>;
     };
@@ -86,7 +91,8 @@ export async function listLibrary(
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
     const withUploads = options.source !== "generated";
-    const withGenerated = options.source !== "uploaded" && !options.q;
+    const withGenerated = options.source !== "uploaded";
+    const pattern = options.q && `%${options.q.replace(/[\\%_]/g, "\\$&")}%`;
     const [uploads, recent, extended] = await Promise.all([
         withUploads
             ? listOwnerMedia(db, {
@@ -96,12 +102,15 @@ export async function listLibrary(
                   limit,
                   mediaOnly: options.mediaOnly,
                   q: options.q,
+                  mediaType: options.type,
               })
             : { items: [], hasMore: false, nextCursor: null },
         withGenerated
             ? env.LIBRARY_RECEIPTS.list(userId, appId, {
                   limit: limit + 1,
                   ...(cursor && { before_time: before, before_id: cursor.id }),
+                  model: options.q,
+                  media_type: options.type,
               })
             : [],
         withGenerated
@@ -113,7 +122,18 @@ export async function listLibrary(
                       expires: sql<number>`max(${mediaExtension.expiresAt})`,
                   })
                   .from(mediaExtension)
-                  .where(extensionScope(userId, appId))
+                  .where(
+                      and(
+                          extensionScope(userId, appId),
+                          // NULL: extended before these columns; R2 decides below.
+                          pattern
+                              ? sql`(${mediaExtension.model} IS NULL OR ${mediaExtension.model} LIKE ${pattern} ESCAPE '\\')`
+                              : undefined,
+                          options.type
+                              ? sql`(${mediaExtension.contentType} IS NULL OR ${mediaExtension.contentType} LIKE ${`${options.type}/%`})`
+                              : undefined,
+                      ),
+                  )
                   .groupBy(mediaExtension.id, mediaExtension.storedAt)
                   .having(
                       cursor
@@ -222,8 +242,26 @@ export async function listLibrary(
                     return null;
             }
             let expires = object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS;
+            const model =
+                row.source === "generated"
+                    ? baseModel(
+                          object.customMetadata?.["header_x-model-used"] ?? "",
+                      ) || null
+                    : null;
+            const contentType =
+                object.httpMetadata?.contentType ?? "application/octet-stream";
             if (row.source === "generated") {
                 if (object.customMetadata?.keyType !== "generation")
+                    return null;
+                // The stored file is the truth for rows whose filter fields were unknown.
+                if (
+                    (options.q &&
+                        !model
+                            ?.toLowerCase()
+                            .includes(options.q.toLowerCase())) ||
+                    (options.type &&
+                        !contentType.startsWith(`${options.type}/`))
+                )
                     return null;
                 const current = associations.get(`${row.id}/${storedAt}`);
                 if (!current || row.time !== current.time) return null;
@@ -234,15 +272,14 @@ export async function listLibrary(
                 id: row.id,
                 source: row.source,
                 url: mediaUrl(row.id, env.MEDIA_ORIGIN),
-                contentType:
-                    object.httpMetadata?.contentType ??
-                    "application/octet-stream",
+                contentType,
                 size: object.size,
                 name:
                     row.source === "uploaded"
                         ? object.customMetadata?.originalName || null
                         : null,
                 tags: tags.get(row.id) ?? [],
+                model,
                 // The list is already scoped to this caller's own uploads,
                 // and DELETE accepts every one of them.
                 canDelete: row.source === "uploaded",
@@ -368,6 +405,11 @@ export async function extendLibrary(
             storedAt,
             receivedAt,
             expiresAt: expires,
+            model:
+                baseModel(
+                    current.customMetadata?.["header_x-model-used"] ?? "",
+                ) || null,
+            contentType: current.httpMetadata?.contentType ?? null,
         };
         await db
             .insert(mediaExtension)
@@ -378,7 +420,13 @@ export async function extendLibrary(
                     mediaExtension.appId,
                     mediaExtension.id,
                 ],
-                set: { storedAt, receivedAt, expiresAt: expires },
+                set: {
+                    storedAt,
+                    receivedAt,
+                    expiresAt: expires,
+                    model: entry.model,
+                    contentType: entry.contentType,
+                },
                 setWhere: sql`${mediaExtension.storedAt} < ${storedAt} OR
                 (${mediaExtension.storedAt} = ${storedAt} AND ${mediaExtension.expiresAt} <= ${expires})`,
             });

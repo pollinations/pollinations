@@ -268,6 +268,7 @@ export async function listOwnerMedia(
         mediaOnly?: boolean;
         // Matches part of the file name or of a tag, ignoring ASCII case.
         q?: string;
+        mediaType?: "image" | "video" | "audio";
         limit: number;
         cursor?: { createdAt: Date; id: string };
     },
@@ -279,6 +280,10 @@ export async function listOwnerMedia(
             sql`(${mediaItem.name} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM ${mediaTag} WHERE ${mediaTag.itemId} = ${mediaItem.id} AND ${mediaTag.tag} LIKE ${pattern} ESCAPE '\\'))`,
         );
     }
+    if (params.mediaType)
+        conditions.push(
+            sql`${mediaItem.contentType} LIKE ${`${params.mediaType}/%`}`,
+        );
     if (params.mediaOnly) {
         conditions.push(
             sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%')`,

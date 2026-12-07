@@ -1,6 +1,7 @@
 import {
     decodeCursor,
     MEDIA_LIBRARY_PAGE_SIZE,
+    MEDIA_TYPES,
     mediaLibraryRateLimited,
 } from "@shared/media-library.ts";
 import { validator } from "@shared/middleware/validator.ts";
@@ -19,6 +20,7 @@ const querySchema = z.object({
     cursor: z.string().min(1).max(1024).optional(),
     q: z.string().trim().min(1).max(100).optional(),
     source: z.enum(["uploaded", "generated"]).optional(),
+    type: z.enum(MEDIA_TYPES).optional(),
 });
 
 export const mediaLibraryRoutes = new Hono<Env>()

@@ -14,6 +14,9 @@ export class LibraryReceipts extends WorkerEntrypoint<
             ids?: string[];
             before_time?: number;
             before_id?: string;
+            // Part of the model name, and image, video or audio.
+            model?: string;
+            media_type?: string;
         },
     ): Promise<{ id: string; stored_at: string; received_at: number }[]> {
         const url = new URL(
@@ -31,6 +34,9 @@ export class LibraryReceipts extends WorkerEntrypoint<
         if (options.id) url.searchParams.set("id", options.id);
         if (options.ids?.length)
             url.searchParams.set("ids", options.ids.join(","));
+        if (options.model) url.searchParams.set("model", options.model);
+        if (options.media_type)
+            url.searchParams.set("media_type", options.media_type);
         if (options.before_time !== undefined && options.before_id) {
             url.searchParams.set("before_time", String(options.before_time));
             url.searchParams.set("before_id", options.before_id);

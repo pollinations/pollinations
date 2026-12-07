@@ -11,7 +11,10 @@ SQL >
         SELECT
             id,
             max(stored_at) AS original_time,
-            argMax(received_at, (stored_at, received_at)) AS delivery_time
+            argMax(received_at, (stored_at, received_at)) AS delivery_time,
+            -- Backfilled rows carry these for older receipts, so take any filled one.
+            max(model) AS file_model,
+            max(content_type) AS file_type
         FROM media_library_receipts
         WHERE user_id = {{ String(user_id) }}
           AND received_at > toUnixTimestamp(now() - INTERVAL 30 DAY)
@@ -20,8 +23,14 @@ SQL >
           {% if defined(ids) %} AND id IN {{ Array(ids, 'String') }} {% end %}
         GROUP BY id
     )
+    WHERE 1
+    {% if defined(model) %}
+        -- A provider route such as ":deepinfra" counts as its model.
+        AND positionCaseInsensitive(replaceRegexpOne(file_model, ':[^/]*$', ''), {{ String(model) }}) > 0
+    {% end %}
+    {% if defined(media_type) %} AND startsWith(file_type, concat({{ String(media_type) }}, '/')) {% end %}
     {% if defined(before_time) and defined(before_id) %}
-        WHERE (delivery_time, id) < ({{ UInt32(before_time) }}, {{ String(before_id) }})
+        AND (delivery_time, id) < ({{ UInt32(before_time) }}, {{ String(before_id) }})
     {% end %}
     ORDER BY delivery_time DESC, id DESC
     LIMIT {{ UInt32(limit, 21) }}

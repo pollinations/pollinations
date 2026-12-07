@@ -22,9 +22,19 @@ export interface MediaLibraryItem {
     // The uploaded file's name; null for generated files and unnamed uploads.
     name: string | null;
     tags: string[];
+    // The model that generated the file; null for uploads.
+    model: string | null;
     canDelete: boolean;
     storedAt: string;
     expiresAt: string;
+}
+
+export const MEDIA_TYPES = ["image", "video", "audio"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+/** A provider route such as "flux.1-schnell:deepinfra" counts as its model. */
+export function baseModel(model: string): string {
+    return model.replace(/:[^/]*$/, "");
 }
 
 export interface MediaLibraryPage {

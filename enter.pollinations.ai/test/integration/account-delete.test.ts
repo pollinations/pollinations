@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { recordRewards } from "@shared/billing/rewards.ts";
 import {
     account as accountTable,
@@ -14,7 +14,9 @@ import {
     mediaTag as mediaTagTable,
 } from "@shared/db/media-catalog.ts";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import type { Env } from "../../src/env.ts";
+import worker from "../../src/index.ts";
 import { mintAccountToken, test } from "../fixtures.ts";
 
 describe("POST /api/auth/delete-user", () => {
@@ -224,5 +226,43 @@ describe("POST /api/auth/delete-user", () => {
             code: "SESSION_EXPIRED",
         });
         expect(await db.select().from(userTable)).toHaveLength(1);
+    });
+    test("deletes the account's uploaded files first, and keeps the account if that fails", async ({
+        sessionToken,
+    }) => {
+        const db = drizzle(env.DB);
+        const [user] = await db.select({ id: userTable.id }).from(userTable);
+        if (!user) throw new Error("Expected test user");
+        const deleteAccount = (purgeUploads: () => Promise<unknown>) =>
+            worker.fetch(
+                new Request("http://localhost:3000/api/auth/delete-user", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Cookie: `better-auth.session_token=${sessionToken}`,
+                        Origin: "http://localhost:3000",
+                    },
+                    body: JSON.stringify({}),
+                }),
+                {
+                    ...env,
+                    MEDIA_LIBRARY: { purgeUploads },
+                } as unknown as Env["Bindings"],
+                createExecutionContext(),
+            );
+
+        const failed = vi.fn(async () => {
+            throw new Error("Media unavailable");
+        });
+        expect((await deleteAccount(failed)).status).toBeGreaterThanOrEqual(
+            500,
+        );
+        expect(failed).toHaveBeenCalledWith(user.id);
+        expect(await db.select().from(userTable)).toHaveLength(1);
+
+        const purged = vi.fn(async () => ({ deleted: 2 }));
+        expect((await deleteAccount(purged)).status).toBe(200);
+        expect(purged).toHaveBeenCalledWith(user.id);
+        expect(await db.select().from(userTable)).toHaveLength(0);
     });
 });

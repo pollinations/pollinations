@@ -40,7 +40,9 @@ async function retryUploadRecord(env: CatalogEnv, key: string) {
         )
             .bind(params.id, params.ownerUserId)
             .first<{ stored_at: string | null }>();
-        if (owner && owner.stored_at !== params.storedAt) {
+        // The account was deleted before its upload was cataloged.
+        if (!owner) await env.MEDIA_BUCKET.delete(params.id);
+        else if (owner.stored_at !== params.storedAt) {
             await insertUploadCatalogItem(getDb(env.DB), params);
             // Deletion or replacement may have won while the repair was in
             // flight. Remove only the repaired version; its tags cascade.

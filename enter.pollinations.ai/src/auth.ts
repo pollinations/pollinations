@@ -35,6 +35,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { Env } from "./env.ts";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
 import { signupEmailDomain } from "./services/signup-domains.ts";
@@ -72,6 +73,14 @@ export function isAdminUser(user: {
                 .map((role) => role.trim())
                 .includes("admin") === true)
     );
+}
+
+// Uploaded files go before the account: their library rows cascade away
+// with it, and nothing would find the files afterwards.
+async function removeUserData(env: Cloudflare.Env, userId: string) {
+    await removeUserSites(env, userId);
+    // The generated bindings omit this RPC service; env.ts types it.
+    await (env as Env["Bindings"]).MEDIA_LIBRARY.purgeUploads(userId);
 }
 
 export function createAuth(
@@ -347,9 +356,9 @@ export function createAuth(
                 // than leaving the account half-deleted.
                 delete: {
                     before: async (user) => {
-                        await removeUserSites(env, user.id).catch((error) =>
+                        await removeUserData(env, user.id).catch((error) =>
                             console.error(
-                                `Failed to remove sites of user ${user.id}`,
+                                `Failed to remove sites or uploads of user ${user.id}`,
                                 error,
                             ),
                         );
@@ -467,9 +476,9 @@ export function createAuth(
             additionalFields: authAdditionalFields.user,
             deleteUser: {
                 enabled: true,
-                // Runs before anything is deleted, so a Cloudflare failure
-                // aborts the deletion cleanly.
-                beforeDelete: (user) => removeUserSites(env, user.id),
+                // Runs before anything is deleted, so a Cloudflare or Media
+                // failure aborts the deletion cleanly.
+                beforeDelete: (user) => removeUserData(env, user.id),
             },
         },
         account: {

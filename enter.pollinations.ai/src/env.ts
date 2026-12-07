@@ -31,6 +31,7 @@ export type Env = {
                 id: string,
                 storedAt: string,
             ): Promise<{ expiresAt: string } | null | 429>;
+            purgeUploads(userId: string): Promise<{ deleted: number }>;
         };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;

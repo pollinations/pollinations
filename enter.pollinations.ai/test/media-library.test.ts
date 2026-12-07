@@ -23,7 +23,12 @@ test("the dashboard lists and extends only for the signed-in account", async ({
     }));
     const bindings: Env["Bindings"] = {
         ...env,
-        MEDIA_LIBRARY: { listLibrary, extendLibrary, deleteUpload },
+        MEDIA_LIBRARY: {
+            listLibrary,
+            extendLibrary,
+            deleteUpload,
+            purgeUploads: vi.fn(),
+        },
     };
     const request = (path: string, init?: RequestInit) =>
         worker.fetch(

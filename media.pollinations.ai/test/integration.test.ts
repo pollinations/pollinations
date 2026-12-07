@@ -31,6 +31,7 @@ import {
     type ListOptions,
     listLibrary,
     MediaLibrary,
+    purgeUploads,
 } from "../src/library.ts";
 import {
     MediaUpload,
@@ -1443,7 +1444,8 @@ describe("media.pollinations.ai", () => {
         const original = await uploadViaForm("sk_app_alice", tagged);
         const aborted = await uploadViaForm("sk_app_alice");
         const recover = await uploadViaForm("sk_app_alice");
-        expect((await uploadViaForm("sk_bob")).status).toBe(200);
+        const bob = await uploadViaForm("sk_bob");
+        expect(bob.status).toBe(200);
         await env.DB.exec("DROP TRIGGER reject_catalog");
         const old = (original.body as UploadResponse).id;
         await env.MEDIA_BUCKET.delete([
@@ -1471,6 +1473,47 @@ describe("media.pollinations.ai", () => {
         );
         expect(rows.find((r) => r.id === old)?.appKeyId).toBe("pk_app_2");
         expect(await drizzle(env.DB).select().from(mediaTag)).toEqual([]);
+        // Bob's account went before his upload was cataloged: its file goes too.
+        expect(
+            await env.MEDIA_BUCKET.head((bob.body as UploadResponse).id),
+        ).toBeNull();
+    });
+
+    it("purges every upload of a deleted account in batches, and nothing else", async () => {
+        const db = drizzle(env.DB);
+        const ids = Array.from({ length: 101 }, (_, i) => `purge-${i}`);
+        for (const id of [...ids, "bob-file", "generated-file"]) {
+            await env.MEDIA_BUCKET.put(id, TINY_PNG);
+        }
+        for (const [i, id] of ids.entries()) {
+            await db.insert(mediaItem).values({
+                id,
+                ownerUserId: "user_alice",
+                contentType: "image/png",
+                createdAt: new Date(i * 1000),
+            });
+        }
+        await db.insert(mediaItem).values({
+            id: "bob-file",
+            ownerUserId: "user_bob",
+            contentType: "image/png",
+            createdAt: new Date(),
+        });
+        await db.insert(mediaTag).values({ itemId: "purge-0", tag: "gallery" });
+
+        expect(await purgeUploads(env, "user_alice")).toEqual({
+            deleted: 101,
+        });
+        const left = await env.MEDIA_BUCKET.list({ prefix: "purge-" });
+        expect(left.objects).toEqual([]);
+        expect(
+            (await db.select().from(mediaItem)).map((row) => row.id),
+        ).toEqual(["bob-file"]);
+        expect(await db.select().from(mediaTag)).toEqual([]);
+        // Generated files can be shared with other accounts.
+        expect(await env.MEDIA_BUCKET.head("bob-file")).not.toBeNull();
+        expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
+        expect(await purgeUploads(env, "user_alice")).toEqual({ deleted: 0 });
     });
 
     it("prunes missing untagged rows and reschedules live uploads using their latest R2 write", async () => {

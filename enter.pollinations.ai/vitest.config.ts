@@ -31,11 +31,25 @@ export default defineConfig(async ({ mode }) => {
             bindings: {
                 TEST_MIGRATIONS: migrations,
             },
+            // Account deletion purges uploads over RPC; Media's own tests
+            // cover the purge.
+            workers: [
+                {
+                    name: "media-library-stub",
+                    modules: true,
+                    compatibilityDate: "2025-11-01",
+                    script: `import { WorkerEntrypoint } from "cloudflare:workers";
+export class MediaLibrary extends WorkerEntrypoint {
+    purgeUploads() { return { deleted: 0 }; }
+}
+export default { fetch: () => new Response(null, { status: 404 }) };`,
+                },
+            ],
             serviceBindings: {
-                MEDIA_LIBRARY: () =>
-                    new Response("Media RPC unavailable in this test", {
-                        status: 503,
-                    }),
+                MEDIA_LIBRARY: {
+                    name: "media-library-stub",
+                    entrypoint: "MediaLibrary",
+                },
                 COMPOSIO_MCP: async (request: Request) => {
                     const userId = request.headers.get(
                         "x-pollinations-user-id",

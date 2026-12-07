@@ -4,9 +4,9 @@
 
 This working document is excluded from the website. It is not offered to customers or incorporated into the Terms. Supplier coverage and operational measures have not been established; the public provider disclosure is an inventory, not an approved contractual annex.
 
-Before offering this agreement, establish applicable supplier processing terms and transfer safeguards, a deletion process covering untagged uploads and provider-held data, and the security/retention measures below. Standard electronic supplier terms may suffice; separate signed paperwork is not inherently required.
+Before offering this agreement, establish applicable supplier processing terms and transfer safeguards, a deletion process covering large inline chat inputs and provider-held data, and the security/retention measures below. Standard electronic supplier terms may suffice; separate signed paperwork is not inherently required.
 
-Before deploying the revised public Terms and Privacy Policy, prepare the material-change notice required by those documents and record its delivery and effective date. The Terms already promise termination deletion within 30 days; moving this draft does not resolve the existing untagged-upload deletion gap. This repository change is not a customer notice or a website deployment.
+Before deploying the revised public Terms and Privacy Policy, prepare the material-change notice required by those documents and record its delivery and effective date. The Terms already promise termination deletion within 30 days; account deletion now deletes uploaded media, but the inline chat input gap in Retention and delivery remains. This repository change is not a customer notice or a website deployment.
 
 ## 1) Parties, acceptance, and scope
 
@@ -86,7 +86,8 @@ The following reflects the published Privacy Policy and must be reconciled with 
 
 - Generated response caches: **typically up to 30 days**. This is not a universal maximum for provider logs or downstream public/browser caches.
 - Uploaded media: a **30-day lifecycle from upload or latest refresh**. A body retrieval refreshes it when the upload is at least 15 days old; actively accessed files can remain longer.
-- Publication blocker: account deletion does not currently identify and purge every untagged media upload. Lifecycle expiry and refresh do not fulfil the termination-deletion obligation in section 7; an effective deletion process is required before this agreement can take effect.
+- Account deletion deletes every media upload the account owns, tagged or untagged, with its library records, before the account itself; if that fails, the account is not deleted. Generated files are not deleted, because other accounts may hold the same file; the account's delivery records for them expire after 30 days.
+- Publication blocker: images, videos and PDFs inline in chat requests over 32 MiB are stored on the media service without an account index, so account deletion cannot find them; they expire through the lifecycle above. Operator/legal review must confirm whether this meets the termination-deletion obligation in section 7 before this agreement can take effect.
 - Provider prompt, output, safety-review, and request-log retention: **route-specific; verification pending**. No blanket 30-day limit is established.
 - API usage metadata retained for Pollinations' controller purposes: **typically 24 months**; billing, wallet, and tax records: **up to 7 years where required**. These are not inference-content retention promises.
 - Restricted backups: published policy states a **30–90-day rotation**; coverage and enforcement must be confirmed.

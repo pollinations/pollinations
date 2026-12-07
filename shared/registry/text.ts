@@ -3307,7 +3307,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "thinkingmachines/inkling-2-mini": {
-        supportedParameters: CHAT_PARAMETERS.inkling2Mini,
+        supportedParameters: CHAT_PARAMETERS.inkling2,
         aliases: [],
         provider: "openrouter",
         publisher: "Thinking Machines",
@@ -3326,6 +3326,33 @@ const TEXT_BASE_SERVICES = {
         title: "Inkling 2 Mini",
         description:
             "A compact 26.4B-parameter multimodal mixture-of-experts model with 3.4B active parameters and repeated transformer layers. Supports code generation, tool calling, RAG and image-grounded dialogue across a one-million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "thinkingmachines/inkling-2-small": {
+        supportedParameters: CHAT_PARAMETERS.inkling2,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Thinking Machines",
+        category: "text",
+        addedDate: new Date("2026-12-07").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // OpenRouter PrimeIntellect FP4 standard rates plus 5.5% credit fee.
+        // Use the upstream cost receipt for the actual serving route.
+        cost: {
+            promptTextTokens: perMillion(0.15) * 1.055,
+            promptCachedTokens: perMillion(0.03) * 1.055,
+            completionTextTokens: perMillion(0.5) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Inkling 2 Small",
+        description:
+            "A 594B-parameter multimodal mixture-of-experts model with 17B active parameters. Handles coding, tool calling, structured output and image-grounded reasoning with controllable effort across a one-million-token context.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
@@ -3353,38 +3380,6 @@ const TEXT_BASE_SERVICES = {
         title: "Inkling Small",
         description:
             "Combine text, images, and recordings to investigate a question or a coding task.",
-        inputModalities: ["text", "image", "audio"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 524288,
-        isSpecialized: false,
-    },
-    "thinkingmachines/inkling": {
-        // Together enforces json_schema on this route (2026-11-04).
-        supportedParameters: [
-            ...CHAT_PARAMETERS.inklingSmall,
-            "response_format",
-        ],
-        aliases: [],
-        provider: "openrouter",
-        publisher: "Thinking Machines",
-        category: "text",
-        addedDate: new Date("2026-08-30").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // OpenRouter Together route rates (2026-11-04). Image and audio inputs
-        // are reported inside prompt_tokens.
-        cost: {
-            promptTextTokens: perMillion(1) * 1.055,
-            promptCachedTokens: perMillion(0.17) * 1.055,
-            promptAudioTokens: perMillion(1) * 1.055,
-            promptImageTokens: perMillion(1) * 1.055,
-            completionTextTokens: perMillion(4.05) * 1.055,
-        },
-        title: "Inkling",
-        description:
-            "Draw on long collections of text, images, and audio to answer questions or write code.",
         inputModalities: ["text", "image", "audio"],
         outputModalities: ["text"],
         tools: true,

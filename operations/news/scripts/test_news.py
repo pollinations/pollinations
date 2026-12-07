@@ -1674,6 +1674,29 @@ class GithubRetryTest(unittest.TestCase):
         self.assertEqual(api.call_count, 1)
         sleep.assert_not_called()
 
+    def test_retries_a_transient_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[self.Response(502),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("deploy_posts.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_does_not_retry_a_conflicting_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   return_value=self.Response(409)) as write, \
+             patch("deploy_posts.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.save_state({"held": {}}, "stale")
+        self.assertEqual(write.call_count, 1)
+        sleep.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

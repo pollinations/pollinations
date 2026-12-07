@@ -130,6 +130,8 @@ const sources = [
     { value: "generated", label: "Generated" },
     { value: "uploaded", label: "Uploaded" },
 ] as const;
+// Automatic requests per "Show more"; each reads up to one page of files.
+const autoPages = 4;
 const typeFilters = [
     { value: "", label: "All" },
     { value: "image", label: "Image" },
@@ -223,6 +225,7 @@ function MediaResults() {
                         onChange={setSearch}
                         onBlur={() => setSearch(search.trim())}
                         placeholder={`${searchLabel}…`}
+                        maxLength={100}
                         aria-label={searchLabel}
                         autoComplete="off"
                         startContent={
@@ -296,8 +299,12 @@ function MediaList({
         [catalog],
     );
     const cursor = catalog?.nextCursor ?? undefined;
-    const needPage =
-        !catalog || (catalog.hasMore && rows.length < visibleCount);
+    // Filters can leave pages short, so automatic loading stops after a few
+    // requests and the person chooses to search further.
+    const [fetched, setFetched] = useState(0);
+    const wantMore = !!catalog && catalog.hasMore && rows.length < visibleCount;
+    const needPage = !catalog || (wantMore && fetched < autoPages);
+    const paused = wantMore && !needPage;
     const [failure, setFailure] = useState<
         "signed-out" | "load" | "limited" | null
     >(null);
@@ -333,6 +340,7 @@ function MediaList({
             if (!response.ok) throw new Error();
             const data = await response.json();
             if (controller.signal.aborted) return;
+            setFetched((n) => n + 1);
             setCatalog((previous) => {
                 const items = new Map(
                     previous?.items.map((item) => [item.id, item]),
@@ -490,6 +498,8 @@ function MediaList({
                                         </LoadError>
                                     ) : needPage ? (
                                         <CardLoading />
+                                    ) : paused ? (
+                                        "No matches in the files searched so far."
                                     ) : query || type ? (
                                         "No files match your filters."
                                     ) : source === "uploaded" ? (
@@ -540,17 +550,23 @@ function MediaList({
                     {loadError}
                 </LoadError>
             )}
-            {rows.length > 0 && showMore && !failure && (
+            {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
                         size="sm"
                         disabled={needPage}
                         loading={needPage}
-                        onClick={() =>
-                            setVisibleCount((count) => count + pageSize)
-                        }
+                        onClick={() => {
+                            setFetched(0);
+                            if (!paused)
+                                setVisibleCount((count) => count + pageSize);
+                        }}
                     >
-                        {needPage ? "Loading…" : "Show more"}
+                        {needPage
+                            ? "Loading…"
+                            : paused
+                              ? "Search more files"
+                              : "Show more"}
                     </Button>
                 </div>
             )}

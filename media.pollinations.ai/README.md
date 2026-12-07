@@ -173,19 +173,21 @@ including on a cache hit. Requires a user-owned secret API key. A connected
 app sees only its own results. Anyone with a file URL can view it.
 
 **Query params:** `limit` (1–25, default 20), `cursor` (from a prior page),
-`q` (part of an upload's file name or tag; a search lists uploads only, since
-generated files have neither), `source` (`uploaded` or `generated`).
+`q` (up to 100 characters: part of an upload's file name or tag, or of the
+model that generated a file), `source` (`uploaded` or `generated`), `type`
+(`image`, `video` or `audio`).
 
 Listing and Extend share a limit of 60 requests per minute per account at each Cloudflare location. A throttled request returns `429` with `Retry-After: 60`.
 
 **Response:** `{ items, nextCursor, hasMore }`. Each item has `source`
-(`uploaded` or `generated`), `name` (the upload's file name, or `null`), its
-original `storedAt`, and `expiresAt`.
-Listing reads metadata only. Expired and replaced files are skipped, so
-continue while `hasMore` is true even after a short page.
+(`uploaded` or `generated`), `name` (the upload's file name, or `null`),
+`model` (the model that generated the file, or `null`), its original
+`storedAt`, and `expiresAt`.
+Listing reads metadata only. Expired, replaced and non-matching files are
+skipped, so continue while `hasMore` is true even after a short or empty page.
 
 **Errors:**
-- `400` - Invalid `limit`/`cursor`
+- `400` - Invalid `limit`, `cursor`, `q`, `source` or `type`
 - `401` - Missing or invalid API key
 - `403` - Not a secret key, or key has no user account
 

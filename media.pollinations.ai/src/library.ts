@@ -516,14 +516,24 @@ export async function removeFromLibrary(
     const [received, extended] = await Promise.all([
         env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 }),
         db
-            .select({ id: mediaExtension.id })
+            .select({ time: mediaExtension.receivedAt })
             .from(mediaExtension)
             .where(
                 and(extensionScope(userId, appId), eq(mediaExtension.id, id)),
             ),
     ]);
-    // Uploads are deleted instead; their IDs have no receipts.
-    if (!received.some((row) => row.id === id) && !extended.length) return null;
+    if (!received.some((row) => row.id === id)) {
+        // Uploads are deleted instead; their IDs have no receipts.
+        if (!extended.length) return null;
+        // Only Extend rows are left: if none is newer than the last removal,
+        // the file is already hidden, so a retry adds no record.
+        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
+            id,
+        ]);
+        const latest = Math.max(...extended.map((row) => row.time));
+        if (latest <= (removal?.removed_at ?? 0))
+            return { removed: true, id } as const;
+    }
     // Extend rows stay: another app's row can keep the file in the
     // dashboard. Listing hides rows from deliveries before the removal.
     await env.LIBRARY_RECEIPTS.remove(userId, appId, id);

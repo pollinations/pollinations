@@ -2907,6 +2907,11 @@ describe("media.pollinations.ai", () => {
             await removeFromLibrary(library, "user_alice", null, id),
         ).toEqual({ removed: true, id });
         expect(await listed(null)).toEqual([]);
+        // Removing it again, a retry say, stores no second record.
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(removed).toHaveLength(2);
         // An Extend that read the old delivery and writes after the removal
         // doesn't bring it back, and a new Extend is refused.
         await keep.bind("", id, storedAt, delivered, later).run();

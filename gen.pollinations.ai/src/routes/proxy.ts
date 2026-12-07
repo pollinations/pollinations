@@ -115,6 +115,7 @@ import {
     generateSimpleText,
     generateTextContent,
     simpleAudioQuerySchema,
+    multipartBodyLimit,
     textBodyLimit,
     textRequestCost,
 } from "./generation-handlers.ts";
@@ -1338,6 +1339,7 @@ export const proxyRoutes = new Hono<Env>()
         deduplicateGeneration,
         every(apiKeyBudgetReservation, handleImageGeneration),
     )
+    .use("/v1/images/edits", multipartBodyLimit)
     .post(
         "/v1/images/edits",
         describeRoute({

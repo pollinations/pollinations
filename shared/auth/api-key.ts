@@ -14,7 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
-import { isD1Queued, timeD1Retry } from "../d1-calls.ts";
+import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -590,8 +590,8 @@ type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 /**
  * After a brief stall, D1 keeps refusing part of its queue for a few seconds
  * while answering the rest normally. One late retry of this read, at a
- * random point 1–3 s later, can land in that recovery. Its outcomes are
- * counted in d1_call_event under the query "retry: API key lookup".
+ * random point 1–3 s later, can land in that recovery. d1_call_event
+ * records the retried call under its SQL marked "-- retry".
  */
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     try {
@@ -601,9 +601,7 @@ async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
         await new Promise((resolve) =>
             setTimeout(resolve, 1000 + Math.random() * 2000),
         );
-        return timeD1Retry("retry: API key lookup", () =>
-            queryApiKeyRow(env, where),
-        );
+        return asD1Retry(() => queryApiKeyRow(env, where));
     }
 }
 

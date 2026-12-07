@@ -3,7 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { timeD1Retry, withD1Calls } from "@shared/d1-calls.ts";
+import { asD1Retry, withD1Calls } from "@shared/d1-calls.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Only the deployed Workers record, in 10 s batches; the clock is ours, so
@@ -140,28 +140,25 @@ describe("D1 call timing", () => {
         expect(JSON.stringify(sent)).not.toContain("D1_ERROR");
     });
 
-    it("counts a retry's outcome as its own query, under any wrapper", async () => {
+    it("records a retried call once, under its SQL marked as a retry", async () => {
         const sent = captureIngest();
-        const overloaded = new Error(
-            "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
-        );
         await run(async (db) => {
-            await timeD1Retry("retry: lookup", () =>
-                db.prepare("SELECT 1").all(),
-            );
-            await timeD1Retry("retry: lookup", async () => {
-                throw new Error("Failed query: select reset_token", {
-                    cause: overloaded,
-                });
-            }).catch(() => {});
+            await db
+                .prepare("SELECT 1")
+                .all()
+                .catch(() => {});
+            await asD1Retry(() => db.prepare("SELECT 1").all());
         });
 
-        const retry = sent.queries[0].find((q) => q.sql === "retry: lookup");
-        expect(
-            sent.calls[0].filter((c) => c.query_id === retry?.query_id),
-        ).toEqual([
+        expect(sent.queries[0].map((q) => q.sql)).toEqual([
+            "SELECT 1",
+            "-- retry\nSELECT 1",
+        ]);
+        const retryId = sent.queries[0][1].query_id;
+        // Two real calls, two counted; one of them the retry, which passed.
+        expect(sent.calls[0].reduce((n, c) => n + Number(c.calls), 0)).toBe(2);
+        expect(sent.calls[0].filter((c) => c.query_id === retryId)).toEqual([
             expect.objectContaining({ error_code: "", calls: 1 }),
-            expect.objectContaining({ error_code: "D1_OVERLOADED", calls: 1 }),
         ]);
     });
 

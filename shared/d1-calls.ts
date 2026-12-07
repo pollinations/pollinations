@@ -58,6 +58,7 @@ type Scope = {
     env: D1Env;
     waitUntil: (promise: Promise<unknown>) => void;
     caller: () => D1Caller;
+    retry?: boolean;
 };
 
 const scope = new AsyncLocalStorage<Scope>();
@@ -184,14 +185,7 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
 }
 
 function errorCode(error: unknown): string {
-    // D1's own error, under wrappers such as Drizzle's "Failed query", whose
-    // SQL text could match by accident.
-    let e = error;
-    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
-        if (!(e.cause instanceof Error)) break;
-        e = e.cause;
-    }
-    const message = e instanceof Error ? e.message : String(e);
+    const message = error instanceof Error ? error.message : String(error);
     if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
     if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
     return "D1_FAILED";
@@ -221,14 +215,13 @@ function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
 }
 
 /**
- * Records `call` once more as the query `name`, besides the queries it
- * makes, so a retry's outcomes are counted apart from first attempts.
+ * Runs `call` with its D1 calls recorded as retries: each under its SQL
+ * marked "-- retry", so a retry's outcome is counted apart from first
+ * attempts, and still once per real call.
  */
-export function timeD1Retry<T>(
-    name: string,
-    call: () => Promise<T>,
-): Promise<T> {
-    return timeCall(name, call);
+export function asD1Retry<T>(call: () => Promise<T>): Promise<T> {
+    const current = scope.getStore();
+    return current ? scope.run({ ...current, retry: true }, call) : call();
 }
 
 // A short stable id for the statement, so its text is sent once per isolate
@@ -261,7 +254,11 @@ function record(
     if (!current) return;
     try {
         const caller = current.caller();
-        const query_id = queryId(current.service, sql);
+        // A prefix: query ids only hash the first 2000 characters.
+        const query_id = queryId(
+            current.service,
+            current.retry ? `-- retry\n${sql}` : sql,
+        );
         const error_code = error === undefined ? "" : errorCode(error);
         // The second the call started in, as Tinybird reads a DateTime.
         const timestamp = new Date(startedAt)

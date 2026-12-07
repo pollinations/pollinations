@@ -6,6 +6,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { getText } from "./fetch.js";
+import { findTags, rootElement } from "./tools/discover.js";
 import { parseFeed } from "./tools/feeds.js";
 import worker from "./worker.js";
 
@@ -1178,4 +1179,195 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     const result = await c.callTool({ name: "github_trending", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
+});
+
+test("feed_discover stays fast on a page that never closes its markers", async (t) => {
+    // A page that repeats one marker and never closes it is not a page, it
+    // is a flood: unclosed markers must not turn every match into a scan
+    // of the whole input. Measured on the unfixed code: a 8 KiB page of
+    // unclosed <!DOCTYPE markers pinned the isolate for ~7 s; <?xml and
+    // <link floods and one giant tag did the same in the 8-10 s range.
+    const floods = [
+        "<!DOCTYPE".repeat(910),
+        "<?xml".repeat(1638),
+        "<link".repeat(2048),
+        `<link ${"x".repeat(64 * 1024)}>`,
+    ];
+    for (const [name, page] of [
+        ["doctype", floods[0]],
+        ["xml declaration", floods[1]],
+        ["link tag", floods[2]],
+        ["giant tag", floods[3]],
+    ]) {
+        t.mock.method(globalThis, "fetch", async (input) => {
+            if (String(input) === "https://flood.example/")
+                return new Response(page, {
+                    headers: { "content-type": "text/html" },
+                });
+            return new Response("nope", { status: 404 });
+        });
+        const c = await client();
+        const started = Date.now();
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: "https://flood.example" },
+        });
+        const elapsed = Date.now() - started;
+        assert.notEqual(result.isError, true, name);
+        assert.equal(JSON.parse(result.content[0].text).feeds.length, 0, name);
+        assert.ok(elapsed < 1000, `the ${name} flood took ${elapsed}ms`);
+        await c.close();
+    }
+});
+
+test("rootElement matches the prolog-stripping regexes it replaced", () => {
+    // The oracle is the chain rootElement used before the linear walker:
+    // comments, then the XML declaration, then the document type
+    // declaration removed, each everywhere, then leading whitespace.
+    // Equivalence is pinned on the prolog shapes a real feed page or
+    // feed carries; malformed floods are covered by the bounds test and
+    // by the invariant fuzz below.
+    // The exact source the old code used: the legacy [^][] class parses as
+    // one any-character and a run of ], not as "not ] and not [", so the
+    // string is assembled to keep that source verbatim.
+    const legacySource = "<!DOCTYPE[^]" + "[]*(?:[[sS]*?])?[^>]*>";
+    const legacyDoctypeRegex = new RegExp(legacySource, "gi");
+    const oracle = (xml) => {
+        const body = withoutCommentsOracle(xml)
+            .replace(/^\uFEFF/, "")
+            .replace(/<\?xml[\s\S]*?\?>/g, "")
+            .replace(legacyDoctypeRegex, "")
+            .trimStart();
+        if (/^<rss\b/i.test(body)) return "rss";
+        if (/^<feed\b/i.test(body)) return "atom";
+        if (/^<rdf:RDF\b/i.test(body)) return "rdf";
+        return null;
+    };
+    const withoutCommentsOracle = (text) => {
+        let out = "";
+        let index = 0;
+        for (;;) {
+            const start = text.indexOf("<!--", index);
+            if (start < 0) return out + text.slice(index);
+            const end = text.indexOf("-->", start + 4);
+            if (end < 0) return out + text.slice(index);
+            out += text.slice(index, start);
+            index = end + 3;
+        }
+    };
+    const cases = [
+        "",
+        "   ",
+        "<rss version='2.0'></rss>",
+        " <feed></feed>",
+        "\n<rdf:RDF></rdf:RDF>",
+        "<html>not a feed</html>",
+        "plain text, then <rss>",
+        "<?xml version='1.0'?><rss></rss>",
+        "<?xml version='1.0' encoding='utf-8'?>\n<feed></feed>",
+        "\uFEFF<rss></rss>",
+        "<!-- lead --><rss></rss>",
+        "<!-- a --> <!-- b --><feed></feed>",
+        "<!DOCTYPE rss [ <!ENTITY x 'y'> ]><rss></rss>",
+        "<!DOCTYPE unclosed forever",
+        "<?xml unclosed",
+        "x <rss>",
+        "x<!-- c --><rss>",
+        "<!-- <?xml ?> --><rss>",
+        "<RSS></RSS>",
+        "<Feed/>",
+        "<rdf:RDF xmlns='x'/>",
+        "<rss",
+        "<rssx/>",
+        "<?XML?><rss>",
+        "<?xml-stylesheet href='x'?><rss>",
+    ];
+    for (const xml of cases)
+        assert.deepEqual(rootElement(xml), oracle(xml), JSON.stringify(xml));
+    // The one realistic shape the regex got wrong: a document type
+    // declaration with no bracket after it swallows the root element
+    // itself, so the old chain lost the feed. The walker keeps it.
+    assert.equal(rootElement("<!DOCTYPE rss><rss></rss>"), "rss");
+    assert.equal(rootElement("<!DOCTYPE html><rss></rss>"), "rss");
+    assert.equal(
+        rootElement(
+            "<!DOCTYPE rss PUBLIC '-//Netscape//DTD RSS 0.91//EN' 'http://example.com/rss.dtd'><rss version='2.0'><channel></channel></rss>",
+        ),
+        "rss",
+    );
+    assert.equal(
+        rootElement(
+            "<!DOCTYPE feed SYSTEM 'http://example.com/feed.dtd'><feed></feed>",
+        ),
+        "atom",
+    );
+    // A flood of unclosed markers stays a total, bounded function.
+    let seed = 0x2f6e2b1;
+    const rand = (n) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed % n;
+    };
+    const pieces = [
+        "<!--",
+        "-->",
+        "<?xml",
+        "?>",
+        "<!DOCTYPE",
+        "[",
+        "]",
+        ">",
+        "<rss>",
+        "<feed>",
+        " ",
+        "\n",
+        "x",
+        "\uFEFF",
+        "]]",
+    ];
+    for (let i = 0; i < 400; i++) {
+        let xml = "";
+        const len = 3 + rand(24);
+        for (let j = 0; j < len; j++) xml += pieces[rand(pieces.length)];
+        assert.ok(["rss", "atom", "rdf", null].includes(rootElement(xml)));
+    }
+});
+
+test("findTags matches the link regex it replaced and bounds floods", () => {
+    // The oracle is the whole-tag regex declaredFeeds used before: every
+    // complete <link...> tag, where a tag ends at its first >.
+    const oracle = (html, name) =>
+        [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "gi"))].map(
+            (m) => m[0],
+        );
+    const cases = [
+        "",
+        "<link rel=alternate>",
+        "<link >",
+        "<LINK HREF='/a'>",
+        "<linkx href='/a'><link href='/b'>",
+        "a <link b> c <link d> e",
+        "<link unclosed",
+        "<link a <link b>",
+        "<notalink>",
+        "<link",
+        "<<link>>",
+        "<link href='>inside'>",
+    ];
+    for (const html of cases) {
+        assert.deepEqual(
+            findTags(html, "link"),
+            oracle(html, "link"),
+            JSON.stringify(html),
+        );
+    }
+    // Flood bounds: unclosed markers return nothing and cost one scan, not
+    // a scan per marker, and a giant tag or a flood of tags is cut.
+    assert.deepEqual(findTags("<link".repeat(100000), "link"), []);
+    assert.deepEqual(findTags(`<link ${"x".repeat(64 * 1024)}>`, "link"), []);
+    assert.equal(findTags("<link>".repeat(500), "link").length, 200);
+    assert.deepEqual(findTags("<link>".repeat(500), "link").slice(0, 3), [
+        "<link>",
+        "<link>",
+        "<link>",
+    ]);
 });

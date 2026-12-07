@@ -500,6 +500,7 @@ describe("GenerationCoordinator", () => {
                         else put.mockRejectedValueOnce(error);
                         const media = new MediaUpload(context, {
                             MEDIA_BUCKET: bucket,
+                            DB: env.DB,
                             MAX_FILE_SIZE: "104857600",
                         });
                         const handoff = await worker.fetch(

@@ -10,6 +10,11 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
+import {
+    deferUploadRecord,
+    dropUploadMarker,
+    recordUpload,
+} from "./catalog-maintenance.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -45,6 +50,8 @@ export type UnlistedMediaUpload = {
     keyType?: string;
     keyId?: string;
     userId?: string;
+    /** The connected app whose key made the request, for library access. */
+    appKeyId?: string | null;
     /** Defaults to immutable: only an owner's upload can be deleted. */
     cacheControl?: string;
 };
@@ -82,6 +89,8 @@ export async function uploadUnlistedMedia(
     body: ReadableStream<Uint8Array>,
     input: UnlistedMediaUpload,
     storedAt = new Date().toISOString(),
+    // A caller that records the upload first needs its ID in advance.
+    newId = crypto.randomUUID(),
 ): Promise<UnlistedMediaUploadResult> {
     const maxSize = parseInt(env.MAX_FILE_SIZE, 10) || DEFAULT_MAX_SIZE;
     if (!Number.isSafeInteger(input.size) || input.size <= 0) {
@@ -94,7 +103,7 @@ export async function uploadUnlistedMedia(
     if (input.id !== undefined && !/^[a-f0-9]{64}$/.test(input.id)) {
         throw new Error("Invalid media ID");
     }
-    const id = input.id ?? crypto.randomUUID();
+    const id = input.id ?? newId;
     const contentType = input.contentType || "application/octet-stream";
     if (input.id && (await env.MEDIA_BUCKET.head(id))) {
         return {
@@ -392,12 +401,47 @@ function generationMediaOptions(id: string, headers: Headers) {
     };
 }
 
-export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
-    upload(
+export class MediaUpload extends WorkerEntrypoint<
+    MediaStorageEnv & { DB: D1Database }
+> {
+    /**
+     * An upload with a `userId` joins that account's library like its own
+     * upload. A repair marker written first lets the cron record or delete
+     * the file if this call stops between storing and recording it.
+     */
+    async upload(
         body: ReadableStream<Uint8Array>,
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {
-        return uploadUnlistedMedia(this.env, body, input);
+        if (!input.userId) return uploadUnlistedMedia(this.env, body, input);
+        if (!input.id) throw new Error("An owned upload needs an ID");
+        const params = {
+            id: input.id,
+            ownerUserId: input.userId,
+            appKeyId: input.appKeyId ?? null,
+            contentType: input.contentType || "application/octet-stream",
+            name: storedFileName(input.fileName),
+            size: input.size,
+            storedAt: new Date().toISOString(),
+            tags: [],
+        };
+        const marker = await deferUploadRecord(this.env, {
+            ...params,
+            beforeStore: true,
+        });
+        const result = await uploadUnlistedMedia(
+            this.env,
+            body,
+            { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
+            params.storedAt,
+        );
+        // A file stored earlier keeps its own version; recording it again
+        // changes nothing.
+        const storedAt = (await this.env.MEDIA_BUCKET.head(result.id))
+            ?.customMetadata?.uploadedAt;
+        if (storedAt) await recordUpload(this.env, { ...params, storedAt });
+        await dropUploadMarker(this.env, marker);
+        return result;
     }
 
     get(

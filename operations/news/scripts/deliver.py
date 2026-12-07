@@ -96,11 +96,30 @@ def now() -> str:
 # ── The record on the news branch ────────────────────────────────────
 
 
+# GitHub's contents API answers a transient 502 often enough that one failed
+# request can cost a whole delivery run. Reads and the delivery-record PUT are
+# safe to repeat: a repeated PUT with the same sha either finishes the write or
+# conflicts instead of overwriting another writer.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
 def github(method: str, path: str, **kwargs) -> requests.Response:
     repo = os.environ.get("GITHUB_REPOSITORY", f"{OWNER}/{REPO}")
     url = f"{GITHUB_API_BASE}/repos/{repo}/contents/{path}"
     headers = _github_headers(get_env("GITHUB_TOKEN"))
-    return requests.request(method, url, headers=headers, timeout=30, **kwargs)
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        response = requests.request(
+            method, url, headers=headers, timeout=30, **kwargs
+        )
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            return response
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def read_news(path: str) -> tuple[bytes | None, str | None]:

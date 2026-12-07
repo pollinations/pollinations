@@ -1637,6 +1637,35 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
 
 
+class DeliverGithubRetryTest(unittest.TestCase):
+    class Response:
+        def __init__(self, status, headers=None):
+            self.status_code = status
+            self.headers = headers or {}
+
+    def test_retries_transient_github_errors_and_honors_retry_after(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            for first, delay in ((self.Response(502), 1),
+                                 (self.Response(429, headers={"retry-after": "7"}), 7)):
+                with patch("deliver.requests.request",
+                           side_effect=[first, self.Response(200)]) as request, \
+                     patch("deliver.time.sleep") as sleep:
+                    self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+                self.assertEqual(request.call_count, 2)
+                sleep.assert_called_once_with(delay)
+
+    def test_does_not_retry_a_client_error(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deliver.requests.request",
+                   return_value=self.Response(409)) as request, \
+             patch("deliver.time.sleep") as sleep:
+            self.assertEqual(deliver.github("PUT", "held.json", json={}).status_code, 409)
+        self.assertEqual(request.call_count, 1)
+        sleep.assert_not_called()
+
+
 class GithubRetryTest(unittest.TestCase):
     class Response:
         def __init__(self, status, body=None, headers=None):

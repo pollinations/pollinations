@@ -1,18 +1,24 @@
 import {
     AudioIcon,
     Button,
+    CheckIcon,
     Chip,
     ClockIcon,
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
     DownloadIcon,
+    Dropdown,
+    DropdownItem,
+    EditableCombobox,
+    EditableComboboxToken,
     ExternalLinkIcon,
     EyeIcon,
     IconButton,
     ImageIcon,
     InlineLink,
     LinkIcon,
+    SearchIcon,
     Section,
     Surface,
     TabButton,
@@ -39,7 +45,6 @@ import {
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { apiClient } from "../api.ts";
-import { CatalogSearchInput } from "../components/catalog-search-input.tsx";
 import { CopyDocs } from "../components/copy-docs.tsx";
 import {
     CardLoading,
@@ -182,6 +187,10 @@ function MediaResults() {
     const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
     const [query, setQuery] = useState("");
+    const searchLabel =
+        source === "generated" ? "Search by model" : "Search by name or tag";
+    const typeLabel =
+        typeFilters.find(({ value }) => value === type)?.label ?? "All";
     useEffect(() => {
         const timer = setTimeout(() => setQuery(search.trim()), 300);
         return () => clearTimeout(timer);
@@ -206,30 +215,57 @@ function MediaResults() {
                         </TabButton>
                     ))}
                 </div>
-                <div className="flex w-full flex-wrap items-center gap-3">
-                    <div className="min-w-0 flex-1 basis-full sm:basis-[240px]">
-                        <CatalogSearchInput
-                            label={
-                                source === "generated"
-                                    ? "Search by model"
-                                    : "Search by name or tag"
-                            }
-                            value={search}
-                            onChange={setSearch}
-                        />
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                        {typeFilters.map(({ value, label }) => (
-                            <TabButton
-                                key={value || "all"}
-                                active={type === value}
-                                onClick={() => setType(value)}
-                                ariaLabel={`${label} files`}
-                            >
-                                {label}
-                            </TabButton>
-                        ))}
-                    </div>
+                {/* Type sits in the search box, like Status on Models. */}
+                <div className="catalog-search w-full">
+                    <EditableCombobox
+                        value={search}
+                        options={[]}
+                        onChange={setSearch}
+                        onBlur={() => setSearch(search.trim())}
+                        placeholder={`${searchLabel}…`}
+                        aria-label={searchLabel}
+                        autoComplete="off"
+                        startContent={
+                            <>
+                                <SearchIcon
+                                    aria-hidden="true"
+                                    className="pointer-events-none ml-1 mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
+                                />
+                                <Dropdown
+                                    className="catalog-filter-menu min-w-32 p-1"
+                                    trigger={() => (
+                                        <EditableComboboxToken
+                                            label="Type"
+                                            value={typeLabel}
+                                            className="catalog-filter-trigger"
+                                            aria-label={`Change Type filter: ${typeLabel}`}
+                                        />
+                                    )}
+                                >
+                                    {(close) =>
+                                        typeFilters.map(({ value, label }) => (
+                                            <DropdownItem
+                                                key={value || "all"}
+                                                type="button"
+                                                aria-pressed={type === value}
+                                                onClick={() => {
+                                                    setType(value);
+                                                    close();
+                                                }}
+                                                className="catalog-filter-option"
+                                            >
+                                                {label}
+                                                <CheckIcon
+                                                    aria-hidden="true"
+                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${type === value ? "" : "invisible"}`}
+                                                />
+                                            </DropdownItem>
+                                        ))
+                                    }
+                                </Dropdown>
+                            </>
+                        }
+                    />
                 </div>
             </div>
             {/* A new filter starts again from the first page. */}

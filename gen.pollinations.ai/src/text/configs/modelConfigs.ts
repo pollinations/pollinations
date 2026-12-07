@@ -927,6 +927,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 provider: { sort: "price" },
             },
         }),
+    "thinkingmachines/inkling-2-small": () =>
+        createOpenRouterModelConfig({
+            model: "thinkingmachines/inkling-2-small",
+            defaultOptions: {
+                provider: { sort: "price" },
+            },
+        }),
     // OpenRouter serves Inkling Small only through DeepInfra (fp8).
     "thinkingmachines/inkling-small": () =>
         createOpenRouterModelConfig({
@@ -936,27 +943,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                     only: ["deepinfra"],
                     allow_fallbacks: false,
                 },
-            },
-        }),
-    // Fireworks dropped Inkling (502 "Model not found", 2026-12-03). The base
-    // slug also matches together/us, which is priced 25% higher.
-    "thinkingmachines/inkling": () =>
-        createOpenRouterModelConfig({
-            model: "thinkingmachines/inkling",
-            defaultOptions: {
-                provider: {
-                    only: ["together"],
-                    ignore: ["together/us"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
-    "thinkingmachines/inkling:vercel:togetherai": () =>
-        createVercelAIGatewayModelConfig({
-            model: "thinkingmachines/inkling",
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["togetherai"] } },
             },
         }),
     "openai/gpt-4o-mini": () => ({

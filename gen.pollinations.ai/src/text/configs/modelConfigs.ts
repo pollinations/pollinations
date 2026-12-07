@@ -1272,7 +1272,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "qwen-coder-large-openrouter-streamlake": createPinnedOpenRouterConfig(
         "qwen/qwen3-coder-next",
-        "streamlake",
+        "parasail/bf16",
     ),
 
     // -- Inception Labs -----------------------------------------------------

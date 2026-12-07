@@ -34,6 +34,7 @@ import {
     type ListOptions,
     listLibrary,
     MediaLibrary,
+    removeFromLibrary,
 } from "../src/library.ts";
 import {
     MediaUpload,
@@ -2824,6 +2825,121 @@ describe("media.pollinations.ai", () => {
         });
     });
 
+    it("removes a generated file from one app's list or from every list, and a later delivery restores it", async () => {
+        const id = "d".repeat(64);
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 40 * 86400000).toISOString(),
+            },
+        });
+        const storedAt = object.customMetadata.uploadedAt;
+        const delivered = Math.floor(Date.now() / 1000) - 100;
+        // Its receipt has expired; one app's Extend row keeps it listed.
+        const keep = env.DB.prepare(
+            "INSERT OR REPLACE INTO media_extension (owner_user_id, app_id, id, stored_at, received_at, expires_at) VALUES ('user_alice', ?, ?, ?, ?, ?)",
+        );
+        const later = Date.now() + 86400000;
+        await keep.bind("app-1", id, storedAt, delivered, later).run();
+        // Stands in for Tinybird: a dashboard removal ('') applies everywhere.
+        const removed: { app: string; id: string; at: number }[] = [];
+        const receipts: {
+            id: string;
+            stored_at: string;
+            received_at: number;
+        }[] = [];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async () => receipts,
+                removals: async (
+                    _user: string,
+                    app: string | null,
+                    ids: string[],
+                ) =>
+                    ids.flatMap((file) => {
+                        const at = Math.max(
+                            0,
+                            ...removed
+                                .filter(
+                                    (row) =>
+                                        row.id === file &&
+                                        (row.app === "" || row.app === app),
+                                )
+                                .map((row) => row.at),
+                        );
+                        return at ? [{ id: file, removed_at: at }] : [];
+                    }),
+                remove: async (
+                    _user: string,
+                    app: string | null,
+                    file: string,
+                ) => {
+                    removed.push({
+                        app: app ?? "",
+                        id: file,
+                        at: Math.floor(Date.now() / 1000),
+                    });
+                },
+            },
+        };
+        const listed = async (app: string | null) => {
+            const page = await listLibrary(library, "user_alice", app, {
+                limit: 5,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items.map((item) => item.id);
+        };
+
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await removeFromLibrary(library, "user_alice", "app-1", id),
+        ).toEqual({ removed: true, id });
+        expect(await listed("app-1")).toEqual([]);
+        // The app's own Extend row still keeps the file in the dashboard.
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await removeFromLibrary(library, "user_bob", null, id),
+        ).toBeNull();
+
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(await listed(null)).toEqual([]);
+        // Removing it again, a retry say, stores no second record.
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(removed).toHaveLength(2);
+        // An Extend that read the old delivery and writes after the removal
+        // doesn't bring it back, and a new Extend is refused.
+        await keep.bind("", id, storedAt, delivered, later).run();
+        expect(await listed(null)).toEqual([]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toBeNull();
+        // A delivery after the removal shows it again and can be extended,
+        // though the saved Extend rows still predate the removal.
+        receipts.push({
+            id,
+            stored_at: storedAt,
+            received_at: removed[1].at + 1,
+        });
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toMatchObject({ expiresAt: expect.any(String) });
+
+        await env.DB.prepare(
+            "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES ('u_kept', 'user_alice', 'image/png', '2026-01-01T00:00:00.000Z', 1)",
+        ).run();
+        expect(
+            await removeFromLibrary(library, "user_alice", null, "u_kept"),
+        ).toBeNull();
+        expect(removed).toHaveLength(2);
+    });
+
     it("lists a cached file for both recipients and retains only the account that extends it", async () => {
         const id = "c".repeat(64);
         const initial = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
@@ -2846,6 +2962,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (owner: string, app: string | null) =>
                     app === null || app === "app-1"
                         ? (receipts.get(owner) ?? [])
@@ -2933,6 +3051,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (
                     _user: string,
                     _app: string | null,
@@ -3016,6 +3136,8 @@ describe("media.pollinations.ai", () => {
             {
                 ...createMediaEnv(bucket),
                 LIBRARY_RECEIPTS: {
+                    removals: async () => [],
+                    remove: async () => {},
                     list: async () => [
                         {
                             id,
@@ -3068,6 +3190,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (
                     _owner: string,
                     _app: string | null,
@@ -3120,6 +3244,19 @@ describe("media.pollinations.ai", () => {
         expect(await ids({ type: "image", source: "uploaded" })).toEqual(
             expect.arrayContaining([named, lookalike, tagged]),
         );
+        const pdf = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: new TextEncoder().encode("%PDF-1.4"),
+            headers: {
+                Authorization: "Bearer sk_alice",
+                "Content-Type": "application/pdf",
+            },
+        });
+        const { id: pdfId } = (await pdf.json()) as UploadResponse;
+        // Generated files are never "other", so Tinybird isn't asked.
+        const asked = lookups.length;
+        expect(await ids({ type: "other" })).toEqual([pdfId]);
+        expect(lookups).toHaveLength(asked);
 
         const all = await list({});
         expect(all.find((item) => item.id === named)?.name).toBe(
@@ -3158,7 +3295,11 @@ describe("media.pollinations.ai", () => {
         ];
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
-            LIBRARY_RECEIPTS: { list: async () => receipts },
+            LIBRARY_RECEIPTS: {
+                list: async () => receipts,
+                removals: async () => [],
+                remove: async () => {},
+            },
         };
         expect(
             await extendLibrary(

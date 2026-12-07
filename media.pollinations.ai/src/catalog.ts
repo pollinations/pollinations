@@ -1,7 +1,7 @@
 // Upload catalog and public gallery lookups. File bytes stay in R2.
 
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
-import { encodeCursor } from "@shared/media-library.ts";
+import { encodeCursor, type MediaType } from "@shared/media-library.ts";
 import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
 
 export {
@@ -267,7 +267,7 @@ export async function listOwnerMedia(
         appKeyId: string | null;
         // Matches part of the file name or of a tag, ignoring ASCII case.
         q?: string;
-        mediaType?: "image" | "video" | "audio";
+        mediaType?: MediaType;
         limit: number;
         cursor?: { createdAt: Date; id: string };
     },
@@ -279,7 +279,11 @@ export async function listOwnerMedia(
             sql`(${mediaItem.name} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM ${mediaTag} WHERE ${mediaTag.itemId} = ${mediaItem.id} AND ${mediaTag.tag} LIKE ${pattern} ESCAPE '\\'))`,
         );
     }
-    if (params.mediaType)
+    if (params.mediaType === "other")
+        conditions.push(
+            sql`${mediaItem.contentType} NOT LIKE 'image/%' AND ${mediaItem.contentType} NOT LIKE 'video/%' AND ${mediaItem.contentType} NOT LIKE 'audio/%'`,
+        );
+    else if (params.mediaType)
         conditions.push(
             sql`${mediaItem.contentType} LIKE ${`${params.mediaType}/%`}`,
         );

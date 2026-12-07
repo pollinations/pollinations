@@ -30,6 +30,10 @@ export type Env = {
                 id: string,
                 storedAt: string,
             ): Promise<{ expiresAt: string } | null | 429>;
+            removeFromLibrary(
+                userId: string,
+                id: string,
+            ): Promise<{ removed: true; id: string } | null | 429>;
         };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;

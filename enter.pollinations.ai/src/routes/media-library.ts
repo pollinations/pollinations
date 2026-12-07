@@ -67,6 +67,19 @@ export const mediaLibraryRoutes = new Hono<Env>()
             return c.json(result);
         },
     )
+    .post("/:id/remove", async (c) => {
+        const result = await c.env.MEDIA_LIBRARY.removeFromLibrary(
+            c.var.auth.requireUser().id,
+            c.req.param("id"),
+        );
+        if (result === 429) return mediaLibraryRateLimited(c);
+        if (!result)
+            return c.json(
+                { error: "This file is no longer in your library." },
+                404,
+            );
+        return c.json(result);
+    })
     .post(
         "/:id/extend",
         validator("json", z.object({ storedAt: z.iso.datetime() })),

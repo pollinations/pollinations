@@ -52,6 +52,12 @@ export type LibraryEnv = {
                 media_type?: string;
             },
         ) => Promise<Receipt[]>;
+        removals: (
+            userId: string,
+            appId: string | null,
+            ids: string[],
+        ) => Promise<{ id: string; removed_at: number }[]>;
+        remove: (userId: string, appId: string | null, id: string) => unknown;
     };
 };
 
@@ -89,7 +95,8 @@ export async function listLibrary(
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
     const withUploads = options.source !== "generated";
-    const withGenerated = options.source !== "uploaded";
+    const withGenerated =
+        options.source !== "uploaded" && options.type !== "other";
     const [uploads, recent, extended] = await Promise.all([
         withUploads
             ? listOwnerMedia(db, {
@@ -207,6 +214,22 @@ export async function listLibrary(
             );
         for (const row of saved) remember(row, row.expires);
     }
+    // Tinybird already hides removed receipts. An Extend row outlives its
+    // receipt, so check it against the removals too: one made from a
+    // delivery before the removal stays hidden.
+    const extendedIds = [
+        ...new Set(
+            extended
+                .map((row) => row.id)
+                .filter((id) => generatedIds.includes(id)),
+        ),
+    ];
+    const removedAt = new Map(
+        (extendedIds.length
+            ? await env.LIBRARY_RECEIPTS.removals(userId, appId, extendedIds)
+            : []
+        ).map((row) => [row.id, row.removed_at]),
+    );
     const items = await Promise.all(
         scanned.map(async (row) => {
             const object = await env.MEDIA_BUCKET.head(row.id);
@@ -248,6 +271,7 @@ export async function listLibrary(
                     return null;
                 const current = associations.get(`${row.id}/${storedAt}`);
                 if (!current || row.time !== current.time) return null;
+                if (row.time <= (removedAt.get(row.id) ?? 0)) return null;
                 expires = Math.min(expires, current.expires);
             }
             if (expires <= Date.now()) return null;
@@ -301,25 +325,35 @@ export async function extendLibrary(
     const generated = !owner && /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
     if (generated) {
-        const [saved] = await db
-            .select({ time: mediaExtension.receivedAt })
-            .from(mediaExtension)
-            .where(
-                and(
-                    extensionScope(userId, appId),
-                    eq(mediaExtension.id, id),
-                    eq(mediaExtension.storedAt, storedAt),
-                ),
-            )
-            .orderBy(sql`${mediaExtension.receivedAt} DESC`)
-            .limit(1);
+        const [[saved], [removal]] = await Promise.all([
+            db
+                .select({ time: mediaExtension.receivedAt })
+                .from(mediaExtension)
+                .where(
+                    and(
+                        extensionScope(userId, appId),
+                        eq(mediaExtension.id, id),
+                        eq(mediaExtension.storedAt, storedAt),
+                    ),
+                )
+                .orderBy(sql`${mediaExtension.receivedAt} DESC`)
+                .limit(1),
+            env.LIBRARY_RECEIPTS.removals(userId, appId, [id]),
+        ]);
+        const removedAt = removal?.removed_at ?? 0;
+        // A saved delivery from before a removal no longer counts: only a
+        // later receipt brings the file back.
         receivedAt =
-            saved?.time ??
-            (
-                await env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 })
-            ).find((row) => row.id === id && row.stored_at === storedAt)
-                ?.received_at;
-        if (receivedAt === undefined) return null;
+            saved && saved.time > removedAt
+                ? saved.time
+                : (
+                      await env.LIBRARY_RECEIPTS.list(userId, appId, {
+                          id,
+                          limit: 1,
+                      })
+                  ).find((row) => row.id === id && row.stored_at === storedAt)
+                      ?.received_at;
+        if (receivedAt === undefined || receivedAt <= removedAt) return null;
     } else {
         if (
             owner?.ownerUserId !== userId ||
@@ -464,6 +498,48 @@ export async function deleteUpload(
     return { deleted: true, id } as const;
 }
 
+// Generated files are shared by everyone who made the same request, so the
+// owner of a library can only hide one. A dashboard removal (appId null)
+// hides it in every app; an app's removal only in that app. A later
+// delivery shows it again.
+export async function removeFromLibrary(
+    env: LibraryEnv,
+    userId: string,
+    appId: string | null,
+    id: string,
+) {
+    if (
+        !(await env.PRIVATE_LIBRARY_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return 429 as const;
+    const db = getDb(env.DB);
+    const [received, extended] = await Promise.all([
+        env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 }),
+        db
+            .select({ time: mediaExtension.receivedAt })
+            .from(mediaExtension)
+            .where(
+                and(extensionScope(userId, appId), eq(mediaExtension.id, id)),
+            ),
+    ]);
+    if (!received.some((row) => row.id === id)) {
+        // Uploads are deleted instead; their IDs have no receipts.
+        if (!extended.length) return null;
+        // Only Extend rows are left: if none is newer than the last removal,
+        // the file is already hidden, so a retry adds no record.
+        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
+            id,
+        ]);
+        const latest = Math.max(...extended.map((row) => row.time));
+        if (latest <= (removal?.removed_at ?? 0))
+            return { removed: true, id } as const;
+    }
+    // Extend rows stay: another app's row can keep the file in the
+    // dashboard. Listing hides rows from deliveries before the removal.
+    await env.LIBRARY_RECEIPTS.remove(userId, appId, id);
+    return { removed: true, id } as const;
+}
+
 export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
         return listLibrary(this.env, userId, appId, options);
@@ -480,5 +556,9 @@ export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
         storedAt: string,
     ) {
         return extendLibrary(this.env, userId, appId, id, storedAt);
+    }
+
+    removeFromLibrary(userId: string, id: string) {
+        return removeFromLibrary(this.env, userId, null, id);
     }
 }

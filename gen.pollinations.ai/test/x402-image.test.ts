@@ -149,3 +149,95 @@ describe("x402 per-image payment", () => {
         );
     });
 });
+
+describe("x402 pilot body gate", () => {
+    // The pilot check runs before auth, so it must never buffer more than a
+    // pilot-sized body: an unauthenticated caller streaming a sizeless POST
+    // would otherwise pin isolate memory and CPU in the clone and JSON parse
+    // before the request reaches auth.
+    function jsonStream(json: string, chunkBytes = 64 * 1024) {
+        const bytes = new TextEncoder().encode(json);
+        let sent = 0;
+        return new ReadableStream<Uint8Array>({
+            pull(controller) {
+                if (sent >= bytes.byteLength) {
+                    controller.close();
+                    return;
+                }
+                const end = Math.min(sent + chunkBytes, bytes.byteLength);
+                controller.enqueue(bytes.slice(sent, end));
+                sent = end;
+            },
+        });
+    }
+
+    async function postStream(
+        enter: ReturnType<typeof enterStub>,
+        json: string,
+        headers: Record<string, string> = {},
+    ) {
+        const request = new Request(
+            "https://staging.gen.pollinations.ai/v1/images/generations",
+            {
+                method: "POST",
+                headers: { "content-type": "application/json", ...headers },
+                body: jsonStream(json),
+                duplex: "half",
+            } as RequestInit,
+        );
+        // A streamed body carries no content-length header unless set.
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            request,
+            { ...env, ENTER: enter.ENTER } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    }
+
+    it("never parses a sizeless body larger than the pilot bound", async () => {
+        const enter = enterStub();
+        // The model sits at the very end: recognizing it requires reading
+        // the whole body, which the pre-auth gate must refuse to do. The
+        // padding is a passthrough key, so the route's schema accepts the
+        // body once the gate hands it back.
+        const json = JSON.stringify({
+            prompt: "a red fox",
+            padding: "a".repeat(256 * 1024),
+            model: "zimage",
+        });
+        const response = await postStream(enter, json);
+        // Unpatched, the pilot clones and parses all 256 KiB before auth and
+        // offers payment (402); bounded, the gate stops reading after the
+        // first byte past 64 KiB and the request settles without the pilot.
+        expect(response.status).toBe(401);
+        await response.body?.cancel();
+    });
+
+    it("still offers payment for a small sizeless body", async () => {
+        const enter = enterStub();
+        const json = JSON.stringify({
+            prompt: "a red fox",
+            model: "zimage",
+        });
+        const response = await postStream(enter, json);
+        expect(response.status).toBe(402);
+        expect(response.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+        await response.body?.cancel();
+    });
+
+    it("skips a body whose declared size exceeds the bound", async () => {
+        const enter = enterStub();
+        const json = JSON.stringify({
+            prompt: "a red fox",
+            padding: "a".repeat(128 * 1024),
+            model: "zimage",
+        });
+        const response = await postStream(enter, json, {
+            "content-length": String(json.length),
+        });
+        expect(response.status).toBe(401);
+        await response.body?.cancel();
+    });
+});

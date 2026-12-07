@@ -70,14 +70,77 @@ async function isPilotRequest(c: Context<AuthEnv>): Promise<boolean> {
         );
     }
     if (c.req.method !== "POST") return false;
-    // A pilot body is a few hundred bytes; a clone of anything larger would
-    // buffer it twice before auth. The clone leaves the body for the route.
-    if (Number(c.req.header("content-length") ?? 0) > 64 * 1024) return false;
-    const body = await c.req.raw
-        .clone()
-        .json<{ model?: string }>()
-        .catch(() => undefined);
-    return PILOT_MODELS.has(body?.model ?? "");
+    const model = await pilotBodyModel(c);
+    return model !== undefined && PILOT_MODELS.has(model);
+}
+
+// A pilot body is a few hundred bytes, and this gate runs before auth, so it
+// must never buffer more than a pilot-sized body: an unauthenticated caller
+// could otherwise pin isolate memory and CPU with a body nobody has vouched
+// for. A declared content-length beyond the bound skips the read early; the
+// bounded read then covers bodies that stream without a length (chunked) or
+// understate one. Whatever was read is replayed to the route, so the body
+// the route sees is byte-for-byte the body the caller sent.
+const MAX_PILOT_BODY_BYTES = 64 * 1024;
+
+async function pilotBodyModel(
+    c: Context<AuthEnv>,
+): Promise<string | undefined> {
+    const declared = Number(c.req.header("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_PILOT_BODY_BYTES) {
+        return undefined;
+    }
+    const body = c.req.raw.body;
+    if (!body) return undefined;
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    const read: Uint8Array[] = [];
+    let pilotSized = true;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        read.push(value);
+        bytes += value.byteLength;
+        if (bytes > MAX_PILOT_BODY_BYTES) {
+            pilotSized = false;
+            break;
+        }
+        text += decoder.decode(value, { stream: true });
+    }
+    // Serve the bytes already read, then whatever remains, only as the route
+    // asks for them.
+    let replayed = 0;
+    const replay = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            if (replayed < read.length) {
+                controller.enqueue(read[replayed++]);
+                return;
+            }
+            try {
+                const { done, value } = await reader.read();
+                if (done) controller.close();
+                else controller.enqueue(value);
+            } catch (error) {
+                controller.error(error);
+            }
+        },
+        cancel() {
+            reader.cancel();
+        },
+    });
+    c.req.raw = new Request(c.req.raw, {
+        body: replay,
+        duplex: "half",
+    } as RequestInit);
+    if (!pilotSized) return undefined;
+    text += decoder.decode();
+    try {
+        return (JSON.parse(text) as { model?: string } | null)?.model;
+    } catch {
+        return undefined;
+    }
 }
 
 export const x402ImagePayment = createMiddleware<AuthEnv>(async (c, next) => {

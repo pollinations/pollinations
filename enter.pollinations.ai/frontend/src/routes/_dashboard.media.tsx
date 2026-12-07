@@ -15,6 +15,7 @@ import {
     ExternalLinkIcon,
     EyeIcon,
     EyeOffIcon,
+    FileIcon,
     IconButton,
     ImageIcon,
     InlineLink,
@@ -187,7 +188,7 @@ function describeFile(item: MediaLibraryItem) {
         icon:
             type === "image" || type === "video" || type === "audio"
                 ? typeIcons[type]
-                : undefined,
+                : FileIcon,
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
         tags: item.tags.join(", "),
     };
@@ -665,12 +666,10 @@ function MediaRow({
             <TableCell>
                 <div className="flex max-w-40">
                     <span className="flex min-w-0 max-w-full items-center gap-1.5">
-                        {TypeIcon && (
-                            <TypeIcon
-                                aria-hidden="true"
-                                className="h-4 w-4 shrink-0"
-                            />
-                        )}
+                        <TypeIcon
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0"
+                        />
                         {/* Generated files and unnamed uploads show their format;
                             a cut-off name shows in full on hover. */}
                         {item.name ? (

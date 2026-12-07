@@ -91,7 +91,6 @@ export async function listLibrary(
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
     const withUploads = options.source !== "generated";
     const withGenerated = options.source !== "uploaded";
-    const pattern = options.q && `%${options.q.replace(/[\\%_]/g, "\\$&")}%`;
     const [uploads, recent, extended] = await Promise.all([
         withUploads
             ? listOwnerMedia(db, {
@@ -121,18 +120,7 @@ export async function listLibrary(
                       expires: sql<number>`max(${mediaExtension.expiresAt})`,
                   })
                   .from(mediaExtension)
-                  .where(
-                      and(
-                          extensionScope(userId, appId),
-                          // NULL: extended before these columns; R2 decides below.
-                          pattern
-                              ? sql`(${mediaExtension.model} IS NULL OR ${mediaExtension.model} LIKE ${pattern} ESCAPE '\\')`
-                              : undefined,
-                          options.type
-                              ? sql`(${mediaExtension.contentType} IS NULL OR ${mediaExtension.contentType} LIKE ${`${options.type}/%`})`
-                              : undefined,
-                      ),
-                  )
+                  .where(extensionScope(userId, appId))
                   .groupBy(mediaExtension.id, mediaExtension.storedAt)
                   .having(
                       cursor
@@ -250,7 +238,7 @@ export async function listLibrary(
             if (row.source === "generated") {
                 if (object.customMetadata?.keyType !== "generation")
                     return null;
-                // The stored file is the truth for rows whose filter fields were unknown.
+                // Extended files are filtered here, from the stored file.
                 if (
                     (options.q &&
                         !model
@@ -402,8 +390,6 @@ export async function extendLibrary(
             storedAt,
             receivedAt,
             expiresAt: expires,
-            model: current.customMetadata?.["header_x-model-used"] || null,
-            contentType: current.httpMetadata?.contentType ?? null,
         };
         await db
             .insert(mediaExtension)
@@ -414,13 +400,7 @@ export async function extendLibrary(
                     mediaExtension.appId,
                     mediaExtension.id,
                 ],
-                set: {
-                    storedAt,
-                    receivedAt,
-                    expiresAt: expires,
-                    model: entry.model,
-                    contentType: entry.contentType,
-                },
+                set: { storedAt, receivedAt, expiresAt: expires },
                 setWhere: sql`${mediaExtension.storedAt} < ${storedAt} OR
                 (${mediaExtension.storedAt} = ${storedAt} AND ${mediaExtension.expiresAt} <= ${expires})`,
             });

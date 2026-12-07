@@ -85,10 +85,6 @@ export const mediaExtension = sqliteTable(
         storedAt: text("stored_at").notNull(),
         receivedAt: integer("received_at").notNull(),
         expiresAt: integer("expires_at").notNull(),
-        // Kept for filters after the receipt expires; NULL for files extended
-        // before these columns existed.
-        model: text("model"),
-        contentType: text("content_type"),
     },
     (table) => [
         primaryKey({ columns: [table.ownerUserId, table.appId, table.id] }),

@@ -2907,12 +2907,6 @@ describe("media.pollinations.ai", () => {
         expect(await ids({ q: "flux" })).toEqual([]);
         expect(await ids({ type: "image" })).toEqual([id]);
         expect(await ids({ type: "video" })).toEqual([]);
-        // Rows extended before the columns existed are checked against R2.
-        await env.DB.prepare(
-            "UPDATE media_extension SET model = NULL, content_type = NULL WHERE id = ?",
-        )
-            .bind(id)
-            .run();
         expect(await ids({ q: "seedream", type: "image" })).toEqual([id]);
         expect(await ids({ q: "flux" })).toEqual([]);
         expect(await ids({ type: "audio" })).toEqual([]);

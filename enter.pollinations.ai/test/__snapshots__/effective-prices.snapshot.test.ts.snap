@@ -218,7 +218,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00001,
     },
   },
-  "anthropic/claude-fable-5.1:anthropic": {
+  "anthropic/claude-fable-5.1:aws": {
     "cost": {
       "completionTextTokens": 0.00005,
       "promptCacheWriteTokens": 0.0000125,
@@ -246,7 +246,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000008,
     },
   },
-  "anthropic/claude-fable-5.2:anthropic": {
+  "anthropic/claude-fable-5.2:aws": {
     "cost": {
       "completionTextTokens": 0.00004,
       "promptCacheWriteTokens": 0.00001,
@@ -416,7 +416,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000004,
     },
   },
-  "anthropic/claude-opus-5.5:anthropic": {
+  "anthropic/claude-opus-5.5:aws": {
     "cost": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000005,
@@ -458,7 +458,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000844,
     },
   },
-  "anthropic/claude-opus-5:anthropic": {
+  "anthropic/claude-opus-5:aws": {
     "cost": {
       "completionTextTokens": 0.000025,
       "promptCacheWriteTokens": 0.00000625,
@@ -486,7 +486,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000003,
     },
   },
-  "anthropic/claude-sonnet-4.6:anthropic": {
+  "anthropic/claude-sonnet-4.6:aws": {
     "cost": {
       "completionTextTokens": 0.000015,
       "promptCacheWriteTokens": 0.00000375,
@@ -542,7 +542,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000002,
     },
   },
-  "anthropic/claude-sonnet-5:anthropic": {
+  "anthropic/claude-sonnet-5:aws": {
     "cost": {
       "completionTextTokens": 0.00001,
       "promptCacheWriteTokens": 0.0000025,

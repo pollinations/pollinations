@@ -502,6 +502,29 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed XML keeps inline Atom XHTML content in document order", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        atom.entries[0].summary,
+        '<div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div>',
+    );
+});
+
+test("a self-closing Atom XHTML content does not swallow the next entry", () => {
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Empty</title><content type="xhtml"/></entry><entry><title>Next</title><content type="xhtml"><div><p>Hello</p></div></content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].title, "Empty");
+    assert.equal(atom.entries[1].title, "Next");
+    assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
 test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate links", () => {
     const rss = parseFeed(
         '<rss version="2.0"><channel><title>News &amp; More&#8217;s</title><link>https://example.com</link><item id="one"><title><![CDATA[A < B]]></title><link>/story</link><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',

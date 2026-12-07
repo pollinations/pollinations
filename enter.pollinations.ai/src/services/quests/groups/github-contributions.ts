@@ -887,14 +887,35 @@ export async function evaluateUser(
                   first && first.mergedAt <= pr.mergedAt ? first : pr,
               undefined,
           );
+    // A pre-claimed row under the PR's own id. Closing references derive from
+    // the PR body, which its author can edit after the payout — once the link
+    // to a paid quest is gone, that quest's id drops out of the guard and the
+    // PR would re-qualify for the next bounty or the default reward. The
+    // marker keeps the PR permanently in the earned set and its idempotency
+    // key makes it exactly-once, while `preClaimed` means it can never credit
+    // pollen.
+    const prMarker = (pr: MergedPr) => ({
+        quest: {
+            ...mergedPrQuest,
+            id: `github:merged_pr:${pr.number}`,
+            title: `Merged PR #${pr.number} (payout marker)`,
+            rewardAmount: 1,
+        },
+        userId: user.id,
+        preClaimed: true,
+    });
+
     const prProposals = candidates.flatMap(({ pr, closes, labelAmount }) => {
         const prId = `github:merged_pr:${pr.number}`;
+        if (earned.has(prId)) return [];
+        // A PR that already paid under another id (its URL row or the legacy
+        // first-PR reward) pays nothing now — and the marker keeps it from
+        // paying later when its closing references are edited away.
         if (
-            earned.has(prId) ||
             earnedUrls.has(pr.url) ||
             (pr.number === firstPr?.number && earned.has(mergedPrQuest.id))
         )
-            return [];
+            return [prMarker(pr)];
 
         const quest = closes
             .flatMap((number) => quests.get(number) ?? [])
@@ -911,7 +932,9 @@ export async function evaluateUser(
                 );
             })
         )
-            return [];
+            // Blocked by a quest it closed: pays nothing now, and the marker
+            // keeps it from paying later when its closing references change.
+            return [prMarker(pr)];
 
         const definition =
             quest && !quest.rewardPerPr
@@ -923,15 +946,16 @@ export async function evaluateUser(
                       url: pr.url,
                       rewardAmount: quest?.rewardAmount || PR_REWARD,
                   };
-        return [
-            {
-                quest: {
-                    ...definition,
-                    rewardAmount: labelAmount || definition.rewardAmount,
-                },
-                userId: user.id,
+        const payment = {
+            quest: {
+                ...definition,
+                rewardAmount: labelAmount || definition.rewardAmount,
             },
-        ];
+            userId: user.id,
+        };
+        // A payment under a quest's id leaves the PR's own id unrecorded; add
+        // the marker so the PR is exhausted either way.
+        return definition.id === prId ? [payment] : [payment, prMarker(pr)];
     });
 
     return {

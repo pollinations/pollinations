@@ -56,7 +56,7 @@ async function retryUploadRecord(env: CatalogEnv, key: string) {
         !object &&
         Date.now() - Date.parse(params.storedAt) < 3_600_000
     )
-        return;
+        return "waiting";
     // Look up the account and committed version together. D1 may have
     // committed the original request before its response was lost.
     if (object?.customMetadata?.uploadedAt === params.storedAt) {
@@ -85,18 +85,28 @@ async function retryUploadRecord(env: CatalogEnv, key: string) {
 }
 
 export async function retryUploadRecords(env: CatalogEnv) {
-    const pending = await env.MEDIA_BUCKET.list({
-        prefix: PENDING_CATALOG_PREFIX,
-        limit: 50,
-    });
     let failures = 0;
-    for (const { key } of pending.objects) {
-        try {
-            await retryUploadRecord(env, key);
-        } catch {
-            // Leave this marker in R2; the other records can still recover.
-            failures++;
+    let cursor: string | undefined;
+    // A page full of uploads still storing their bytes gets one more page,
+    // so a ready repair behind them is not stuck. At most 100 per run.
+    for (let page = 0; page < 2; page++) {
+        const pending = await env.MEDIA_BUCKET.list({
+            prefix: PENDING_CATALOG_PREFIX,
+            limit: 50,
+            cursor,
+        });
+        let waiting = 0;
+        for (const { key } of pending.objects) {
+            try {
+                if ((await retryUploadRecord(env, key)) === "waiting")
+                    waiting++;
+            } catch {
+                // Leave this marker in R2; the other records can still recover.
+                failures++;
+            }
         }
+        if (waiting < 50 || !pending.truncated) break;
+        cursor = pending.cursor;
     }
     if (failures)
         throw new Error(`Could not repair ${failures} media catalog records`);

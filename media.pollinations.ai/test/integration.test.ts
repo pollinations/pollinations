@@ -1589,6 +1589,39 @@ describe("media.pollinations.ai", () => {
         expect(await markers()).toEqual([]);
     });
 
+    it("repairs a ready upload queued behind a full page of uploads still storing their bytes", async () => {
+        const record = (id: string, storedAt: string) => ({
+            id,
+            ownerUserId: "user_alice",
+            appKeyId: null,
+            contentType: "image/png",
+            name: "",
+            size: TINY_PNG.byteLength,
+            storedAt,
+            tags: [],
+        });
+        const start = Date.now() - 60_000;
+        for (let i = 0; i < 50; i++) {
+            await deferUploadRecord(env, {
+                ...record(`waiting-${i}`, new Date(start + i).toISOString()),
+                beforeStore: true,
+            });
+        }
+        const storedAt = new Date().toISOString();
+        await env.MEDIA_BUCKET.put("ready", TINY_PNG, {
+            customMetadata: { uploadedAt: storedAt },
+        });
+        await deferUploadRecord(env, record("ready", storedAt));
+
+        await retryUploadRecords(env);
+        const rows = await drizzle(env.DB).select().from(mediaItem);
+        expect(rows.map((row) => row.id)).toEqual(["ready"]);
+        expect(
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects,
+        ).toHaveLength(50);
+    });
+
     it("deletes an upload stopped before its library row with its account, without a retry", async () => {
         // The Worker stops between storing the bytes and any library record:
         // the catalog insert fails, and so does the fallback repair marker.

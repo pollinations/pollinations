@@ -923,12 +923,12 @@ const models: ModelDefinition[] = [
     {
         name: "anthropic/claude-sonnet-4.6",
         config: portkeyConfig["claude-sonnet-4-6"],
-        transform: pipe(claudeSonnet46BedrockThinking, preferTemperature),
+        transform: pipe(claudeAdaptiveThinking, preferTemperature),
     },
     {
-        name: "anthropic/claude-sonnet-4.6:anthropic",
-        config: portkeyConfig["anthropic/claude-sonnet-4.6:anthropic"],
-        transform: pipe(claudeAdaptiveThinking, preferTemperature),
+        name: "anthropic/claude-sonnet-4.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-4.6:aws"],
+        transform: pipe(claudeSonnet46BedrockThinking, preferTemperature),
     },
     {
         name: "anthropic/claude-sonnet-5",
@@ -936,8 +936,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-sonnet-5:anthropic",
-        config: portkeyConfig["anthropic/claude-sonnet-5:anthropic"],
+        name: "anthropic/claude-sonnet-5:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -946,8 +946,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-fable-5.2:anthropic",
-        config: portkeyConfig["anthropic/claude-fable-5.2:anthropic"],
+        name: "anthropic/claude-fable-5.2:aws",
+        config: portkeyConfig["anthropic/claude-fable-5.2:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -983,8 +983,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeOpus5Thinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-5:anthropic",
-        config: portkeyConfig["anthropic/claude-opus-5:anthropic"],
+        name: "anthropic/claude-opus-5:aws",
+        config: portkeyConfig["anthropic/claude-opus-5:aws"],
         transform: pipe(claudeOpus5Thinking, omitClaudeSampling),
     },
     {
@@ -994,8 +994,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-opus-5.5:anthropic",
-        config: portkeyConfig["anthropic/claude-opus-5.5:anthropic"],
+        name: "anthropic/claude-opus-5.5:aws",
+        config: portkeyConfig["anthropic/claude-opus-5.5:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1024,8 +1024,8 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
-        name: "anthropic/claude-fable-5.1:anthropic",
-        config: portkeyConfig["anthropic/claude-fable-5.1:anthropic"],
+        name: "anthropic/claude-fable-5.1:aws",
+        config: portkeyConfig["anthropic/claude-fable-5.1:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {

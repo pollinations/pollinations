@@ -113,10 +113,8 @@ describe("getGenerationModelRegistry", () => {
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
             "qwen/qwen3guard-gen-8b",
-            "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",
-            "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
         ]);

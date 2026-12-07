@@ -695,6 +695,8 @@ test("routes Composio with the authenticated user", async () => {
     });
 });
 
+// Every server goes through the proxy's JSON inspection, so every server
+// needs the same pre-parse cap, including an id the catalog does not know.
 test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {

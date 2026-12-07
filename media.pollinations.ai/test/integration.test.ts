@@ -1560,6 +1560,56 @@ describe("media.pollinations.ai", () => {
         expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
     });
 
+    it("deletes an upload stopped before its library row with its account, without a retry", async () => {
+        // The Worker stops between storing the bytes and any library record:
+        // the catalog insert fails, and so does the fallback repair marker.
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE INSERT ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        const put = env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET);
+        let markers = 0;
+        const spy = vi
+            .spyOn(env.MEDIA_BUCKET, "put")
+            .mockImplementation((key, ...rest) => {
+                if (key.startsWith(PENDING_CATALOG_PREFIX) && markers++ % 2)
+                    throw new Error("Worker stopped");
+                return put(key, ...rest);
+            });
+        try {
+            const raw = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_app_alice",
+                        "Content-Type": "image/png",
+                        "Content-Length": String(TINY_PNG.length),
+                    },
+                    body: TINY_PNG,
+                },
+            );
+            expect(raw.status).toBe(500);
+            await raw.arrayBuffer();
+            expect((await uploadViaForm("sk_app_alice")).status).toBe(500);
+        } finally {
+            spy.mockRestore();
+            await env.DB.exec("DROP TRIGGER reject_catalog");
+        }
+        const stored = async () =>
+            (await env.MEDIA_BUCKET.list()).objects.filter(
+                (object) => !object.key.startsWith(PENDING_CATALOG_PREFIX),
+            );
+        expect(await stored()).toHaveLength(2);
+
+        await env.DB.prepare("DELETE FROM user WHERE id = 'user_alice'").run();
+        await retryUploadRecords(env);
+        expect(await stored()).toEqual([]);
+        expect(
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects,
+        ).toEqual([]);
+    });
+
     it("deletes a chat input stopped before its library row with its account, without a retry", async () => {
         const id = "e".repeat(64);
         await expect(chatInputUploader()(id)).rejects.toThrow();
@@ -2082,7 +2132,8 @@ describe("media.pollinations.ai", () => {
 
         expect(uploadRes.status).toBe(200);
         const upload = (await uploadRes.json()) as UploadResponse;
-        expect(bucket.putCount).toBe(1);
+        // The file and its repair marker.
+        expect(bucket.putCount).toBe(2);
 
         const getCtx = createExecutionContext();
         const getRes = await app.fetch(
@@ -2095,7 +2146,7 @@ describe("media.pollinations.ai", () => {
 
         expect(getRes.status).toBe(200);
         expect(body.length).toBe(TINY_PNG.length);
-        expect(bucket.putCount).toBe(2);
+        expect(bucket.putCount).toBe(3);
     });
 
     it("real R2 aged seek skips rewrite and byte zero refreshes", async () => {
@@ -3707,7 +3758,8 @@ describe("media.pollinations.ai", () => {
                 "60",
             );
             expect((await upload("sk_bob")).status).toBe(200);
-            expect(bucket.putCount).toBe(3);
+            // Each accepted upload writes its file and its repair marker.
+            expect(bucket.putCount).toBe(6);
         });
 
         it("shares the private list and Extend budget across keys, apps and dashboard RPC", async () => {

@@ -46,6 +46,7 @@ import {
 } from "./catalog.ts";
 import {
     backfillUploadNames,
+    deferUploadRecord,
     pruneExpiredUploads,
     purgeDeletedUploads,
     recordUpload,
@@ -786,6 +787,25 @@ api.post(
             try {
                 const storedAt = new Date().toISOString();
                 const fileName = rawUploadFileName(c.req.raw.headers);
+                const id = crypto.randomUUID();
+                const record = authResult.userId !== null && {
+                    id,
+                    ownerUserId: authResult.userId,
+                    appKeyId: authResult.byopClientKeyId,
+                    contentType: requestContentType,
+                    name: storedFileName(fileName),
+                    size: bodySize,
+                    storedAt,
+                    tags: [],
+                };
+                // Written before the bytes, so the cron finds the file if
+                // this Worker stops before its library row.
+                const marker =
+                    record &&
+                    (await deferUploadRecord(c.env, {
+                        ...record,
+                        beforeStore: true,
+                    }));
                 const upload = await uploadUnlistedMedia(
                     c.env,
                     body,
@@ -799,20 +819,13 @@ api.post(
                         }),
                     },
                     storedAt,
+                    id,
                 );
                 logUpload(upload.id, upload.size, upload.contentType);
                 if (privacyApplied) c.header("X-Safety-Applied", "privacy");
-                if (authResult.userId !== null) {
-                    await recordUpload(c.env, {
-                        id: upload.id,
-                        ownerUserId: authResult.userId,
-                        appKeyId: authResult.byopClientKeyId,
-                        contentType: upload.contentType,
-                        name: storedFileName(fileName),
-                        size: upload.size,
-                        storedAt,
-                        tags: [],
-                    });
+                if (record && marker) {
+                    await recordUpload(c.env, record);
+                    await c.env.MEDIA_BUCKET.delete(marker);
                 }
                 return c.json(upload);
             } catch (error) {
@@ -1042,6 +1055,24 @@ api.post(
                     ...uploader,
                 },
             };
+            const record = authResult.userId !== null && {
+                id,
+                ownerUserId: authResult.userId,
+                appKeyId: authResult.byopClientKeyId,
+                contentType,
+                name: storedFileName(fileName),
+                size: fileSize,
+                storedAt,
+                tags,
+            };
+            // Written before the bytes, so the cron finds the file if this
+            // Worker stops before its library row.
+            const marker =
+                record &&
+                (await deferUploadRecord(c.env, {
+                    ...record,
+                    beforeStore: true,
+                }));
             let stored: R2Object | null;
             if (stagedUpload) {
                 stored = await putStagedMultipartUpload(
@@ -1064,17 +1095,9 @@ api.post(
             }
 
             let indexed = true;
-            if (authResult.userId !== null) {
-                indexed = await recordUpload(c.env, {
-                    id,
-                    ownerUserId: authResult.userId,
-                    appKeyId: authResult.byopClientKeyId,
-                    contentType,
-                    name: storedFileName(fileName),
-                    size: fileSize,
-                    storedAt,
-                    tags,
-                });
+            if (record && marker) {
+                indexed = await recordUpload(c.env, record);
+                await c.env.MEDIA_BUCKET.delete(marker);
             }
 
             logUpload(id, fileSize, contentType);

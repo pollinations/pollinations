@@ -85,6 +85,8 @@ export async function uploadUnlistedMedia(
     body: ReadableStream<Uint8Array>,
     input: UnlistedMediaUpload,
     storedAt = new Date().toISOString(),
+    // A caller that records the upload first needs its ID in advance.
+    newId = crypto.randomUUID(),
 ): Promise<UnlistedMediaUploadResult> {
     const maxSize = parseInt(env.MAX_FILE_SIZE, 10) || DEFAULT_MAX_SIZE;
     if (!Number.isSafeInteger(input.size) || input.size <= 0) {
@@ -97,7 +99,7 @@ export async function uploadUnlistedMedia(
     if (input.id !== undefined && !/^[a-f0-9]{64}$/.test(input.id)) {
         throw new Error("Invalid media ID");
     }
-    const id = input.id ?? crypto.randomUUID();
+    const id = input.id ?? newId;
     const contentType = input.contentType || "application/octet-stream";
     if (input.id && (await env.MEDIA_BUCKET.head(id))) {
         return {

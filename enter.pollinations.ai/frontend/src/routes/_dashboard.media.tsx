@@ -562,11 +562,7 @@ function MediaList({
                                 setVisibleCount((count) => count + pageSize);
                         }}
                     >
-                        {needPage
-                            ? "Loading…"
-                            : paused
-                              ? "Search more files"
-                              : "Show more"}
+                        {needPage ? "Loading…" : "Show more"}
                     </Button>
                 </div>
             )}

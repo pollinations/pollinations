@@ -924,15 +924,19 @@ export async function trackResponse(
     if (!response.ok) {
         // A failure is billed only when the provider charged for it, which the
         // handler reports on the error (an xAI video rejected after generation,
-        // or a paid generation whose receipt survived the failure).
+        // or a paid generation whose receipt survived the failure, or a
+        // post-charge transcription metering/receipt failure).
         const usage =
             error instanceof UpstreamError ? error.billedUsage : undefined;
         const billedProviderBilling =
             error instanceof UpstreamError
                 ? error.billedProviderBilling
                 : undefined;
+        const providerBilling =
+            error instanceof UpstreamError ? error.providerBilling : undefined;
+        const receipt = billedProviderBilling ?? providerBilling;
         if (
-            (!usage && !billedProviderBilling) ||
+            (!usage && !receipt) ||
             (usage !== undefined &&
                 isImplausibleProxyUsage(eventType, candidate, usage))
         ) {
@@ -951,6 +955,10 @@ export async function trackResponse(
         // settle units x unitCost through the same pricing-input override the
         // success path uses; token usage stays empty when only the receipt
         // proves the charge.
+        const effectiveUsage = usage ?? {};
+        const effectiveInput = receipt
+            ? { ...pricingInput, providerBilling: receipt }
+            : pricingInput;
         return {
             responseStatus: response.status,
             cacheHit,
@@ -958,17 +966,15 @@ export async function trackResponse(
             fallbackUsed,
             ...calculateUsageBilling({
                 model: resolvedModelRequested,
-                usage: usage ?? {},
+                usage: effectiveUsage,
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
-                input: billedProviderBilling
-                    ? { ...pricingInput, providerBilling: billedProviderBilling }
-                    : pricingInput,
+                input: effectiveInput,
             }),
             modelUsed,
             modelProviderUsed,
-            usage: usage ?? {},
+            usage: effectiveUsage,
         };
     }
 

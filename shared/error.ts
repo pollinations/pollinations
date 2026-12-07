@@ -19,6 +19,7 @@ import {
     type RequestInputs,
     stringifyRequestInputs,
 } from "./observability/request-inputs.ts";
+import type { PricingInput } from "./registry/cost-variants.ts";
 import type { Usage } from "./registry/registry.ts";
 import { getRoutePath } from "./util.ts";
 
@@ -74,6 +75,11 @@ type UpstreamErrorOptions = {
      * price lives in a providerBilling-keyed billing adjustment.
      */
     billedProviderBilling?: ProviderBillingReceipt;
+    /**
+     * Trusted provider billing receipt already charged before a post-response
+     * validation failure (e.g., Vercel AI Gateway cost). Tracking charges it.
+     */
+    providerBilling?: PricingInput["providerBilling"];
 };
 
 /** A trusted provider receipt: billable units and the per-unit provider cost. */
@@ -94,6 +100,7 @@ export class UpstreamError extends HTTPException {
     public readonly billedUsage?: Usage;
     public readonly redactUpstream?: boolean;
     public readonly billedProviderBilling?: ProviderBillingReceipt;
+    public readonly providerBilling?: PricingInput["providerBilling"];
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -106,6 +113,7 @@ export class UpstreamError extends HTTPException {
         this.billedUsage = options?.billedUsage;
         this.redactUpstream = options?.redactUpstream;
         this.billedProviderBilling = options?.billedProviderBilling;
+        this.providerBilling = options?.providerBilling;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */

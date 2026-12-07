@@ -143,8 +143,10 @@ export async function requireStemFunds(
         { var: c.var, env: c.env },
         charge,
         () => c.var.balance.getBalance(userId),
-        candidate.definition.paidOnly,
-        isFreeModel(candidate.definition),
+        {
+            paidOnly: candidate.definition.paidOnly,
+            free: isFreeModel(candidate.definition),
+        },
     );
     // The key budget reservation was sized by the mean estimate; the exact
     // charge can exceed it, so reserve the difference before dispatch.

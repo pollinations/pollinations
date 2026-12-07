@@ -390,7 +390,6 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptImageTokens: perMillion(1.5),
                 promptTextTokens: perMillion(1.5),
-                promptImageTokens: perMillion(1.5),
                 promptCachedTokens: perMillion(0.075),
                 promptCacheWriteTokens: perMillion(1.875),
                 completionTextTokens: perMillion(4.5),
@@ -814,10 +813,12 @@ export const TEXT_FALLBACKS = {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",
             addedDate: new Date("2026-11-12").getTime(),
-            // Mistral direct API standard rates.
+            // Mistral direct API standard rates. Image input bills at the
+            // text rate (the convention of every priced vision sibling).
             cost: {
                 promptTextTokens: perMillion(0.7),
                 promptCachedTokens: perMillion(0.07),
+                promptImageTokens: perMillion(0.7),
                 completionTextTokens: perMillion(2.1),
             },
         },

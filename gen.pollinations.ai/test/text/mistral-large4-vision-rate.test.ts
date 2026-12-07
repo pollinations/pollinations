@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
 
 const ROUTES = [
     "mistralai/mistral-large-4",
-    "mistralai/mistral-large-4:vercel",
+    "mistralai/mistral-large-4:mistral",
 ] as const;
 
 // Split-reporting usage shape: image tokens arrive on their own line,

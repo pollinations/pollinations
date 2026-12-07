@@ -35,16 +35,29 @@ function attributes(tag) {
     return found;
 }
 
+// A tag longer than this is not a tag, and a page with more than this many
+// of them is not a page but a flood: both bounds keep one marker from turning
+// every scan into a scan of the whole input, which is quadratic. A real
+// <link> tag fits comfortably: the hrefs it carries are URLs, and this tool
+// already bounds the URL it is given at 2048 characters.
+const MAX_TAG_LENGTH = 2048;
+const MAX_TAGS = 200;
+
 // Return whole tags, ending only at a > outside a quoted attribute. A plain
-// /<link[^>]*>/ stops at a > inside a title such as "News > World".
-function findTags(html, name) {
+// /<link[^>]*>/ stops at a > inside a title such as "News > World". No >
+// anywhere ahead ends every remaining match, so the scan stops there, and
+// the bounds above cut floods.
+export function findTags(html, name) {
     const tags = [];
     const opening = new RegExp(`<${name}\\b`, "gi");
+    const lastClose = html.lastIndexOf(">");
     for (const match of html.matchAll(opening)) {
+        if (match.index > lastClose || tags.length >= MAX_TAGS) break;
         let quote = "";
+        const limit = Math.min(html.length, match.index + MAX_TAG_LENGTH);
         for (
             let index = match.index + match[0].length;
-            index < html.length;
+            index < limit;
             index++
         ) {
             const character = html[index];
@@ -101,13 +114,54 @@ function declaredFeeds(html, base) {
 }
 
 // Script and style bodies are text, not markup; template strings often contain
-// fake tags such as a base or feed link.
-function withoutScripts(text) {
-    // HTML accepts an end tag such as </script\t\n bar>, not only </script>.
-    return text
-        .replace(/<script\b[^>]*>[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, " ")
-        .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi, " ")
-        .replace(/<template\b[^>]*>[\s\S]*?<\/template(?=[\s/>])[^>]*>/gi, " ");
+// fake tags such as a base or feed link. HTML accepts an end tag such as
+// </script\t\n bar>, not only </script>. Pairs are removed by scanning, as
+// comments are, because one unclosed tag must not make every match scan the
+// rest of the input, which one lazy regex pass does, quadratically.
+export function withoutScripts(text) {
+    return withoutTagPairs(
+        withoutTagPairs(withoutTagPairs(text, "script"), "style"),
+        "template",
+    );
+}
+
+// The scan that replaces text.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}(?=[\\s/>])[^>]*>`, "gi"), " "):
+// a pair opens at <tag outside a word character, its opening tag ends at the
+// first > after that, and the pair closes at the first </tag that is followed
+// by whitespace, / or >.
+function withoutTagPairs(text, tag) {
+    const open = `<${tag}`;
+    const close = `</${tag}`;
+    const lower = text.toLowerCase();
+    let out = "";
+    let index = 0;
+    for (;;) {
+        let start = lower.indexOf(open, index);
+        while (start >= 0 && isWord(text.charCodeAt(start + open.length))) {
+            start = lower.indexOf(open, start + 1);
+        }
+        if (start < 0) return out + text.slice(index);
+        const openEnd = text.indexOf(">", start + open.length);
+        if (openEnd < 0) return out + text.slice(index);
+        let end = lower.indexOf(close, openEnd + 1);
+        while (end >= 0 && !/[\s/>]/.test(text.charAt(end + close.length))) {
+            end = lower.indexOf(close, end + 1);
+        }
+        if (end < 0) return out + text.slice(index);
+        const closeEnd = text.indexOf(">", end + close.length);
+        if (closeEnd < 0) return out + text.slice(index);
+        out += `${text.slice(index, start)} `;
+        index = closeEnd + 1;
+    }
+}
+
+function isWord(code) {
+    return (
+        (code >= 48 && code <= 57) ||
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        code === 95
+    );
 }
 
 // A comment can contain its own opening marker, so remove them by scanning for

@@ -6,6 +6,7 @@ import {
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { getText } from "./fetch.js";
+import { findTags, withoutScripts } from "./tools/discover.js";
 import { parseFeed } from "./tools/feeds.js";
 import worker from "./worker.js";
 
@@ -1292,4 +1293,161 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     const result = await c.callTool({ name: "github_trending", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
+});
+
+test("withoutScripts matches the regexes it replaced", () => {
+    // The oracle is the three lazy-pair regex chain the scanner replaced.
+    const oracle = (text) =>
+        text
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script(?=[\s/>])[^>]*>/gi, " ")
+            .replace(/<style\b[^>]*>[\s\S]*?<\/style(?=[\s/>])[^>]*>/gi, " ")
+            .replace(
+                /<template\b[^>]*>[\s\S]*?<\/template(?=[\s/>])[^>]*>/gi,
+                " ",
+            );
+    const cases = [
+        "",
+        "plain text",
+        "<script>a</script>",
+        "x<script src='u'>a</script>y",
+        "<ScRiPt>a</SCRIPT >z",
+        "<style> p {} </style>rest",
+        "<template>{{x}}</template>tail",
+        "a<script>1<script>2</script>b<script>3</script>c",
+        "<scriptx>not a tag</script>",
+        "<script>unterminated",
+        "no close </script> only",
+        "<script >x</script\t\nbar>after",
+        "<script>a</script/>",
+        "<div>1</div><script>b</script><style>c</style><template>d</template><script>e</script><base href='/x'>",
+        "<script>contains <!-- comment</script>tail",
+        "<script></script></script>",
+        "</script><script>",
+        "<script></scriptx>",
+    ];
+    for (const text of cases)
+        assert.deepEqual(
+            withoutScripts(text),
+            oracle(text),
+            JSON.stringify(text),
+        );
+    // Randomized strings over the marker alphabet, 400 draws.
+    let seed = 0x1e6d2b7;
+    const rand = (n) => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed % n;
+    };
+    const pieces = [
+        "<script",
+        "/script",
+        "<style",
+        "/style",
+        "<template",
+        "/template",
+        ">",
+        " ",
+        "\t",
+        '"',
+        "'",
+        "a",
+        "x",
+        "/",
+        "\n",
+    ];
+    for (let i = 0; i < 400; i++) {
+        let text = "";
+        const len = 4 + rand(36);
+        for (let j = 0; j < len; j++) text += pieces[rand(pieces.length)];
+        assert.deepEqual(
+            withoutScripts(text),
+            oracle(text),
+            JSON.stringify(text),
+        );
+    }
+});
+
+test("findTags matches the scan it replaced and bounds floods", () => {
+    // The oracle is the per-match quote-aware scan the bounds replaced.
+    const oracle = (html, name) => {
+        const tags = [];
+        const opening = new RegExp(`<${name}\\b`, "gi");
+        for (const match of html.matchAll(opening)) {
+            let quote = "";
+            for (
+                let index = match.index + match[0].length;
+                index < html.length;
+                index++
+            ) {
+                const character = html[index];
+                if (quote) {
+                    if (character === quote) quote = "";
+                } else if (character === '"' || character === "'") {
+                    quote = character;
+                } else if (character === ">") {
+                    tags.push(html.slice(match.index, index + 1));
+                    break;
+                }
+            }
+        }
+        return tags;
+    };
+    const cases = [
+        "",
+        "<link rel=alternate>",
+        '<link title="News > World" href="/f">',
+        "<link a><link b>",
+        "<link unclosed",
+        "<linkx href='a'>",
+        "<base href='/x'>",
+        "<base 'quoted > inside'>",
+    ];
+    for (const html of cases) {
+        assert.deepEqual(
+            findTags(html, "link"),
+            oracle(html, "link"),
+            JSON.stringify(html),
+        );
+    }
+    // Flood bounds: unclosed markers cost one scan, not a scan per marker,
+    // and giant tags or floods of tags are cut.
+    assert.deepEqual(findTags("<link".repeat(100000), "link"), []);
+    assert.deepEqual(findTags(`<link ${"x".repeat(64 * 1024)}>`, "link"), []);
+    assert.equal(findTags("<link>".repeat(500), "link").length, 200);
+    assert.deepEqual(findTags("<link>".repeat(500), "link").slice(0, 3), [
+        "<link>",
+        "<link>",
+        "<link>",
+    ]);
+});
+
+test("feed_discover stays fast on a page of unclosed script and link markers", async (t) => {
+    // Measured on the unfixed PR code: a 512 KiB page of unclosed <script>
+    // markers pinned the isolate for 6-14 s in withoutScripts, and a page of
+    // unclosed <link markers for 28-40 s in findTags.
+    const floods = [
+        "<script>".repeat(65536),
+        "<script".repeat(74898),
+        "<link".repeat(74898),
+        '<link a="'.repeat(46692),
+    ];
+    for (const page of floods) {
+        t.mock.method(globalThis, "fetch", async (input) => {
+            if (String(input) === "https://flood.example/")
+                return new Response(page, {
+                    headers: { "content-type": "text/html" },
+                });
+            return new Response("nope", { status: 404 });
+        });
+        const c = await client();
+        const started = Date.now();
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: "https://flood.example" },
+        });
+        assert.notEqual(result.isError, true);
+        assert.equal(JSON.parse(result.content[0].text).feeds.length, 0);
+        const elapsed = Date.now() - started;
+        assert.ok(elapsed < 1000, `a flood page took ${elapsed}ms`);
+        await c.close();
+    }
 });

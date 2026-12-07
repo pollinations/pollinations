@@ -1,7 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { mediaExtension } from "@shared/db/media-catalog.ts";
 import {
-    baseModel,
     MEDIA_LIBRARY_PAGE_SIZE,
     type MediaLibraryPage,
     type MediaType,
@@ -244,9 +243,7 @@ export async function listLibrary(
             let expires = object.uploaded.getTime() + R2_LIFECYCLE_TTL_MS;
             const model =
                 row.source === "generated"
-                    ? baseModel(
-                          object.customMetadata?.["header_x-model-used"] ?? "",
-                      ) || null
+                    ? object.customMetadata?.["header_x-model-used"] || null
                     : null;
             const contentType =
                 object.httpMetadata?.contentType ?? "application/octet-stream";
@@ -405,10 +402,7 @@ export async function extendLibrary(
             storedAt,
             receivedAt,
             expiresAt: expires,
-            model:
-                baseModel(
-                    current.customMetadata?.["header_x-model-used"] ?? "",
-                ) || null,
+            model: current.customMetadata?.["header_x-model-used"] || null,
             contentType: current.httpMetadata?.contentType ?? null,
         };
         await db

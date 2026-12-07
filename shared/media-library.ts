@@ -32,11 +32,6 @@ export interface MediaLibraryItem {
 export const MEDIA_TYPES = ["image", "video", "audio"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
 
-/** A provider route such as "flux.1-schnell:deepinfra" counts as its model. */
-export function baseModel(model: string): string {
-    return model.replace(/:[^/]*$/, "");
-}
-
 export interface MediaLibraryPage {
     items: MediaLibraryItem[];
     nextCursor: string | null;

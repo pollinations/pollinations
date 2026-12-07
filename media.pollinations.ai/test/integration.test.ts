@@ -2800,7 +2800,7 @@ describe("media.pollinations.ai", () => {
                     lookups.push(options);
                     const matches =
                         (!options.model ||
-                            "black-forest-labs/flux.1-schnell".includes(
+                            "black-forest-labs/flux.1-schnell:deepinfra".includes(
                                 options.model.toLowerCase(),
                             )) &&
                         (!options.media_type || options.media_type === "image");
@@ -2836,6 +2836,8 @@ describe("media.pollinations.ai", () => {
         // A search also asks Tinybird for generated files by model.
         expect(lookups.at(-1)).toMatchObject({ model: "no-such-file" });
         expect(await ids({ q: "SCHNELL" })).toEqual([generatedId]);
+        // The whole id is searchable: a suffix can name a distinct model.
+        expect(await ids({ q: "deepinfra" })).toEqual([generatedId]);
         expect(await ids({ q: "schnell", source: "uploaded" })).toEqual([]);
         expect(await ids({ type: "audio" })).toEqual([]);
         expect(lookups.at(-1)).toMatchObject({ media_type: "audio" });
@@ -2849,8 +2851,7 @@ describe("media.pollinations.ai", () => {
         );
         expect(all.find((item) => item.id === generatedId)).toMatchObject({
             name: null,
-            // A provider route counts as its model.
-            model: "black-forest-labs/flux.1-schnell",
+            model: "black-forest-labs/flux.1-schnell:deepinfra",
         });
         expect(all.find((item) => item.id === named)?.model).toBeNull();
         const uploaded = await ids({ source: "uploaded" });

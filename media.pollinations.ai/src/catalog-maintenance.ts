@@ -9,7 +9,20 @@ import {
 type CatalogEnv = { DB: D1Database; MEDIA_BUCKET: R2Bucket };
 export const PENDING_CATALOG_PREFIX = "_pending_catalog/";
 
-// Persist repair metadata in a non-public namespace only when synchronous indexing fails.
+// Repair metadata lives in a non-public namespace. `beforeStore` marks one
+// written before its upload's bytes, so the cron finds the file even if the
+// upload stops before its library row.
+type PendingUpload = InsertUploadParams & { beforeStore?: boolean };
+
+export async function deferUploadRecord(
+    env: CatalogEnv,
+    params: PendingUpload,
+) {
+    const key = `${PENDING_CATALOG_PREFIX}${params.storedAt}/${crypto.randomUUID()}`;
+    await env.MEDIA_BUCKET.put(key, JSON.stringify(params));
+    return key;
+}
+
 export async function recordUpload(
     env: CatalogEnv,
     params: InsertUploadParams,
@@ -19,10 +32,7 @@ export async function recordUpload(
         return true;
     } catch (error) {
         console.error("Deferring upload catalog write", error);
-        await env.MEDIA_BUCKET.put(
-            `${PENDING_CATALOG_PREFIX}${params.storedAt}/${crypto.randomUUID()}`,
-            JSON.stringify(params),
-        );
+        await deferUploadRecord(env, params);
         return false;
     }
 }
@@ -30,8 +40,15 @@ export async function recordUpload(
 async function retryUploadRecord(env: CatalogEnv, key: string) {
     const marker = await env.MEDIA_BUCKET.get(key);
     if (!marker) return;
-    const params = await marker.json<InsertUploadParams>();
+    const params = await marker.json<PendingUpload>();
     const object = await env.MEDIA_BUCKET.head(params.id);
+    // Its upload may still be storing the bytes.
+    if (
+        params.beforeStore &&
+        !object &&
+        Date.now() - Date.parse(params.storedAt) < 3_600_000
+    )
+        return;
     // Look up the account and committed version together. D1 may have
     // committed the original request before its response was lost.
     if (object?.customMetadata?.uploadedAt === params.storedAt) {

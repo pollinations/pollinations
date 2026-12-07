@@ -22,6 +22,7 @@ import {
 } from "vitest";
 import {
     backfillUploadNames,
+    deferUploadRecord,
     PENDING_CATALOG_PREFIX,
     pruneExpiredUploads,
     purgeDeletedUploads,
@@ -219,6 +220,37 @@ async function seedUsers() {
             })
             .onConflictDoNothing({ target: userTable.id });
     }
+}
+
+// Uploads a chat input as Gen does. R2 stores the first attempt's bytes, then
+// fails before its library row.
+function chatInputUploader() {
+    let failStoredHead = true;
+    const bucket = {
+        head: async (key: string) => {
+            const object = await env.MEDIA_BUCKET.head(key);
+            if (object && failStoredHead) {
+                failStoredHead = false;
+                throw new Error("simulated R2 failure");
+            }
+            return object;
+        },
+        put: env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET),
+        delete: env.MEDIA_BUCKET.delete.bind(env.MEDIA_BUCKET),
+    } as unknown as R2Bucket;
+    return (id: string, contentType = "image/png") =>
+        new MediaUpload(createExecutionContext(), {
+            ...env,
+            MEDIA_BUCKET: bucket,
+        }).upload(new Blob([TINY_PNG]).stream(), {
+            id,
+            contentType,
+            size: TINY_PNG.byteLength,
+            uploadedBy: "user_alice",
+            keyType: "chat-input",
+            userId: "user_alice",
+            appKeyId: "app-1",
+        });
 }
 
 function pngFile(name: string, bytes: Uint8Array = TINY_PNG): File {
@@ -1528,41 +1560,50 @@ describe("media.pollinations.ai", () => {
         expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
     });
 
+    it("deletes a chat input stopped before its library row with its account, without a retry", async () => {
+        const id = "e".repeat(64);
+        await expect(chatInputUploader()(id)).rejects.toThrow();
+        expect(await drizzle(env.DB).select().from(mediaItem)).toEqual([]);
+        // The marker of an upload still storing its bytes waits for them.
+        await deferUploadRecord(env, {
+            id: "f".repeat(64),
+            ownerUserId: "user_alice",
+            appKeyId: null,
+            contentType: "image/png",
+            name: "",
+            size: TINY_PNG.byteLength,
+            storedAt: new Date().toISOString(),
+            tags: [],
+            beforeStore: true,
+        });
+        await env.DB.prepare("DELETE FROM user WHERE id = 'user_alice'").run();
+        await retryUploadRecords(env);
+        expect(await env.MEDIA_BUCKET.head(id)).toBeNull();
+        const markers = async () =>
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects;
+        expect(await markers()).toHaveLength(1);
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.now() + 2 * 3_600_000);
+        try {
+            await retryUploadRecords(env);
+        } finally {
+            clock.mockRestore();
+        }
+        expect(await markers()).toEqual([]);
+    });
+
     it("lists an app's chat inputs in the owner's library, even after a failed attempt", async () => {
-        // R2 stores the first attempt's bytes, then fails before its library row.
-        let failStoredHead = true;
-        const bucket = {
-            head: async (key: string) => {
-                const object = await env.MEDIA_BUCKET.head(key);
-                if (object && failStoredHead) {
-                    failStoredHead = false;
-                    throw new Error("simulated R2 failure");
-                }
-                return object;
-            },
-            put: env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET),
-        } as unknown as R2Bucket;
         const id = "c".repeat(64);
         const pdf = "d".repeat(64);
-        const upload = (key: string, contentType: string) =>
-            new MediaUpload(createExecutionContext(), {
-                ...env,
-                MEDIA_BUCKET: bucket,
-            }).upload(new Blob([TINY_PNG]).stream(), {
-                id: key,
-                contentType,
-                size: TINY_PNG.byteLength,
-                uploadedBy: "user_alice",
-                keyType: "chat-input",
-                userId: "user_alice",
-                appKeyId: "app-1",
-            });
-        await expect(upload(id, "image/png")).rejects.toThrow();
+        const upload = chatInputUploader();
+        await expect(upload(id)).rejects.toThrow();
         const db = drizzle(env.DB);
         expect(await db.select().from(mediaItem)).toEqual([]);
         // Gen's retry records the stored file once.
-        await upload(id, "image/png");
-        await upload(id, "image/png");
+        await upload(id);
+        await upload(id);
         await upload(pdf, "application/pdf");
         const object = await env.MEDIA_BUCKET.head(id);
         expect(object?.httpMetadata?.cacheControl).toBe(

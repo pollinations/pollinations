@@ -10,7 +10,7 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
-import { recordUpload } from "./catalog-maintenance.ts";
+import { deferUploadRecord, recordUpload } from "./catalog-maintenance.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -400,33 +400,41 @@ export class MediaUpload extends WorkerEntrypoint<
 > {
     /**
      * An upload with a `userId` joins that account's library like its own
-     * upload. A retry of a file already stored records it again, so a failure
-     * between storing and recording leaves nothing the owner cannot delete.
+     * upload. A repair marker written first lets the cron record or delete
+     * the file if this call stops between storing and recording it.
      */
     async upload(
         body: ReadableStream<Uint8Array>,
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {
         if (!input.userId) return uploadUnlistedMedia(this.env, body, input);
-        const result = await uploadUnlistedMedia(this.env, body, {
-            ...input,
-            cacheControl: DELETABLE_CACHE_CONTROL,
+        if (!input.id) throw new Error("An owned upload needs an ID");
+        const params = {
+            id: input.id,
+            ownerUserId: input.userId,
+            appKeyId: input.appKeyId ?? null,
+            contentType: input.contentType || "application/octet-stream",
+            name: storedFileName(input.fileName),
+            size: input.size,
+            storedAt: new Date().toISOString(),
+            tags: [],
+        };
+        const marker = await deferUploadRecord(this.env, {
+            ...params,
+            beforeStore: true,
         });
+        const result = await uploadUnlistedMedia(
+            this.env,
+            body,
+            { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
+            params.storedAt,
+        );
+        // A file stored earlier keeps its own version; recording it again
+        // changes nothing.
         const storedAt = (await this.env.MEDIA_BUCKET.head(result.id))
             ?.customMetadata?.uploadedAt;
-        if (storedAt) {
-            // Inserting a version already recorded changes nothing.
-            await recordUpload(this.env, {
-                id: result.id,
-                ownerUserId: input.userId,
-                appKeyId: input.appKeyId ?? null,
-                contentType: result.contentType,
-                name: storedFileName(input.fileName),
-                size: result.size,
-                storedAt,
-                tags: [],
-            });
-        }
+        if (storedAt) await recordUpload(this.env, { ...params, storedAt });
+        await this.env.MEDIA_BUCKET.delete(marker);
         return result;
     }
 

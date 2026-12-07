@@ -90,9 +90,10 @@ function MediaLibrary() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
                     <span>
-                        Files are stored for 30 days. Cached files may have less
-                        time left. Extend appears when 15 days or less remain
-                        and resets expiry to 30 days from then.
+                        Files are kept for 30 days. A file that matches an
+                        earlier identical request keeps that request’s date, so
+                        it can have less time left. When 15 days or less remain,
+                        Extend gives it 30 more days from the moment you click.
                     </span>
                 </p>
                 <p className="flex items-start gap-1.5">
@@ -101,8 +102,9 @@ function MediaLibrary() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
                     <span>
-                        Your list is private. Anyone with a file’s link can view
-                        it. Tags publish uploads to public galleries.
+                        Only you can see this list. Anyone with a file’s link
+                        can open that file. Adding tags to an upload shows it in
+                        public galleries.
                     </span>
                 </p>
             </Footnotes>

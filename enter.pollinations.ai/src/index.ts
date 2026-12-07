@@ -3,6 +3,7 @@ import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import { getRealClientIp } from "@shared/client-ip.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
 import { createCookieGetter } from "better-auth/cookies";
 import { parseCookies } from "better-call";
@@ -86,8 +87,24 @@ const app = new Hono<Env>()
         const route = PUBLIC_D1_ROUTES.find((prefix) =>
             c.req.path.startsWith(prefix),
         );
-        if (route)
+        if (route) {
+            // A route-wide total alone lets one address lock every user out of
+            // sign-in, OAuth callbacks and CLI login: the per-address edge
+            // limit allows far more per address than the route's total. Cap
+            // each address well below that total first, so the total remains a
+            // backstop against floods spread over many addresses rather than a
+            // single-address lockout.
+            const ip = getRealClientIp(c);
+            if (ip !== "unknown")
+                await limit(
+                    c,
+                    "PUBLIC_ROUTE_IP_RATE_LIMITER",
+                    `${route}|ip:${ip}`,
+                    60,
+                    route,
+                );
             await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
+        }
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
         // without D1, so counting per session token bounds what one session

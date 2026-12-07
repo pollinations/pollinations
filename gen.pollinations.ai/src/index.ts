@@ -164,7 +164,7 @@ function llmsTxt(c: Context<Env>): Response {
 - [API quick start and reference](${origin}/docs/llm.txt): Plain-text API reference and guides.
 - [Interactive API docs](${origin}/docs): Browse endpoints and examples in a browser.
 - [OpenAPI schema](${origin}/openapi.json): Current endpoints and request schemas.
-- [Live model catalog](${origin}/models): Current model IDs and capabilities.
+- [Live model catalog](${origin}/models): Current model IDs and capabilities. Send \`Accept: text/markdown\` for the same list as one line per model.
 - [MCP server catalog](${origin}/mcp): Agent tools and server URLs.
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource): RFC 9728 pointer to the authorization server that issues API keys.
 - [MCP AI Catalog](${origin}/.well-known/ai-catalog.json): SEP-2127 discovery of MCP Server Cards.

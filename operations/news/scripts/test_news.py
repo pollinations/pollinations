@@ -1552,6 +1552,18 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
 
+    def test_infra_watch_filter_names_the_real_deploy_job(self):
+        workflow = "deploy-cloudflare-production.yml"
+        targets = deploy_posts.required_targets(["shared/registry/text.ts"])
+        self.assertIn(f"{workflow}:deploy-infra-watch", targets)
+        self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        deployed = deploy_posts.deployed(
+            workflow,
+            [{"name": "deploy-infra-watch", "conclusion": "success",
+              "started_at": "2026-10-01T00:00:00Z", "steps": []}],
+        )
+        self.assertIn(f"{workflow}:deploy-infra-watch", deployed)
+
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"
         targets = [f"{cf}:deploy-gen", f"{web}:deploy", f"{apps}:Deploy apps/mcp"]

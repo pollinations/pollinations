@@ -133,7 +133,9 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         filters = {job: config["on"]["push"]["paths"]} if job else {}
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
-            filters = {f"deploy-{service}": patterns for service, patterns in
+            # A filter key such as infra_watch names the deploy-infra-watch job;
+            # the workflow's job ids use hyphens throughout.
+            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
                        yaml.safe_load(step["with"]["filters"]).items()}
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):

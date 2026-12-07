@@ -122,7 +122,7 @@ function MediaLibrary() {
 const columnsFor = (source: Source) =>
     source === "generated"
         ? ["Date", "File", "Model", "Size", "Actions", "Expires"]
-        : ["Date", "File", "Size", "Actions", "Expires"];
+        : ["Date", "File", "Tags", "Size", "Actions", "Expires"];
 // Uploads and generated files follow different rules (Delete vs. expiry,
 // searchable names vs. none), so the page never mixes them.
 type Source = "generated" | "uploaded";
@@ -508,7 +508,7 @@ function MediaList({
                                 <MediaRow
                                     key={file.item.id}
                                     file={file}
-                                    showModel={source === "generated"}
+                                    source={source}
                                     extending={extending}
                                     extend={extend}
                                     onDelete={(item) => {
@@ -547,7 +547,6 @@ function MediaList({
             {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
-                        size="sm"
                         disabled={needPage}
                         loading={needPage}
                         onClick={() => {
@@ -566,13 +565,13 @@ function MediaList({
 
 function MediaRow({
     file,
-    showModel,
+    source,
     extending,
     extend,
     onDelete,
 }: {
     file: ReturnType<typeof describeFile>;
-    showModel: boolean;
+    source: Source;
     extending: string | null;
     onDelete: (item: MediaLibraryItem) => void;
     extend: (item: MediaLibraryItem) => void;
@@ -612,7 +611,7 @@ function MediaRow({
                 </Tooltip>
             </TableCell>
             <TableCell>
-                <div className="flex max-w-48 flex-col items-start gap-1">
+                <div className="flex max-w-40">
                     <span className="flex min-w-0 max-w-full items-center gap-1.5">
                         {TypeIcon && (
                             <TypeIcon
@@ -620,15 +619,29 @@ function MediaRow({
                                 className="h-4 w-4 shrink-0"
                             />
                         )}
-                        {/* Generated files and unnamed uploads show their format. */}
-                        <span
-                            className={
-                                item.name ? "truncate" : "text-theme-text-muted"
-                            }
-                        >
-                            {item.name || file.format}
-                        </span>
+                        {/* Generated files and unnamed uploads show their format;
+                            a cut-off name shows in full on hover. */}
+                        {item.name ? (
+                            <Tooltip
+                                content={item.name}
+                                tapEnabled
+                                displayContents
+                                className="min-w-0 max-w-full"
+                            >
+                                <span className="min-w-0 truncate">
+                                    {item.name}
+                                </span>
+                            </Tooltip>
+                        ) : (
+                            <span className="text-theme-text-muted">
+                                {file.format}
+                            </span>
+                        )}
                     </span>
+                </div>
+            </TableCell>
+            {source === "uploaded" && (
+                <TableCell>
                     {item.tags.length > 1 ? (
                         <Tooltip
                             content={file.tags}
@@ -651,10 +664,12 @@ function MediaRow({
                         >
                             {item.tags[0]}
                         </Chip>
-                    ) : null}
-                </div>
-            </TableCell>
-            {showModel && (
+                    ) : (
+                        <span className="text-theme-text-muted">—</span>
+                    )}
+                </TableCell>
+            )}
+            {source === "generated" && (
                 <TableCell>
                     {item.model ? (
                         // Drop the publisher prefix; the tooltip keeps the full id.

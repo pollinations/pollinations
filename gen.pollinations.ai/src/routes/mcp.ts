@@ -239,17 +239,71 @@ function mcpToolCallHoldPrice(
     return undefined;
 }
 
-const bodyLimitedMcpServers = new Set([
-    "ask-jev",
-    "composio",
-    "computer",
-    "exa",
-    "ffmpeg",
-    "pollinations",
-    "pollinations-code",
-    "visuals",
-]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });
+
+// Read the JSON-RPC message bounded at MCP_MAX_BODY_BYTES: JSON-RPC tool
+// arguments are KB-scale, and this keeps one authenticated POST from
+// buffering a transport-sized body into the shared gen isolate before it is
+// forwarded to the server binding. Applied to every server, not a whitelist:
+// the whitelist left repo, news, network, calculators, research, packages and
+// machines unbounded, and one of them is enough to exhaust the isolate.
+async function readMcpMessage(
+    request: Request,
+): Promise<{
+    method?: unknown;
+    params?: { name?: unknown; arguments?: unknown };
+} | null> {
+    const declared = Number.parseInt(
+        request.headers.get("content-length") ?? "",
+        10,
+    );
+    if (Number.isFinite(declared) && declared > MCP_MAX_BODY_BYTES) {
+        throw new HTTPException(413, {
+            message: `MCP request body exceeds ${MCP_MAX_BODY_BYTES / 2 ** 20} MiB`,
+        });
+    }
+    const clone = request.clone();
+    const reader = clone.body?.getReader();
+    if (!reader) {
+        return clone
+            .json<{
+                method?: unknown;
+                params?: { name?: unknown; arguments?: unknown };
+            } | null>()
+            .catch(() => null);
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > MCP_MAX_BODY_BYTES) {
+                // Best-effort drop of the branch: a teed clone's cancel only
+                // settles once the other branch finishes too.
+                void reader.cancel().catch(() => {});
+                throw new HTTPException(413, {
+                    message: `MCP request body exceeds ${MCP_MAX_BODY_BYTES / 2 ** 20} MiB`,
+                });
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    try {
+        return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+        return null;
+    }
+}
 
 export const mcpRoutes = new Hono<Env>()
     .use("/mcp", edgeRateLimit)
@@ -268,7 +322,8 @@ export const mcpRoutes = new Hono<Env>()
     )
     .use("/mcp/:serverId", auth())
     .post("/mcp/:serverId", async (c, next) => {
-        if (!bodyLimitedMcpServers.has(c.req.param("serverId"))) return next();
+        // Every server, not a whitelist: a single uncapped server is enough
+        // to buffer an unbounded body into the shared isolate.
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })
@@ -276,13 +331,7 @@ export const mcpRoutes = new Hono<Env>()
         const user = c.var.auth.requireUser();
         const message =
             c.req.method === "POST"
-                ? await c.req.raw
-                      .clone()
-                      .json<{
-                          method?: unknown;
-                          params?: { name?: unknown; arguments?: unknown };
-                      } | null>()
-                      .catch(() => null)
+                ? await readMcpMessage(c.req.raw)
                 : null;
         if (Array.isArray(message)) {
             throw new HTTPException(400, {

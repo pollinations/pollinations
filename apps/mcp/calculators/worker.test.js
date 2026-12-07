@@ -988,6 +988,29 @@ test("check_digit validates published test numbers", async (t) => {
     );
 });
 
+test("check_digit omits expected when the check digit is correct", async (t) => {
+    const client = await clientFor(t);
+    for (const [scheme, value] of [
+        ["isbn10", "080442957X"],
+        ["isbn13", "9780306406157"],
+        ["ean13", "4006381333931"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "check_digit", { scheme, value }),
+            { valid: true, expected: null },
+            `${scheme} ${value}`,
+        );
+    }
+    assert.deepEqual(
+        await call(client, "check_digit", {
+            scheme: "ean13",
+            value: "4006381333932",
+        }),
+        { valid: false, expected: "1" },
+        "ean13 4006381333932",
+    );
+});
+
 test("check_digit rejects values that are not the shape of their scheme", async (t) => {
     const client = await clientFor(t);
     for (const args of [

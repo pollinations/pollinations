@@ -186,3 +186,41 @@ test("requestMedia returns a cached 200 as the response, with one request", asyn
     });
     assert.equal(calls, 1);
 });
+
+test("readMediaLink accepts an enclosure link with extra parameters", async () => {
+    const mediaUrl = "https://media.pollinations.ai/abc";
+    const response = new Response(new Uint8Array([1, 2, 3]), {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: `<${mediaUrl}>; rel="enclosure"; type="video/mp4"`,
+        },
+    });
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl,
+    });
+});
+
+test("readMediaLink finds enclosure among multiple Link values", async () => {
+    const mediaUrl = "https://media.pollinations.ai/def";
+    const response = new Response(new Uint8Array([1, 2, 3]), {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: `<https://media.pollinations.ai/abc>; type="video/mp4", <${mediaUrl}>; rel="enclosure"`,
+        },
+    });
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl,
+    });
+});
+
+test("readMediaLink still rejects a Link header without an enclosure", async () => {
+    const response = new Response(new Uint8Array([1, 2, 3]), {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: '<https://media.pollinations.ai/abc>; rel="alternate"',
+        },
+    });
+    await assert.rejects(() => readMediaLink(response), /no public file URL/);
+});

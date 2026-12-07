@@ -139,6 +139,21 @@ export async function postChatCompletion(body, context) {
     );
 }
 
+function findEnclosureUrl(linkHeader) {
+    if (!linkHeader) return undefined;
+    for (const value of linkHeader.split(",")) {
+        const url = value.match(/<([^>]+)>/)?.[1];
+        if (!url) continue;
+        const rel = value.match(/;\s*rel\s*=\s*(?:"([^"]*)"|([^;\s,]+))/i);
+        const relations = (rel?.[1] ?? rel?.[2] ?? "")
+            .toLowerCase()
+            .split(/\s+/)
+            .filter(Boolean);
+        if (relations.includes("enclosure")) return url;
+    }
+    return undefined;
+}
+
 /**
  * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
@@ -147,9 +162,7 @@ export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
-    const mediaUrl = response.headers
-        .get("Link")
-        ?.match(/^<([^>]+)>; rel="enclosure"$/)?.[1];
+    const mediaUrl = findEnclosureUrl(response.headers.get("Link"));
     await response.body?.cancel();
     if (!mediaUrl)
         throw new Error("Media generation returned no public file URL");

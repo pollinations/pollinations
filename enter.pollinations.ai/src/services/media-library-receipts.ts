@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import { requireTinybirdReadToken } from "./tinybird.ts";
 
 /** Internal service binding for Media. File IDs give access to public URLs. */
@@ -53,5 +54,44 @@ export class LibraryReceipts extends WorkerEntrypoint<
             data: { id: string; stored_at: string; received_at: number }[];
         }>();
         return data;
+    }
+
+    /** Hides a generated file from the account's library until it is delivered again. */
+    async remove(userId: string, appId: string | null, id: string) {
+        const url = new URL(
+            getTinybirdDatasourceIngestUrl(
+                this.env.TINYBIRD_INGEST_URL,
+                "media_library_receipts",
+            ),
+        );
+        // Answer only once the row is readable, so the next list hides it.
+        url.searchParams.set("wait", "true");
+        if (this.env.MEDIA_TINYBIRD_DEPLOYMENT)
+            url.searchParams.set(
+                "__tb__min_deployment",
+                this.env.MEDIA_TINYBIRD_DEPLOYMENT,
+            );
+        const response = await fetch(url, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${this.env.TINYBIRD_INGEST_TOKEN}`,
+                "Content-Type": "application/x-ndjson",
+            },
+            body: JSON.stringify({
+                user_id: userId,
+                app_id: appId ?? "",
+                id,
+                stored_at: "",
+                received_at: Math.floor(Date.now() / 1000),
+                removed: 1,
+            }),
+        });
+        const result =
+            response.status === 200 &&
+            (await response.json<{ successful_rows: number }>());
+        if (!result || result.successful_rows !== 1)
+            throw new Error(
+                `Media library removal failed (${response.status})`,
+            );
     }
 }

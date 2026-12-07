@@ -34,6 +34,7 @@ import {
     type ListOptions,
     listLibrary,
     MediaLibrary,
+    removeFromLibrary,
 } from "../src/library.ts";
 import {
     MediaUpload,
@@ -2824,6 +2825,56 @@ describe("media.pollinations.ai", () => {
         });
     });
 
+    it("removes a generated file from one app's list or from every list, and not an upload", async () => {
+        const id = "d".repeat(64);
+        const now = Date.now();
+        const insert = env.DB.prepare(
+            "INSERT INTO media_extension (owner_user_id, app_id, id, stored_at, received_at, expires_at) VALUES ('user_alice', ?, ?, '2026-01-01T00:00:00.000Z', 1, ?)",
+        );
+        await env.DB.batch(
+            ["app-1", "app-2", ""].map((app) => insert.bind(app, id, now + 1)),
+        );
+        const removals: (string | null)[] = [];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async () => [],
+                remove: async (_user: string, app: string | null) => {
+                    removals.push(app);
+                },
+            },
+        };
+        const apps = async () =>
+            (
+                await env.DB.prepare(
+                    "SELECT app_id FROM media_extension WHERE id = ? ORDER BY app_id",
+                )
+                    .bind(id)
+                    .all<{ app_id: string }>()
+            ).results.map((row) => row.app_id);
+
+        expect(
+            await removeFromLibrary(library, "user_alice", "app-1", id),
+        ).toEqual({ removed: true, id });
+        expect(await apps()).toEqual(["", "app-2"]);
+        expect(
+            await removeFromLibrary(library, "user_bob", null, id),
+        ).toBeNull();
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(await apps()).toEqual([]);
+        expect(removals).toEqual(["app-1", null]);
+
+        await env.DB.prepare(
+            "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES ('u_kept', 'user_alice', 'image/png', '2026-01-01T00:00:00.000Z', 1)",
+        ).run();
+        expect(
+            await removeFromLibrary(library, "user_alice", null, "u_kept"),
+        ).toBeNull();
+        expect(removals).toHaveLength(2);
+    });
+
     it("lists a cached file for both recipients and retains only the account that extends it", async () => {
         const id = "c".repeat(64);
         const initial = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
@@ -3120,6 +3171,19 @@ describe("media.pollinations.ai", () => {
         expect(await ids({ type: "image", source: "uploaded" })).toEqual(
             expect.arrayContaining([named, lookalike, tagged]),
         );
+        const pdf = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: new TextEncoder().encode("%PDF-1.4"),
+            headers: {
+                Authorization: "Bearer sk_alice",
+                "Content-Type": "application/pdf",
+            },
+        });
+        const { id: pdfId } = (await pdf.json()) as UploadResponse;
+        // Generated files are never "other", so Tinybird isn't asked.
+        const asked = lookups.length;
+        expect(await ids({ type: "other" })).toEqual([pdfId]);
+        expect(lookups).toHaveLength(asked);
 
         const all = await list({});
         expect(all.find((item) => item.id === named)?.name).toBe(

@@ -4,7 +4,7 @@ import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 import { test } from "./fixtures.ts";
 
-test("the dashboard lists and extends only for the signed-in account", async ({
+test("the dashboard lists, extends and removes only for the signed-in account", async ({
     sessionToken,
     accountToken,
 }) => {
@@ -21,9 +21,15 @@ test("the dashboard lists and extends only for the signed-in account", async ({
         deleted: true as const,
         id: "one",
     }));
+    const removeFromLibrary = vi.fn(async () => null);
     const bindings: Env["Bindings"] = {
         ...env,
-        MEDIA_LIBRARY: { listLibrary, extendLibrary, deleteUpload },
+        MEDIA_LIBRARY: {
+            listLibrary,
+            extendLibrary,
+            deleteUpload,
+            removeFromLibrary,
+        },
     };
     const request = (path: string, init?: RequestInit) =>
         worker.fetch(
@@ -92,6 +98,9 @@ test("the dashboard lists and extends only for the signed-in account", async ({
     expect(deleteUpload).not.toHaveBeenCalled();
     expect((await request("/one", deletion)).status).toBe(200);
     expect(deleteUpload).toHaveBeenCalledWith(userId, "one", storedAt);
+    const removal = await request("/two/remove", { method: "POST", headers });
+    expect(removal.status).toBe(404);
+    expect(removeFromLibrary).toHaveBeenCalledWith(userId, "two");
     expect((await request("?limit=26", { headers })).status).toBe(400);
     bindings.MEDIA_LIBRARY = {
         ...bindings.MEDIA_LIBRARY,

@@ -29,7 +29,9 @@ export interface MediaLibraryItem {
     expiresAt: string;
 }
 
-export const MEDIA_TYPES = ["image", "video", "audio"] as const;
+// "other" is every upload that isn't image, video or audio; generated
+// files are always one of those three.
+export const MEDIA_TYPES = ["image", "video", "audio", "other"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
 
 export interface MediaLibraryPage {

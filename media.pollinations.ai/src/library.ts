@@ -54,6 +54,11 @@ export type LibraryEnv = {
         ) => Promise<Receipt[]>;
     };
 };
+export type RemoveEnv = LibraryEnv & {
+    LIBRARY_RECEIPTS: {
+        remove: (userId: string, appId: string | null, id: string) => unknown;
+    };
+};
 
 function extensionScope(userId: string, appId: string | null) {
     return and(
@@ -89,7 +94,8 @@ export async function listLibrary(
     const db = getDb(env.DB);
     const received = sql<number>`max(${mediaExtension.receivedAt})`;
     const withUploads = options.source !== "generated";
-    const withGenerated = options.source !== "uploaded";
+    const withGenerated =
+        options.source !== "uploaded" && options.type !== "other";
     const [uploads, recent, extended] = await Promise.all([
         withUploads
             ? listOwnerMedia(db, {
@@ -464,7 +470,37 @@ export async function deleteUpload(
     return { deleted: true, id } as const;
 }
 
-export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
+// Generated files are shared by everyone who made the same request, so the
+// owner of a library can only hide one. A dashboard removal (appId null)
+// hides it in every app; an app's removal only in that app.
+export async function removeFromLibrary(
+    env: RemoveEnv,
+    userId: string,
+    appId: string | null,
+    id: string,
+) {
+    if (
+        !(await env.PRIVATE_LIBRARY_RATE_LIMITER.limit({ key: userId })).success
+    )
+        return 429 as const;
+    const db = getDb(env.DB);
+    const scope = and(
+        eq(mediaExtension.ownerUserId, userId),
+        eq(mediaExtension.id, id),
+        appId === null ? undefined : eq(mediaExtension.appId, appId),
+    );
+    const [received, extended] = await Promise.all([
+        env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 }),
+        db.select({ id: mediaExtension.id }).from(mediaExtension).where(scope),
+    ]);
+    // Uploads are deleted instead; their IDs have no receipts.
+    if (!received.some((row) => row.id === id) && !extended.length) return null;
+    await env.LIBRARY_RECEIPTS.remove(userId, appId, id);
+    await db.delete(mediaExtension).where(scope);
+    return { removed: true, id } as const;
+}
+
+export class MediaLibrary extends WorkerEntrypoint<RemoveEnv> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
         return listLibrary(this.env, userId, appId, options);
     }
@@ -480,5 +516,9 @@ export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
         storedAt: string,
     ) {
         return extendLibrary(this.env, userId, appId, id, storedAt);
+    }
+
+    removeFromLibrary(userId: string, id: string) {
+        return removeFromLibrary(this.env, userId, null, id);
     }
 }

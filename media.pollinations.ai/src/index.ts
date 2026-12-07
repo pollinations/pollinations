@@ -56,8 +56,9 @@ import {
 import {
     deleteUpload,
     extendLibrary,
-    type LibraryEnv,
     listLibrary,
+    type RemoveEnv,
+    removeFromLibrary,
 } from "./library.ts";
 import {
     mediaUrl,
@@ -107,7 +108,7 @@ async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
     return data;
 }
 
-interface Env extends LibraryEnv {
+interface Env extends RemoveEnv {
     MAX_FILE_SIZE: string;
     ENTER: Fetcher;
     REFUSAL_METRICS?: AnalyticsEngineDataset;
@@ -473,7 +474,9 @@ const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
     type: z
         .enum(MEDIA_TYPES)
         .optional()
-        .describe("List only images, videos or audio."),
+        .describe(
+            "List only images, videos or audio, or `other` for every other upload type.",
+        ),
 });
 
 // Emit query validation failures in the same {error} shape as every other
@@ -1202,7 +1205,7 @@ api.get(
         tags: ["media.pollinations.ai"],
         summary: "List your media library",
         description:
-            "List your uploads and stored image, video and audio generation results, including cached results, newest first. An app key obtained through sign-in lists only that app's results. Requires a user-owned secret API key. File URLs are public. `createdAt` is the upload time for an upload and the latest delivery time for a generation, so receiving a cached result again moves it to the top. Expired or replaced files are skipped, so a page may be short. Even an empty page can have a nextCursor. Follow nextCursor while hasMore is true. Listing and extending files share a limit of 60 requests per minute per account.",
+            "List your uploads and stored image, video and audio generation results, including cached results, newest first. An app key obtained through sign-in lists only that app's results. Requires a user-owned secret API key. File URLs are public. `createdAt` is the upload time for an upload and the latest delivery time for a generation, so receiving a cached result again moves it to the top. Expired or replaced files are skipped, so a page may be short. Even an empty page can have a nextCursor. Follow nextCursor while hasMore is true. Listing, extending and removing files share a limit of 60 requests per minute per account.",
         responses: {
             200: {
                 description: "Page of your media items",
@@ -1305,7 +1308,7 @@ api.post(
         tags: ["media.pollinations.ai"],
         summary: "Extend a file in your media library",
         description:
-            "Renew a file with 15 days or less remaining. Send its original storedAt value from your private library. Repeating a successful renewal returns the current expiry. Listing and extending files share a limit of 60 requests per minute per account.",
+            "Renew a file with 15 days or less remaining. Send its original storedAt value from your private library. Repeating a successful renewal returns the current expiry. Listing, extending and removing files share a limit of 60 requests per minute per account.",
         parameters: [
             {
                 name: "id",
@@ -1346,6 +1349,67 @@ api.post(
             auth.byopClientKeyId,
             c.req.param("id"),
             c.req.valid("json").storedAt,
+        );
+        c.header("Cache-Control", "private, no-store");
+        if (result === 429) return mediaLibraryRateLimited(c);
+        return result
+            ? c.json(result)
+            : c.json({ error: "Media item not found" }, 404);
+    },
+);
+
+api.delete(
+    "/media/mine/:id",
+    describeRoute({
+        tags: ["media.pollinations.ai"],
+        summary: "Remove a generated file from your media library",
+        description:
+            "Hide a generated file from GET /media/mine. Generated files are shared by everyone who sends the same request, so they can't be deleted: the file stays at its URL until it expires. Receiving it again puts it back in your library. A key an app received through sign-in removes the file only from that app's list. Delete your uploads with DELETE /media/{id} instead. Listing, extending and removing files share a limit of 60 requests per minute per account.",
+        parameters: [
+            {
+                name: "id",
+                in: "path",
+                required: true,
+                schema: {
+                    type: "string",
+                    example:
+                        "3f2a9c4e8b1d7f6a0e5c2b9d4a8f1e3c7b6d0a2f9e4c8b1d5a7f3e6c0b2d9a4f",
+                },
+                description: "The generated file's ID from your library.",
+            },
+        ],
+        responses: {
+            200: {
+                description: "File removed from your library",
+                content: {
+                    "application/json": {
+                        schema: resolver(
+                            z.object({
+                                removed: z.literal(true),
+                                id: z.string(),
+                            }),
+                        ),
+                    },
+                },
+            },
+            401: { description: "Missing or invalid key" },
+            403: { description: "A user-owned secret key is required" },
+            404: {
+                description: "No generated file with this ID in your library",
+            },
+            429: RateLimitedResponse,
+            503: KeyCheckUnavailableResponse,
+        },
+    }),
+    keyCheckRateLimit,
+    async (c) => {
+        const auth = await verifyOwnerKey(c, "Removing media");
+        if (auth instanceof Response) return auth;
+        const result = await removeFromLibrary(
+            c.env,
+            auth.userId,
+            auth.byopClientKeyId,
+            c.req.param("id"),
         );
         c.header("Cache-Control", "private, no-store");
         if (result === 429) return mediaLibraryRateLimited(c);
@@ -1577,6 +1641,8 @@ app.get("/", (c) => {
                 "GET /media/mine (your uploads and generations; secret sk_ API key)",
             deleteMedia:
                 "DELETE /media/:id (owner's secret sk_ API key required)",
+            removeMyMedia:
+                "DELETE /media/mine/:id (hide a generated file from your list; secret sk_ API key)",
             docs: "GET /openapi.json",
         },
         limits: {

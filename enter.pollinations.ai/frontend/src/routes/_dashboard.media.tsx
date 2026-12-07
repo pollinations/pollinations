@@ -14,6 +14,7 @@ import {
     EditableComboboxToken,
     ExternalLinkIcon,
     EyeIcon,
+    EyeOffIcon,
     IconButton,
     ImageIcon,
     InlineLink,
@@ -102,6 +103,17 @@ function MediaLibrary() {
                     </span>
                 </p>
                 <p className="flex items-start gap-1.5">
+                    <TrashIcon
+                        aria-hidden="true"
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>
+                        Delete removes your upload everywhere. Remove takes a
+                        generated file off your list only: others who made the
+                        same request keep it, and it expires on its own.
+                    </span>
+                </p>
+                <p className="flex items-start gap-1.5">
                     <EyeIcon
                         aria-hidden="true"
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -137,6 +149,8 @@ const typeFilters = [
     { value: "image", label: "Image" },
     { value: "video", label: "Video" },
     { value: "audio", label: "Audio" },
+    // Generated files are always image, video or audio.
+    { value: "other", label: "Other" },
 ] as const;
 type TypeFilter = (typeof typeFilters)[number]["value"];
 const typeIcons = { image: ImageIcon, audio: AudioIcon, video: VideoIcon };
@@ -205,6 +219,7 @@ function MediaResults() {
                                 setSource(value);
                                 setSearch("");
                                 setQuery("");
+                                if (type === "other") setType("");
                             }}
                             ariaLabel={label}
                         >
@@ -241,24 +256,32 @@ function MediaResults() {
                                     )}
                                 >
                                     {(close) =>
-                                        typeFilters.map(({ value, label }) => (
-                                            <DropdownItem
-                                                key={value || "all"}
-                                                type="button"
-                                                aria-pressed={type === value}
-                                                onClick={() => {
-                                                    setType(value);
-                                                    close();
-                                                }}
-                                                className="catalog-filter-option"
-                                            >
-                                                {label}
-                                                <CheckIcon
-                                                    aria-hidden="true"
-                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${type === value ? "" : "invisible"}`}
-                                                />
-                                            </DropdownItem>
-                                        ))
+                                        typeFilters
+                                            .filter(
+                                                ({ value }) =>
+                                                    source === "uploaded" ||
+                                                    value !== "other",
+                                            )
+                                            .map(({ value, label }) => (
+                                                <DropdownItem
+                                                    key={value || "all"}
+                                                    type="button"
+                                                    aria-pressed={
+                                                        type === value
+                                                    }
+                                                    onClick={() => {
+                                                        setType(value);
+                                                        close();
+                                                    }}
+                                                    className="catalog-filter-option"
+                                                >
+                                                    {label}
+                                                    <CheckIcon
+                                                        aria-hidden="true"
+                                                        className={`ml-auto h-3.5 w-3.5 shrink-0 ${type === value ? "" : "invisible"}`}
+                                                    />
+                                                </DropdownItem>
+                                            ))
                                     }
                                 </Dropdown>
                             </>
@@ -357,17 +380,27 @@ function MediaList({
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState("");
 
+    // Uploads are deleted; generated files are shared, so they are only
+    // removed from this list.
+    const removing = deleteTarget?.source === "generated";
     async function confirmDelete() {
         if (!deleteTarget || deleting) return;
         setDeleting(true);
         setDeleteError("");
         try {
-            const response = await apiClient.account.media[":id"].$delete({
-                param: { id: deleteTarget.id },
-                json: { storedAt: deleteTarget.storedAt },
-            });
+            const param = { id: deleteTarget.id };
+            const response = removing
+                ? await apiClient.account.media[":id"].remove.$post({ param })
+                : await apiClient.account.media[":id"].$delete({
+                      param,
+                      json: { storedAt: deleteTarget.storedAt },
+                  });
             if (response.status === 401) {
                 setFailure("signed-out");
+                return;
+            }
+            if (response.status === 429) {
+                setDeleteError(MEDIA_LIBRARY_RATE_LIMIT_MESSAGE);
                 return;
             }
             if (!response.ok && response.status !== 404) throw new Error();
@@ -382,12 +415,18 @@ function MediaList({
             );
             setDeleteTarget(null);
             setMessage(
-                response.ok
-                    ? "Upload deleted."
-                    : "This upload is no longer available.",
+                !response.ok
+                    ? "This file is no longer available."
+                    : removing
+                      ? "Removed from your library."
+                      : "Upload deleted.",
             );
         } catch {
-            setDeleteError("Couldn’t delete this upload. Please try again.");
+            setDeleteError(
+                removing
+                    ? "Couldn’t remove this file. Please try again."
+                    : "Couldn’t delete this upload. Please try again.",
+            );
         } finally {
             setDeleting(false);
         }
@@ -525,9 +564,21 @@ function MediaList({
             {deleteTarget && (
                 <ConfirmationDialog
                     open
-                    title="Delete upload?"
-                    description="Its link will stop working and it will be removed from all public galleries. Copies already downloaded by browsers or saved by other apps can't be removed."
-                    confirmLabel={deleting ? "Deleting…" : "Delete upload"}
+                    {...(removing
+                        ? {
+                              title: "Remove this file from your library?",
+                              description:
+                                  "Its link keeps working until the file expires.",
+                              confirmLabel: deleting ? "Removing…" : "Remove",
+                          }
+                        : {
+                              title: "Delete upload?",
+                              description:
+                                  "Its link will stop working and it will be removed from all public galleries. Copies already downloaded by browsers or saved by other apps can't be removed.",
+                              confirmLabel: deleting
+                                  ? "Deleting…"
+                                  : "Delete upload",
+                          })}
                     confirmDisabled={deleting}
                     cancelDisabled={deleting}
                     onCancel={() => setDeleteTarget(null)}
@@ -643,7 +694,8 @@ function MediaRow({
             </TableCell>
             {source === "uploaded" && (
                 <TableCell>
-                    {item.tags.length > 1 ? (
+                    {item.tags.length ? (
+                        // A long tag is cut off; the tooltip lists every tag.
                         <Tooltip
                             content={file.tags}
                             tapEnabled
@@ -652,19 +704,15 @@ function MediaRow({
                             <Chip
                                 size="sm"
                                 intent="neutral"
-                                className="whitespace-nowrap"
+                                className="max-w-32 whitespace-nowrap"
                             >
-                                {item.tags[0]} +{item.tags.length - 1}
+                                <span className="min-w-0 truncate">
+                                    {item.tags[0]}
+                                </span>
+                                {item.tags.length > 1 &&
+                                    `+${item.tags.length - 1}`}
                             </Chip>
                         </Tooltip>
-                    ) : item.tags.length ? (
-                        <Chip
-                            size="sm"
-                            intent="neutral"
-                            className="whitespace-nowrap"
-                        >
-                            {item.tags[0]}
-                        </Chip>
                     ) : (
                         <span className="text-theme-text-muted">—</span>
                     )}
@@ -769,7 +817,7 @@ function MediaRow({
                             </Button>
                         </Tooltip>
                     </span>
-                    {item.canDelete && (
+                    {item.canDelete ? (
                         <IconButton
                             title="Delete upload"
                             variant="ghost"
@@ -777,6 +825,19 @@ function MediaRow({
                         >
                             <TrashIcon aria-hidden="true" className="h-4 w-4" />
                         </IconButton>
+                    ) : (
+                        item.source === "generated" && (
+                            <IconButton
+                                title="Remove from library"
+                                variant="ghost"
+                                onClick={() => onDelete(item)}
+                            >
+                                <EyeOffIcon
+                                    aria-hidden="true"
+                                    className="h-4 w-4"
+                                />
+                            </IconButton>
+                        )
                     )}
                 </div>
             </TableCell>

@@ -10,15 +10,19 @@ import { createWorker } from "./worker.js";
 const PNG = new Uint8Array([137, 80, 78, 71]);
 
 // A browser that records what the Worker asks of it. `evaluateError` is the
-// message the page returns for a bad spec or Mermaid source; `disconnect`
-// rejects the drawing call the way a lost browser does; `box` is the drawn
-// element's size; `launchError` and `uploadError` fail those steps.
+// message the page returns for a bad spec or Mermaid source; `evaluateHang`
+// never answers the drawing call, the way a spec that keeps the browser busy
+// does; `disconnect` rejects the drawing call the way a lost browser does;
+// `box` is the drawn element's size; `launchError` and `uploadError` fail
+// those steps; `renderTimeoutMs` shortens the render deadline for the tests.
 function createHarness({
     evaluateError,
+    evaluateHang,
     disconnect,
     box = { width: 600, height: 400 },
     launchError,
     uploadError,
+    renderTimeoutMs,
 } = {}) {
     const calls = {
         launches: 0,
@@ -50,6 +54,7 @@ function createHarness({
         },
         async evaluate() {
             if (disconnect) throw new Error("Protocol error: Target closed");
+            if (evaluateHang) return new Promise(() => {});
             return evaluateError;
         },
         async $(selector) {
@@ -86,6 +91,7 @@ function createHarness({
             };
         },
         libraries: { vega: "VEGA", vegaLite: "VEGA_LITE", mermaid: "MERMAID" },
+        ...(renderTimeoutMs === undefined ? {} : { renderTimeoutMs }),
     });
     return { calls, env, worker };
 }
@@ -283,4 +289,44 @@ test("a browser lost while drawing is a renderer failure and costs nothing", asy
         seconds: 0,
     });
     assert.equal(harness.calls.closed, 1);
+});
+
+// Puppeteer's page.evaluate() has no timeout of its own (setDefaultTimeout
+// covers waits and navigations only; the CDP protocol timeout defaults to
+// 180 s), so the Worker must enforce its render deadline itself.
+test("a drawing that exceeds the render deadline is cut off at the deadline and billed", { timeout: 3_000 }, async () => {
+    const harness = createHarness({ evaluateHang: true, renderTimeoutMs: 40 });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /longer than .* seconds/);
+    const usage = charge(harness.calls);
+    assert.equal(usage.status, "422");
+    assert.ok(usage.seconds > 0, "the open browser time is billed");
+    assert.ok(usage.cost > 0, "the timeout is billed, not free");
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(harness.calls.closed, 1);
+});
+
+test("a chart that declares a side past the image cap is refused before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: {
+                width: 100_000,
+                data: { values: [{ a: 1 }] },
+                mark: "bar",
+            },
+        },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /width.*100000.*2000/);
+    assert.equal(harness.calls.launches, 0);
 });

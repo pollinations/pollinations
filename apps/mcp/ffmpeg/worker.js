@@ -12,6 +12,7 @@ import {
     FFMPEG_COST_PER_SECOND,
     FFMPEG_MAX_MEDIA_BYTES,
     FFMPEG_MAX_RUN_MS,
+    FFMPEG_SOURCE_TIMEOUT_MS,
 } from "./ffmpeg.js";
 
 const MAX_SOURCE_REDIRECTS = 5;
@@ -51,11 +52,28 @@ function validateSourceUrl(value) {
     return validation.url;
 }
 
-async function fetchSource(source, fetchImpl, createFixedLengthStream) {
+async function fetchSource(
+    source,
+    fetchImpl,
+    createFixedLengthStream,
+    sourceTimeoutMs,
+) {
     let url = validateSourceUrl(source);
+    // One deadline for headers and body alike: a source that answers and
+    // then stalls would otherwise pin the container, the worker request,
+    // and the gateway request forever while never reaching the run
+    // deadline (which arms only around the FFmpeg exec).
+    const signal = AbortSignal.timeout(sourceTimeoutMs);
     let response;
     for (let redirects = 0; ; redirects += 1) {
-        response = await fetchImpl(url, { redirect: "manual" });
+        try {
+            response = await fetchImpl(url, { redirect: "manual", signal });
+        } catch (error) {
+            if (signal.aborted) {
+                throw new ToolFailure(502, "Source fetch timed out");
+            }
+            throw error;
+        }
         if (response.status < 300 || response.status >= 400) break;
 
         const location = response.headers.get("location");
@@ -152,6 +170,7 @@ async function probeTool(params, env, dependencies, reportUsage) {
         params.source,
         dependencies.fetchImpl,
         dependencies.createFixedLengthStreamImpl,
+        dependencies.sourceTimeoutMs,
     );
     const { info } = await inContainer(
         "probeMedia",
@@ -178,6 +197,7 @@ async function runTool(params, env, dependencies, reportUsage) {
                 source,
                 dependencies.fetchImpl,
                 dependencies.createFixedLengthStreamImpl,
+                dependencies.sourceTimeoutMs,
             ),
         ),
     );
@@ -301,11 +321,13 @@ export function createWorker({
     fetchImpl,
     getContainerImpl,
     createFixedLengthStreamImpl,
+    sourceTimeoutMs = FFMPEG_SOURCE_TIMEOUT_MS,
 }) {
     const dependencies = {
         fetchImpl,
         getContainerImpl,
         createFixedLengthStreamImpl,
+        sourceTimeoutMs,
     };
     return {
         async fetch(request, env) {

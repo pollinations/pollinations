@@ -27,7 +27,6 @@ import { mediaUrl } from "./media-upload.ts";
 export type ListOptions = {
     limit: number;
     cursor?: string;
-    mediaOnly?: boolean;
     // Searches upload names and tags, and the model of generated files.
     q?: string;
     source?: "uploaded" | "generated";
@@ -98,7 +97,6 @@ export async function listLibrary(
                   appKeyId: appId,
                   cursor,
                   limit,
-                  mediaOnly: options.mediaOnly,
                   q: options.q,
                   mediaType: options.type,
               })
@@ -298,7 +296,9 @@ export async function extendLibrary(
     )
         return 429 as const;
     const db = getDb(env.DB);
-    const generated = /^[0-9a-f]{64}$/.test(id);
+    // Chat inputs have hex IDs too, but their library row makes them uploads.
+    const owner = await catalogItemOwner(db, id);
+    const generated = !owner && /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
     if (generated) {
         const [saved] = await db
@@ -321,7 +321,6 @@ export async function extendLibrary(
                 ?.received_at;
         if (receivedAt === undefined) return null;
     } else {
-        const owner = await catalogItemOwner(db, id);
         if (
             owner?.ownerUserId !== userId ||
             (appId !== null && owner.appKeyId !== appId) ||

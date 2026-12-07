@@ -54,7 +54,6 @@ test("the dashboard lists and extends only for the signed-in account", async ({
     } = await session.json<{ user: { id: string } }>();
     expect(listLibrary).toHaveBeenCalledWith(userId, null, {
         limit: 5,
-        mediaOnly: true,
     });
     const filtered = await request("?q=+beach+&source=uploaded&type=audio", {
         headers,
@@ -66,7 +65,6 @@ test("the dashboard lists and extends only for the signed-in account", async ({
         q: "beach",
         source: "uploaded",
         type: "audio",
-        mediaOnly: true,
     });
     expect((await request("?source=shared", { headers })).status).toBe(400);
     expect((await request("?type=document", { headers })).status).toBe(400);

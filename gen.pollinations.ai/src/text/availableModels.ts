@@ -1508,18 +1508,12 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["thinkingmachines/inkling-2-mini"],
     },
     {
+        name: "thinkingmachines/inkling-2-small",
+        config: portkeyConfig["thinkingmachines/inkling-2-small"],
+    },
+    {
         name: "thinkingmachines/inkling-small",
         config: portkeyConfig["thinkingmachines/inkling-small"],
-    },
-    {
-        name: "thinkingmachines/inkling",
-        config: portkeyConfig["thinkingmachines/inkling"],
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "thinkingmachines/inkling:vercel:togetherai",
-        config: portkeyConfig["thinkingmachines/inkling:vercel:togetherai"],
-        transform: pipe(mediaToVercelFiles, mandatoryReasoning),
     },
     {
         name: "nvidia/nemotron-3-ultra",

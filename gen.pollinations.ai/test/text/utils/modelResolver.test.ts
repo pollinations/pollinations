@@ -1537,26 +1537,6 @@ describe("resolveModelConfig", () => {
         expect(result.options.max_tokens).toBe(64000);
     });
 
-    it("pins full Inkling to Together on OpenRouter with a Vercel backup", () => {
-        const primary = resolveModelConfig(messages, {
-            model: "thinkingmachines/inkling",
-        });
-        expect(primary.options.model).toBe("thinkingmachines/inkling");
-        expect(primary.options.provider).toEqual({
-            only: ["together"],
-            ignore: ["together/us"],
-            allow_fallbacks: false,
-        });
-
-        const fallback = resolveModelConfig(messages, {
-            model: "thinkingmachines/inkling:vercel:togetherai",
-        });
-        expect(fallback.options.model).toBe("thinkingmachines/inkling");
-        expect(fallback.options.providerOptions).toEqual({
-            gateway: { only: ["togetherai"] },
-        });
-    });
-
     it("routes GLM-5.3 Flash directly to Fireworks without fallback", () => {
         const result = resolveModelConfig(messages, {
             model: "z-ai/glm-5.3-flash",

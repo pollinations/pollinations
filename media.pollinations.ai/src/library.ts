@@ -52,10 +52,11 @@ export type LibraryEnv = {
                 media_type?: string;
             },
         ) => Promise<Receipt[]>;
-    };
-};
-export type RemoveEnv = LibraryEnv & {
-    LIBRARY_RECEIPTS: {
+        removals: (
+            userId: string,
+            appId: string | null,
+            ids: string[],
+        ) => Promise<{ id: string; removed_at: number }[]>;
         remove: (userId: string, appId: string | null, id: string) => unknown;
     };
 };
@@ -213,6 +214,22 @@ export async function listLibrary(
             );
         for (const row of saved) remember(row, row.expires);
     }
+    // Tinybird already hides removed receipts. An Extend row outlives its
+    // receipt, so check it against the removals too: one made from a
+    // delivery before the removal stays hidden.
+    const extendedIds = [
+        ...new Set(
+            extended
+                .map((row) => row.id)
+                .filter((id) => generatedIds.includes(id)),
+        ),
+    ];
+    const removedAt = new Map(
+        (extendedIds.length
+            ? await env.LIBRARY_RECEIPTS.removals(userId, appId, extendedIds)
+            : []
+        ).map((row) => [row.id, row.removed_at]),
+    );
     const items = await Promise.all(
         scanned.map(async (row) => {
             const object = await env.MEDIA_BUCKET.head(row.id);
@@ -254,6 +271,7 @@ export async function listLibrary(
                     return null;
                 const current = associations.get(`${row.id}/${storedAt}`);
                 if (!current || row.time !== current.time) return null;
+                if (row.time <= (removedAt.get(row.id) ?? 0)) return null;
                 expires = Math.min(expires, current.expires);
             }
             if (expires <= Date.now()) return null;
@@ -326,6 +344,11 @@ export async function extendLibrary(
             ).find((row) => row.id === id && row.stored_at === storedAt)
                 ?.received_at;
         if (receivedAt === undefined) return null;
+        // A removed file can't be extended until it is delivered again.
+        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
+            id,
+        ]);
+        if (receivedAt <= (removal?.removed_at ?? 0)) return null;
     } else {
         if (
             owner?.ownerUserId !== userId ||
@@ -472,9 +495,10 @@ export async function deleteUpload(
 
 // Generated files are shared by everyone who made the same request, so the
 // owner of a library can only hide one. A dashboard removal (appId null)
-// hides it in every app; an app's removal only in that app.
+// hides it in every app; an app's removal only in that app. A later
+// delivery shows it again.
 export async function removeFromLibrary(
-    env: RemoveEnv,
+    env: LibraryEnv,
     userId: string,
     appId: string | null,
     id: string,
@@ -484,23 +508,24 @@ export async function removeFromLibrary(
     )
         return 429 as const;
     const db = getDb(env.DB);
-    const scope = and(
-        eq(mediaExtension.ownerUserId, userId),
-        eq(mediaExtension.id, id),
-        appId === null ? undefined : eq(mediaExtension.appId, appId),
-    );
     const [received, extended] = await Promise.all([
         env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 }),
-        db.select({ id: mediaExtension.id }).from(mediaExtension).where(scope),
+        db
+            .select({ id: mediaExtension.id })
+            .from(mediaExtension)
+            .where(
+                and(extensionScope(userId, appId), eq(mediaExtension.id, id)),
+            ),
     ]);
     // Uploads are deleted instead; their IDs have no receipts.
     if (!received.some((row) => row.id === id) && !extended.length) return null;
+    // Extend rows stay: another app's row can keep the file in the
+    // dashboard. Listing hides rows from deliveries before the removal.
     await env.LIBRARY_RECEIPTS.remove(userId, appId, id);
-    await db.delete(mediaExtension).where(scope);
     return { removed: true, id } as const;
 }
 
-export class MediaLibrary extends WorkerEntrypoint<RemoveEnv> {
+export class MediaLibrary extends WorkerEntrypoint<LibraryEnv> {
     listLibrary(userId: string, appId: string | null, options: ListOptions) {
         return listLibrary(this.env, userId, appId, options);
     }

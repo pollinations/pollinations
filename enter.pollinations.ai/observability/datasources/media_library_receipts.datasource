@@ -1,6 +1,5 @@
 DESCRIPTION >
-    Authenticated deliveries of stored generated media, including cache hits,
-    and removals from an account's library (removed = 1, empty stored_at).
+    Authenticated deliveries of stored generated media, including cache hits.
 
 TOKEN tinybird_ingest APPEND
 
@@ -11,8 +10,7 @@ SCHEMA >
     `stored_at` String `json:$.stored_at`,
     `received_at` UInt32 `json:$.received_at`,
     `model` LowCardinality(String) `json:$.model` DEFAULT '',
-    `content_type` LowCardinality(String) `json:$.content_type` DEFAULT '',
-    `removed` UInt8 `json:$.removed` DEFAULT 0
+    `content_type` LowCardinality(String) `json:$.content_type` DEFAULT ''
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMM(toDateTime(received_at))

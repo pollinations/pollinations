@@ -56,8 +56,8 @@ import {
 import {
     deleteUpload,
     extendLibrary,
+    type LibraryEnv,
     listLibrary,
-    type RemoveEnv,
     removeFromLibrary,
 } from "./library.ts";
 import {
@@ -108,7 +108,7 @@ async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
     return data;
 }
 
-interface Env extends RemoveEnv {
+interface Env extends LibraryEnv {
     MAX_FILE_SIZE: string;
     ENTER: Fetcher;
     REFUSAL_METRICS?: AnalyticsEngineDataset;

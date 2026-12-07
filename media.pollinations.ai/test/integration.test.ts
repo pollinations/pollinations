@@ -2825,46 +2825,93 @@ describe("media.pollinations.ai", () => {
         });
     });
 
-    it("removes a generated file from one app's list or from every list, and not an upload", async () => {
+    it("removes a generated file from one app's list or from every list, and a later delivery restores it", async () => {
         const id = "d".repeat(64);
-        const now = Date.now();
-        const insert = env.DB.prepare(
-            "INSERT INTO media_extension (owner_user_id, app_id, id, stored_at, received_at, expires_at) VALUES ('user_alice', ?, ?, '2026-01-01T00:00:00.000Z', 1, ?)",
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 40 * 86400000).toISOString(),
+            },
+        });
+        const storedAt = object.customMetadata.uploadedAt;
+        const delivered = Math.floor(Date.now() / 1000) - 100;
+        // Its receipt has expired; one app's Extend row keeps it listed.
+        const keep = env.DB.prepare(
+            "INSERT OR REPLACE INTO media_extension (owner_user_id, app_id, id, stored_at, received_at, expires_at) VALUES ('user_alice', ?, ?, ?, ?, ?)",
         );
-        await env.DB.batch(
-            ["app-1", "app-2", ""].map((app) => insert.bind(app, id, now + 1)),
-        );
-        const removals: (string | null)[] = [];
+        const later = Date.now() + 86400000;
+        await keep.bind("app-1", id, storedAt, delivered, later).run();
+        // Stands in for Tinybird: a dashboard removal ('') applies everywhere.
+        const removed: { app: string; id: string; at: number }[] = [];
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
                 list: async () => [],
-                remove: async (_user: string, app: string | null) => {
-                    removals.push(app);
+                removals: async (
+                    _user: string,
+                    app: string | null,
+                    ids: string[],
+                ) =>
+                    ids.flatMap((file) => {
+                        const at = Math.max(
+                            0,
+                            ...removed
+                                .filter(
+                                    (row) =>
+                                        row.id === file &&
+                                        (row.app === "" || row.app === app),
+                                )
+                                .map((row) => row.at),
+                        );
+                        return at ? [{ id: file, removed_at: at }] : [];
+                    }),
+                remove: async (
+                    _user: string,
+                    app: string | null,
+                    file: string,
+                ) => {
+                    removed.push({
+                        app: app ?? "",
+                        id: file,
+                        at: Math.floor(Date.now() / 1000),
+                    });
                 },
             },
         };
-        const apps = async () =>
-            (
-                await env.DB.prepare(
-                    "SELECT app_id FROM media_extension WHERE id = ? ORDER BY app_id",
-                )
-                    .bind(id)
-                    .all<{ app_id: string }>()
-            ).results.map((row) => row.app_id);
+        const listed = async (app: string | null) => {
+            const page = await listLibrary(library, "user_alice", app, {
+                limit: 5,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items.map((item) => item.id);
+        };
 
+        expect(await listed(null)).toEqual([id]);
         expect(
             await removeFromLibrary(library, "user_alice", "app-1", id),
         ).toEqual({ removed: true, id });
-        expect(await apps()).toEqual(["", "app-2"]);
+        expect(await listed("app-1")).toEqual([]);
+        // The app's own Extend row still keeps the file in the dashboard.
+        expect(await listed(null)).toEqual([id]);
         expect(
             await removeFromLibrary(library, "user_bob", null, id),
         ).toBeNull();
+
         expect(
             await removeFromLibrary(library, "user_alice", null, id),
         ).toEqual({ removed: true, id });
-        expect(await apps()).toEqual([]);
-        expect(removals).toEqual(["app-1", null]);
+        expect(await listed(null)).toEqual([]);
+        // An Extend that read the old delivery and writes after the removal
+        // doesn't bring it back, and a new Extend is refused.
+        await keep.bind("", id, storedAt, delivered, later).run();
+        expect(await listed(null)).toEqual([]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toBeNull();
+        // A delivery after the removal shows it again.
+        await keep.bind("", id, storedAt, removed[1].at + 1, later).run();
+        expect(await listed(null)).toEqual([id]);
 
         await env.DB.prepare(
             "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES ('u_kept', 'user_alice', 'image/png', '2026-01-01T00:00:00.000Z', 1)",
@@ -2872,7 +2919,7 @@ describe("media.pollinations.ai", () => {
         expect(
             await removeFromLibrary(library, "user_alice", null, "u_kept"),
         ).toBeNull();
-        expect(removals).toHaveLength(2);
+        expect(removed).toHaveLength(2);
     });
 
     it("lists a cached file for both recipients and retains only the account that extends it", async () => {
@@ -2897,6 +2944,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (owner: string, app: string | null) =>
                     app === null || app === "app-1"
                         ? (receipts.get(owner) ?? [])
@@ -2984,6 +3033,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (
                     _user: string,
                     _app: string | null,
@@ -3067,6 +3118,8 @@ describe("media.pollinations.ai", () => {
             {
                 ...createMediaEnv(bucket),
                 LIBRARY_RECEIPTS: {
+                    removals: async () => [],
+                    remove: async () => {},
                     list: async () => [
                         {
                             id,
@@ -3119,6 +3172,8 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
                 list: async (
                     _owner: string,
                     _app: string | null,
@@ -3222,7 +3277,13 @@ describe("media.pollinations.ai", () => {
         ];
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
-            LIBRARY_RECEIPTS: { list: async () => receipts },
+            LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
+                list: async () => receipts,
+                removals: async () => [],
+                remove: async () => {},
+            },
         };
         expect(
             await extendLibrary(

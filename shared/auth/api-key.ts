@@ -193,7 +193,8 @@ export function createApiKeyAuth(
 
 export function extractApiKey(request: Request): string | null {
     const auth = request.headers.get("authorization");
-    const match = auth?.match(/^Bearer (.+)$/);
+    // HTTP auth schemes are case-insensitive and allow one or more spaces.
+    const match = auth?.match(/^Bearer\s+(\S+)\s*$/i);
     if (match?.[1]) return match[1];
 
     // E2B's SDKs send the key in X-API-KEY.

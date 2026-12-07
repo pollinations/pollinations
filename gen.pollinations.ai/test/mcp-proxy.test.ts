@@ -140,6 +140,32 @@ test("requires a funded direct key and shares the code execution limit across an
     });
 });
 
+test("accepts a case-insensitive bearer scheme and extra whitespace", async () => {
+    const { key } = await createTestApiKey();
+    for (const authorization of [
+        `bearer ${key}`,
+        `Bearer    ${key}`,
+        `BEARER\t${key}`,
+    ]) {
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/calculators",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: authorization,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                }),
+            },
+        );
+        expect(response.status).toBe(200);
+    }
+});
+
 test("lists the MCP servers exposed through Gen", async () => {
     const response = await SELF.fetch("https://gen.pollinations.ai/mcp");
     expect(response.status).toBe(200);

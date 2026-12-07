@@ -6,6 +6,7 @@ import {
 } from "cloudflare:test";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
+import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -1514,6 +1515,33 @@ describe("media.pollinations.ai", () => {
         expect(await env.MEDIA_BUCKET.head("bob-file")).not.toBeNull();
         expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
         expect(await purgeUploads(env, "user_alice")).toEqual({ deleted: 0 });
+    });
+
+    it("lists an internal upload with an owner in that account's library", async () => {
+        const storage = new MediaUpload(createExecutionContext(), env);
+        const id = "c".repeat(64);
+        const upload = () =>
+            storage.upload(new Blob([TINY_PNG]).stream(), {
+                id,
+                contentType: "image/png",
+                size: TINY_PNG.byteLength,
+                uploadedBy: "user_alice",
+                keyType: "chat-input",
+                userId: "user_alice",
+            });
+        await upload();
+        await upload();
+        const db = drizzle(env.DB);
+        const rows = await db.select().from(mediaItem);
+        expect(rows.map((row) => [row.id, row.ownerUserId])).toEqual([
+            [id, "user_alice"],
+        ]);
+        const object = await env.MEDIA_BUCKET.head(id);
+        expect(object?.httpMetadata?.cacheControl).toBe(
+            DELETABLE_CACHE_CONTROL,
+        );
+        expect(await purgeUploads(env, "user_alice")).toEqual({ deleted: 1 });
+        expect(await env.MEDIA_BUCKET.head(id)).toBeNull();
     });
 
     it("prunes missing untagged rows and reschedules live uploads using their latest R2 write", async () => {

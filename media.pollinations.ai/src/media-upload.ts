@@ -10,6 +10,7 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
+import { recordUpload } from "./catalog-maintenance.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -392,12 +393,37 @@ function generationMediaOptions(id: string, headers: Headers) {
     };
 }
 
-export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv> {
-    upload(
+export class MediaUpload extends WorkerEntrypoint<
+    MediaStorageEnv & { DB: D1Database }
+> {
+    /** An upload with a `userId` joins that account's library like its own upload. */
+    async upload(
         body: ReadableStream<Uint8Array>,
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {
-        return uploadUnlistedMedia(this.env, body, input);
+        if (!input.userId) return uploadUnlistedMedia(this.env, body, input);
+        const storedAt = new Date().toISOString();
+        const result = await uploadUnlistedMedia(
+            this.env,
+            body,
+            { ...input, cacheControl: DELETABLE_CACHE_CONTROL },
+            storedAt,
+        );
+        // A file that already existed keeps the row of its own version.
+        const object = await this.env.MEDIA_BUCKET.head(result.id);
+        if (object?.customMetadata?.uploadedAt === storedAt) {
+            await recordUpload(this.env, {
+                id: result.id,
+                ownerUserId: input.userId,
+                appKeyId: null,
+                contentType: result.contentType,
+                name: storedFileName(input.fileName),
+                size: result.size,
+                storedAt,
+                tags: [],
+            });
+        }
+        return result;
     }
 
     get(

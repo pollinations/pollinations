@@ -237,6 +237,9 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             size: bytes.byteLength,
             uploadedBy: user.id,
             keyType: "chat-input",
+            // Lists the input in the account's library, so the owner can
+            // delete it and account deletion removes it.
+            userId: user.id,
         });
         return upload.url;
     });

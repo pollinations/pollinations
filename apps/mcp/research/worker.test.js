@@ -265,7 +265,8 @@ test("Europe PMC keeps core journal titles, PMID source, abstract text and searc
                         source: "MED",
                         title: "Trial",
                         journalInfo: { journal: { title: "Clinical Journal" } },
-                        abstractText: "<p>One &amp; two.</p><p>Next.</p>",
+                        abstractText:
+                            "<p>One &amp; two.</p><p>p<0.05 and the rest survives.</p>",
                         pubTypeList: { pubType: ["Clinical Trial"] },
                     },
                 ],
@@ -285,7 +286,10 @@ test("Europe PMC keeps core journal titles, PMID source, abstract text and searc
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(queries[1], "EXT_ID:32554568 AND SRC:MED");
     assert.equal(value(result).journal, "Clinical Journal");
-    assert.equal(value(result).abstract, "One & two.\n\nNext.");
+    assert.equal(
+        value(result).abstract,
+        "One & two.\n\np<0.05 and the rest survives.",
+    );
 });
 
 test("arXiv parses Atom entries, maps sort names and rejects malformed IDs before any request", async (t) => {

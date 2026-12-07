@@ -52,11 +52,13 @@ const BREAK_TAGS = new Set([
 export function abstractToText(html) {
     if (!html) return null;
     const input = String(html);
+    const source = [...input];
     let text = "";
     let inTag = false;
     let tagName = "";
 
-    for (const char of input) {
+    for (let index = 0; index < source.length; index += 1) {
+        const char = source[index];
         if (inTag) {
             if (char === ">") {
                 inTag = false;
@@ -72,7 +74,9 @@ export function abstractToText(html) {
             tagName += char;
             continue;
         }
-        if (char === "<") {
+        // Abstracts carry raw comparisons such as p<0.001. Only a tag-like
+        // character after "<" starts markup; a digit or space is text.
+        if (char === "<" && /[A-Za-z/!?]/.test(source[index + 1] ?? "")) {
             inTag = true;
             tagName = "";
             continue;

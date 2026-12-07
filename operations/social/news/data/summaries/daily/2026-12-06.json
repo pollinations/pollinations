@@ -1,0 +1,199 @@
+{
+  "date": "2026-12-06",
+  "period_start": "2026-12-06",
+  "period_end": "2026-12-06",
+  "title": "More control over uploads",
+  "summary": "Owned uploads are easier to delete, Quest boards now count claimed rewards, and FFmpeg MCP has room for much larger slideshows.\n\nMedia owners can delete their uploads from the library, including random-ID uploads that previously could not be deleted. Generated files remain non-deletable, and deleting an upload cannot remove copies already downloaded. Newly generated images no longer include input media URLs in EXIF metadata. Audio transcription now accepts files up to 50 MB. Media URL checks were also tightened, and Grok Imagine Video 1.5 Lite moderation rejections can be charged only when xAI reports both a charge and a valid rendered duration.\n\nBoth Quest boards now count claimed rewards, dated by claim time. The monthly race counts credit claimed this month, including app-growth and model or agent usage rewards. Board refreshes now use Tinybird after new rewards are copied; new players may take up to four hours to appear. Quest cards also clarify that model-usage Quests require a successful billed request, and an account query was tuned for balance and Invite friends checks.\n\nFlux GPU inference now runs off the server's event loop, so the server can handle incoming requests while one image renders. Its queue holds one rendering request and four waiting requests. GPT-OSS 20B has a pinned fallback route intended to avoid blank answers on strict JSON-schema requests. DreamShaper access is reserved for the Classic image API; other accounts requesting it receive a 400 response.",
+  "pr_count": 37,
+  "prs": [
+    {
+      "number": 20670,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 20927,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21057,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21098,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21200,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21319,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21324,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21331,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21332,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21345,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21351,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21353,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21357,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21380,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21402,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21405,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21409,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21426,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21431,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21433,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21440,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21441,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21452,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21453,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21469,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21470,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21490,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21491,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21496,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21499,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21507,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21509,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21519,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21522,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21523,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21524,
+      "date": "2026-12-06"
+    },
+    {
+      "number": 21541,
+      "date": "2026-12-06"
+    }
+  ],
+  "generated_at": "2026-12-07T06:09:18.352772+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Delete your uploads",
+      "text": "Delete uploads you own from your Media library, including random-ID uploads. Generated files cannot be deleted, and deleting an upload does not remove copies already downloaded.",
+      "prs": [
+        21402
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Claim rewards for standings",
+      "text": "Quest boards now count rewards when you claim them. The monthly race counts credit claimed this month, including app-growth and model or agent usage rewards. New players may take up to four hours to appear.",
+      "prs": [
+        21490,
+        21499
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Transcribe larger audio files",
+      "text": "Send audio files up to 50 MB to `/v1/audio/transcriptions`. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21332
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Build bigger FFmpeg slideshows",
+      "text": "The FFmpeg MCP `runFfmpeg` tool now accepts up to 128 source URLs and 512 argument entries per run, up from 16 and 64. [Explore MCP tools](https://gen.pollinations.ai/docs#tag/mcp-servers).",
+      "prs": [
+        21524
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

@@ -139,11 +139,7 @@ const typeFilters = [
     { value: "audio", label: "Audio" },
 ] as const;
 type TypeFilter = (typeof typeFilters)[number]["value"];
-const mediaTypes = {
-    image: { label: "Image", icon: ImageIcon },
-    audio: { label: "Audio", icon: AudioIcon },
-    video: { label: "Video", icon: VideoIcon },
-};
+const typeIcons = { image: ImageIcon, audio: AudioIcon, video: VideoIcon };
 const formatNames: Record<string, string> = {
     "audio/mpeg": "MP3",
     "audio/x-wav": "WAV",
@@ -171,14 +167,12 @@ function formatSize(bytes: number | null) {
 function describeFile(item: MediaLibraryItem) {
     const mime = item.contentType.split(";")[0].trim().toLowerCase();
     const [type, subtype] = mime.split("/");
-    const mediaType =
-        type === "image" || type === "video" || type === "audio"
-            ? mediaTypes[type]
-            : undefined;
     return {
         item,
-        type: mediaType?.label ?? "File",
-        icon: mediaType?.icon,
+        icon:
+            type === "image" || type === "video" || type === "audio"
+                ? typeIcons[type]
+                : undefined,
         format: formatNames[mime] ?? (subtype ?? mime).toUpperCase(),
         tags: item.tags.join(", "),
     };
@@ -619,31 +613,22 @@ function MediaRow({
             </TableCell>
             <TableCell>
                 <div className="flex max-w-48 flex-col items-start gap-1">
-                    <Tooltip
-                        content={`${file.type} · ${file.format}`}
-                        ariaLabel={`${item.name || file.type}, ${file.format}`}
-                        tapEnabled
-                        className="min-w-0 max-w-full"
-                    >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                            {TypeIcon && (
-                                <TypeIcon
-                                    aria-hidden="true"
-                                    className="h-4 w-4 shrink-0"
-                                />
-                            )}
-                            {/* Generated files and unnamed uploads show their format. */}
-                            <span
-                                className={
-                                    item.name
-                                        ? "truncate"
-                                        : "text-theme-text-muted"
-                                }
-                            >
-                                {item.name || file.format}
-                            </span>
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                        {TypeIcon && (
+                            <TypeIcon
+                                aria-hidden="true"
+                                className="h-4 w-4 shrink-0"
+                            />
+                        )}
+                        {/* Generated files and unnamed uploads show their format. */}
+                        <span
+                            className={
+                                item.name ? "truncate" : "text-theme-text-muted"
+                            }
+                        >
+                            {item.name || file.format}
                         </span>
-                    </Tooltip>
+                    </span>
                     {item.tags.length > 1 ? (
                         <Tooltip
                             content={file.tags}

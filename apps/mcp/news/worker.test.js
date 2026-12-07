@@ -1054,15 +1054,36 @@ test("wikipedia_most_read fetches featured feed with explicit date, language, an
     });
 });
 
-test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread", async (t) => {
+test("wikipedia_most_read falls back when today's feed has no mostread", async (t) => {
+    const today = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86_400_000)
         .toISOString()
         .slice(0, 10);
-    const [year, month, day] = new Date().toISOString().slice(0, 10).split("-");
-    let seenUrl;
+    const pathFor = (iso) => {
+        const [year, month, day] = iso.split("-");
+        return `/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`;
+    };
+    const seenPaths = [];
     t.mock.method(globalThis, "fetch", async (input) => {
-        seenUrl = new URL(input);
-        return Response.json({});
+        seenPaths.push(new URL(input).pathname);
+        if (seenPaths.length === 1) return Response.json({});
+        return Response.json({
+            mostread: {
+                date: "2026-12-05Z",
+                articles: [
+                    {
+                        title: "Fallback",
+                        views: 1234,
+                        description: "A fallback article",
+                        content_urls: {
+                            desktop: {
+                                page: "https://en.wikipedia.org/wiki/Fallback",
+                            },
+                        },
+                    },
+                ],
+            },
+        });
     });
 
     const c = await client();
@@ -1072,15 +1093,21 @@ test("wikipedia_most_read defaults to yesterday UTC and handles empty mostread",
         arguments: {},
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
-    assert.equal(
-        seenUrl.pathname,
-        `/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`,
-    );
+    assert.deepEqual(seenPaths, [pathFor(today), pathFor(yesterday)]);
     assert.deepEqual(JSON.parse(result.content[0].text), {
-        date: yesterday,
+        date: "2026-12-05",
         language: "en",
-        totalAvailable: 0,
-        articles: [],
+        totalAvailable: 1,
+        articles: [
+            {
+                rank: 1,
+                title: "Fallback",
+                views: 1234,
+                description: "A fallback article",
+                extract: null,
+                url: "https://en.wikipedia.org/wiki/Fallback",
+            },
+        ],
     });
 });
 

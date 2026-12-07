@@ -2,6 +2,8 @@ import { z } from "zod";
 import { getJson } from "../fetch.js";
 
 const DAY_MS = 86_400_000;
+const MAX_FEED_LOOKBACK_DAYS = 7;
+const dayText = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /** Epoch ms of 00:00 UTC on a YYYY-MM-DD day, or NaN when that day does not exist (e.g. 2026-02-30). */
 function dayMs(day) {
@@ -43,7 +45,7 @@ function isBoilerplateArticle(article) {
 export const mostReadTools = [
     [
         "wikipedia_most_read",
-        "Get the most-read Wikipedia articles for a given UTC date and language from the Wikimedia Featured Feed API. Defaults to yesterday UTC (most recent completed day) and English Wikipedia. Returns ranked articles with view counts, descriptions, extracts, and Wikipedia URLs. No credentials required.",
+        "Get the most-read Wikipedia articles for a given UTC date and language from the Wikimedia Featured Feed API. Defaults to yesterday UTC (most recent completed day) and English Wikipedia; if the latest feed is not published yet, returns the latest published day. Returns ranked articles with view counts, descriptions, extracts, and Wikipedia URLs. No credentials required.",
         z.object({
             date: isoDay.optional(),
             language: languageCode,
@@ -61,13 +63,27 @@ export const mostReadTools = [
             const targetDate = date ?? yesterdayUtc();
             const lang = language.toLowerCase();
             // The feed for day D lists the most-read pages of D-1, so read the
-            // next day's feed and report the day the feed itself names.
-            const [year, month, day] = new Date(dayMs(targetDate) + DAY_MS)
-                .toISOString()
-                .slice(0, 10)
-                .split("-");
-            const endpoint = `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`;
-            const data = await getJson(endpoint);
+            // next day's feed and report the day the feed itself names. The
+            // current day's feed can be published without its mostread block;
+            // for the default call, walk back to the latest feed that has one.
+            let feedDate = dayText(dayMs(targetDate) + DAY_MS);
+            let data;
+            for (
+                let attempt = 0;
+                attempt <= MAX_FEED_LOOKBACK_DAYS;
+                attempt++
+            ) {
+                const [year, month, day] = feedDate.split("-");
+                data = await getJson(
+                    `https://api.wikimedia.org/feed/v1/wikipedia/${lang}/featured/${year}/${month}/${day}`,
+                );
+                if (
+                    Array.isArray(data?.mostread?.articles) ||
+                    date !== undefined
+                )
+                    break;
+                feedDate = dayText(dayMs(feedDate) - DAY_MS);
+            }
             const raw = Array.isArray(data?.mostread?.articles)
                 ? data.mostread.articles
                 : [];

@@ -3291,8 +3291,6 @@ describe("media.pollinations.ai", () => {
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
-                removals: async () => [],
-                remove: async () => {},
                 list: async () => receipts,
                 removals: async () => [],
                 remove: async () => {},

@@ -669,6 +669,38 @@ test("proxies Exa without caller credentials and bills reported usage", async ()
     });
 });
 
+test("returns a successful answer and charges nothing when a receipt is malformed", async () => {
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const response = await SELF.fetch("https://gen.pollinations.ai/mcp/exa", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            ...MCP_REQUEST,
+            params: { name: "broken", arguments: {} },
+        }),
+    });
+
+    // The tool ran; only its receipt was bad. The answer must survive and
+    // nothing may be billed on a receipt Gen could not parse.
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+            content: [{ type: "text", text: "exa proxied" }],
+        },
+    });
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 1,
+        packBalance: 0,
+    });
+});
+
 test("routes Composio with the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1 },

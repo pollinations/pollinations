@@ -2844,10 +2844,15 @@ describe("media.pollinations.ai", () => {
         await keep.bind("app-1", id, storedAt, delivered, later).run();
         // Stands in for Tinybird: a dashboard removal ('') applies everywhere.
         const removed: { app: string; id: string; at: number }[] = [];
+        const receipts: {
+            id: string;
+            stored_at: string;
+            received_at: number;
+        }[] = [];
         const library = {
             ...createMediaEnv(env.MEDIA_BUCKET),
             LIBRARY_RECEIPTS: {
-                list: async () => [],
+                list: async () => receipts,
                 removals: async (
                     _user: string,
                     app: string | null,
@@ -2909,9 +2914,17 @@ describe("media.pollinations.ai", () => {
         expect(
             await extendLibrary(library, "user_alice", null, id, storedAt),
         ).toBeNull();
-        // A delivery after the removal shows it again.
-        await keep.bind("", id, storedAt, removed[1].at + 1, later).run();
+        // A delivery after the removal shows it again and can be extended,
+        // though the saved Extend rows still predate the removal.
+        receipts.push({
+            id,
+            stored_at: storedAt,
+            received_at: removed[1].at + 1,
+        });
         expect(await listed(null)).toEqual([id]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toMatchObject({ expiresAt: expect.any(String) });
 
         await env.DB.prepare(
             "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES ('u_kept', 'user_alice', 'image/png', '2026-01-01T00:00:00.000Z', 1)",

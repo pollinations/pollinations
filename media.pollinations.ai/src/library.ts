@@ -325,30 +325,35 @@ export async function extendLibrary(
     const generated = !owner && /^[0-9a-f]{64}$/.test(id);
     let receivedAt: number | undefined;
     if (generated) {
-        const [saved] = await db
-            .select({ time: mediaExtension.receivedAt })
-            .from(mediaExtension)
-            .where(
-                and(
-                    extensionScope(userId, appId),
-                    eq(mediaExtension.id, id),
-                    eq(mediaExtension.storedAt, storedAt),
-                ),
-            )
-            .orderBy(sql`${mediaExtension.receivedAt} DESC`)
-            .limit(1);
-        receivedAt =
-            saved?.time ??
-            (
-                await env.LIBRARY_RECEIPTS.list(userId, appId, { id, limit: 1 })
-            ).find((row) => row.id === id && row.stored_at === storedAt)
-                ?.received_at;
-        if (receivedAt === undefined) return null;
-        // A removed file can't be extended until it is delivered again.
-        const [removal] = await env.LIBRARY_RECEIPTS.removals(userId, appId, [
-            id,
+        const [[saved], [removal]] = await Promise.all([
+            db
+                .select({ time: mediaExtension.receivedAt })
+                .from(mediaExtension)
+                .where(
+                    and(
+                        extensionScope(userId, appId),
+                        eq(mediaExtension.id, id),
+                        eq(mediaExtension.storedAt, storedAt),
+                    ),
+                )
+                .orderBy(sql`${mediaExtension.receivedAt} DESC`)
+                .limit(1),
+            env.LIBRARY_RECEIPTS.removals(userId, appId, [id]),
         ]);
-        if (receivedAt <= (removal?.removed_at ?? 0)) return null;
+        const removedAt = removal?.removed_at ?? 0;
+        // A saved delivery from before a removal no longer counts: only a
+        // later receipt brings the file back.
+        receivedAt =
+            saved && saved.time > removedAt
+                ? saved.time
+                : (
+                      await env.LIBRARY_RECEIPTS.list(userId, appId, {
+                          id,
+                          limit: 1,
+                      })
+                  ).find((row) => row.id === id && row.stored_at === storedAt)
+                      ?.received_at;
+        if (receivedAt === undefined || receivedAt <= removedAt) return null;
     } else {
         if (
             owner?.ownerUserId !== userId ||

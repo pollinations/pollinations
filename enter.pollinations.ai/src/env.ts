@@ -12,7 +12,6 @@ export type Env = {
                 options: {
                     limit: number;
                     cursor?: string;
-                    mediaOnly?: boolean;
                     q?: string;
                     source?: "uploaded" | "generated";
                 },

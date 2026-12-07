@@ -265,7 +265,6 @@ export async function listOwnerMedia(
     params: {
         ownerUserId: string;
         appKeyId: string | null;
-        mediaOnly?: boolean;
         // Matches part of the file name or of a tag, ignoring ASCII case.
         q?: string;
         mediaType?: "image" | "video" | "audio";
@@ -284,11 +283,6 @@ export async function listOwnerMedia(
         conditions.push(
             sql`${mediaItem.contentType} LIKE ${`${params.mediaType}/%`}`,
         );
-    if (params.mediaOnly) {
-        conditions.push(
-            sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%' OR ${mediaItem.contentType} = 'application/pdf')`,
-        );
-    }
     if (params.appKeyId !== null) {
         conditions.push(eq(mediaItem.appKeyId, params.appKeyId));
     }

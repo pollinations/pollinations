@@ -10,7 +10,11 @@ import {
     putGenerationResult,
     refreshR2ObjectTtl,
 } from "@shared/r2-storage.ts";
-import { deferUploadRecord, recordUpload } from "./catalog-maintenance.ts";
+import {
+    deferUploadRecord,
+    dropUploadMarker,
+    recordUpload,
+} from "./catalog-maintenance.ts";
 
 const DEFAULT_MAX_SIZE = 100 * 1024 * 1024;
 
@@ -436,7 +440,7 @@ export class MediaUpload extends WorkerEntrypoint<
         const storedAt = (await this.env.MEDIA_BUCKET.head(result.id))
             ?.customMetadata?.uploadedAt;
         if (storedAt) await recordUpload(this.env, { ...params, storedAt });
-        await this.env.MEDIA_BUCKET.delete(marker);
+        await dropUploadMarker(this.env, marker);
         return result;
     }
 

@@ -27,7 +27,6 @@ import { mediaUrl } from "./media-upload.ts";
 export type ListOptions = {
     limit: number;
     cursor?: string;
-    mediaOnly?: boolean;
     // Searches upload names and tags, and the model of generated files.
     q?: string;
     source?: "uploaded" | "generated";
@@ -98,7 +97,6 @@ export async function listLibrary(
                   appKeyId: appId,
                   cursor,
                   limit,
-                  mediaOnly: options.mediaOnly,
                   q: options.q,
                   mediaType: options.type,
               })

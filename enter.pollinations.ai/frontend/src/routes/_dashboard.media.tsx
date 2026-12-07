@@ -148,6 +148,7 @@ const formatNames: Record<string, string> = {
     "video/quicktime": "QuickTime",
     "video/webm": "WebM",
     "audio/webm": "WebM",
+    "application/octet-stream": "File",
 };
 
 const kilobyte = 1_000;

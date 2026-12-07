@@ -23,6 +23,14 @@ export async function deferUploadRecord(
     return key;
 }
 
+// Once the upload is recorded, or stored nothing, its marker is only clutter:
+// a failed delete must not fail the upload, and the cron removes it later.
+export async function dropUploadMarker(env: CatalogEnv, key: string) {
+    await env.MEDIA_BUCKET.delete(key).catch((error) =>
+        console.error("Leaving upload repair marker", error),
+    );
+}
+
 export async function recordUpload(
     env: CatalogEnv,
     params: InsertUploadParams,

@@ -1560,6 +1560,35 @@ describe("media.pollinations.ai", () => {
         expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
     });
 
+    it("answers a recorded upload even if its repair marker cannot be removed, and drops the marker of a taken ID", async () => {
+        const remove = env.MEDIA_BUCKET.delete.bind(env.MEDIA_BUCKET);
+        const spy = vi
+            .spyOn(env.MEDIA_BUCKET, "delete")
+            .mockImplementation(async (keys) => {
+                if (
+                    [keys]
+                        .flat()
+                        .some((key) => key.startsWith(PENDING_CATALOG_PREFIX))
+                )
+                    throw new Error("R2 unavailable");
+                return remove(keys);
+            });
+        const custom = { extraFields: { id: "taken" } };
+        try {
+            expect((await uploadViaForm("sk_alice", custom)).status).toBe(200);
+        } finally {
+            spy.mockRestore();
+        }
+        const markers = async () =>
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects;
+        expect(await markers()).toHaveLength(1);
+        await retryUploadRecords(env);
+        expect(await markers()).toEqual([]);
+        expect((await uploadViaForm("sk_alice", custom)).status).toBe(409);
+        expect(await markers()).toEqual([]);
+    });
+
     it("deletes an upload stopped before its library row with its account, without a retry", async () => {
         // The Worker stops between storing the bytes and any library record:
         // the catalog insert fails, and so does the fallback repair marker.
@@ -1663,7 +1692,6 @@ describe("media.pollinations.ai", () => {
         const page = await listLibrary(library, "user_alice", "app-1", {
             limit: 5,
             source: "uploaded",
-            mediaOnly: true,
         });
         expect(page).toMatchObject({
             items: expect.arrayContaining([

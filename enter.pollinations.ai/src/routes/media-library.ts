@@ -43,7 +43,7 @@ export const mediaLibraryRoutes = new Hono<Env>()
         const page = await c.env.MEDIA_LIBRARY.listLibrary(
             c.var.auth.requireUser().id,
             null,
-            { ...options, mediaOnly: true },
+            options,
         );
         if (page === 429) return mediaLibraryRateLimited(c);
         if (c.env.ENVIRONMENT === "local") {

@@ -209,6 +209,31 @@ function replayFailedResponse(error: GenerationErrorSnapshot): Response {
     return new Response(body, { status, headers });
 }
 
+const COORDINATOR_RETRY_DELAY_MS = 1_000;
+
+/**
+ * Retries a coordinator call once when Cloudflare rejects it as overloaded.
+ * Each request has its own coordinator, so the overload is not this object's
+ * queue, and the call is idempotent: it either finds the job already stored
+ * and joins it, finds the cached result, or stores the job for the first
+ * time. Other RPC failures may arrive after the job finished with an uncached
+ * result, where a second call would run and bill it again, so they are not
+ * retried. Each attempt gets a fresh stub, as Cloudflare requires after an
+ * error.
+ */
+async function retryOverloaded<T>(call: () => Promise<T>): Promise<T> {
+    try {
+        return await call();
+    } catch (error) {
+        if ((error as { overloaded?: unknown })?.overloaded !== true)
+            throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, COORDINATOR_RETRY_DELAY_MS),
+        );
+        return call();
+    }
+}
+
 /** Runs after generationAccess, so every caller is authorized before joining. */
 export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
     async (c, next) => {
@@ -230,7 +255,8 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             cache.adapter.storage,
             cache.key,
         );
-        const stub = c.env.GENERATION_COORDINATOR.getByName(name);
+        const coordinators = c.env.GENERATION_COORDINATOR;
+        const stub = () => coordinators.getByName(name);
         const { job, body } = await createJob(c, cache.adapter, cache.key);
         const asyncRequested =
             cache.adapter.storage === "media" &&
@@ -246,7 +272,9 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             (new Response(body as Uint8Array<ArrayBuffer>).body ?? undefined);
         if (asyncRequested) {
             try {
-                const status = await stub.submit(job, bodyStream());
+                const status = await retryOverloaded(() =>
+                    stub().submit(job, bodyStream()),
+                );
                 if (c.var.track) c.var.track.detachedExecutionTracked = true;
                 const url = `${getPublicOrigin(c)}/v1/jobs/${name}`;
                 return c.json({ id: name, status, status_url: url }, 202, {
@@ -276,11 +304,14 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         try {
             // A Response body is a byte stream, which RPC streams with flow
             // control instead of serializing it into the 32 MiB-capped call.
-            const run = async () =>
-                (await stub.startAndWait(
-                    job,
-                    bodyStream(),
-                )) as GenerationOutcome;
+            const run = () =>
+                retryOverloaded(
+                    async () =>
+                        (await stub().startAndWait(
+                            job,
+                            bodyStream(),
+                        )) as GenerationOutcome,
+                );
             outcome = await run();
             // A shared run ends with its first caller's refusal. A caller who
             // only joined it runs once more, on its own account.

@@ -617,6 +617,61 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(0);
     });
 
+    it.each([
+        ["once", 200, "from-cache"],
+        ["twice", 503, "Generation coordination is unavailable"],
+    ] as const)(
+        "retries an overloaded coordinator once on a fresh stub (overloaded %s)",
+        async (times, status, text) => {
+            const cache = new Map<string, string>();
+            const generation = createApp(createAdapter(cache));
+            const overloaded = Object.assign(new Error("internal error"), {
+                overloaded: true,
+            });
+            const startAndWait = vi.fn(async (head: GenerationJobHead) => {
+                if (times === "twice" || startAndWait.mock.calls.length === 1)
+                    throw overloaded;
+                cache.set(head.cache.key, "from-cache");
+                return { status: "cached" };
+            });
+            const getByName = vi.fn(() => ({ startAndWait }));
+
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: { getByName },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+
+            expect(response.status).toBe(status);
+            expect(await response.text()).toBe(text);
+            expect(startAndWait).toHaveBeenCalledTimes(2);
+            expect(getByName).toHaveBeenCalledTimes(2);
+            expect(generation.originHits).toBe(0);
+        },
+    );
+
+    it("does not retry coordinator failures that are not overloaded", async () => {
+        const generation = createApp(createAdapter(new Map()));
+        const startAndWait = vi.fn(async () => {
+            throw Object.assign(new Error("Network connection lost."), {
+                retryable: true,
+            });
+        });
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            {
+                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+            } as unknown as CloudflareBindings,
+            executionContext(),
+        );
+
+        expect(response.status).toBe(503);
+        expect(startAndWait).toHaveBeenCalledTimes(1);
+    });
+
     it.each(["rpc", "completed-cache", "initial-cache", "rpc-and-cache"])(
         "preserves the underlying %s failure in Tinybird without restarting generation",
         async (failure) => {

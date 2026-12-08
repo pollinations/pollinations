@@ -12,7 +12,8 @@ export type Env = {
                 options: {
                     limit: number;
                     cursor?: string;
-                    mediaOnly?: boolean;
+                    q?: string;
+                    source?: "uploaded" | "generated";
                 },
             ): Promise<MediaLibraryPage | 429>;
             deleteUpload(
@@ -29,6 +30,10 @@ export type Env = {
                 id: string,
                 storedAt: string,
             ): Promise<{ expiresAt: string } | null | 429>;
+            removeFromLibrary(
+                userId: string,
+                id: string,
+            ): Promise<{ removed: true; id: string } | null | 429>;
         };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;
@@ -49,6 +54,7 @@ export type Env = {
         CODE_AGENT_DISPATCH_NAMESPACE?: string;
         SITES_DISPATCH_NAMESPACE?: string;
         SITES_HOST_SUFFIX?: string;
+        SITES_UNLIMITED_USER_ID?: string;
         CODE_AGENT_CONTEXT?: {
             authorization: string;
             origin: string;

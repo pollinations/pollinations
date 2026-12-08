@@ -213,10 +213,13 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "lykon/dreamshaper-8-lcm": {
-        // Kept for the legacy image proxy worker, which calls it as "sana", and
-        // for existing callers: hidden from the catalog, still served.
+        // Classic API (image.pollinations.ai) only: it calls this model as
+        // "sana". Reserved for its key's account so other callers cannot skip
+        // the Classic per-IP free limit and fill the same GPU pool.
         aliases: ["sana", "dreamshaper"],
         hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "vast",
         publisher: "Lykon",
         category: "image",
@@ -668,6 +671,27 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash-Lite Image route.
+    },
+    "google/gemini-nano-banana-3": {
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "image",
+        addedDate: new Date("2026-12-08").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Gemini API standard SKUs, Cloud Billing service AEFD-7695-64FA.
+            promptTextTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            completionTextTokens: perMillion(7.5),
+            completionImageTokens: perMillion(30),
+        },
+        title: "Nano Banana 3",
+        description: "Generate and edit images at up to 4K resolution",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],
@@ -2624,13 +2648,11 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-10-20").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal.ai FLUX 3 Max promotional per-second rates (2026-10-20), 75% off
-        // through 2026-11-07. List after the promotion: $0.17/s at 720p and
-        // $0.29/s at 1080p (follow-up PR). fal's page lists no separate audio rate.
-        cost: { completionVideoSeconds: 0.0425 },
+        // fal list rates per output second, effective 2026-12-08 UTC.
+        cost: { completionVideoSeconds: 0.17 },
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.0725 },
+                "1080p": { completionVideoSeconds: 0.29 },
             },
             matchResolution("1080p"),
             {

@@ -210,15 +210,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
         model: "pplx-decider-v1.2",
     }),
-    "liquid-d1": () =>
-        createVercelAIGatewayModelConfig({
-            directEndpoint:
-                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-            model: "liquid/d1",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["liquid"] } },
-            },
-        }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
@@ -250,11 +241,11 @@ export const portkeyConfig: PortkeyConfigMap = {
                 providerOptions: { gateway: { only: ["liquid"] } },
             },
         }),
-    "liquid/d1:openrouter": () => ({
+    "liquid/d1.2:openrouter": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
         authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         defaultOptions: {
             provider: {
                 only: ["liquid"],
@@ -927,6 +918,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 provider: { sort: "price" },
             },
         }),
+    "thinkingmachines/inkling-2-small": () =>
+        createOpenRouterModelConfig({
+            model: "thinkingmachines/inkling-2-small",
+            defaultOptions: {
+                provider: { sort: "price" },
+            },
+        }),
     // OpenRouter serves Inkling Small only through DeepInfra (fp8).
     "thinkingmachines/inkling-small": () =>
         createOpenRouterModelConfig({
@@ -936,27 +934,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                     only: ["deepinfra"],
                     allow_fallbacks: false,
                 },
-            },
-        }),
-    // Fireworks dropped Inkling (502 "Model not found", 2026-12-03). The base
-    // slug also matches together/us, which is priced 25% higher.
-    "thinkingmachines/inkling": () =>
-        createOpenRouterModelConfig({
-            model: "thinkingmachines/inkling",
-            defaultOptions: {
-                provider: {
-                    only: ["together"],
-                    ignore: ["together/us"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
-    "thinkingmachines/inkling:vercel:togetherai": () =>
-        createVercelAIGatewayModelConfig({
-            model: "thinkingmachines/inkling",
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["togetherai"] } },
             },
         }),
     "openai/gpt-4o-mini": () => ({
@@ -1387,23 +1364,23 @@ export const portkeyConfig: PortkeyConfigMap = {
 
     // -- Claude via Anthropic and AWS Bedrock ---------------------------------
     "claude-sonnet-4-6": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-4-6",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-4.6:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-4-6",
             defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2": () =>
+    "anthropic/claude-sonnet-4.6:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-2",
-            defaultOptions: { max_tokens: 128000 },
+            model: "global.anthropic.claude-sonnet-4-6",
+            defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2:anthropic": () =>
+    "anthropic/claude-fable-5.2": () =>
         createAnthropicConfig({
             model: "claude-fable-5-2",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.2:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-2",
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-sonnet-5.5": () =>
@@ -1427,13 +1404,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-sonnet-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-5",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-5",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "anthropic/claude-sonnet-5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         }),
     "claude-opus-4-6": () =>
@@ -1447,23 +1424,23 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-opus-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-opus-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5": () =>
+    "anthropic/claude-opus-5:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5-5",
+            model: "global.anthropic.claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5:anthropic": () =>
+    "anthropic/claude-opus-5.5": () =>
         createAnthropicConfig({
             model: "claude-opus-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-5.5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-opus-5-5",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-fable-5": () =>
@@ -1472,13 +1449,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-fable-5.1": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-1",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-fable-5.1:anthropic": () =>
         createAnthropicConfig({
             model: "claude-fable-5-1",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.1:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-1",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-haiku-4-5": () =>
@@ -1775,25 +1752,18 @@ export const portkeyConfig: PortkeyConfigMap = {
     "inferenceport-lightning-text-v2.1": () =>
         createInferencePortModelConfig({ model: "lightning-text-v2.1" }),
 
-    // -- GPT-OSS 20B: DeepInfra, then Bedrock Mantle ----------------------------
+    // -- GPT-OSS 20B: DeepInfra, then Parasail through OpenRouter ------------
     "gpt-oss-20b": () =>
         createDeepInfraModelConfig({
             model: "openai/gpt-oss-20b",
             "max-tokens": 1500,
             responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
         }),
-    // Mantle, not bedrock-runtime: the runtime endpoint inlines
-    // <reasoning>...</reasoning> into the message content.
-    "openai/gpt-oss-20b:aws": () =>
-        createBedrockNativeConfig({
-            model: "openai.gpt-oss-20b",
-            "aws-region": "us-east-1",
-            "max-tokens": 1500,
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            responsesEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/responses",
-        }),
+    "openai/gpt-oss-20b:openrouter:parasail": createPinnedOpenRouterConfig(
+        "openai/gpt-oss-20b",
+        "parasail",
+        1500,
+    ),
 
     // -- OVHcloud -------------------------------------------------------------
     "Qwen3Guard-Gen-8B": () =>

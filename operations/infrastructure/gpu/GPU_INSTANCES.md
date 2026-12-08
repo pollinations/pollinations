@@ -392,10 +392,11 @@ the replaced production worker, so it was recorded as existing Nunchaku
 behavior rather than a host regression.
 
 The replacement reconfirmed a queue caveat: the synchronous inference call
-blocks the FastAPI event loop, so `QUEUE_LIMIT=3` does not currently guarantee
-fast 503 shedding under concurrent load. DeepInfra handles retryable capacity
-failures from the single Vast worker; queue admission must still be hardened
-separately. There is no Replicate fallback.
+blocked the FastAPI event loop, so `QUEUE_LIMIT=3` did not guarantee fast 503
+shedding under concurrent load. In early December 2026, "queue full" 503s sent
+10–15% of successful Flux images (up to ~20% at peak hours) to DeepInfra. The
+threaded server with `QUEUE_LIMIT=5` was rolled out to `flux-vast-04` on
+2026-12-07. There is no Replicate fallback.
 
 A previous post-promotion audit found that `47259458` still had
 `HEARTBEAT_ENABLED=false` even though its named tunnel was healthy. That made
@@ -475,10 +476,32 @@ POLLINATIONS_API_KEY=... bash operations/infrastructure/gpu/flux/verify-vast.sh 
 ```
 
 **Key behavior:** FP4 nunchaku, 4 steps, full 1024x1024
-(`MAX_PIXELS=1048576`). `QUEUE_LIMIT=3` is configured, but the synchronous
-inference path currently prevents it from reliably shedding concurrent load.
-The single production worker must remain healthy; retryable failures spill to
-DeepInfra.
+(`MAX_PIXELS=1048576`). Inference runs in a worker thread with
+`QUEUE_LIMIT=5` (one running, four waiting); excess requests get a 503 in
+about 0.25s and spill to DeepInfra. The single production worker must remain
+healthy.
+
+`flux-vast-04` predates the repository move: it runs from
+`/workspace/pollinations/image.pollinations.ai/nunchaku` (shallow checkout at
+`9512c2f` with hand-copied `server.py`, `dimensions.py` and `threads.py`), not
+from `operations/infrastructure/gpu/flux`. Update it by copying those files and
+restarting the server; a `git checkout` would remove the running files.
+
+**2026-12-07 rollout:** copied `server.py` and `threads.py` from `main`
+(the previous `server.py` matched the pre-threading repo version), set
+`QUEUE_LIMIT=5` in `.env.flux`, and restarted the server. Backups are
+`server.py.bak-20261207` and `.env.flux.bak-20261207`. The server was healthy
+again after about 32 seconds; the 15 requests in that window succeeded on
+DeepInfra. A local burst of six while production traffic was live admitted
+four and returned 503 to two in 0.24–0.29s, with production holding the
+remaining slot. Bad-token requests got 403 and the hostname stayed in
+`/register`. In the first 50 minutes the worker served 471 images with six 503s
+(two from the burst test) and no CUDA or traceback errors. In the last 15
+minutes of that window, no Flux image used DeepInfra, including a
+22-per-minute spike, and Vast p50 was 2.6–3.0s. Roll back by restoring both
+backups and restarting. A temporary SSH key
+(`vast_flux_rollout`, Vast key id `2337347`) was attached for the rollout and
+detached afterwards; it no longer logs in.
 
 ## Provider: Vast.ai — Z-Image Turbo (RTX 5090)
 

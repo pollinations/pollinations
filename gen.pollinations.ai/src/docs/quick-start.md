@@ -15,6 +15,10 @@ print(response.choices[0].message.content)
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
 ```
 
+The URL returns an image without a key when that image is already cached.
+Generating a new image needs an API key: add
+`-H "Authorization: Bearer YOUR_API_KEY"`.
+
 ### Audio (cURL)
 
 ```bash

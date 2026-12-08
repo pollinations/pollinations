@@ -158,6 +158,23 @@ function generateUserCode(length: number): string {
 }
 
 /**
+ * RFC 6749 / RFC 8628 bodies are KB-scale (client ids, code verifiers,
+ * scopes). The pre-parse ceiling keeps an anonymous caller from buffering
+ * an unbounded body inside the shared enter isolate before these handlers
+ * (or the session gate on /approve) ever run; it is shared with the OAuth
+ * token endpoint, which delegates the device grant here.
+ */
+export const tokenEndpointBodyLimit = bodyLimit({
+    maxSize: 64 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message:
+                "Device and OAuth token request bodies can be at most 64 KiB",
+        });
+    },
+});
+
+/**
  * OAuth-style requests are form-encoded on the wire (RFC 6749 §3.2,
  * RFC 8628 §3.1); JSON is accepted for the pre-discovery clients that have
  * always sent it — including without a content-type header.
@@ -203,6 +220,10 @@ export const deviceRoutes = new Hono<Env>()
                 ),
         }),
     )
+    // Union with the branch: its 64 KiB pre-parse ceiling covers the other
+    // anonymous device routes (/token, /approve, /deny); /code keeps main's
+    // tighter 1 KiB OAuth-shaped cap above.
+    .use(tokenEndpointBodyLimit)
     .post("/code", async (c) => {
         await limit(
             c,

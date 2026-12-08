@@ -683,15 +683,15 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3-max": {
     "cost": {
-      "completionVideoSeconds": 0.0425,
+      "completionVideoSeconds": 0.17,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.0725,
+        "completionVideoSeconds": 0.29,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.0425,
+      "completionVideoSeconds": 0.17,
     },
   },
   "black-forest-labs/flux.1-kontext-pro": {
@@ -2686,7 +2686,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.12,
     },
   },
-  "liquid/d1": {
+  "liquid/d1.2": {
     "cost": {
       "completionTextTokens": 0,
       "promptCachedTokens": 0.00000002,
@@ -2698,14 +2698,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000002,
     },
   },
-  "liquid/d1.2": {
+  "liquid/d1.2:openrouter": {
     "cost": {
       "completionTextTokens": 0,
-      "promptTextTokens": 0.00000002,
+      "promptCachedTokens": 0.0000000211,
+      "promptTextTokens": 0.0000000211,
     },
     "price": {
       "completionTextTokens": 0,
-      "promptTextTokens": 0.00000002,
+      "promptCachedTokens": 0.0000000211,
+      "promptTextTokens": 0.0000000211,
     },
   },
   "liquid/d1.3-ultra": {
@@ -2730,18 +2732,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0,
       "promptCachedTokens": 0.00000004431,
       "promptTextTokens": 0.00000004431,
-    },
-  },
-  "liquid/d1:openrouter": {
-    "cost": {
-      "completionTextTokens": 0,
-      "promptCachedTokens": 0.0000000211,
-      "promptTextTokens": 0.0000000211,
-    },
-    "price": {
-      "completionTextTokens": 0,
-      "promptCachedTokens": 0.0000000211,
-      "promptTextTokens": 0.0000000211,
     },
   },
   "lykon/dreamshaper-8-lcm": {
@@ -5631,17 +5621,17 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "qwen/qwen3.8-27b": {
     "cost": {
       "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000041145,
-      "promptImageTokens": 0.000000041145,
-      "promptTextTokens": 0.000000041145,
-      "promptVideoTokens": 0.000000041145,
+      "promptCachedTokens": 0.000000003587,
+      "promptImageTokens": 0.00000003587,
+      "promptTextTokens": 0.00000003587,
+      "promptVideoTokens": 0.00000003587,
     },
     "price": {
       "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000041145,
-      "promptImageTokens": 0.000000041145,
-      "promptTextTokens": 0.000000041145,
-      "promptVideoTokens": 0.000000041145,
+      "promptCachedTokens": 0.000000003587,
+      "promptImageTokens": 0.00000003587,
+      "promptTextTokens": 0.00000003587,
+      "promptVideoTokens": 0.00000003587,
     },
   },
   "qwen/qwen3.8-flash": {

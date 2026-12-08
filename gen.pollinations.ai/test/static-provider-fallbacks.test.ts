@@ -1103,10 +1103,10 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.00039525);
     });
 
-    it("keeps D1 paid-only and charges its public quote on OpenRouter fallback", () => {
-        const primary = TEXT_SERVICES["liquid/d1"];
-        const fallback = TEXT_SERVICES["liquid/d1:openrouter"];
-        expect(primary.fallbacks).toEqual(["liquid/d1:openrouter"]);
+    it("keeps d1.2 paid-only and charges its public quote on OpenRouter fallback", () => {
+        const primary = TEXT_SERVICES["liquid/d1.2"];
+        const fallback = TEXT_SERVICES["liquid/d1.2:openrouter"];
+        expect(primary.fallbacks).toEqual(["liquid/d1.2:openrouter"]);
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
@@ -1114,15 +1114,15 @@ describe("static provider fallbacks", () => {
             fallbackOnly: true,
             aliases: [],
         });
-        expect(findModelByName("liquid/d1:openrouter")?.config()).toMatchObject(
-            {
-                model: "liquid/d1",
-                provider: "openrouter",
-                directEndpoint: "https://openrouter.ai/api/alpha/decisions",
-            },
-        );
+        expect(
+            findModelByName("liquid/d1.2:openrouter")?.config(),
+        ).toMatchObject({
+            model: "liquid/d1.2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        });
         const billing = calculateUsageBilling({
-            model: "liquid/d1",
+            model: "liquid/d1.2",
             usage: {
                 promptTextTokens: 600,
                 promptCachedTokens: 400,
@@ -2074,10 +2074,10 @@ describe("static provider fallbacks", () => {
             completionTextTokens: 0.18 / 1_000_000,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.039 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.0039 / 1_000_000) * 1.055,
-            promptImageTokens: (0.039 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.039 / 1_000_000) * 1.055,
+            promptTextTokens: (0.034 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.0034 / 1_000_000) * 1.055,
+            promptImageTokens: (0.034 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.034 / 1_000_000) * 1.055,
             completionTextTokens: (1.25 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(

@@ -1,9 +1,0 @@
-{
-  "target": "pages",
-  "credentials": "apps",
-  "subdomain": "opposite-prompt-generator",
-  "install": "npm install --silent",
-  "build": "npm run build",
-  "output": "dist",
-  "verify_redirect": "https://opposite-prompt-generator.pollinations.app/"
-}

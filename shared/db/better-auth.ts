@@ -639,4 +639,6 @@ export const rewards = sqliteTable("rewards", {
   index("idx_rewards_user_id").on(table.userId),
   // The quest board copy reads claims in this order (migration 0095).
   index("idx_rewards_claimed_at").on(table.claimedAt, table.id),
+  // Monthly quest standings aggregate rewards earned since the month start.
+  index("idx_rewards_earned_at").on(table.earnedAt),
 ]);

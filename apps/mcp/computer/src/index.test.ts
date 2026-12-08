@@ -129,6 +129,34 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("does not bill a failed call", async () => {
+        const client = await connect("user-billing-failure");
+        const result = await bash(client, "cat /workspace/missing.txt");
+        expect(result.isError).toBe(true);
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0");
+        expect(headers?.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
+        expect(headers?.get(MCP_USAGE_HEADERS.status)).toBe("200");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(
+            "computer.tool_call.v1",
+        );
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        await client.close();
+    });
+
+    it("does not bill a call with invalid arguments", async () => {
+        const client = await connect("user-billing-invalid");
+        const result = await client.callTool({
+            name: "bash",
+            arguments: {},
+        });
+        expect(result.isError).toBe(true);
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        await client.close();
+    });
+
     it("seeds a README that explains the memory convention", async () => {
         const client = await connect("user-readme");
         const readme = await bash(client, "cat /workspace/README.md");

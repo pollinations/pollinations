@@ -199,7 +199,13 @@ export class Computer extends withWorkspace(
         const response = await transport.handleRequest(request, {
             parsedBody: payload,
         });
-        return withMcpUsageHeaders(response, toolCallUsage(payload, response));
+        const failed =
+            payload.method === "tools/call" &&
+            (await isToolErrorResponse(response, payload.id));
+        return withMcpUsageHeaders(
+            response,
+            toolCallUsage(payload, response, failed),
+        );
     }
 }
 
@@ -217,15 +223,35 @@ function parseJsonRpc(text: string): JsonRpcPayload {
     }
 }
 
-// Flat rate per successful tool call; discovery requests are free.
-function toolCallUsage(payload: JsonRpcPayload, response: Response) {
+// MCP tool failures are HTTP 200: the result carries `isError`, or the
+// response is a JSON-RPC error. Only successful calls are billable.
+async function isToolErrorResponse(
+    response: Response,
+    id: JsonRpcPayload["id"],
+): Promise<boolean> {
+    if (!response.ok) return false;
+    const body = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+    const messages = Array.isArray(body) ? body : [body];
+    const message =
+        messages.find((candidate) => candidate?.id === id) ?? messages[0];
+    return Boolean(message?.error) || message?.result?.isError === true;
+}
+
+function toolCallUsage(
+    payload: JsonRpcPayload,
+    response: Response,
+    failed: boolean,
+) {
     if (payload.method !== "tools/call" || !response.ok) return undefined;
     return {
-        cost: COMPUTER_TOOL_CALL_PRICE,
+        cost: failed ? 0 : COMPUTER_TOOL_CALL_PRICE,
         tool: payload.params?.name ?? "unknown",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,
-        adjustmentUnits: 1,
+        adjustmentUnits: failed ? 0 : 1,
     };
 }
 

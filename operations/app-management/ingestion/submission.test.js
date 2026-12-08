@@ -62,6 +62,19 @@ test("parses and validates the issue form", () => {
     assert.deepEqual(validateSubmission(submission), []);
 });
 
+test("keeps an empty Quest field empty", () => {
+    const body = `${BODY}
+
+### Quest
+
+### Notes for the pre-review
+Anything the maintainers should know.`;
+    const submission = parseSubmission(body);
+    assert.equal(submission.quest, "");
+    assert.equal(submission.appUrl, "https://example.com/app");
+    assert.deepEqual(validateSubmission(submission), []);
+});
+
 test("requires a screenshot hosted by GitHub", () => {
     const withScreenshot = (value) =>
         parseSubmission(

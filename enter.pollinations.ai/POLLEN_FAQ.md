@@ -73,6 +73,14 @@ Link GitHub to create agents or model listings. You can keep them private or [re
 
 Anyone with the file URL can open it. Untagged uploads stay out of public galleries. Adding a tag publishes the file to that tag's gallery. Storage is temporary, so download anything you want to keep. If you send a file to an externally hosted community model, its operator receives it. See [Media storage](https://gen.pollinations.ai/docs#tag/media-storage) and the [Privacy Policy](https://pollinations.ai/privacy).
 
+## How long are my files kept?
+
+Uploaded and generated files are kept for 30 days. Opening a file in its last 15 days can renew it. In [Media](https://enter.pollinations.ai/media) you can Extend a file for 30 more days once 15 days or less remain. Deleting your account deletes your uploads. Download anything you want to keep.
+
+## Why can't I delete a generated file?
+
+Generated files are shared: anyone who sends the exact same request gets the same file at the same link. Deleting it would break it for them, so you can only remove it from your library. It expires on its own. Requesting it again puts it back in your library. To get a different result, change the seed or the prompt.
+
 ## Where can I get help?
 
 Ask the community on [Discord](https://discord.gg/k9F7SyTgqn) or email [hello@pollinations.ai](mailto:hello@pollinations.ai). For a purchase question, email [billing@pollinations.ai](mailto:billing@pollinations.ai) or read the [refund policy](https://pollinations.ai/refunds).

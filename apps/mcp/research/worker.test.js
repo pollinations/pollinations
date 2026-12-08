@@ -599,6 +599,35 @@ test("search uses fixed Wikipedia edition, bounded query and no credentials", as
     ]);
 });
 
+test("accepts multi-part and word Wikipedia edition codes", async (t) => {
+    const hosts = [];
+    mock.method(globalThis, "fetch", async (url) => {
+        hosts.push(new URL(url).hostname);
+        return Response.json({ pages: [] });
+    });
+    const c = await client(t);
+    for (const language of [
+        "simple",
+        "test",
+        "zh-min-nan",
+        "be-x-old",
+        "zh-classical",
+    ]) {
+        await call(c, "wikipedia_search", {
+            query: "A",
+            language,
+            limit: 1,
+        });
+    }
+    assert.deepEqual(hosts, [
+        "simple.wikipedia.org",
+        "test.wikipedia.org",
+        "zh-min-nan.wikipedia.org",
+        "be-x-old.wikipedia.org",
+        "zh-classical.wikipedia.org",
+    ]);
+});
+
 test("summary and full article preserve source citation and report truncation", async (t) => {
     mock.method(globalThis, "fetch", async (url) => {
         const target = new URL(url);
@@ -804,7 +833,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
                             ],
                             author: [{ given: "Jennifer", family: "Doudna" }],
                             "container-title": ["Nature"],
-                            published: { "date-parts": [[2020, 10, 21]] },
+                            published: { "date-parts": [[2020, 1, 2]] },
                             type: "journal-article",
                             "is-referenced-by-count": 4820,
                             abstract:
@@ -822,7 +851,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
                     title: ["CRISPR-Cas9 System for Genome Engineering"],
                     author: [{ given: "Jennifer", family: "Doudna" }],
                     "container-title": ["Genes &amp; Development"],
-                    published: { "date-parts": [[2020, 10, 21]] },
+                    published: { "date-parts": [[2020, 1, 2]] },
                     type: "journal-article",
                     "is-referenced-by-count": 4820,
                     abstract:
@@ -844,6 +873,7 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(searchVal.works[0].doi, "10.1038/nature12373");
     assert.deepEqual(searchVal.works[0].authors, ["Jennifer Doudna"]);
     assert.equal(searchVal.works[0].citations, 4820);
+    assert.equal(searchVal.works[0].published, "2020-01-02");
     assert.match(searchVal.works[0].abstract, /programmable RNA-guided/);
 
     const workRes = await call(c, "crossref_work", {
@@ -853,6 +883,33 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     const workVal = value(workRes);
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Genes & Development");
+    assert.equal(workVal.work.published, "2020-01-02");
+});
+
+test("CrossRef abstracts are cut on character boundaries", async (t) => {
+    const abstract = `${"a".repeat(7999)}😀`;
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            message: {
+                DOI: "10.1000/emoji",
+                title: ["Emoji"],
+                abstract,
+            },
+        }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "crossref_work", { doi: "10.1000/emoji" }),
+    );
+    assert.equal(result.work.abstract, abstract);
+    assert.equal(result.work.abstract.isWellFormed(), true);
+});
+
+test("self-closing break tags separate abstract words", () => {
+    assert.equal(
+        abstractToText("One<br/>Two<br />Three"),
+        "One\n\nTwo\n\nThree",
+    );
 });
 
 test("PubChem looks up by name, CID or InChIKey and rejects malformed identifiers before fetch", async (t) => {

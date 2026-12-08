@@ -2686,7 +2686,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.12,
     },
   },
-  "liquid/d1": {
+  "liquid/d1.2": {
     "cost": {
       "completionTextTokens": 0,
       "promptCachedTokens": 0.00000002,
@@ -2698,14 +2698,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000002,
     },
   },
-  "liquid/d1.2": {
+  "liquid/d1.2:openrouter": {
     "cost": {
       "completionTextTokens": 0,
-      "promptTextTokens": 0.00000002,
+      "promptCachedTokens": 0.0000000211,
+      "promptTextTokens": 0.0000000211,
     },
     "price": {
       "completionTextTokens": 0,
-      "promptTextTokens": 0.00000002,
+      "promptCachedTokens": 0.0000000211,
+      "promptTextTokens": 0.0000000211,
     },
   },
   "liquid/d1.3-ultra": {
@@ -2730,18 +2732,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0,
       "promptCachedTokens": 0.00000004431,
       "promptTextTokens": 0.00000004431,
-    },
-  },
-  "liquid/d1:openrouter": {
-    "cost": {
-      "completionTextTokens": 0,
-      "promptCachedTokens": 0.0000000211,
-      "promptTextTokens": 0.0000000211,
-    },
-    "price": {
-      "completionTextTokens": 0,
-      "promptCachedTokens": 0.0000000211,
-      "promptTextTokens": 0.0000000211,
     },
   },
   "lykon/dreamshaper-8-lcm": {

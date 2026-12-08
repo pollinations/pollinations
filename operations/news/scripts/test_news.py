@@ -1564,6 +1564,23 @@ class DeploymentReadinessTest(unittest.TestCase):
         )
         self.assertIn(f"{workflow}:deploy-infra-watch", deployed)
 
+    def test_held_infra_watch_target_requires_a_successful_deploy(self):
+        workflow = "deploy-cloudflare-production.yml"
+        held = {"21662": {"merge_sha": "pr", "merged_at": "2026-12-08T16:32:48Z",
+                          "required": [f"{workflow}:deploy-infra_watch"]}}
+        job = {"name": "deploy-infra-watch", "conclusion": "skipped"}
+        run = {"id": 1, "head_sha": "production", "created_at": "2026-12-08T16:37:18Z"}
+
+        with patch("deploy_posts.pages", side_effect=lambda path, *_args, **_kwargs:
+                   [run] if path.startswith("actions/workflows/") else [job]), \
+             patch("deploy_posts.includes", return_value=True) as includes:
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            job["conclusion"] = "success"
+            includes.return_value = False
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            includes.return_value = True
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
+
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"
         targets = [f"{cf}:deploy-gen", f"{web}:deploy", f"{apps}:Deploy apps/mcp"]

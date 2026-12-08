@@ -502,6 +502,39 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed_discover reads a page built to make its patterns backtrack", async (t) => {
+    const pages = {
+        // Small enough that the old pattern finishes, but takes over 10 seconds.
+        "/doctype": "<!DOCTYPE ".repeat(900),
+        "/declaration": "<?xml ".repeat(80_000),
+        "/link": "<link ".repeat(80_000),
+        "/prolog":
+            '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
+    };
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const page = pages[new URL(input).pathname];
+        return page
+            ? new Response(page)
+            : new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const discover = async (path) => {
+        const result = await c.callTool({
+            name: "feed_discover",
+            arguments: { url: `https://slow.example${path}` },
+        });
+        return JSON.parse(result.content[0].text).feeds;
+    };
+    const started = performance.now();
+    // The hostile pages declare no feed and no conventional path answers.
+    for (const path of ["/doctype", "/declaration", "/link"])
+        assert.deepEqual(await discover(path), []);
+    assert.ok(performance.now() - started < 5000);
+    // A real prolog is still skipped to reach the root element.
+    assert.equal((await discover("/prolog"))[0].type, "rss");
+    await c.close();
+});
+
 test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate links", () => {
     const rss = parseFeed(
         '<rss version="2.0"><channel><title>News &amp; More&#8217;s</title><link>https://example.com</link><item id="one"><title><![CDATA[A < B]]></title><link>/story</link><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',

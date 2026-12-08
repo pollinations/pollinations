@@ -37,7 +37,9 @@ function attributes(tag) {
 
 function declaredFeeds(html, base) {
     const feeds = [];
-    for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
+    // The length bound keeps a page of unclosed "<link" from rescanning the
+    // whole input at every marker.
+    for (const match of html.matchAll(/<link\b[^>]{0,2048}>/gi)) {
         const found = attributes(match[0]);
         const rel = (found.rel ?? "").toLowerCase().split(/\s+/);
         // A media type can carry parameters; only the type itself decides.
@@ -71,14 +73,15 @@ function withoutComments(text) {
     }
 }
 
-// The root element, with the XML declaration, comments, whitespace and a possible
-// document type declaration removed first.
+// Whitespace (including a BOM), processing instructions and a document type
+// declaration. Anchored, and no two neighbouring parts can match the same
+// character, so a page built to make it backtrack is still read once.
+const PROLOG =
+    /^\s*(?:(?:<\?[\s\S]*?\?>|<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>)\s*)*/i;
+
+// The root element, with comments and the prolog removed first.
 function rootElement(xml) {
-    const body = withoutComments(xml)
-        .replace(/^\uFEFF/, "")
-        .replace(/<\?xml[\s\S]*?\?>/g, "")
-        .replace(/<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?[^>]*>/gi, "")
-        .trimStart();
+    const body = withoutComments(xml).replace(PROLOG, "");
     if (/^<rss\b/i.test(body)) return "rss";
     if (/^<feed\b/i.test(body)) return "atom";
     if (/^<rdf:RDF\b/i.test(body)) return "rdf";

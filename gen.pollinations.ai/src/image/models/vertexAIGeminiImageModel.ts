@@ -350,9 +350,10 @@ export async function callNanoBanana3ImageAPI(
         {
             model,
             generator: "Gemini API Nano Banana 3",
-            resolution: "1K",
+            resolution: "tiered",
             reasoning: false,
             sampling: false,
+            cachedInput: true,
         },
         endpoint,
         { "x-goog-api-key": apiKey },

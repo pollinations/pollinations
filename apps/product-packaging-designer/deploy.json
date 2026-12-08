@@ -4,5 +4,6 @@
   "subdomain": "product-packaging-designer",
   "install": "npm install --silent",
   "build": "npm run build",
-  "output": "dist"
+  "output": "dist",
+  "verify_redirect": "https://product-packaging-designer.pollinations.app/"
 }

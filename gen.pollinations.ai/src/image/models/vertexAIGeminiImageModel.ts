@@ -255,7 +255,10 @@ export function geminiImageConfig(
     return { aspectRatio, imageSize };
 }
 
-function noImageError(response: VertexResponse): UpstreamError {
+function noImageError(
+    response: VertexResponse,
+    endpoint: string,
+): UpstreamError {
     const candidate = response.candidates?.[0];
     const finishReason = candidate?.finishReason?.toUpperCase();
     const explanation = candidate?.content?.parts
@@ -282,12 +285,12 @@ function noImageError(response: VertexResponse): UpstreamError {
         ].includes(finishReason ?? "");
 
     return UpstreamError.fromProvider(contentRejection ? 400 : 502, {
-        requestUrl: new URL("https://aiplatform.googleapis.com"),
+        requestUrl: new URL(endpoint),
         message:
             explanation ||
             blocked ||
             finishReason ||
-            "Vertex AI returned no image",
+            "Google returned no image",
         responseBody: JSON.stringify(response),
         ...(contentRejection && {
             errorCode: "content_policy_violation",
@@ -309,8 +312,6 @@ export async function callVertexAIGeminiImageAPI(
         });
     }
 
-    const imageConfig = geminiImageConfig(params, config.resolution);
-
     const projectId = getImageEnv("GOOGLE_PROJECT_ID");
     if (!projectId) {
         throw UpstreamError.fromProvider(500, {
@@ -324,6 +325,48 @@ export async function callVertexAIGeminiImageAPI(
         });
     }
 
+    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/global/publishers/google/models/${config.model}:generateContent`;
+    return callGoogleGeminiImageAPI(prompt, params, config, endpoint, {
+        Authorization: `Bearer ${accessToken}`,
+    });
+}
+
+export async function callNanoBanana3ImageAPI(
+    prompt: string,
+    params: ImageParams,
+): Promise<ImageGenerationResult> {
+    const apiKey = getImageEnv("GEMINI_API_KEY");
+    if (!apiKey) {
+        throw UpstreamError.fromProvider(500, {
+            message: "GEMINI_API_KEY environment variable is required",
+        });
+    }
+
+    const model = "gemini-nano-banana-3";
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    return callGoogleGeminiImageAPI(
+        prompt,
+        params,
+        {
+            model,
+            generator: "Gemini API Nano Banana 3",
+            resolution: "1K",
+            reasoning: false,
+            sampling: false,
+        },
+        endpoint,
+        { "x-goog-api-key": apiKey },
+    );
+}
+
+async function callGoogleGeminiImageAPI(
+    prompt: string,
+    params: ImageParams,
+    config: VertexGeminiImageConfig,
+    endpoint: string,
+    headers: Record<string, string>,
+): Promise<ImageGenerationResult> {
+    const imageConfig = geminiImageConfig(params, config.resolution);
     const parts: Array<{
         text?: string;
         inlineData?: { mimeType: string; data: string };
@@ -372,22 +415,18 @@ export async function callVertexAIGeminiImageAPI(
         })),
     };
 
-    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/global/publishers/google/models/${config.model}:generateContent`;
     const response = await fetchUpstream(endpoint, {
         method: "POST",
-        headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-        },
+        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
-        errorLabel: "Vertex Gemini image generation request failed",
+        errorLabel: "Google Gemini image generation request failed",
     });
     const data = (await response.json()) as VertexResponse;
     const candidate = data.candidates?.[0];
     const imagePart = candidate?.content?.parts?.find(
         (part) => !part.thought && part.inlineData?.data,
     )?.inlineData;
-    if (!imagePart?.data) throw noImageError(data);
+    if (!imagePart?.data) throw noImageError(data, endpoint);
 
     const usage = mapVertexGeminiImageUsage(
         data.usageMetadata,
@@ -407,10 +446,10 @@ export async function callVertexAIGeminiImageAPI(
             { generator: config.generator, usage },
         );
     } catch (error) {
-        logError("Failed to add Vertex Gemini image EXIF metadata", error);
+        logError("Failed to add Gemini image EXIF metadata", error);
     }
 
-    log("Vertex Gemini image generation complete", {
+    log("Google Gemini image generation complete", {
         actualModel: params.model,
         referenceImages: params.image.length,
     });

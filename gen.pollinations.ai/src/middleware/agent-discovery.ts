@@ -7,13 +7,18 @@ import type { Env } from "@/env.ts";
 const DISCOVERY_PATHS = new Set(["/", "/docs"]);
 
 // RFC 8288 Web Linking, with relations from the IANA registry (RFC 8288
-// §2.1.2) plus RFC 8631 (service-desc, service-doc) and RFC 9727
-// (api-catalog). SEP-2127 discovery stays catalog-first; the describedby link
-// only points agents at the AI catalog for agents that never fetch it.
+// §2.1.2) plus RFC 8631 (service-desc, service-doc, service-meta) and RFC
+// 9727 (api-catalog). The agent index is the alternate representation of the
+// landing page for agents, and the skill index is the machine-readable
+// metadata about the skills the service offers. SEP-2127 discovery stays
+// catalog-first; the describedby link only points agents at the AI catalog
+// for agents that never fetch it.
 export const AGENT_DISCOVERY_LINKS = [
     '</openapi.json>; rel="service-desc"',
     '</docs/llm.txt>; rel="service-doc"',
+    '</llms.txt>; rel="alternate"',
     '</.well-known/api-catalog>; rel="api-catalog"',
+    '</.well-known/agent-skills/index.json>; rel="service-meta"',
     '</.well-known/ai-catalog.json>; rel="describedby"',
 ].join(", ");
 

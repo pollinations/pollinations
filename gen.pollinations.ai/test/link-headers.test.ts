@@ -47,6 +47,16 @@ describe("agent discovery Link headers", () => {
         }
     });
 
+    it("advertises the agent index and the skill index", async () => {
+        const response = await fetchWorker("/");
+        const link = response.headers.get("Link") ?? "";
+        expect(link).toContain('</llms.txt>; rel="alternate"');
+        expect(link).toContain(
+            '</.well-known/agent-skills/index.json>; rel="service-meta"',
+        );
+        await response.body?.cancel();
+    });
+
     it("appends to an existing Link header instead of replacing it", async () => {
         const app = new Hono<Env>();
         app.use("*", agentDiscoveryLinks());

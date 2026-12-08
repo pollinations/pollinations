@@ -905,6 +905,24 @@ test("CrossRef abstracts are cut on character boundaries", async (t) => {
     assert.equal(result.work.abstract.isWellFormed(), true);
 });
 
+test("CrossRef keeps comparison text in abstracts", async (t) => {
+    const abstract = "Effect p<0.05 vs control p>0.01 and more.";
+    mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            message: {
+                DOI: "10.1000/comparison",
+                title: ["Comparison"],
+                abstract,
+            },
+        }),
+    );
+    const c = await client(t);
+    const result = value(
+        await call(c, "crossref_work", { doi: "10.1000/comparison" }),
+    );
+    assert.equal(result.work.abstract, abstract);
+});
+
 test("self-closing break tags separate abstract words", () => {
     assert.equal(
         abstractToText("One<br/>Two<br />Three"),

@@ -5,9 +5,13 @@ const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
 const ABSTRACT_LIMIT = 8_000;
 
+// Only a tag-like character after "<" starts markup. Abstracts carry raw
+// comparisons such as p<0.05 ... p>0.01, which a broad <[^>]+> would delete.
+const TAG = /<[A-Za-z/!?][^>]*>/g;
+
 function cleanString(val) {
     if (!val) return "";
-    return decodeEntities(String(val).replace(/<[^>]+>/g, " "))
+    return decodeEntities(String(val).replace(TAG, " "))
         .replace(/\s+/g, " ")
         .trim();
 }

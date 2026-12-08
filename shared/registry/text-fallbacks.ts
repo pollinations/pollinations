@@ -99,9 +99,9 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "liquid/d1": {
+    "liquid/d1.2": {
         // Same Liquid backend; covers gateway failures, not Liquid outages.
-        "liquid/d1:openrouter": {
+        "liquid/d1.2:openrouter": {
             provider: "openrouter",
             priceMultiplier: 1,
             cost: {

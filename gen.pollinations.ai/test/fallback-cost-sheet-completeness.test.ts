@@ -104,8 +104,9 @@ describe("fallback cost-sheet completeness", () => {
         },
     );
 
-    it("prices liquid/d1.2 cached decision state like its d1 sibling", () => {
-        const d1 = TEXT_SERVICES["liquid/d1"];
+    it("prices liquid/d1.2 cached decision state at the published rate", () => {
+        // Upstream folded liquid/d1 into liquid/d1.2 as an alias; the cached
+        // rate assertion keeps the original fix's guarantee for d1.2 itself.
         const d12 = TEXT_SERVICES["liquid/d1.2"];
         const d12Cost = d12.cost as Record<string, number | undefined>;
         expect(d12Cost.promptCachedTokens).toBeDefined();

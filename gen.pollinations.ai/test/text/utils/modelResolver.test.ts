@@ -131,7 +131,7 @@ describe("resolveModelConfig", () => {
                 { providerOptions: { gateway: { only: ["liquid"] } } },
             ],
             [
-                "liquid/d1:openrouter",
+                "liquid/d1.2:openrouter",
                 {
                     provider: {
                         only: ["liquid"],

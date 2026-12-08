@@ -1618,6 +1618,23 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
 
+    def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T09:00:00Z"}
+        job = {"name": "deploy (text)", "conclusion": "success",
+               "started_at": "2026-10-21T11:00:00Z",
+               "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            if path.endswith("/runs"):
+                return {"workflow_runs": [run]}
+            return {"jobs": [job]}
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"
         held = {"7": {"merge_sha": "pr", "merged_at": "2025-01-01T00:00:00Z",

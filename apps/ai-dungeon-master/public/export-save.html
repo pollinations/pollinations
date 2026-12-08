@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Export an AI Dungeon Master save</title>
+</head>
+<body>
+    <main>
+        <h1>Export your AI Dungeon Master save</h1>
+        <p>Open this page in the browser where you saved your game.</p>
+        <button type="button" id="export">Download saved game</button>
+        <p id="status" role="status"></p>
+        <p><a href="https://ai-dungeon-master.pollinations.app/">Open AI Dungeon Master</a></p>
+    </main>
+    <script>
+        document.getElementById("export").addEventListener("click", () => {
+            const status = document.getElementById("status");
+            try {
+                const save = localStorage.getItem("rpgGameState");
+                if (!save) {
+                    status.textContent = "No saved game was found in this browser.";
+                    return;
+                }
+                const url = URL.createObjectURL(new Blob([save], { type: "application/json" }));
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "ai-dungeon-master-save.json";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                status.textContent = "Download started.";
+            } catch {
+                status.textContent = "This browser blocked access to your saved game.";
+            }
+        });
+    </script>
+</body>
+</html>

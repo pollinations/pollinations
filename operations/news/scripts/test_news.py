@@ -1665,6 +1665,25 @@ class DeliverGithubRetryTest(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
         sleep.assert_not_called()
 
+    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            with patch("deliver.requests.request",
+                       side_effect=[requests.ConnectionError("reset"),
+                                    self.Response(200)]) as request, \
+                 patch("deliver.time.sleep") as sleep:
+                self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+            self.assertEqual(request.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+            with patch("deliver.requests.request",
+                       side_effect=requests.ConnectionError("reset")) as request, \
+                 patch("deliver.time.sleep") as sleep:
+                with self.assertRaises(requests.ConnectionError):
+                    deliver.github("PUT", "held.json", json={})
+            self.assertEqual(request.call_count, deliver.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+
 
 class GithubRetryTest(unittest.TestCase):
     class Response:

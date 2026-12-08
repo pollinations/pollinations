@@ -99,7 +99,8 @@ def now() -> str:
 # GitHub's contents API answers a transient 502 often enough that one failed
 # request can cost a whole delivery run. Reads and the delivery-record PUT are
 # safe to repeat: a repeated PUT with the same sha either finishes the write or
-# conflicts instead of overwriting another writer.
+# conflicts instead of overwriting another writer. A reset or dropped
+# connection says nothing about the write, so it gets the same retries.
 GITHUB_RETRY_ATTEMPTS = 5
 GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
@@ -109,9 +110,15 @@ def github(method: str, path: str, **kwargs) -> requests.Response:
     url = f"{GITHUB_API_BASE}/repos/{repo}/contents/{path}"
     headers = _github_headers(get_env("GITHUB_TOKEN"))
     for attempt in range(GITHUB_RETRY_ATTEMPTS):
-        response = requests.request(
-            method, url, headers=headers, timeout=30, **kwargs
-        )
+        try:
+            response = requests.request(
+                method, url, headers=headers, timeout=30, **kwargs
+            )
+        except requests.RequestException:
+            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 30))
+            continue
         if (
             response.status_code not in GITHUB_RETRY_STATUSES
             or attempt == GITHUB_RETRY_ATTEMPTS - 1

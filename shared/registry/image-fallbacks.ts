@@ -9,6 +9,12 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "alibaba/happywan": {
+        "alibaba/happywan:fal": { provider: "fal" },
+    },
+    "alibaba/happywan-prime": {
+        "alibaba/happywan-prime:fal": { provider: "fal" },
+    },
     "prunaai/p-video": {
         "prunaai/p-video:replicate": { provider: "replicate" },
     },

@@ -50,8 +50,13 @@ function mockReplicateFetch(calls: ReplicateCall[]) {
                     JSON.stringify({
                         id: "pred-happywan-test",
                         status: "succeeded",
-                        output: VIDEO_URL,
-                        metrics: { video_output_duration_seconds: 5 },
+                        output: body.input.first_frame_image
+                            ? [VIDEO_URL]
+                            : VIDEO_URL,
+                        metrics: {
+                            video_output_duration_seconds: 5,
+                            resolution_target: body.input.resolution,
+                        },
                     }),
                     { status: 200 },
                 );
@@ -59,7 +64,10 @@ function mockReplicateFetch(calls: ReplicateCall[]) {
             if (href === VIDEO_URL) {
                 return new Response(new Uint8Array([0, 0, 0, 24]), {
                     status: 200,
-                    headers: { "Content-Type": "video/mp4" },
+                    headers: {
+                        "Content-Type": "video/mp4",
+                        "Content-Length": "4",
+                    },
                 });
             }
             if (href === INPUT_IMAGE_URL || href === LAST_IMAGE_URL) {
@@ -111,6 +119,7 @@ describe("happyWanVideoModel", () => {
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/happywan",
             usage: { completionVideoSeconds: 5 },
+            pricingInput: { resolution: "480p" },
         });
     });
 

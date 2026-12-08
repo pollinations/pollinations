@@ -1697,15 +1697,15 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "alibaba/happywan": {
-        aliases: ["happywan"],
+        aliases: [],
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate alibaba/happywan. Billed per second of output video at the
-        // selected resolution; audio is included in that rate.
+        // Replicate reports billed seconds at the output resolution, including
+        // reference video. Audio is included.
         cost: {
             completionVideoSeconds: 0.05, // per sec at 480p
         },
@@ -1764,15 +1764,15 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "alibaba/happywan-prime": {
-        aliases: ["happywan-prime"],
+        aliases: [],
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate alibaba/happywan-prime. Same billing as HappyWan, at the
-        // Prime rates.
+        // Replicate reports billed seconds including reference video weighted at
+        // 60% of the output rate.
         cost: {
             completionVideoSeconds: 0.068, // per sec at 480p
         },

@@ -13,7 +13,10 @@ import {
 import { callFluxMaxVideoAPI } from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
-import { callHappyWanAPI } from "./models/happyWanVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "./models/happyWanVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
 import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
@@ -126,6 +129,12 @@ export async function createAndReturnVideo(
             break;
         case "alibaba/happywan-prime":
             result = await callHappyWanAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "prime");
             break;
         case "prunaai/p-video":
         case "prunaai/p-video:replicate":

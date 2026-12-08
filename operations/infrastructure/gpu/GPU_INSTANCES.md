@@ -499,7 +499,9 @@ remaining slot. Bad-token requests got 403 and the hostname stayed in
 (two from the burst test) and no CUDA or traceback errors. In the last 15
 minutes of that window, no Flux image used DeepInfra, including a
 22-per-minute spike, and Vast p50 was 2.6–3.0s. Roll back by restoring both
-backups and restarting.
+backups and restarting. A temporary SSH key
+(`vast_flux_rollout`, Vast key id `2337347`) was attached for the rollout and
+detached afterwards; it no longer logs in.
 
 ## Provider: Vast.ai — Z-Image Turbo (RTX 5090)
 
@@ -900,4 +902,3 @@ Non-SOPS keys:
 | Key | Provider | Location |
 |-----|----------|----------|
 | `~/.ssh/id_ed25519` | Vast.ai | All five active Vast workers; query the current proxy host/port with `vastai show instance` |
-| `~/.ssh/vast_flux_rollout` | Vast.ai | `flux-vast-04` only (Vast key id `2337347`, added 2026-12-07 for the threaded-server rollout) |

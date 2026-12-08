@@ -10,11 +10,58 @@ const text = (value) => (typeof value === "string" ? value : value?.["#text"]);
 // parser returns it as one text value instead of a key-ordered object.
 const escapeXmlText = (value) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeInlineXhtml = (xml) =>
-    xml.replace(
-        /(<content\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/content>)/gi,
-        (_, open, inner, close) => open + escapeXmlText(inner) + close,
-    );
+// One left-to-right scan with the same matches as
+// /(<content\b[^>]*\btype\s*=\s*["']xhtml["'][^>]*?(?<!\/)>)([\s\S]*?)(<\/content>)/gi
+// but linear: every index is read a constant number of times. That regex's
+// lazy inner group restarted its search for a literal </content> at every
+// start tag, so a feed of prefixed elements such as <content-x …>…</content-x>
+// (valid XML — a word boundary follows "content") made it re-scan to the end
+// of input once per element, quadratically. Here a missing close ends the
+// whole search once, and each scan starts where the last one stopped.
+const openTagFinder = /<content/gi;
+const closeTagFinder = /<\/content>/gi;
+const nameContinues = /[A-Za-z0-9_]/;
+const xhtmlType = /\btype\s*=\s*["']xhtml["']/i;
+const escapeInlineXhtml = (xml) => {
+    let out = "";
+    let copied = 0; // out already holds xml.slice(0, copied)
+    let at = 0;
+    for (;;) {
+        openTagFinder.lastIndex = at;
+        const found = openTagFinder.exec(xml);
+        if (!found) break;
+        const start = found.index;
+        // Same name boundary as the regex's \b: <content-x and <content:x
+        // were start-tag candidates there too (only [A-Za-z0-9_] blocked it).
+        const afterName = start + "<content".length;
+        if (nameContinues.test(xml[afterName] ?? "")) {
+            at = afterName;
+            continue;
+        }
+        const openEnd = xml.indexOf(">", afterName);
+        if (openEnd === -1) break;
+        const tag = xml.slice(start, openEnd + 1);
+        // The regex rejected an open whose first ">" follows "/": a
+        // self-closing tag, or an attribute value ending in a slash.
+        if (xml[openEnd - 1] === "/" || !xhtmlType.test(tag)) {
+            at = openEnd + 1;
+            continue;
+        }
+        closeTagFinder.lastIndex = openEnd + 1;
+        const close = closeTagFinder.exec(xml);
+        // No close ahead of this open means none exists for any later open
+        // either; stop instead of re-scanning per start tag.
+        if (!close) break;
+        out +=
+            xml.slice(copied, start) +
+            tag +
+            escapeXmlText(xml.slice(openEnd + 1, close.index)) +
+            close[0];
+        copied = close.index + close[0].length;
+        at = copied;
+    }
+    return copied === 0 ? xml : out + xml.slice(copied);
+};
 const cutCharacters = (value, limit) => {
     const characters = [...value];
     return characters.length > limit

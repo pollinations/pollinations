@@ -525,6 +525,72 @@ test("a self-closing Atom XHTML content does not swallow the next entry", () => 
     assert.equal(atom.entries[1].summary, "<div><p>Hello</p></div>");
 });
 
+test("inline XHTML escaping stays linear on a feed of prefixed content elements", () => {
+    // Valid XML full of <content-x type='xhtml'>…</content-x>: the word
+    // boundary after "content" makes every element a start-tag candidate,
+    // but no literal </content> ever follows. The escaping pass must stay
+    // linear instead of re-scanning to end of input per element.
+    const unit = `<content-x type='xhtml'>a</content-x>`;
+    const flood =
+        "<feed>" + unit.repeat(Math.floor((512 * 1024 - 12) / unit.length)) + "</feed>";
+    const started = process.hrtime.bigint();
+    const parsed = parseFeed(flood, "https://attacker.example/feed", 10);
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    // The escape itself runs in single-digit ms; XMLValidator + XMLParser
+    // dominate. The quadratic scan this replaces needed ~2.5 s at this size
+    // (and ~15 s through feed_discover's seven fetches).
+    assert.ok(elapsedMs < 1000, `prefixed-content flood took ${elapsedMs.toFixed(1)}ms`);
+    assert.deepEqual(parsed.entries, []);
+});
+
+test("inline XHTML escaping honours case and an attribute value ending in a slash", () => {
+    // The scan matches the type attribute case-insensitively, like the regex
+    // it replaces (the element name itself stays case-sensitive in XML, so
+    // only the attribute's case varies here).
+    const upper = parseFeed(
+        `<feed><entry><content TYPE="XHTML"><p>UP</p></content></entry></feed>`,
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(upper.entries[0].summary, "<p>UP</p>");
+    // A quoted attribute value that ends in "/" still leaves the ">" free:
+    // the element is an inline-XHTML open and escapes (only a true
+    // self-closing "/>" is skipped, as the test above pins).
+    const slashAttr = parseFeed(
+        `<feed><entry><content type="xhtml" data="x/"><p>ok</p></content></entry></feed>`,
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(slashAttr.entries[0].summary, "<p>ok</p>");
+});
+
+test("feed_read keeps the shared isolate responsive on a prefixed-content flood", async (t) => {
+    const unit = `<content-x type='xhtml'>a</content-x>`;
+    const flood =
+        "<feed>" + unit.repeat(Math.floor((512 * 1024 - 12) / unit.length)) + "</feed>";
+    t.mock.method(globalThis, "fetch", async (input) => {
+        if (String(input) === "https://attacker.example/feed")
+            return new Response(flood, {
+                headers: { "content-type": "application/atom+xml" },
+            });
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const started = process.hrtime.bigint();
+    const result = await c.callTool({
+        name: "feed_read",
+        arguments: { url: "https://attacker.example/feed", limit: 10 },
+    });
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    // Unpatched, this single call pins the isolate for ~3 s of CPU (sustained
+    // cadence starves every co-tenant news tool call); patched it is a
+    // normal sub-second feed read.
+    assert.ok(elapsedMs < 1000, `feed_read flood took ${elapsedMs.toFixed(1)}ms`);
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).entries, []);
+    await c.close();
+});
+
 test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate links", () => {
     const rss = parseFeed(
         '<rss version="2.0"><channel><title>News &amp; More&#8217;s</title><link>https://example.com</link><item id="one"><title><![CDATA[A < B]]></title><link>/story</link><description><![CDATA[<p>text</p>]]></description></item></channel></rss>',

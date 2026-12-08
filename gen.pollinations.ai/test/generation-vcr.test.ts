@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {
@@ -4285,9 +4286,17 @@ test("gpt-image-2 does not retry a dead reference image link on OpenAI", async (
 });
 
 test("the sana alias routes to the dreamshaper pool and records its flat price", async ({
-    paidApiKey,
     mocks,
 }) => {
+    // DreamShaper is reserved for the Classic API's account
+    const { key: classicApiKey } = await createTestApiKey({
+        // Above the account's refill line, so no refill runs
+        user: {
+            id: INTERNAL_AUTOMATION_USER_ID,
+            tierBalance: 50,
+            packBalance: 50,
+        },
+    });
     const existing = await env.KV.list({ prefix: "image:server:test:sana:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
 
@@ -4306,12 +4315,12 @@ test("the sana alias routes to the dreamshaper pool and records its flat price",
     expect(registerResponse.status).toBe(200);
     await mocks.enable("tinybird", "imageBackend");
 
-    // Requested as "sana" on purpose: the old name has to keep working for the
-    // legacy image proxy worker and existing callers.
+    // Requested as "sana" on purpose: the Classic image API calls it by this
+    // old name.
     const { response, wait } = await fetchWorker(
         "/image/fast%20flower?model=sana&width=512&height=512&seed=42",
         {
-            headers: { authorization: `Bearer ${paidApiKey}` },
+            headers: { authorization: `Bearer ${classicApiKey}` },
         },
     );
 

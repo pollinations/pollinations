@@ -17,6 +17,7 @@ import {
 import { chatToMessagesStream } from "../text/messages/stream.ts";
 import {
     chatToMessagesResponse,
+    completionFinishError,
     MessagesRequestError,
     messagesError,
     messagesToChatRequest,
@@ -230,6 +231,10 @@ export function createMessagesRoutes(dispatch: Dispatch) {
                 "Content-Type",
                 "application/json; charset=utf-8",
             );
+            const completionError = completionFinishError(completion.data);
+            if (completionError) {
+                return errorResponse(502, completionError, responseHeaders);
+            }
             try {
                 return new Response(
                     JSON.stringify(

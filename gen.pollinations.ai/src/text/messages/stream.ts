@@ -1,4 +1,7 @@
-import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
+import {
+    chatCompletionChoiceError,
+    extractProviderErrorMessage,
+} from "@shared/http/chat-completion-error.ts";
 import {
     type CompletionUsage,
     CompletionUsageSchema,
@@ -68,6 +71,7 @@ export function chatToMessagesStream(
     let blockIndex = -1;
     let openBlock: "text" | "thinking" | null = null;
     let finishReason: string | null | undefined;
+    let finishErrorMessage: string | undefined;
     let usage: CompletionUsage | undefined;
     let ended = false;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -118,6 +122,16 @@ export function chatToMessagesStream(
                 send("content_block_delta", { index: blockIndex, delta });
             };
             const complete = () => {
+                if (
+                    finishReason === "error" ||
+                    finishErrorMessage !== undefined
+                ) {
+                    fail(
+                        finishErrorMessage ??
+                            "Upstream ended generation with finish_reason=error",
+                    );
+                    return;
+                }
                 if (!CompletionUsageSchema.safeParse(usage).success) {
                     fail("Provider returned no usage");
                     return;
@@ -180,6 +194,11 @@ export function chatToMessagesStream(
                 const choice = chunk.choices?.[0];
                 if (!choice) return;
                 if (choice.finish_reason) finishReason = choice.finish_reason;
+                if (choice.finish_reason === "error") {
+                    finishErrorMessage =
+                        extractProviderErrorMessage(choice.error) ??
+                        "Upstream ended generation with finish_reason=error";
+                }
                 const delta = choice.delta ?? {};
                 const reasoning = delta.reasoning_content ?? delta.reasoning;
                 if (reasoning) {

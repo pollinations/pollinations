@@ -3,6 +3,7 @@ import type { ModelHealthRow } from "@shared/model-health.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
+import { edgeRateLimit } from "../middleware/rate-limit-edge.ts";
 import type { Env } from "@/env.ts";
 import {
     type GenerationModelRegistry,
@@ -56,9 +57,14 @@ function isListedPublicly(registry: GenerationModelRegistry, id = ""): boolean {
 
 // Exists only for the shared edge cache: Tinybird runs the query on every
 // call, so browsers in one colo share one query per minute instead of each
-// paying for a 24-hour scan.
-export const modelStatusRoutes = new Hono<Env>().get(
-    "/models/status",
+// paying for a 24-hour scan. The limiter bounds the cache-key sweep the
+// bounded params still allow: every distinct minutes/traffic combination
+// is a distinct edge-cache key, so an unauthenticated flood of unique
+// values would execute that 24-hour scan once per value at unlimited rate.
+export const modelStatusRoutes = new Hono<Env>()
+    .use("/models/status", edgeRateLimit)
+    .get(
+        "/models/status",
     describeRoute({
         tags: ["🤖 Models"],
         security: [],
@@ -147,8 +153,10 @@ export const modelStatusRoutes = new Hono<Env>().get(
     },
 );
 
-export const modelStatsRoutes = new Hono<Env>().get(
-    "/models/stats",
+export const modelStatsRoutes = new Hono<Env>()
+    .use("/models/stats", edgeRateLimit)
+    .get(
+        "/models/stats",
     describeRoute({
         tags: ["🤖 Models"],
         security: [],

@@ -787,6 +787,7 @@ export const TEXT_FALLBACKS = {
     "mistralai/mistral-large-4": {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",
+            priceMultiplier: 1,
             addedDate: new Date("2026-11-12").getTime(),
             // Mistral direct API standard rates.
             cost: {

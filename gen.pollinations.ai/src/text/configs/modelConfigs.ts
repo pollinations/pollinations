@@ -927,6 +927,13 @@ export const portkeyConfig: PortkeyConfigMap = {
                 provider: { sort: "price" },
             },
         }),
+    "thinkingmachines/inkling-2-small": () =>
+        createOpenRouterModelConfig({
+            model: "thinkingmachines/inkling-2-small",
+            defaultOptions: {
+                provider: { sort: "price" },
+            },
+        }),
     // OpenRouter serves Inkling Small only through DeepInfra (fp8).
     "thinkingmachines/inkling-small": () =>
         createOpenRouterModelConfig({
@@ -936,27 +943,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                     only: ["deepinfra"],
                     allow_fallbacks: false,
                 },
-            },
-        }),
-    // Fireworks dropped Inkling (502 "Model not found", 2026-12-03). The base
-    // slug also matches together/us, which is priced 25% higher.
-    "thinkingmachines/inkling": () =>
-        createOpenRouterModelConfig({
-            model: "thinkingmachines/inkling",
-            defaultOptions: {
-                provider: {
-                    only: ["together"],
-                    ignore: ["together/us"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
-    "thinkingmachines/inkling:vercel:togetherai": () =>
-        createVercelAIGatewayModelConfig({
-            model: "thinkingmachines/inkling",
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["togetherai"] } },
             },
         }),
     "openai/gpt-4o-mini": () => ({
@@ -1387,23 +1373,23 @@ export const portkeyConfig: PortkeyConfigMap = {
 
     // -- Claude via Anthropic and AWS Bedrock ---------------------------------
     "claude-sonnet-4-6": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-4-6",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-4.6:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-4-6",
             defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2": () =>
+    "anthropic/claude-sonnet-4.6:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-2",
-            defaultOptions: { max_tokens: 128000 },
+            model: "global.anthropic.claude-sonnet-4-6",
+            defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2:anthropic": () =>
+    "anthropic/claude-fable-5.2": () =>
         createAnthropicConfig({
             model: "claude-fable-5-2",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.2:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-2",
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-sonnet-5.5": () =>
@@ -1427,13 +1413,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-sonnet-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-5",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-5",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "anthropic/claude-sonnet-5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         }),
     "claude-opus-4-6": () =>
@@ -1447,23 +1433,23 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-opus-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-opus-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5": () =>
+    "anthropic/claude-opus-5:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5-5",
+            model: "global.anthropic.claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5:anthropic": () =>
+    "anthropic/claude-opus-5.5": () =>
         createAnthropicConfig({
             model: "claude-opus-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-5.5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-opus-5-5",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-fable-5": () =>
@@ -1472,13 +1458,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-fable-5.1": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-1",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-fable-5.1:anthropic": () =>
         createAnthropicConfig({
             model: "claude-fable-5-1",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.1:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-1",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-haiku-4-5": () =>

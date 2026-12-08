@@ -146,29 +146,41 @@ describe("prunaModel - FLUX.1 Schnell on DeepInfra", () => {
 
         expect(requests).toHaveLength(1);
         const body = requests[0].body as { width: number; height: number };
-        // The flux pool clamps to MAX_PIXELS (810,000) keeping the aspect
+        // The flux pool clamps to its pixel budget (1024²) keeping the aspect
         // ratio; the fallback must not forward the raw 16.8 MP request that
         // DeepInfra would bill by area while the caller pays the flat quote.
-        expect(body.width * body.height).toBeLessThanOrEqual(810_000);
+        expect(body.width * body.height).toBeLessThanOrEqual(1_048_576);
         expect(body.width).toBeGreaterThan(0);
         expect(body.height).toBeGreaterThan(0);
         expect(Math.abs(body.width / body.height - 1)).toBeLessThan(0.01);
     });
 
-    it("forwards dimensions below the cap untouched", async () => {
+    it("fits the self-hosted worker's sizes into DeepInfra's 128-1920 px range", async () => {
         const requests: ProviderRequest[] = [];
         mockPrunaFetch(requests);
 
-        await callFluxSchnellDeepInfraAPI("a red apple", {
-            ...baseParams,
-            model: "black-forest-labs/flux.1-schnell:deepinfra",
-            width: 1024,
-            height: 768,
-            dimensionsExplicit: true,
-        });
+        for (const [width, height] of [
+            [2048, 2048],
+            [2560, 1440],
+            [112, 112],
+            [1024, 768],
+        ]) {
+            await callFluxSchnellDeepInfraAPI("a red apple", {
+                ...baseParams,
+                width,
+                height,
+                model: "black-forest-labs/flux.1-schnell:deepinfra",
+            });
+        }
 
-        const body = requests[0].body as { width: number; height: number };
-        expect(body).toMatchObject({ width: 1024, height: 768 });
+        expect(
+            requests.map(inputOf).map(({ width, height }) => [width, height]),
+        ).toEqual([
+            [1024, 1024],
+            [1365, 768],
+            [128, 128],
+            [1024, 768],
+        ]);
     });
 });
 

@@ -242,12 +242,12 @@ describe("resolveModelConfig", () => {
         expect(findModelByName("moonshotai/kimi-k2.6:azure:sweden")).toBeNull();
     });
 
-    it("routes claude-large to the global Opus 5 profile", () => {
+    it("routes claude-large to direct Anthropic Opus 5", () => {
         const result = resolveModelConfig(messages, {
             model: "anthropic/claude-opus-5",
         });
 
-        expect(result.options.model).toBe("global.anthropic.claude-opus-5");
+        expect(result.options.model).toBe("claude-opus-5");
     });
 
     it("routes the Classic GPT-6 Luna to its own Azure deployment on Flex", () => {
@@ -911,9 +911,9 @@ describe("resolveModelConfig", () => {
     it.each([
         ["anthropic/claude-haiku-5.5", "claude-haiku-5-5", "anthropic"],
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5", "anthropic"],
-        ["anthropic/claude-opus-5.5", "claude-opus-5-5", "bedrock"],
-        ["anthropic/claude-fable-5.1", "claude-fable-5-1", "bedrock"],
-        ["anthropic/claude-fable-5.2", "claude-fable-5-2", "bedrock"],
+        ["anthropic/claude-opus-5.5", "claude-opus-5-5", "anthropic"],
+        ["anthropic/claude-fable-5.1", "claude-fable-5-1", "anthropic"],
+        ["anthropic/claude-fable-5.2", "claude-fable-5-2", "anthropic"],
     ])(
         "resolves the configured primary and fallback for %s",
         (model, upstream, provider) => {
@@ -1535,26 +1535,6 @@ describe("resolveModelConfig", () => {
         });
         expect(result.options.provider).toBeUndefined();
         expect(result.options.max_tokens).toBe(64000);
-    });
-
-    it("pins full Inkling to Together on OpenRouter with a Vercel backup", () => {
-        const primary = resolveModelConfig(messages, {
-            model: "thinkingmachines/inkling",
-        });
-        expect(primary.options.model).toBe("thinkingmachines/inkling");
-        expect(primary.options.provider).toEqual({
-            only: ["together"],
-            ignore: ["together/us"],
-            allow_fallbacks: false,
-        });
-
-        const fallback = resolveModelConfig(messages, {
-            model: "thinkingmachines/inkling:vercel:togetherai",
-        });
-        expect(fallback.options.model).toBe("thinkingmachines/inkling");
-        expect(fallback.options.providerOptions).toEqual({
-            gateway: { only: ["togetherai"] },
-        });
     });
 
     it("routes GLM-5.3 Flash directly to Fireworks without fallback", () => {

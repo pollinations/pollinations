@@ -154,8 +154,8 @@ export const TEXT_FALLBACKS = {
     },
     "anthropic/claude-opus-5": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-opus-5:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-opus-5:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -227,8 +227,8 @@ export const TEXT_FALLBACKS = {
     },
     "anthropic/claude-sonnet-4.6": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-sonnet-4.6:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-sonnet-4.6:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -297,22 +297,6 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.3),
                 promptCachedTokens: perMillion(0.06),
                 completionTextTokens: perMillion(0.9),
-            },
-        },
-    },
-    "thinkingmachines/inkling": {
-        // Same Together deployment through Vercel, which adds no fee. Covers
-        // OpenRouter failures, not Together outages; Vercel caps context at
-        // 256k and does not enforce json_schema (2026-11-04).
-        "thinkingmachines/inkling:vercel:togetherai": {
-            provider: "vercel",
-            supportsStructuredOutput: false,
-            cost: {
-                promptTextTokens: perMillion(1),
-                promptCachedTokens: perMillion(0.17),
-                promptAudioTokens: perMillion(1),
-                promptImageTokens: perMillion(1),
-                completionTextTokens: perMillion(4.05),
             },
         },
     },
@@ -1018,9 +1002,9 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-opus-5.5": {
-        "anthropic/claude-opus-5.5:anthropic": {
+        "anthropic/claude-opus-5.5:aws": {
             priceMultiplier: 1,
-            provider: "anthropic",
+            provider: "aws",
             addedDate: new Date("2026-10-15").getTime(),
         },
     },
@@ -1032,15 +1016,15 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-fable-5.1": {
-        "anthropic/claude-fable-5.1:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-fable-5.1:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-15").getTime(),
         },
     },
     "anthropic/claude-sonnet-5": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-sonnet-5:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-sonnet-5:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -1174,10 +1158,10 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-fable-5.2": {
-        "anthropic/claude-fable-5.2:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-fable-5.2:aws": {
+            provider: "aws",
             addedDate: new Date("2026-11-09").getTime(),
-            // Direct Anthropic standard rates match Bedrock global.
+            // Bedrock global standard rates match direct Anthropic.
         },
     },
     "mistralai/mistral-small-4": {

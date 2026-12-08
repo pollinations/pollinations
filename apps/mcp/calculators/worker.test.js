@@ -351,6 +351,16 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     });
     assert.equal(oddPeriods.periods, 123);
 
+    // The binary product can also land just above the integer: 16.6 × 15 is
+    // 249.00000000000003.
+    const oddPeriodsUp = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 5,
+        years: 16.6,
+        payments_per_year: 15,
+    });
+    assert.equal(oddPeriodsUp.periods, 249);
+
     // The same rounding must not turn 2.5 payments into 3.
     for (const args of [
         { principal: 0, annual_rate_percent: 6, years: 30 },

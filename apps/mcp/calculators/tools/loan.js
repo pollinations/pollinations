@@ -48,8 +48,9 @@ export const loanTools = [
             // though the requested product is exactly 123. Accept a few ulps,
             // but still reject a genuinely fractional number of payments.
             if (
+                periods < 1 ||
                 Math.abs(requestedPeriods - periods) >
-                Number.EPSILON * Math.max(1, Math.abs(requestedPeriods)) * 16
+                    Number.EPSILON * Math.max(1, Math.abs(requestedPeriods)) * 16
             ) {
                 throw new Error(
                     "years × payments_per_year must be a whole number of payments",

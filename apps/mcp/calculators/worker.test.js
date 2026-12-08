@@ -362,6 +362,12 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
             years: 2.5,
             payments_per_year: 1,
         },
+        {
+            principal: 1000,
+            annual_rate_percent: 6,
+            years: 1e-300,
+            payments_per_year: 1,
+        },
     ]) {
         assert.equal(
             (

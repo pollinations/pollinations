@@ -1385,9 +1385,12 @@ const models: ModelDefinition[] = [
     {
         name: "pollinations/midijourney",
         config: portkeyConfig["gpt-5.4-mini-chat"],
+        // The same myceli-prod-eastus gpt-5.4-mini deployment + 2024-12-01
+        // api-version the remapped openai/gpt-5.4-mini route uses (#19789).
         transform: pipe(
             createMessageTransform(midijourneyPrompt),
             omitOpenAISampling,
+            effortMaxToXhigh,
         ),
         reasoningEffortMap: maxToXhigh,
     },

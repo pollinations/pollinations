@@ -201,6 +201,8 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
 
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
         const user = c.var.auth.requireUser();
+        // An app's key keeps its inputs apart from the account's other apps.
+        const appKeyId = c.var.auth.apiKey?.byopClientKeyId ?? null;
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
@@ -224,19 +226,24 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             .update("chat-input\0")
             .update(user.id)
             .update("\0")
+            .update(appKeyId ?? "")
+            .update("\0")
             .update(match[1])
             .update("\0")
             .update(bytes)
             .digest("hex");
-        if (await c.env.MEDIA.has(id)) {
-            return `https://media.pollinations.ai/${id}`;
-        }
+        // Media skips the bytes of a file it already has, and records it in
+        // the library again in case an earlier attempt stopped before that.
         const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {
             id,
             contentType: match[1],
             size: bytes.byteLength,
             uploadedBy: user.id,
             keyType: "chat-input",
+            // Lists the input in the account's library, so the owner can
+            // delete it and account deletion removes it.
+            userId: user.id,
+            appKeyId,
         });
         return upload.url;
     });

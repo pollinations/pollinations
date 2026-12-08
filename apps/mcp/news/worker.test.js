@@ -471,6 +471,40 @@ test("feed_discover returns a URL that is already a feed without scanning it", a
     await c.close();
 });
 
+test("feed_discover recognizes namespace-prefixed feed roots", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://prefixed.example/")
+            return new Response(
+                '<html><head><link rel="alternate" type="application/atom+xml" href="/atom.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://prefixed.example/atom.xml")
+            return new Response(
+                '<?xml version="1.0"?><atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Prefixed</atom:title></atom:feed>',
+                { headers: { "content-type": "application/atom+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const data = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://prefixed.example/" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://prefixed.example/atom.xml",
+            type: "atom",
+            title: "Prefixed",
+        },
+    ]);
+    await c.close();
+});
+
 test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; in href", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

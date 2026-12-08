@@ -180,17 +180,27 @@ function withoutComments(text) {
 }
 
 // The root element, with the XML declaration, comments, whitespace and a possible
-// document type declaration removed first.
+// document type declaration removed first. XML namespace prefixes are optional
+// markup, so <atom:feed> and <rss:rss> name the same roots as <feed> and <rss>.
 function rootElement(xml) {
     const body = withoutComments(xml)
         .replace(/^\uFEFF/, "")
         .replace(/<\?xml[\s\S]*?\?>/g, "")
         .replace(/<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?[^>]*>/gi, "")
         .trimStart();
-    if (/^<rss\b/i.test(body)) return "rss";
-    if (/^<feed\b/i.test(body)) return "atom";
-    if (/^<rdf:RDF\b/i.test(body)) return "rdf";
-    return null;
+    const root = body.match(
+        /^<(?:(?:[A-Za-z_][\w.-]*):)?([A-Za-z][\w.-]*)\b/,
+    )?.[1];
+    switch (root?.toLowerCase()) {
+        case "rss":
+            return "rss";
+        case "feed":
+            return "atom";
+        case "rdf":
+            return "rdf";
+        default:
+            return null;
+    }
 }
 
 // Comparison only: /rss and /rss/ are the same resource, and a site that lists both

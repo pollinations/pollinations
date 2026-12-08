@@ -51,6 +51,30 @@ describe("gen image output", () => {
         }
     });
 
+    it("forwards seed 0 instead of treating it as unset", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const requests: string[] = [];
+        vi.stubGlobal("fetch", async (url: string) => {
+            requests.push(url);
+            return new Response(new Uint8Array([1]), {
+                headers: { "content-type": "image/png" },
+            });
+        });
+        try {
+            await createImageCommand().parseAsync(["a fox", "--seed", "0"], {
+                from: "user",
+            });
+            expect(new URL(requests[0]).searchParams.get("seed")).toBe("0");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("leaves the size to the server unless --width or --height is given", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
         process.chdir(folder);

@@ -50,7 +50,7 @@ export function createImageCommand() {
             const params = new URLSearchParams({ model: opts.model });
             if (opts.width) params.set("width", opts.width);
             if (opts.height) params.set("height", opts.height);
-            if (opts.seed) params.set("seed", opts.seed);
+            if (opts.seed !== undefined) params.set("seed", opts.seed);
             if (opts.safe) params.set("safe", "true");
             if (opts.transparent) params.set("transparent", "true");
             if (opts.image?.length) {

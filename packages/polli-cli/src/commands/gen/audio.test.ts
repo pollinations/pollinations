@@ -139,6 +139,34 @@ describe("gen audio output", () => {
         }
     });
 
+    it("forwards seed 0 instead of treating it as unset", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            Object.defineProperty(process.stdin, "isTTY", {
+                configurable: true,
+                value: true,
+            });
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            let requestUrl = "";
+            vi.stubGlobal("fetch", async (url: string) => {
+                requestUrl = url;
+                return new Response(new Uint8Array([1, 2, 3]));
+            });
+
+            await createAudioCommand().parseAsync(["hi", "--seed", "0"], {
+                from: "user",
+            });
+
+            expect(new URL(requestUrl).searchParams.get("seed")).toBe("0");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("saves character timings alongside the audio with --timestamps", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {
@@ -166,12 +194,14 @@ describe("gen audio output", () => {
                 });
             });
 
-            await createAudioCommand().parseAsync(["hi", "--timestamps"], {
-                from: "user",
-            });
+            await createAudioCommand().parseAsync(
+                ["hi", "--timestamps", "--seed", "0"],
+                { from: "user" },
+            );
 
             expect(requestPath).toContain("/v1/audio/speech/with-timestamps");
             expect(requestBody?.input).toBe("hi");
+            expect(requestBody?.seed).toBe(0);
             expect(requestBody).not.toHaveProperty("voice");
             expect([...readFileSync("speech.mp3")]).toEqual([1, 2, 3]);
             const alignment = JSON.parse(

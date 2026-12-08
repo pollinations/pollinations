@@ -29,6 +29,8 @@ describe("gen video request", () => {
                     "waves",
                     "--aspect-ratio",
                     "16:9",
+                    "--seed",
+                    "0",
                     "--image",
                     "https://example.com/start.png",
                     "https://example.com/end.png",
@@ -37,6 +39,7 @@ describe("gen video request", () => {
             );
             const params = new URLSearchParams(requests[0].split("?")[1]);
             expect(params.get("aspectRatio")).toBe("16:9");
+            expect(params.get("seed")).toBe("0");
             expect(params.has("width")).toBe(false);
             expect(params.has("height")).toBe(false);
             expect(params.get("image")).toBe(

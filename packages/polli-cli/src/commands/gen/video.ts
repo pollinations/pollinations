@@ -44,7 +44,7 @@ export function createVideoCommand() {
             if (opts.duration) params.set("duration", opts.duration);
             if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
             if (opts.audio) params.set("audio", "true");
-            if (opts.seed) params.set("seed", opts.seed);
+            if (opts.seed !== undefined) params.set("seed", opts.seed);
             if (opts.image?.length) {
                 const bad = opts.image.find(
                     (u: string) => !/^https?:\/\//i.test(u),

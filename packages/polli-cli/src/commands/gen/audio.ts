@@ -32,7 +32,7 @@ async function generateSimple(
     if (opts.model) params.set("model", opts.model);
     if (opts.duration) params.set("duration", opts.duration);
     if (opts.instrumental) params.set("instrumental", "true");
-    if (opts.seed) params.set("seed", opts.seed);
+    if (opts.seed !== undefined) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
 }
@@ -48,7 +48,7 @@ async function generateWithTimestamps(
     if (opts.voice) body.voice = opts.voice;
     if (opts.model) body.model = opts.model;
     if (opts.format !== "mp3") body.response_format = opts.format;
-    if (opts.seed) body.seed = Number(opts.seed);
+    if (opts.seed !== undefined) body.seed = Number(opts.seed);
 
     const res = await fetchGen("/v1/audio/speech/with-timestamps", {
         method: "POST",

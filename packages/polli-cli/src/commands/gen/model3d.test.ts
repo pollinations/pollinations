@@ -121,6 +121,21 @@ describe("gen 3d output", () => {
         );
     });
 
+    it("forwards seed 0 instead of treating it as unset", async () => {
+        const { folder, request } = await run(
+            ["a fox", "--seed", "0"],
+            "model/gltf-binary",
+        );
+        try {
+            expect(new URLSearchParams(request.split("?")[1]).get("seed")).toBe(
+                "0",
+            );
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("rejects a local --image path before fetching", async () => {
         const fetch = vi.fn();
         vi.stubGlobal("fetch", fetch);

@@ -18104,7 +18104,7 @@
   {
     "emoji": "🔄",
     "name": "Opposite Prompt Generator",
-    "url": null,
+    "url": "https://opposite-prompt-generator.pollinations.app",
     "description": "Flip any prompt to its semantic opposite and generate the matching image",
     "language": "en",
     "category": "build",
@@ -18503,7 +18503,7 @@
   {
     "emoji": "📦",
     "name": "Product Packaging Designer",
-    "url": null,
+    "url": "https://product-packaging-designer.pollinations.app",
     "description": "Design custom product packaging with AI assistance.",
     "language": "en",
     "category": "business",
@@ -18545,7 +18545,7 @@
   {
     "emoji": "💋",
     "name": "Virtual Makeup Try-On",
-    "url": null,
+    "url": "https://virtual-makeup.pollinations.app",
     "description": "Try AI-generated makeup looks and get style recommendations in-browser",
     "language": "en",
     "category": "image",

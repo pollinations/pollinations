@@ -55,20 +55,17 @@ These rules return HTTP 301, discard the old path and preserve query strings.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
 
-Map to Isometric and AI Dungeon Master deploy from their standalone repositories
-through [`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
-Redirect their old `*.pollinations.ai` hosts to the matching
-`*.pollinations.app` hosts after testing sign-in and generation. Preserve the path
-and query string.
+Map to Isometric, AI Dungeon Master, Product Packaging Designer, Virtual Makeup,
+Changelog Generator, and Opposite Prompt Generator deploy from their standalone
+repositories through [`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
+Their legacy Pages deployments redirect the old `*.pollinations.ai` hosts to
+the matching `*.pollinations.app` hosts once sign-in and generation are
+verified. The redirects preserve the path and query string.
 
 Serve `https://ai-dungeon-master.pollinations.ai/export-save.html` on the old
 Pages project and exclude this path from the redirect. It exports browser-local
 saves. The new site's sign-in screen can import the file. Retain the old Pages
 projects for rollback.
-
-The old hosts for Changelog Generator, Opposite Prompt Generator, Product
-Packaging Designer, and Virtual Makeup point to their standalone GitHub
-repositories after the handoff window.
 
 Health checks expect HTTP 200 by default. Redirect-only apps set `verify_redirect`
 to their destination URL; every checked URL must return HTTP 301 with that exact

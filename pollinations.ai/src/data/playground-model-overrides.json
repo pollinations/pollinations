@@ -224,11 +224,6 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         "defaultRatio": "16:9"
     },
-    "liquid/d1": {
-        "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
-        "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
-    },
     "liquid/d1.2": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",

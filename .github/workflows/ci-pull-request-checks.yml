@@ -86,6 +86,10 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         run: python3 operations/infrastructure/gpu/flux/test_dimensions.py
 
+      - name: Test Flux GPU thread runner
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/flux/test_threads.py
+
   lint:
     name: Lint and build
     runs-on: ubuntu-latest

@@ -1,0 +1,17 @@
+TOKEN tinybird_ingest APPEND
+
+DESCRIPTION >
+    Generated files an account removed from its Media library. app_id '' is
+    a dashboard removal, which applies in every app. Kept past the 30-day
+    receipts so a file kept by Extend stays hidden.
+
+SCHEMA >
+    `user_id` String `json:$.user_id`,
+    `app_id` String `json:$.app_id`,
+    `id` String `json:$.id`,
+    `removed_at` UInt32 `json:$.removed_at`
+
+ENGINE MergeTree
+ENGINE_PARTITION_KEY toYYYYMM(toDateTime(removed_at))
+ENGINE_SORTING_KEY user_id, id, removed_at
+ENGINE_TTL toDateTime(removed_at) + toIntervalDay(90)

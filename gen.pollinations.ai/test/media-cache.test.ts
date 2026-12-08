@@ -2,6 +2,7 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
@@ -76,6 +77,7 @@ function createMediaCacheEnv(
     return {
         MEDIA: new MediaUpload(mediaCtx, {
             MEDIA_BUCKET: bucket,
+            DB: env.DB,
             MAX_FILE_SIZE: "104857600",
         }),
         mediaCtx,

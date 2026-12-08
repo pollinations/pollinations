@@ -2599,6 +2599,65 @@ describe("static provider fallbacks", () => {
         ).toBeUndefined();
     });
 
+    it("ignores image-shaped tool schemas when checking input modality", () => {
+        const request = {
+            messages: [{ role: "user", content: "Draft a reply" }],
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "draft_reply",
+                        parameters: {
+                            type: "object",
+                            properties: {
+                                parts: { type: "array" },
+                            },
+                            examples: [
+                                {
+                                    parts: [
+                                        {
+                                            type: "image_url",
+                                            image_url:
+                                                "https://example.com/a.png",
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        };
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], request),
+        ).toBeUndefined();
+    });
+
+    it("still rejects images returned by a Responses tool call", () => {
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], {
+                input: [
+                    {
+                        type: "function_call",
+                        call_id: "call_1",
+                        name: "lookup",
+                        arguments: "{}",
+                    },
+                    {
+                        type: "function_call_output",
+                        call_id: "call_1",
+                        output: [
+                            {
+                                type: "input_image",
+                                image_url: "https://example.com/a.png",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        ).toBe("This model does not support image input");
+    });
+
     it("rejects PDF file parts only for models without image input", () => {
         const pdf = "data:application/pdf;base64,JVBERi0x";
         const chat = {

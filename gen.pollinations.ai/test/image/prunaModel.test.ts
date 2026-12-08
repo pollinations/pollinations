@@ -131,6 +131,34 @@ describe("prunaModel - FLUX.1 Schnell on DeepInfra", () => {
             providerBilling: { units: 0.005, unitCost: 1 },
         });
     });
+
+    it("fits the self-hosted worker's sizes into DeepInfra's 128-1920 px range", async () => {
+        const requests: ProviderRequest[] = [];
+        mockPrunaFetch(requests);
+
+        for (const [width, height] of [
+            [2048, 2048],
+            [2560, 1440],
+            [112, 112],
+            [1024, 768],
+        ]) {
+            await callFluxSchnellDeepInfraAPI("a red apple", {
+                ...baseParams,
+                width,
+                height,
+                model: "black-forest-labs/flux.1-schnell:deepinfra",
+            });
+        }
+
+        expect(
+            requests.map(inputOf).map(({ width, height }) => [width, height]),
+        ).toEqual([
+            [1024, 1024],
+            [1365, 768],
+            [128, 128],
+            [1024, 768],
+        ]);
+    });
 });
 
 describe("prunaModel - p-image", () => {

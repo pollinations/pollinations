@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -230,7 +231,7 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // repeating requests, refused or served, reaches D1 once per window instead of
 // hundreds of times a second. A top-up, budget change, revocation or ban is
 // seen this much later; money is still set aside against the live balance.
-const VALID_KEY_CACHE_SECONDS = 2;
+const VALID_KEY_CACHE_SECONDS = 10;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
@@ -586,7 +587,25 @@ export async function loadActiveApiKeyAuthResult(opts: {
 
 type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
+/**
+ * After a brief stall, D1 keeps refusing part of its queue for a few seconds
+ * while answering the rest normally. One late retry of this read, at a
+ * random point 1–3 s later, can land in that recovery. d1_call_event
+ * records the retried call under its SQL marked "-- retry".
+ */
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
+    try {
+        return await queryApiKeyRow(env, where);
+    } catch (error) {
+        if (!isD1Queued(error)) throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, 1000 + Math.random() * 2000),
+        );
+        return asD1Retry(() => queryApiKeyRow(env, where));
+    }
+}
+
+async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");

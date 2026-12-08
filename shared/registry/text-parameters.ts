@@ -287,7 +287,7 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "structured_outputs",
     ],
-    inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
+    inkling2: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,
         ...SAMPLING,

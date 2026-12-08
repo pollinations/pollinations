@@ -31,6 +31,15 @@ export type DirectResponsesTarget = {
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
     /**
+     * The reasoning effort the model's own transform maps the caller's value
+     * to — the same remap the Chat pipeline applies (#19789) but which this
+     * native path used to skip, so providers received the rejected levels
+     * raw. `null` means the transform strips the parameter entirely (the
+     * deployment 500s on it); `undefined` leaves the request untouched (the
+     * caller sent no effort, or the model has no transform).
+     */
+    reasoningEffort?: string | null;
+    /**
      * Ask for a stream even when the caller wants JSON. Cloudflare ends a
      * subrequest to Azure that has no response headers after ~125 s, and a
      * long JSON answer only sends them at the end.
@@ -122,6 +131,51 @@ export function resolveDirectResponsesTarget(
         target.reasoningEffortOverride = resolved.reasoning_effort;
     }
     return target;
+}
+
+/**
+ * The reasoning effort the model's own transform maps the caller's value to —
+ * the same remap the Chat pipeline applies before its provider call
+ * (#19789) but which the native Responses path used to skip entirely, so
+ * the effort levels providers reject reached these same deployments raw.
+ * `null` means the transform strips the parameter entirely (the deployment
+ * 500s on it); `undefined` means leave the request untouched (the caller
+ * sent no effort, or the model has no transform).
+ */
+export async function responsesReasoningEffortRemap(
+    modelId: string,
+    request: CreateResponseRequest,
+): Promise<string | null | undefined> {
+    const effort = reasoningEffort(request);
+    if (effort === undefined) return undefined;
+    const modelDef = findModelByName(modelId);
+    if (!modelDef) return undefined;
+    // Resolve through the full model machinery first — the declarative
+    // reasoningEffortMap field the #19789 family moved to (reading the raw
+    // transform alone would echo the caller's raw level for map-remapped
+    // models)…
+    const resolved = resolveModelConfig([], {
+        model: modelId,
+        reasoning_effort: effort,
+    }).options;
+    let value: string | undefined =
+        typeof resolved.reasoning_effort === "string"
+            ? resolved.reasoning_effort
+            : undefined;
+    // …then the model's own transform (stripReasoning / capability caps on
+    // models that still encode the policy there).
+    if (modelDef.transform) {
+        const transformed = await modelDef.transform([], {
+            model: modelId,
+            reasoning_effort: value,
+        });
+        value =
+            typeof transformed.options.reasoning_effort === "string"
+                ? transformed.options.reasoning_effort
+                : undefined;
+    }
+    if (value === effort) return undefined;
+    return value === undefined ? null : value;
 }
 
 function parseJson(text: string): unknown {

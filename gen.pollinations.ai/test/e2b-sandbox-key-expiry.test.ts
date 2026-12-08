@@ -140,6 +140,7 @@ test("the polli login written into every sandbox expires with it", async () => {
         userId: caller.userId,
         name: asked.name as string,
         type: asked.type as "secret",
+        defaultCreatedVia: "e2b-sandbox",
         accountPermissions: asked.accountPermissions as string[],
         expiresIn: asked.expiresIn as number,
     });
@@ -149,7 +150,11 @@ test("the polli login written into every sandbox expires with it", async () => {
         .where(eq(apiKeyTable.id, sandboxKey.id))
         .get();
     expect(row?.expiresAt).not.toBeNull();
-    expect((row?.expiresAt as number) * 1000).toBeGreaterThan(Date.now());
+    // D1 stores expiresAt as an integer timestamp; drizzle's typed Date is
+    // the declared shape, so read it through the runtime shape.
+    expect((row?.expiresAt as unknown as number) * 1000).toBeGreaterThan(
+        Date.now(),
+    );
 
     // 4) Time retires an expiring key — the enforcement the fix relies on.
     const control = await createApiKeyForUser({
@@ -158,6 +163,7 @@ test("the polli login written into every sandbox expires with it", async () => {
         userId: caller.userId,
         name: "control-1s",
         type: "secret",
+        defaultCreatedVia: "e2b-sandbox",
         expiresIn: 1,
         accountPermissions: [],
     });

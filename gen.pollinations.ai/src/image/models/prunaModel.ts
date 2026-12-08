@@ -256,8 +256,8 @@ async function downloadOutput(
         errorLabel: `Failed to download ${displayName} output`,
         signal,
     }).catch((error: unknown) => {
-        // The prediction succeeded, so Replicate billed its output seconds;
-        // a failed download still settles them.
+        // The prediction already succeeded, so Replicate billed its output
+        // seconds; a failed download still settles them (issue 154).
         if (!billedUsage) throw error;
         throw Object.assign(error as object, { billedUsage });
     });
@@ -643,14 +643,30 @@ export async function callPrunaUpscaleTurboAPI(
         !Number.isFinite(seconds) ||
         seconds < 0
     ) {
+        // The prediction already succeeded, so Replicate billed its output
+        // seconds; settle the reported duration when the guard fires on the
+        // resolution leg, and the registry's minDuration floor when the
+        // duration metric itself is missing or invalid (issue 154).
         throw UpstreamError.fromProvider(502, {
             message:
                 "Replicate returned no valid billable video resolution or duration.",
+            billedUsage: {
+                completionVideoSeconds:
+                    seconds && Number.isFinite(seconds) && seconds > 0
+                        ? seconds
+                        : (IMAGE_SERVICES[model].minDuration ?? 1),
+            },
         });
     }
     const response = await fetchUpstream(output, {
         errorLabel: "Failed to download Pruna video upscale output",
         signal: deadline,
+    }).catch((error: unknown) => {
+        // The succeeded prediction's output seconds are already billed;
+        // a failed download still settles them (issue 154).
+        throw Object.assign(error as object, {
+            billedUsage: { completionVideoSeconds: seconds },
+        });
     });
     const length = Number(response.headers.get("content-length"));
     if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
@@ -658,6 +674,7 @@ export async function callPrunaUpscaleTurboAPI(
         throw UpstreamError.fromProvider(502, {
             message:
                 "Replicate returned a video without a valid content length.",
+            billedUsage: { completionVideoSeconds: seconds },
         });
     }
     return {
@@ -683,12 +700,26 @@ async function generatePrunaVideoFromMedia<TInput>(
         await runPrunaPrediction(model, input, displayName, 4.75, deadline);
 
     if (!seconds || !Number.isFinite(seconds) || seconds < 0) {
+        // The prediction already succeeded, so Replicate billed at least the
+        // model's minimum output seconds; the missing metric settles the
+        // registry's minDuration floor (issue 154).
         throw UpstreamError.fromProvider(502, {
             message: "Replicate returned no valid billable video duration.",
+            billedUsage: {
+                completionVideoSeconds:
+                    (
+                        IMAGE_SERVICES as Record<
+                            string,
+                            { minDuration?: number }
+                        >
+                    )[model]?.minDuration ?? 1,
+            },
         });
     }
     return {
-        buffer: await downloadOutput(output, displayName, deadline),
+        buffer: await downloadOutput(output, displayName, deadline, {
+            completionVideoSeconds: seconds,
+        }),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

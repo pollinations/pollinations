@@ -111,6 +111,7 @@ import {
 import {
     communityCatalog,
     getCommunityModelSnapshot,
+    queryCommunityModelRegistryEntries,
 } from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
@@ -11405,7 +11406,7 @@ describe("community self-origin destination policy", () => {
         // rule (or bypassed it) is dropped from the registry instead of being
         // served, so no hop can issue a platform-to-platform fetch with the
         // stored bearer.
-        const entries = await getCommunityModelRegistryEntries(env);
+        const entries = await queryCommunityModelRegistryEntries(env.DB);
         expect(
             entries.filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,

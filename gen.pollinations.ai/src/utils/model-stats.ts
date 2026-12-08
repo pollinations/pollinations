@@ -64,7 +64,7 @@ export function getPerSecondUpperBound(
     if (!field) return null;
     const price = getPriceDefinitionForModel(definition);
     const rate = price[field] ?? 0;
-    const maxDuration = definition.maxDuration;
+    const maxDuration = definition.maxDuration ?? 0;
     if (!(rate > 0) || !(maxDuration > 0)) return null;
     const bound = rate * maxDuration;
     return Number.isFinite(bound) && bound > 0 ? bound : null;

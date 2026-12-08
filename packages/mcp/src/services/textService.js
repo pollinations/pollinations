@@ -132,7 +132,14 @@ async function generateText(params, context) {
             responseContent.push({
                 type: "audio",
                 data: assistantMessage.audio.data,
-                mimeType: format === "mp3" ? "audio/mpeg" : `audio/${format}`,
+                // pcm16 is raw PCM, which the API labels audio/pcm; audio/pcm16
+                // is not the media type clients expect.
+                mimeType:
+                    format === "mp3"
+                        ? "audio/mpeg"
+                        : format === "pcm16"
+                          ? "audio/pcm"
+                          : `audio/${format}`,
             });
             if (assistantMessage.audio.transcript) {
                 responseContent.push(

@@ -22,6 +22,7 @@ from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
+import requests
 import yaml
 
 from common import (
@@ -95,9 +96,17 @@ GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 def retry_transient(request):
-    """Run a GitHub request until it stops answering with a transient status."""
+    """Run a GitHub request until it stops failing transiently."""
     for attempt in range(GITHUB_RETRY_ATTEMPTS):
-        response = request()
+        try:
+            response = request()
+        except requests.RequestException:
+            # A reset or dropped connection says nothing about the write, and
+            # the same retry rules apply as for a transient status.
+            if attempt == GITHUB_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 30))
+            continue
         if (
             response.status_code not in GITHUB_RETRY_STATUSES
             or attempt == GITHUB_RETRY_ATTEMPTS - 1

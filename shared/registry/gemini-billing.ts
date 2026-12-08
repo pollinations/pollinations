@@ -154,7 +154,12 @@ export function reportedTextCost(
                 gatewayCost.trim()
                     ? Number(gatewayCost)
                     : undefined);
-            if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0)
+            // Zero-cost receipts are anomalous on every paid route that
+            // reports one (free variants never reach settlement here), and
+            // the image fleet already fails closed on them — treat cost: 0
+            // as a missing receipt so the registry sheet applies instead of
+            // settling a paid generation at $0.
+            if (typeof cost === "number" && Number.isFinite(cost) && cost > 0)
                 return cost * fee;
         }
         return undefined;

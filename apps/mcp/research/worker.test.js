@@ -1197,6 +1197,34 @@ test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) 
     assert.equal([...description].at(-1), "\u{1F600}");
 });
 
+test("DataCite keeps comparison text in descriptions", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).hostname, "api.datacite.org");
+        return Response.json({
+            data: {
+                attributes: {
+                    titles: [{ title: "Comparison" }],
+                    descriptions: [
+                        {
+                            descriptionType: "Abstract",
+                            description:
+                                "Effect p<0.05 vs control p>0.01 and more.",
+                        },
+                    ],
+                },
+            },
+        });
+    });
+    const c = await client(t);
+    const result = await call(c, "datacite_doi", {
+        doi: "10.5281/zenodo.1",
+    });
+    assert.equal(
+        value(result).description,
+        "Effect p<0.05 vs control p>0.01 and more.",
+    );
+});
+
 test("DataCite rejects invalid DOIs, path traversal and bad queries before fetch", async (t) => {
     let count = 0;
     mock.method(globalThis, "fetch", async () => {

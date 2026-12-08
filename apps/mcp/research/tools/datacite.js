@@ -3,6 +3,9 @@ import { fetchJson as defaultFetchJson } from "../fetch.js";
 
 const API_ROOT = "https://api.datacite.org/dois";
 const DESCRIPTION_LIMIT = 8_000;
+// Only a tag-like character after "<" starts markup. Descriptions carry raw
+// comparisons such as p<0.05 ... p>0.01, which a broad <[^>]+> would delete.
+const TAG = /<[A-Za-z/!?][^>]*>/g;
 const DOI_PREFIX = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_PATTERN = /^10\.\d{4,}(?:\.\d+)*\/[^\s\\?#%]+$/;
 const RESOURCE_TYPES = [
@@ -16,10 +19,7 @@ const RESOURCE_TYPES = [
 
 function cleanText(val) {
     if (!val) return "";
-    return String(val)
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
+    return String(val).replace(TAG, " ").replace(/\s+/g, " ").trim();
 }
 
 function truncateCodePoints(text, limit) {

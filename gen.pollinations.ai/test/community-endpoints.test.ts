@@ -5538,8 +5538,11 @@ fixtureTest(
         );
 
         expect(response.status).toBe(200);
+        // Since the issue-1 caller-identity cache partition (PR #1), a keyed
+        // generation is cached caller-private: replay is scoped to the key
+        // that paid for it, never the shared public cache.
         expect(response.headers.get("cache-control")).toBe(
-            IMMUTABLE_CACHE_CONTROL,
+            "private, no-store",
         );
         expect(response.headers.get("x-cache")).toBe("MISS");
         expect(response.headers.get("x-cache-type")).toBeNull();
@@ -7211,12 +7214,15 @@ fixtureTest(
             },
         });
 
-        // Changing the response format does not create another edit, even
-        // for multipart requests without an explicit seed or authentication.
+        // Changing the response format does not create another edit. Since
+        // the issue-1 caller-identity partition, an anonymous request can no
+        // longer replay a keyed generation (the pre-fix cross-tenant vector),
+        // so the same key must be presented to hit the caller-scoped entry.
         editFormData.set("response_format", "url");
         const cachedEditResponse = await fetchGen(
             new Request("https://gen.pollinations.ai/v1/images/edits", {
                 method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
                 body: editFormData,
             }),
         );

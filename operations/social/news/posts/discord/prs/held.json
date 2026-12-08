@@ -325,10 +325,7 @@
     "21658": {
       "merge_sha": "289e184945b31d83293018da6690023b165bfc08",
       "merged_at": "2026-12-08T15:34:19Z",
-      "required": [
-        "deploy-applications.yml:Deploy apps/product-packaging-designer",
-        "deploy-applications.yml:Deploy apps/virtual-makeup"
-      ]
+      "required": []
     }
   },
   "production": "2c87ea94e25bd2194725b1db81f67a9c00997344",

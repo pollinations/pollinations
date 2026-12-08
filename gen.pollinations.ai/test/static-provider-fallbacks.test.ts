@@ -841,18 +841,21 @@ describe("static provider fallbacks", () => {
             promptTextTokens: 10 / 1_000_000,
             promptCachedTokens: 1 / 1_000_000,
             promptCacheWriteTokens: 12.5 / 1_000_000,
+            promptImageTokens: 10 / 1_000_000,
             completionTextTokens: 50 / 1_000_000,
         });
         expect(fallback.cost).toEqual({
             promptTextTokens: 10 / 1_000_000,
             promptCachedTokens: 1 / 1_000_000,
             promptCacheWriteTokens: 12.5 / 1_000_000,
+            promptImageTokens: 10 / 1_000_000,
             completionTextTokens: 50 / 1_000_000,
         });
         expect(fallback.costVariants?.long_context).toEqual({
             promptTextTokens: 20 / 1_000_000,
             promptCachedTokens: 2 / 1_000_000,
             promptCacheWriteTokens: 25 / 1_000_000,
+            promptImageTokens: 20 / 1_000_000,
             completionTextTokens: 75 / 1_000_000,
         });
         expect(fallback.selectCostVariant).toBe(primary.selectCostVariant);
@@ -1099,8 +1102,8 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.priceMultiplier).toBe(0.75);
-        expect(billed.cost.totalCost).toBeCloseTo(0.000527, 12);
-        expect(billed.price.totalPrice).toBe(0.00039525);
+        expect(billed.cost.totalCost).toBeCloseTo(0.000529, 12);
+        expect(billed.price.totalPrice).toBe(0.00039675);
     });
 
     it("keeps D1 paid-only and charges its public quote on OpenRouter fallback", () => {
@@ -1241,8 +1244,8 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback.priceMultiplier).toBe(1);
         expect(primary.priceMultiplier).toBe(1);
-        expect(billed.cost.totalCost).toBeCloseTo(0.001054, 12);
-        expect(billed.price.totalPrice).toBe(0.001054);
+        expect(billed.cost.totalCost).toBeCloseTo(0.001058, 12);
+        expect(billed.price.totalPrice).toBe(0.001058);
     });
 
     it("quotes OpenAI's context tiers while accounting for OpenRouter's flat fallback cost", () => {

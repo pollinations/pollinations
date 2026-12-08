@@ -298,6 +298,7 @@ export const IMAGE_FALLBACKS = {
     "microsoft/mai-image-2.6-flash": {
         "microsoft/mai-image-2.6-flash:openrouter": {
             provider: "openrouter",
+            priceMultiplier: 1,
             addedDate: new Date("2026-10-24").getTime(),
             // OpenRouter's only endpoint is Azure, at our deployment's rates.
             cost: {

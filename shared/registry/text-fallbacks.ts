@@ -809,7 +809,6 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.7),
                 promptImageTokens: perMillion(0.7),
                 promptCachedTokens: perMillion(0.07),
-                promptImageTokens: perMillion(0.7),
                 completionTextTokens: perMillion(2.1),
             },
         },

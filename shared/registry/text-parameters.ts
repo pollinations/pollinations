@@ -457,16 +457,15 @@ export const CHAT_PARAMETERS = {
         "include_reasoning",
         "reasoning_effort",
     ],
-    // Tencent's only OpenRouter endpoint (2026-09-12): no top_p, penalties,
-    // seed or logprobs in supported_parameters. Forced tool_choice isn't
-    // supported (only "auto"/"none"), so "tools" is declared alone.
+    // SiliconFlow's only OpenRouter endpoint (verified 2026-12-08):
+    // reasoning, tools, response_format and structured outputs are
+    // supported; `stop`, seed and logprobs are not.
     openRouterHy4Preview: [
         ...CHAT,
         "tools",
         "response_format",
         "structured_outputs",
         "temperature",
-        "stop",
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],

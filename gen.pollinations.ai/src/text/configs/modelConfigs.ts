@@ -900,8 +900,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "tencent/hy4-preview",
             defaultOptions: {
                 max_tokens: 64000,
+                // Tencent's fp8 endpoint no longer serves this model. The
+                // only OpenRouter route is SiliconFlow's fp8 endpoint
+                // (verified 2026-12-08).
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["siliconflow/fp8"],
                     allow_fallbacks: false,
                 },
             },

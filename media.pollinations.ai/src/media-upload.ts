@@ -65,6 +65,13 @@ export type UnlistedMediaUploadResult = {
 
 const FILENAME_EXT_PARAM = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;\s]+)/i;
 
+/** RFC 8187 ext-value: encodeURIComponent leaves its delimiters and attr-char gaps. */
+const encodeExtValue = (value: string) =>
+    encodeURIComponent(value).replace(
+        /['()*]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+
 /**
  * Original filename of a raw upload. Header values cannot carry CJK or emoji
  * as-is, so clients send the UTF-8 name as an RFC 8187 `filename*` parameter
@@ -319,7 +326,7 @@ async function mediaHeaders(
         "X-Content-Size": object.size.toString(),
         Link: `<${mediaUrl(id, env.MEDIA_ORIGIN)}>; rel="enclosure"`,
         "Content-Disposition": originalName
-            ? `${disposition}; filename*=UTF-8''${encodeURIComponent(originalName)}`
+            ? `${disposition}; filename*=UTF-8''${encodeExtValue(originalName)}`
             : disposition,
     });
     // Generated files replay the headers gen chose for them. Only the trusted

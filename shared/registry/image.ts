@@ -692,6 +692,7 @@ const IMAGE_BASE_SERVICES = {
         description: "Generate and edit images at up to 4K resolution",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
+        maxReferenceImages: 14, // Gemini Nano Banana family provider limit.
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],

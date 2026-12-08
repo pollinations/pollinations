@@ -479,10 +479,14 @@ const OwnerMediaQuerySchema = MediaListQuerySchema.omit({ tag: true }).extend({
         ),
 });
 
-// Emit query validation failures in the same {error} shape as every other
-// error response instead of the validator's default body.
-function validateQuery<T extends z.ZodType>(schema: T) {
-    return validator("query", schema, (result, c) => {
+// Emit query and body validation failures in the same {error} shape as every
+// other error response instead of the validator's default body.
+function validateInput<T extends z.ZodType>(
+    target: "query" | "json",
+    schema: T,
+) {
+    const label = target === "query" ? "Invalid query" : "Invalid JSON body";
+    return validator(target, schema, (result, c) => {
         if (!result.success) {
             const issue = result.error[0];
             const path = issue?.path
@@ -492,7 +496,7 @@ function validateQuery<T extends z.ZodType>(schema: T) {
                 .join(".");
             return c.json(
                 {
-                    error: `Invalid query${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
+                    error: `${label}${path ? ` (${path})` : ""}: ${issue?.message ?? "validation failed"}`,
                 },
                 400,
             );
@@ -1167,7 +1171,7 @@ api.get(
         },
     }),
     keyCheckRateLimit,
-    validateQuery(MediaListQuerySchema),
+    validateInput("query", MediaListQuerySchema),
     async (c) => {
         const query = c.req.valid("query");
         const limit = query.limit ?? DEFAULT_LIMIT;
@@ -1273,7 +1277,7 @@ api.get(
         },
     }),
     keyCheckRateLimit,
-    validateQuery(OwnerMediaQuerySchema),
+    validateInput("query", OwnerMediaQuerySchema),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Listing your media");
         if (auth instanceof Response) return auth;
@@ -1330,7 +1334,12 @@ api.post(
                     },
                 },
             },
-            400: { description: "Invalid storedAt timestamp" },
+            400: {
+                description: "Invalid storedAt timestamp",
+                content: {
+                    "application/json": { schema: resolver(ErrorSchema) },
+                },
+            },
             401: { description: "Missing or invalid key" },
             403: { description: "A user-owned secret key is required" },
             404: { description: "Entry missing, expired or replaced" },
@@ -1339,7 +1348,7 @@ api.post(
         },
     }),
     keyCheckRateLimit,
-    validator("json", z.object({ storedAt: z.iso.datetime() })),
+    validateInput("json", z.object({ storedAt: z.iso.datetime() })),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Extending media");
         if (auth instanceof Response) return auth;

@@ -314,6 +314,7 @@ const revoke = new Command("revoke")
             });
 
             printSuccess(`Key ${id} revoked.`);
+            if (getOutputMode() === "json") printResult({ id });
         } catch (err) {
             fail("Failed to revoke key", err);
         }

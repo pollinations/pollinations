@@ -243,3 +243,21 @@ describe("keys update", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 });
+
+describe("keys revoke", () => {
+    it("prints the revoked key id in JSON mode", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+
+        await keysCommand.parseAsync(["revoke", "key-1"], { from: "user" });
+
+        const [url, init] = fetch.mock.calls[0];
+        expect(String(url)).toMatch(/\/account\/keys\/key-1$/);
+        expect(init.method).toBe("DELETE");
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toEqual({ id: "key-1" });
+    });
+});

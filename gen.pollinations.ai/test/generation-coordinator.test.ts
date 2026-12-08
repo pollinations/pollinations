@@ -1116,11 +1116,18 @@ describe("GenerationCoordinator", () => {
                 const queued = state.storage.sql.databaseSize;
                 await coordinator.alarm();
                 await result;
-                return { empty, queued, done: state.storage.sql.databaseSize };
+                return {
+                    empty,
+                    queued,
+                    done: state.storage.sql.databaseSize,
+                    alarm: await state.storage.getAlarm(),
+                };
             },
         );
         // Deleting every key keeps SQLite metadata; deleteAll() frees it.
-        expect(sizes.done).toBeLessThan(sizes.queued);
+        expect(sizes.queued).toBeGreaterThan(sizes.empty);
+        expect(sizes.done).toBe(sizes.empty);
+        expect(sizes.alarm).toBeNull();
     });
 
     it("keeps expiring an async record after a sync run replaced its alarm", async () => {

@@ -415,11 +415,15 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
      * Runs once the job is gone. A SQLite-backed object keeps about 12 KB of
      * metadata after its last key is deleted, until deleteAll(), and every
      * request gets its own object. An async record stays until it expires;
-     * a sync run may have replaced the alarm that expires it.
+     * a sync run may have replaced the alarm that expires it. Before the
+     * 2026-02-24 compatibility date, deleteAll() leaves the alarm in place.
      */
     private async releaseOrExpire(): Promise<void> {
         const record = await this.readRecord();
-        if (!record) return this.ctx.storage.deleteAll();
+        if (!record) {
+            await this.ctx.storage.deleteAlarm();
+            return this.ctx.storage.deleteAll();
+        }
         await this.ctx.storage.setAlarm(
             (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
         );

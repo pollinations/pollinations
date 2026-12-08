@@ -41,6 +41,40 @@ export function withoutCallerMetadata<T extends Record<string, unknown>>(
     return rest as T;
 }
 
+/**
+ * Prompt-cache markers are supported at the documented 5-minute TTL only
+ * (`docs/text-generation.md`: "custom cache TTLs are not supported"). The
+ * strict `CacheControlSchema` strips `ttl` wherever it parses the marker,
+ * but unknown message keys (`content_blocks`) and unknown content-part
+ * types ride the schema's passthrough branches into the provider request —
+ * and the gateway forwards assistant content items verbatim, so an
+ * assistant-turn marker with `ttl: "1h"` reaches Anthropic, which bills
+ * the platform the 1-hour write (2x base) while the caller pays the
+ * 5-minute rate (1.25x). `/v1/messages` already rewrites every marker to
+ * `{type: "ephemeral"}` (`messages/translate.ts`); the chat surface does
+ * the same here so the no-custom-TTL contract holds platform-side.
+ */
+function normalizeCacheControlMarkers<T>(value: T): T {
+    if (Array.isArray(value)) {
+        return value.map(normalizeCacheControlMarkers) as T;
+    }
+    if (value !== null && typeof value === "object") {
+        const normalized: Record<string, unknown> = {};
+        for (const [key, child] of Object.entries(
+            value as Record<string, unknown>,
+        )) {
+            normalized[key] =
+                key === "cache_control" &&
+                child !== null &&
+                typeof child === "object"
+                    ? { type: "ephemeral" }
+                    : normalizeCacheControlMarkers(child);
+        }
+        return normalized as T;
+    }
+    return value;
+}
+
 export function getChatRequestData(
     body: CreateChatCompletionRequest & Record<string, unknown>,
 ): RequestData {
@@ -82,7 +116,7 @@ export function getChatRequestData(
         ...requestData,
         ...seed,
         ...responseFormat,
-        messages,
+        messages: normalizeCacheControlMarkers(messages),
     } as RequestData;
 }
 

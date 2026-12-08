@@ -2627,6 +2627,21 @@ describe("static provider fallbacks", () => {
                     },
                 },
             ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "reply",
+                    schema: {
+                        type: "object",
+                        examples: [
+                            {
+                                type: "input_file",
+                                file_data: "data:application/pdf;base64,AA==",
+                            },
+                        ],
+                    },
+                },
+            },
         };
         expect(
             textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], request),

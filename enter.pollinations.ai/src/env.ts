@@ -54,6 +54,7 @@ export type Env = {
         CODE_AGENT_DISPATCH_NAMESPACE?: string;
         SITES_DISPATCH_NAMESPACE?: string;
         SITES_HOST_SUFFIX?: string;
+        SITES_UNLIMITED_USER_ID?: string;
         CODE_AGENT_CONTEXT?: {
             authorization: string;
             origin: string;

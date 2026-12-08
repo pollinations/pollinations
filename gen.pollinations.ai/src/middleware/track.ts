@@ -82,6 +82,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { HonoRequest } from "hono";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { mergeContentFilterResults } from "@/content-filter.ts";
 import {
@@ -1868,6 +1869,35 @@ type ErrorData = {
     // errorStack and errorDetails removed to reduce D1 memory usage
 };
 
+const DURABLE_OBJECT_ERROR_FLAGS = [
+    "durableObjectReset",
+    "overloaded",
+    "retryable",
+    "remote",
+] as const;
+
+/**
+ * Our own 503s keep their user-facing message, but the Worker keeps no logs,
+ * so the cause (and Cloudflare's flags when a Durable Object call failed) is
+ * the only record of why the request failed.
+ */
+function internalCause(
+    error?: Error,
+): { detail: string; durableObject: boolean } | undefined {
+    if (!(error instanceof HTTPException)) return undefined;
+    const cause = error.cause;
+    if (!(cause instanceof Error)) return undefined;
+    const fields = cause as Error & Record<string, unknown>;
+    const flags = DURABLE_OBJECT_ERROR_FLAGS.filter(
+        (flag) => fields[flag] === true,
+    );
+    const message = cause.message.slice(0, 200);
+    return {
+        detail: flags.length ? `${flags.join(",")}: ${message}` : message,
+        durableObject: DURABLE_OBJECT_ERROR_FLAGS.some((flag) => flag in cause),
+    };
+}
+
 export function collectErrorData(status: number, error?: Error): ErrorData {
     if (status < 400 && !error) return {};
     let source: string | undefined;
@@ -1877,6 +1907,8 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
         explicitCode = error.errorCode;
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
+    const cause = internalCause(error);
+    if (cause?.durableObject) source = "durable-object";
     // Note: errorStack and errorDetails removed to reduce D1 memory usage
     // Stack traces and details are still logged but not stored in the database
     return {
@@ -1884,7 +1916,9 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),
         errorSource: source,
-        errorMessage: error?.message || getDefaultErrorMessage(status),
+        errorMessage: cause
+            ? `${error?.message} (${cause.detail})`
+            : error?.message || getDefaultErrorMessage(status),
     };
 }
 

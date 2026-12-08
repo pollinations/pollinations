@@ -2,7 +2,6 @@ import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     FalError,
-    runFalJob,
     runFalJobResponse,
 } from "../../model3d/models/falClient.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
@@ -93,8 +92,9 @@ type FalImageFallback = {
     label: string;
     textEndpoint: string;
     editEndpoint: string;
-    // Seedream bills each reference image; Klein's price is per output image.
-    billsReferenceImages?: boolean;
+    // fal's charge includes per-reference-image billing the flat inherited
+    // sheet cannot rate; settle the ledger cost from fal's own receipt.
+    settleFromReceipt?: boolean;
 };
 
 const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
@@ -102,7 +102,7 @@ const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
         label: "Seedream 5 Lite",
         textEndpoint: "bytedance/seedream/v5/lite/text-to-image",
         editEndpoint: "bytedance/seedream/v5/lite/edit",
-        billsReferenceImages: true,
+        settleFromReceipt: true,
     },
     "black-forest-labs/flux.2-klein-4b:fal": {
         label: "fal FLUX.2 Klein 4B",
@@ -122,11 +122,17 @@ export async function callFalFallbackImage(
         });
     }
     const editing = params.image.length > 0;
+    const endpoint = editing ? config.editEndpoint : config.textEndpoint;
     let result: Record<string, unknown>;
+    let providerBilling: { units: number; unitCost: number } | undefined;
     try {
-        result = await runFalJob(
+        const key = requireFalKey();
+        const unitCost = config.settleFromReceipt
+            ? await falUnitPrice(endpoint, key)
+            : undefined;
+        const response = await runFalJobResponse(
             {
-                endpoint: editing ? config.editEndpoint : config.textEndpoint,
+                endpoint,
                 input: withSeed(
                     {
                         prompt,
@@ -140,8 +146,13 @@ export async function callFalFallbackImage(
                     params,
                 ),
             },
-            requireFalKey(),
+            key,
         );
+        providerBilling =
+            unitCost === undefined
+                ? undefined
+                : { units: falBillableUnits(response), unitCost };
+        result = await response.json<Record<string, unknown>>();
     } catch (error) {
         throw toUpstreamError(error, config.label);
     }
@@ -164,12 +175,8 @@ export async function callFalFallbackImage(
             mimeType,
             trackingData: {
                 actualModel: params.model,
-                usage: {
-                    ...(editing && config.billsReferenceImages
-                        ? { promptImageTokens: params.image.length }
-                        : {}),
-                    completionImageTokens: 1,
-                },
+                ...(providerBilling ? { providerBilling } : {}),
+                usage: { completionImageTokens: 1 },
             },
         };
     } catch (error) {

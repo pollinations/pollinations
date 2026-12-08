@@ -40,7 +40,7 @@ const baseParams: ImageParams = {
 function mockFal(
     output: Record<string, unknown>,
     status = 200,
-    units = 1,
+    units: number | null = 1,
     unitPrice = 0.17,
 ) {
     const requests: { url: string; body?: Record<string, unknown> }[] = [];
@@ -67,7 +67,13 @@ function mockFal(
         if (href === RESULT_URL) {
             return Response.json(output, {
                 status,
-                headers: { "x-fal-billable-units": String(units) },
+                ...(units === null
+                    ? {}
+                    : {
+                          headers: {
+                              "x-fal-billable-units": String(units),
+                          },
+                    }),
             });
         }
         if (href === MEDIA_URL) {
@@ -213,7 +219,11 @@ describe("Fal fallback media models", () => {
         await vi.advanceTimersByTimeAsync(5_000);
         const result = await resultPromise;
 
-        expect(requests[0]).toEqual({
+        expect(requests[0].url).toBe(
+            "https://api.fal.ai/v1/models/pricing?endpoint_id=" +
+                encodeURIComponent("bytedance/seedream/v5/lite/text-to-image"),
+        );
+        expect(requests[1]).toEqual({
             url: "https://queue.fal.run/bytedance/seedream/v5/lite/text-to-image",
             body: {
                 prompt: "a blue circle",
@@ -225,7 +235,87 @@ describe("Fal fallback media models", () => {
         expect(result.trackingData).toEqual({
             actualModel: "bytedance/seedream-5.0-lite:fal",
             usage: { completionImageTokens: 1 },
+            providerBilling: { units: 1, unitCost: 0.17 },
         });
+    });
+
+    it("settles Seedream edits with references from fal's billable-units receipt", async () => {
+        // fal bills each reference image on the edit endpoint, so a
+        // 10-reference request's real charge is larger than the flat
+        // completionImageTokens sheet. The receipt must settle the ledger
+        // cost at fal's actual charge instead of billing the reference
+        // images at $0.
+        const requests = mockFal(
+            {
+                images: [
+                    { url: MEDIA_URL, content_type: "image/png" },
+                ],
+                has_nsfw_concepts: [false],
+            },
+            200,
+            11, // 1 generated image + 10 billed references
+            0.0035,
+        );
+        const image = Array.from(
+            { length: 10 },
+            (_, i) => `https://example.com/reference-${i}.png`,
+        );
+        const resultPromise = callFalFallbackImage("make it snow", {
+            ...baseParams,
+            image,
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(requests[0].url).toBe(
+            "https://api.fal.ai/v1/models/pricing?endpoint_id=" +
+                encodeURIComponent("bytedance/seedream/v5/lite/edit"),
+        );
+        expect(requests[1]).toEqual({
+            url: "https://queue.fal.run/bytedance/seedream/v5/lite/edit",
+            body: {
+                prompt: "make it snow",
+                image_urls: image,
+                image_size: { width: 1024, height: 1024 },
+                num_images: 1,
+                seed: 42,
+            },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedream-5.0-lite:fal",
+            usage: { completionImageTokens: 1 },
+            providerBilling: { units: 11, unitCost: 0.0035 },
+        });
+        const model = "bytedance/seedream-5.0-lite";
+        const billing = calculateUsageBilling({
+            model,
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["bytedance/seedream-5.0-lite:fal"],
+            quotedBy: IMAGE_SERVICES[model],
+            input: { providerBilling: result.trackingData.providerBilling },
+        });
+        // fal's receipt settles the platform cost at 11 units × $0.0035 —
+        // the 10 reference images no longer bill $0 in the ledger.
+        expect(billing.cost.totalCost).toBeCloseTo(0.0385, 12);
+        // The caller keeps paying the primary's flat listing price.
+        expect(billing.price.totalPrice).toBe(0.035);
+    });
+
+    it("fails closed when fal's receipt has no billable units for a Seedream edit", async () => {
+        mockFal(
+            { images: [{ url: MEDIA_URL, content_type: "image/png" }] },
+            200,
+            null, // no x-fal-billable-units header
+        );
+        const errorPromise = callFalFallbackImage("make it snow", {
+            ...baseParams,
+            image: ["https://example.com/reference.png"],
+        }).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const error = await errorPromise;
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({ status: 502 });
     });
 
     it.each([

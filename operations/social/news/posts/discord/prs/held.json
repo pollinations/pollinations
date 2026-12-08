@@ -321,16 +321,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
-    },
-    "21646": {
-      "merge_sha": "564b0b9f89547e0b87f730ac29910e043dad0d5f",
-      "merged_at": "2026-12-08T13:43:16Z",
-      "required": []
-    },
-    "21652": {
-      "merge_sha": "8aa36f6c1d794501c03b64dcbcff17080b4159f6",
-      "merged_at": "2026-12-08T14:23:15Z",
-      "required": []
     }
   },
   "production": "d995e3313c2150948140c2b1b1e530a422c2a644",

@@ -1992,6 +1992,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.1),
+            promptImageTokens: perMillion(0.1),
             completionTextTokens: perMillion(0),
         },
         title: "Bison 1",
@@ -2017,6 +2018,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.035),
+            promptImageTokens: perMillion(0.035),
             completionTextTokens: perMillion(0),
         },
         title: "Groundhog 1",
@@ -2123,6 +2125,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.042),
+            promptImageTokens: perMillion(0.042),
             promptCachedTokens: perMillion(0.042),
             completionTextTokens: perMillion(0),
         },
@@ -2174,6 +2177,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
             // million input and output tokens, no cache discount.
             promptTextTokens: perMillion(0.75),
+            promptImageTokens: perMillion(0.75),
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2200,6 +2204,7 @@ const TEXT_BASE_SERVICES = {
             // InferencePort /v1/models list price (2026-10-02): $0.75 per
             // million input and output tokens, no cache discount.
             promptTextTokens: perMillion(0.75),
+            promptImageTokens: perMillion(0.75),
             completionTextTokens: perMillion(0.75),
         },
         billing: { resolveTotalCost: reportedInferencePortCost },
@@ -2251,6 +2256,9 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Fee-inclusive list rate. The receipt captures the actual route cost.
             promptTextTokens: perMillion(0.14) * 1.055,
+            promptImageTokens: perMillion(0.14) * 1.055,
+            promptAudioTokens: perMillion(0.14) * 1.055,
+            promptVideoTokens: perMillion(0.14) * 1.055,
             completionTextTokens: perMillion(0),
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
@@ -3159,6 +3167,7 @@ const TEXT_BASE_SERVICES = {
             // OpenRouter list rates (2026-11-27), including the mandatory 5.5%
             // OpenRouter credit fee.
             promptTextTokens: perMillion(0.3) * 1.055,
+            promptImageTokens: perMillion(0.3) * 1.055,
             promptCachedTokens: perMillion(0.06) * 1.055,
             completionTextTokens: perMillion(0.9) * 1.055,
         },
@@ -3184,6 +3193,7 @@ const TEXT_BASE_SERVICES = {
             // OpenRouter list rates (2026-11-30) for the Featherless FP8
             // endpoint, including the mandatory 5.5% OpenRouter credit fee.
             promptTextTokens: perMillion(0.5) * 1.055,
+            promptImageTokens: perMillion(0.5) * 1.055,
             promptCachedTokens: perMillion(0.05) * 1.055,
             completionTextTokens: perMillion(1) * 1.055,
         },
@@ -3319,6 +3329,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.075) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
             promptCachedTokens: perMillion(0.015) * 1.055,
             completionTextTokens: perMillion(0.3) * 1.055,
         },
@@ -3346,6 +3357,7 @@ const TEXT_BASE_SERVICES = {
         // Use the upstream cost receipt for the actual serving route.
         cost: {
             promptTextTokens: perMillion(0.15) * 1.055,
+            promptImageTokens: perMillion(0.15) * 1.055,
             promptCachedTokens: perMillion(0.03) * 1.055,
             completionTextTokens: perMillion(0.5) * 1.055,
         },
@@ -3631,6 +3643,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Vercel AI Gateway list rates (2026-12-02), with no added fee.
             promptTextTokens: perMillion(0.1),
+            promptImageTokens: perMillion(0.1),
             promptCachedTokens: perMillion(0.01),
             completionTextTokens: perMillion(0.5),
         },
@@ -3656,6 +3669,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Vercel AI Gateway list rate (2026-12-02). Decisions generate no output tokens.
             promptTextTokens: perMillion(0.04),
+            promptImageTokens: perMillion(0.04),
             completionTextTokens: perMillion(0),
         },
         title: "SubQ Snap 1.2",
@@ -3796,6 +3810,7 @@ const TEXT_BASE_SERVICES = {
         // Public rates. The Baseten receipt records its lower cache-read cost.
         cost: {
             promptTextTokens: perMillion(1.4),
+            promptImageTokens: perMillion(1.4),
             promptCachedTokens: perMillion(0.26),
             completionTextTokens: perMillion(4.4),
         },
@@ -4023,6 +4038,7 @@ const TEXT_BASE_SERVICES = {
         cost: {
             // Vercel AI Gateway list rates (2026-12-03), with no added fee.
             promptTextTokens: perMillion(0.8),
+            promptImageTokens: perMillion(0.8),
             promptCachedTokens: perMillion(0.05),
             completionTextTokens: perMillion(3.1),
         },
@@ -4101,6 +4117,7 @@ const TEXT_BASE_SERVICES = {
         // The Vercel quote has no separate charge for fallback cache writes.
         cost: {
             promptTextTokens: perMillion(0.1),
+            promptImageTokens: perMillion(0.1),
             promptCachedTokens: perMillion(0.004),
             promptCacheWriteTokens: 0,
             completionTextTokens: perMillion(0.5),
@@ -4265,6 +4282,7 @@ const TEXT_BASE_SERVICES = {
             // from the Foundry model page (2026-11-11). Matches Mistral's direct
             // standard rate. DataZone deployments cost more.
             promptTextTokens: perMillion(0.7),
+            promptImageTokens: perMillion(0.7),
             promptCachedTokens: perMillion(0.07),
             completionTextTokens: perMillion(2.1),
         },
@@ -4884,6 +4902,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(1),
+            promptImageTokens: perMillion(1),
             promptCachedTokens: perMillion(0.1),
             completionTextTokens: perMillion(2.7),
         },

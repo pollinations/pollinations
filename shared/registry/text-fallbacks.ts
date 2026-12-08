@@ -93,6 +93,7 @@ export const TEXT_FALLBACKS = {
             // Fallback is a separate gateway to the same Liquid backend.
             cost: {
                 promptTextTokens: perMillion(0.042) * 1.055,
+                promptImageTokens: perMillion(0.042) * 1.055,
                 promptCachedTokens: perMillion(0.042) * 1.055,
                 completionTextTokens: perMillion(0),
             },
@@ -196,6 +197,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.8) * 1.055,
+                promptImageTokens: perMillion(0.8) * 1.055,
                 promptCachedTokens: perMillion(0.05) * 1.055,
                 completionTextTokens: perMillion(3.1) * 1.055,
             },
@@ -208,6 +210,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(1) * 1.055,
+                promptImageTokens: perMillion(1) * 1.055,
                 promptCachedTokens: perMillion(0.1) * 1.055,
                 completionTextTokens: perMillion(2.7) * 1.055,
             },
@@ -315,6 +318,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.1) * 1.055,
+                promptImageTokens: perMillion(0.1) * 1.055,
                 completionTextTokens: perMillion(0),
             },
         },
@@ -326,6 +330,7 @@ export const TEXT_FALLBACKS = {
             priceMultiplier: 1,
             cost: {
                 promptTextTokens: perMillion(0.035) * 1.055,
+                promptImageTokens: perMillion(0.035) * 1.055,
                 completionTextTokens: perMillion(0),
             },
         },
@@ -359,6 +364,7 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-12-04").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.06),
+                promptImageTokens: perMillion(0.06),
                 promptCachedTokens: perMillion(0.003),
                 promptCacheWriteTokens: perMillion(0.075),
                 completionTextTokens: perMillion(0.36),
@@ -791,6 +797,7 @@ export const TEXT_FALLBACKS = {
             // Mistral direct API standard rates.
             cost: {
                 promptTextTokens: perMillion(0.7),
+                promptImageTokens: perMillion(0.7),
                 promptCachedTokens: perMillion(0.07),
                 completionTextTokens: perMillion(2.1),
             },
@@ -1134,6 +1141,7 @@ export const TEXT_FALLBACKS = {
             // OpenRouter list rates (2026-11-09) with the 5.5% credit fee applied.
             cost: {
                 promptTextTokens: perMillion(0.1) * 1.055,
+                promptImageTokens: perMillion(0.1) * 1.055,
                 promptCachedTokens: perMillion(0.004) * 1.055,
                 promptCacheWriteTokens: perMillion(0.125) * 1.055,
                 completionTextTokens: perMillion(0.5) * 1.055,
@@ -1452,6 +1460,7 @@ export const TEXT_FALLBACKS = {
             maxCompletionTokens: 131072,
             cost: {
                 promptTextTokens: perMillion(1.2) * 1.055,
+                promptImageTokens: perMillion(1.2) * 1.055,
                 promptCachedTokens: perMillion(0.22) * 1.055,
                 completionTextTokens: perMillion(4) * 1.055,
             },

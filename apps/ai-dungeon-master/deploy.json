@@ -4,5 +4,6 @@
   "subdomain": "ai-dungeon-master",
   "install": "npm install --silent",
   "build": "npm run build",
-  "output": "dist"
+  "output": "dist",
+  "verify_redirect": "https://ai-dungeon-master.pollinations.app/"
 }

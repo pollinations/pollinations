@@ -20,6 +20,9 @@ const mediaScript = buildSync({
         __dirname,
         "../../../media.pollinations.ai/tsconfig.json",
     ),
+    // The media source imports packages installed in this app, not at the
+    // repository root that CI's standalone install does not populate.
+    nodePaths: [path.join(__dirname, "node_modules")],
     footer: { js: "export default {};" },
 }).outputFiles[0].text;
 

@@ -22,7 +22,9 @@ describe("createGeminiThinkingTransform", () => {
         expect(options.reasoning_effort).toBeUndefined();
     });
 
-    it("maps reasoning_effort=max to the top Gemini 2.5 budget", async () => {
+    it("maps reasoning_effort=max to the top Gemini 2.5 budget, not the medium default", async () => {
+        // "max" was missing from EFFORT_TO_BUDGET and fell through to the
+        // medium default (4096) — below "high" (8192).
         const transform = createGeminiThinkingTransform("v2.5");
         const { options } = await transform([], { reasoning_effort: "max" });
 

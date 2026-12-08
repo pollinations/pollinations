@@ -53,6 +53,11 @@ export function createReasoningEffortTransform(
             } else if (effort === "xhigh" || effort === "max") {
                 // Mandatory-reasoning models top out at "high".
                 updated.reasoning_effort = "high";
+            } else if (effort === "max") {
+                // The public enum accepts "max" (f82845b4c4) but
+                // mandatory-reasoning models top out at "high"
+                // (minimax-m2.7: accepts low/medium/high).
+                updated.reasoning_effort = "high";
             }
             return { messages, options: updated };
         }

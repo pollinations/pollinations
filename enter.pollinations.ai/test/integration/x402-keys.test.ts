@@ -24,6 +24,33 @@ const randomHex = (bytes: number) =>
     ).join("")}`;
 
 describe("x402 prepaid API keys", () => {
+    test("documents the responses of every x402 key route", async () => {
+        const response = await SELF.fetch(
+            "http://localhost:3000/api/docs/open-api/generate-schema",
+        );
+        const spec = (await response.json()) as {
+            paths: Record<string, Record<string, { responses?: object }>>;
+        };
+        const operations = Object.entries(spec.paths)
+            .filter(([path]) => path.includes("/x402/keys"))
+            .flatMap(([path, methods]) =>
+                Object.entries(methods).map(([method, operation]) => ({
+                    route: `${method} ${path}`,
+                    statuses: Object.keys(operation.responses ?? {}),
+                })),
+            );
+        expect(operations).toHaveLength(3);
+        for (const { route, statuses } of operations) {
+            // An empty Responses Object makes the whole document invalid
+            // OpenAPI, which strict validators and generators reject.
+            expect(statuses.length, route).toBeGreaterThan(0);
+            if (route.includes("{packKey}"))
+                expect(statuses, route).toEqual(
+                    expect.arrayContaining(["400", "402", "404", "409"]),
+                );
+        }
+    });
+
     test("lists the existing fixed Pollen packs", async () => {
         const response = await SELF.fetch(
             "http://localhost:3000/api/x402/keys",

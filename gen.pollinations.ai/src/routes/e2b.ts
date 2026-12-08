@@ -56,6 +56,7 @@ import {
 } from "@/middleware/auth.ts";
 import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
+import { jsonBodyLimit } from "./generation-handlers.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
     requireAccountFunds,
@@ -1220,7 +1221,7 @@ export const e2bRoutes = new Hono<Env>()
     )
     .route(
         "/",
-        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+        sandboxApi(false, edgeRateLimit, jsonBodyLimit, auth({ allowSessionToken: true })),
     );
 
 // Read again for every renewal, so deleting the key, letting it expire,

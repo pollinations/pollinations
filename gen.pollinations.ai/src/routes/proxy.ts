@@ -114,6 +114,7 @@ import {
     generateModel3d,
     generateSimpleText,
     generateTextContent,
+    jsonBodyLimit,
     simpleAudioQuerySchema,
     multipartBodyLimit,
     textBodyLimit,
@@ -750,6 +751,10 @@ export const proxyRoutes = new Hono<Env>()
             getVisibleModelEntriesForEventType(c, "generate.embedding"),
         ),
     )
+    // GPU servers register before auth(): their JSON body is parsed by the
+    // handler ahead of the PLN_GPU_TOKEN check, so the pre-parse JSON cap
+    // applies to both legs (GET has no body and passes through untouched).
+    .use("/register", jsonBodyLimit)
     .post("/register", handleRegisterServer)
     .get("/register", handleRegisterServer)
     // Auth required for all endpoints below (API key only - no session cookies)
@@ -1194,6 +1199,7 @@ export const proxyRoutes = new Hono<Env>()
         validator("query", Generate3dRequestQueryParamsSchema),
         ...model3dHandlers,
     )
+    .use("/3d/:prompt{[\\s\\S]+}", jsonBodyLimit)
     .post(
         "/3d/:prompt{[\\s\\S]+}",
         describeRoute({
@@ -1301,6 +1307,8 @@ export const proxyRoutes = new Hono<Env>()
         apiKeyBudgetReservation,
         handleSimpleAudio,
     )
+    .use("/v1/images/generations", jsonBodyLimit)
+    .use("/v1/images/edits", jsonBodyLimit)
     .post(
         "/v1/images/generations",
         describeRoute({

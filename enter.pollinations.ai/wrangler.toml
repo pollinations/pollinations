@@ -268,6 +268,8 @@ GEN_BASE_URL = "https://gen.pollinations.ai"
 CODE_AGENT_DISPATCH_NAMESPACE = "pollinations-code-agents-production"
 SITES_DISPATCH_NAMESPACE = "pollinations-hosting"
 SITES_HOST_SUFFIX = ".pollinations.app"
+# Official Pollinations Sites (polli@pollinations.ai).
+SITES_UNLIMITED_USER_ID = "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt"
 # Stripe Payment Method Configurations (live)
 STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TVU4T7rcjS3l7trqtBuve71"
 # Single broad checkout PMC; Stripe filters methods by buyer currency/country.
@@ -542,6 +544,7 @@ GEN_BASE_URL = "https://gen.pollinations.ai"
 CODE_AGENT_DISPATCH_NAMESPACE = "pollinations-code-agents-production"
 SITES_DISPATCH_NAMESPACE = "pollinations-hosting-test"
 SITES_HOST_SUFFIX = ".pollinations.app"
+SITES_UNLIMITED_USER_ID = "test-unlimited-sites-user"
 CODE_AGENT_DEPLOY_API_TOKEN = "test-deploy-token-not-a-secret"
 STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TUpob6O03AauPe8EgmA4mvg"
 # Single broad checkout PMC; Stripe filters methods by buyer currency/country.

@@ -88,13 +88,13 @@ export async function filterCatalogEntries(
     const words = query.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
     const capabilities = splitList(query.capabilities ?? "");
     const agent = query.agent === "true" || query.agent === "1";
+    const category = query.category ?? query.type;
     const filtered = entries.filter(({ info }) => {
         if (source !== undefined && info.community !== (source === "community"))
             return false;
         if (query.agent !== undefined && Boolean(info.agent) !== agent)
             return false;
-        if (query.category !== undefined && info.category !== query.category)
-            return false;
+        if (category !== undefined && info.category !== category) return false;
         const have: string[] = info.capabilities ?? [];
         if (!capabilities.every((item) => have.includes(item))) return false;
         const text = [

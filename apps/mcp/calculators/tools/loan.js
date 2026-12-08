@@ -8,7 +8,10 @@ function fixedPayment(principal, rate, periods) {
     return (principal * rate) / -Math.expm1(-logGrowth);
 }
 
-const roundCents = (value) => Math.round(value * 100) / 100;
+// Round to cents after normalizing the binary approximation: 1.005 * 100 is
+// stored as 100.49999999999999, which Math.round would take down to 1.00.
+const roundCents = (value) =>
+    Math.round(Number((value * 100).toPrecision(15))) / 100;
 
 export const loanTools = [
     [

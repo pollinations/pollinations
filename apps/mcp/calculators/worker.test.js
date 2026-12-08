@@ -307,6 +307,18 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(zero.total_paid, 1000);
     assert.equal(zero.total_interest, 0);
 
+    // A half-cent payment (120.60 / 120 months) must round up to 1.01.
+    // 1.005 * 100 is stored just below 100.5, so Math.round alone took it down.
+    const halfCent = await call(client, "loan_payment", {
+        principal: 120.6,
+        annual_rate_percent: 0,
+        years: 10,
+        payments_per_year: 12,
+    });
+    assert.equal(halfCent.payment, 1.01);
+    assert.equal(halfCent.total_paid, 120.6);
+    assert.equal(halfCent.total_interest, 0);
+
     // Tiny rates must stay finite and close to principal/periods; cancellation
     // in 1 - exp(-x) used to return Infinity here.
     for (const annual_rate_percent of [1e-12, 1e-15]) {

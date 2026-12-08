@@ -2084,34 +2084,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: true,
     },
-    "liquid/d1": {
-        supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: [],
-        provider: "vercel",
-        publisher: "Liquid AI",
-        category: "decision",
-        addedDate: new Date("2026-10-02").getTime(),
-        priceMultiplier: 1, // Billed at cost, no margin.
-        paidOnly: true,
-        cost: {
-            // Liquid publishes the same $0.02/M ordinary and cached input
-            // price through Vercel, without a gateway fee (2026-10-24).
-            promptTextTokens: perMillion(0.02),
-            promptCachedTokens: perMillion(0.02),
-            completionTextTokens: perMillion(0),
-        },
-        title: "d1",
-        description:
-            "Choose a category, assign a score, or estimate the chance of a yes answer.",
-        // Same request shape as Jev: decisions route and chat adapter only.
-        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: false,
-        reasoning: false,
-        contextLength: 65536,
-        isSpecialized: true,
-    },
     "liquid/d1.3-ultra": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2139,7 +2111,7 @@ const TEXT_BASE_SERVICES = {
     },
     "liquid/d1.2": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: ["d1.2"],
+        aliases: ["d1.2", "liquid/d1"],
         provider: "vercel",
         publisher: "Liquid AI",
         category: "decision",
@@ -2148,6 +2120,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         cost: {
             promptTextTokens: perMillion(0.02),
+            promptCachedTokens: perMillion(0.02),
             completionTextTokens: perMillion(0),
         },
         title: "d1.2",

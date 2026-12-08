@@ -4,5 +4,6 @@
   "subdomain": "map-to-isometric",
   "install": "npm install --silent",
   "build": "npm run build",
-  "output": "dist"
+  "output": "dist",
+  "verify_redirect": "https://map-to-isometric.pollinations.app/"
 }

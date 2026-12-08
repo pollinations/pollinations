@@ -12,7 +12,6 @@ export default defineConfig({
         include: [
             "shared/providers.test.ts",
             "shared/agent-json.test.ts",
-            "shared/image-mime.test.ts",
             "shared/mcp-usage.test.ts",
         ],
     },

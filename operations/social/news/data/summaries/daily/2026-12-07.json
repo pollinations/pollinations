@@ -1,0 +1,212 @@
+{
+  "date": "2026-12-07",
+  "period_start": "2026-12-07",
+  "period_end": "2026-12-07",
+  "title": "Find and manage files in the media library",
+  "summary": "The media library became easier to search and manage, Inkling 2 Small was added, and several failure paths got less confusing.\n\nThe library gained Generated and Uploaded tabs, search, and media-type filters. Uploads moved out of large chat requests now appear in the owner's library, alongside uploads of other file types. People can remove generated files from their library without deleting the shared file or its link. The media listing API gained filters, and a new endpoint removes generated files from a user's list. The related API docs were updated.\n\nPaid-only `thinkingmachines/inkling-2-small` was added with text and image input, tools, reasoning, structured output, and a 1,048,576-token context. The full `thinkingmachines/inkling` ID was removed; the `inkling` alias still points to `thinkingmachines/inkling-small`. Six Claude models now try direct Anthropic first, while FLUX.1 Schnell fits image sizes to DeepInfra's limits when that fallback is used. The documented model list was regenerated.\n\nAPI-key lookups now retry once when D1 refuses a query because its queue is full or the request waited too long. Lip sync requests with no detected face now return an input error instead of a server error. The post-deploy check now contacts Enter directly, so it can detect when Enter is unavailable.",
+  "pr_count": 12,
+  "prs": [
+    {
+      "number": 21563,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21566,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21571,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21573,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21576,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21607,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21608,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21611,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21612,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21615,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21617,
+      "date": "2026-12-07"
+    },
+    {
+      "number": 21619,
+      "date": "2026-12-07"
+    }
+  ],
+  "generated_at": "2026-12-08T06:06:34.038893+00:00",
+  "daily": [
+    {
+      "emoji": "🎯",
+      "title": "Search your media library",
+      "text": "Browse Generated and Uploaded files in separate tabs. Search uploads by name or tag, search generated files by model ID, and filter by media type, including Other for uploads.",
+      "prs": [
+        21566,
+        21576
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Filter media through the API",
+      "text": "`GET /media/mine` now accepts `q`, `source`, and `type` filters and returns file names and model IDs. Filtered pages can be short or empty while more results remain, so follow `nextCursor` when `hasMore` is true. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21566
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "✨",
+      "title": "Remove generated files from view",
+      "text": "Remove generated files from your media library without deleting the shared file or its link. Requesting a removed file again restores it to the relevant list.",
+      "prs": [
+        21576
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Remove media list entries",
+      "text": "`DELETE /media/mine/{id}` removes a generated file from your media list without deleting the shared file. Removal through an app applies within that app. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21576
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Inkling 2 Small added",
+      "text": "Use paid-only `thinkingmachines/inkling-2-small` with text and image input, tools, reasoning, structured output, and a 1,048,576-token context. [Browse the model](https://enter.pollinations.ai/models?q=thinkingmachines/inkling-2-small).",
+      "prs": [
+        21615
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 21571,
+      "url": "https://github.com/pollinations/pollinations/pull/21571",
+      "merged_at": "2026-12-07T02:02:49Z",
+      "api_changes": [
+        {
+          "id": "pr-21571:GET /media/mine",
+          "endpoint": "GET /media/mine",
+          "summary": "List your media library",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:q",
+              "before": null,
+              "after": {
+                "type": "string",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:source",
+              "before": null,
+              "after": {
+                "type": "\"uploaded\"|\"generated\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "\"image\"|\"video\"|\"audio\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr_number": 21607,
+      "url": "https://github.com/pollinations/pollinations/pull/21607",
+      "merged_at": "2026-12-07T13:05:34Z",
+      "api_changes": [
+        {
+          "id": "pr-21607:DELETE /media/mine/{id}",
+          "endpoint": "DELETE /media/mine/{id}",
+          "summary": "Remove a generated file from your media library",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        },
+        {
+          "id": "pr-21607:GET /media/mine",
+          "endpoint": "GET /media/mine",
+          "summary": "List your media library",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:type",
+              "before": {
+                "type": "\"image\"|\"video\"|\"audio\"",
+                "required": false
+              },
+              "after": {
+                "type": "\"image\"|\"video\"|\"audio\"|\"other\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pr_number": 21615,
+      "url": "https://github.com/pollinations/pollinations/pull/21615",
+      "merged_at": "2026-12-07T20:47:11Z",
+      "announcements": [
+        {
+          "id": "pr-21615:thinkingmachines/inkling:retirement",
+          "model_id": "thinkingmachines/inkling",
+          "title": "Inkling",
+          "action": "RETIRE",
+          "category": "text",
+          "changes": {
+            "availability": {
+              "before": "Available",
+              "after": "Retired"
+            }
+          },
+          "effective_at": "2026-12-09T00:00:00Z",
+          "effective_status": "scheduled",
+          "official": true,
+          "source": "pr_description"
+        }
+      ]
+    }
+  ]
+}

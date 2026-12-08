@@ -85,16 +85,28 @@ query($owner: String!, $name: String!, $number: Int!) {
 }"""
 
 
+# GitHub's API answers a transient 502 often enough that one request cost a
+# whole deploy-post run (and kept issue #18538 open). All calls here are GETs,
+# so retrying is safe. Honor Retry-After when it is a number; otherwise back off.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
 def github(path: str, **params):
     repository = get_env("GITHUB_REPOSITORY")
-    response = github_api_request(
-        "GET",
-        f"{GITHUB_API_BASE}/repos/{repository}/{path}",
-        headers=_github_headers(get_env("GITHUB_TOKEN")),
-        params=params,
-    )
-    response.raise_for_status()
-    return response.json()
+    headers = _github_headers(get_env("GITHUB_TOKEN"))
+    url = f"{GITHUB_API_BASE}/repos/{repository}/{path}"
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        response = github_api_request("GET", url, headers=headers, params=params)
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            response.raise_for_status()
+            return response.json()
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def pages(path: str, key: str, **params):
@@ -133,8 +145,6 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
-        if app["path"] == "apps/discord-bots/polli":
-            continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
         target = app.get("deploymentId", app["path"])

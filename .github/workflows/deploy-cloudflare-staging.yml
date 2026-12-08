@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [pollinations, calculators, network, packages, news, research, repo]
+        app: [pollinations, code-mode, calculators, network, packages, news, research, repo, visuals]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
@@ -116,7 +116,7 @@ jobs:
         working-directory: ./apps/mcp/${{ matrix.app }}
         run: |
           npm ci --workspaces=false
-          if [ "${{ matrix.app }}" = "pollinations" ]; then
+          if [[ "${{ matrix.app }}" = "pollinations" || "${{ matrix.app }}" = "code-mode" ]]; then
             npm ci --prefix ../../../packages/mcp --workspaces=false
           fi
 

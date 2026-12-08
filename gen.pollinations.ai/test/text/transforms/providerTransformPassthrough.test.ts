@@ -39,7 +39,6 @@ describe("provider transform passthrough", () => {
         "moonshotai/kimi-k3",
         "moonshotai/kimi-k3:fireworks",
         "moonshotai/kimi-k3:deepinfra",
-        "thinkingmachines/inkling",
         "nvidia/nemotron-3-ultra",
         "nvidia/nemotron-3.5-lightning",
         "z-ai/glm-5.3",

@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
-    "e2b": "2.56.0",
+    "e2b": "2.62.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {

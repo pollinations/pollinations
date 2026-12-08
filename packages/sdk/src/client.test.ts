@@ -153,7 +153,6 @@ describe("Convenience helpers", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json,
-                private: true,
             };
 
             await expect(generateText("hello", options)).resolves.toBe(
@@ -181,7 +180,6 @@ describe("Convenience helpers", () => {
                 frequency_penalty: 0.25,
                 presence_penalty: -0.25,
                 seed: -1,
-                private: true,
                 stream: false,
                 ...(json ? { response_format: { type: "json_object" } } : {}),
             };
@@ -1516,7 +1514,6 @@ describe("Pollinations simple text facade", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json: true,
-                private: true,
             }),
         ).resolves.toBe("ok");
 
@@ -1532,7 +1529,6 @@ describe("Pollinations simple text facade", () => {
             frequency_penalty: 0.25,
             presence_penalty: -0.25,
             seed: -1,
-            private: true,
             stream: false,
             response_format: { type: "json_object" },
         });
@@ -1557,7 +1553,6 @@ describe("Pollinations simple text facade", () => {
         const chunks: string[] = [];
         for await (const chunk of client.textStream("hello", {
             json: true,
-            private: true,
         })) {
             chunks.push(chunk);
         }
@@ -1567,7 +1562,6 @@ describe("Pollinations simple text facade", () => {
         expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            private: true,
             response_format: { type: "json_object" },
         });
     });
@@ -1892,6 +1886,21 @@ describe("Pollinations model discovery", () => {
         expect(fetchMock.mock.calls[0]?.[0]).toBe(
             "https://example.test/video/models",
         );
+    });
+
+    it("keeps an untyped kind or operation inside one path segment", async () => {
+        const client = newClient();
+        const value = "account/keys?" as never;
+        fetchMock.mockResolvedValue(makeResponse([]));
+
+        await client.models(value);
+        await client.audioTransform(new File(["a"], "a.wav"), {
+            operation: value,
+        });
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "https://example.test/account%2Fkeys%3F/models",
+            "https://example.test/v1/audio/account%2Fkeys%3F",
+        ]);
     });
 });
 

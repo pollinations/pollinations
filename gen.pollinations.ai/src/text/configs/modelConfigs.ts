@@ -99,21 +99,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "vllm-sr/d3",
         decisionsProtocol: "vllm-sr",
     }),
-    "stealth/glyph-cluster": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stealth/glyph-cluster",
-            responsesEndpoint: undefined,
-            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["stealth"] } },
-            },
-        }),
-    "stealth/glyph-cluster:kilo": () => ({
-        provider: "openai",
-        authKey: textEnvironmentValue("KILO_API_KEY"),
-        model: "stealth/glyph-cluster",
-        directEndpoint: "https://ai-gateway.kilo.ai/api/v1/chat/completions",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -175,6 +160,28 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
+    "baseten/groundhog-1": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            decisionsProtocol: "openai",
+            requiresBase64ImageUrls: true,
+            model: "baseten/groundhog-1",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["baseten"] } },
+            },
+        }),
+    "baseten/groundhog-1:openrouter:baseten": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "baseten/groundhog-1",
+        defaultOptions: {
+            provider: {
+                only: ["baseten"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "kev-4b": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -203,15 +210,28 @@ export const portkeyConfig: PortkeyConfigMap = {
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
         model: "pplx-decider-v1.2",
     }),
-    "liquid-d1": () =>
+    "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
                 "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-            model: "liquid/d1",
+            model: "liquid/d1.3-ultra",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["liquid"] } },
             },
         }),
+    "liquid/d1.3-ultra:openrouter": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "liquid/d1.3-ultra",
+        defaultOptions: {
+            provider: {
+                only: ["liquid"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "liquid/d1.2": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
@@ -221,11 +241,11 @@ export const portkeyConfig: PortkeyConfigMap = {
                 providerOptions: { gateway: { only: ["liquid"] } },
             },
         }),
-    "liquid/d1:openrouter": () => ({
+    "liquid/d1.2:openrouter": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
         authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         defaultOptions: {
             provider: {
                 only: ["liquid"],
@@ -651,9 +671,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "minimax/minimax-m2.7": createPinnedOpenRouterConfig(
         "minimax/minimax-m2.7",
-        "novita/fp8",
+        "groq",
     ),
-    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "novita"),
+    "tencent/hy3": createPinnedOpenRouterConfig("tencent/hy3", "tencent/fp8"),
     "xiaomi/mimo-v2.6-flash": () =>
         createNovitaModelConfig({ model: "xiaomimimo/mimo-v2.6-flash" }),
     "xiaomi/mimo-v2.6-pro": () =>
@@ -665,6 +685,10 @@ export const portkeyConfig: PortkeyConfigMap = {
     "inclusionai/ling-3.2-flash": () =>
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-flash",
+        }),
+    "inclusionai/ling-3.2-air": () =>
+        createOpenRouterModelConfig({
+            model: "inclusionai/ling-3.2-air",
         }),
     "inclusionai/ling-3.1-flash": () =>
         createNovitaModelConfig({ model: "inclusionai/ling-3.1-flash" }),
@@ -690,25 +714,17 @@ export const portkeyConfig: PortkeyConfigMap = {
             directEndpoint: "https://api.mistral.ai/v1/chat/completions",
             useMistralChatFormat: true,
         }),
-    // Nex returns a generic server error when it cannot fetch an image URL.
-    "nex-agi/nex-n2.5-mini": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-mini",
-            "nex-agi/bf16",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
-    "nex-agi/nex-n2.5-pro": () => ({
-        ...createPinnedOpenRouterConfig(
-            "nex-agi/nex-n2.5-pro",
-            "nex-agi/fp8",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
-    "inclusionai/ling-3.0-flash-vl": createPinnedOpenRouterConfig(
-        "inclusionai/ling-3.0-flash-vl",
-        "deepinfra/fp16",
-    ),
+    "inclusionai/ling-3.0-flash-vl": () =>
+        createDeepInfraModelConfig({
+            model: "inclusionAI/Ling-3.0-flash-VL",
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
+    "inclusionai/ling-3.0-flash-vl:openrouter:deepinfra-fp4":
+        createPinnedOpenRouterConfig(
+            "inclusionai/ling-3.0-flash-vl",
+            "deepinfra/fp4",
+        ),
     // Reasoning models: explicit max_tokens default below. Without one, the
     // upstream provider's own default applies (Chutes AI defaults to 1024),
     // which reasoning models can burn entirely on their internal thinking
@@ -774,6 +790,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                     allow_fallbacks: false,
                 },
             },
+        }),
+    "qwen4-35b-a3b-alibaba": () =>
+        createAlibabaModelConfig({
+            model: "qwen4-35b-a3b",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "qwen4-35b-a3b-vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "alibaba/qwen4-35b-a3b",
         }),
     "qwen4-max-alibaba": () =>
         createAlibabaModelConfig({
@@ -882,9 +907,20 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "upstage/solar-mini-4-5": createPinnedOpenRouterConfig(
+        "upstage/solar-mini-4-5",
+        "upstage/zdr",
+    ),
     "thinkingmachines/inkling-2-mini": () =>
         createOpenRouterModelConfig({
             model: "thinkingmachines/inkling-2-mini",
+            defaultOptions: {
+                provider: { sort: "price" },
+            },
+        }),
+    "thinkingmachines/inkling-2-small": () =>
+        createOpenRouterModelConfig({
+            model: "thinkingmachines/inkling-2-small",
             defaultOptions: {
                 provider: { sort: "price" },
             },
@@ -947,7 +983,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
-        "crusoe/bf16",
+        "crusoe",
     ),
 
     // -- Exact-checkpoint text fallbacks -------------------------------------
@@ -973,7 +1009,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
         }),
     "zai-org/GLM-5.2": () =>
-        createDeepInfraModelConfig({ model: "zai-org/GLM-5.2" }),
+        createDeepInfraModelConfig({
+            model: "zai-org/GLM-5.2",
+            authKey: textEnvironmentValue("DEEPINFRA_TEAM_API_KEY"),
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
+        }),
     "zai-org/GLM-5.3": () =>
         createDeepInfraModelConfig({
             model: "zai-org/GLM-5.3",
@@ -1137,6 +1179,17 @@ export const portkeyConfig: PortkeyConfigMap = {
         "qwen/qwen3-vl-235b-a22b-thinking",
         "novita/bf16",
     ),
+    "z-ai/glm-5.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "zai/glm-5.4",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["baseten"] } },
+            },
+        }),
+    "z-ai/glm-5.4:openrouter:primeintellect": createPinnedOpenRouterConfig(
+        "z-ai/glm-5.4",
+        "primeintellect",
+    ),
     "z-ai/glm-5.3-flashx": createPinnedOpenRouterConfig(
         "z-ai/glm-5.3-flashx",
         "z-ai/fp8",
@@ -1169,14 +1222,10 @@ export const portkeyConfig: PortkeyConfigMap = {
         "moonshotai/kimi-k2.7-code",
         "inceptron/int4",
     ),
-    // StreamLake cannot fetch remote image URLs.
-    "kimi-code-openrouter-streamlake": () => ({
-        ...createPinnedOpenRouterConfig(
-            "moonshotai/kimi-k2.7-code",
-            "streamlake",
-        )(),
-        requiresBase64ImageUrls: true,
-    }),
+    "kimi-code-openrouter-coreweave": createPinnedOpenRouterConfig(
+        "moonshotai/kimi-k2.7-code",
+        "coreweave/int4",
+    ),
     "glm-5.2-openrouter-zai": createPinnedOpenRouterConfig(
         "z-ai/glm-5.2",
         "z-ai/fp8",
@@ -1226,6 +1275,16 @@ export const portkeyConfig: PortkeyConfigMap = {
             serviceTier: "default",
         }),
 
+    // -- Amazon Ergo (global Bedrock cross-region inference) -------------------
+    "ergo-1.0-bedrock": () => createBedrockChatConfig("global.amazon.ergo-1.0"),
+    "amazon/ergo-1.0:vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "amazon/ergo-1.0",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["bedrock"] } },
+            },
+        }),
     // -- Kimi K3 (global Bedrock, then Fireworks) -----------------------------
     "kimi-k3-bedrock": () =>
         createBedrockChatConfig("global.moonshotai.kimi-k3"),
@@ -1233,6 +1292,28 @@ export const portkeyConfig: PortkeyConfigMap = {
         createFireworksModelConfig({
             model: "accounts/fireworks/models/kimi-k3",
             serviceTier: "default",
+        }),
+    "subquadratic/subq-savant-1.4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "subquadratic/subq-savant-1.4",
+        }),
+    "minimax/minimax-m4": () =>
+        createVercelAIGatewayModelConfig({
+            model: "minimax/minimax-m4",
+        }),
+    "minimax/minimax-m4:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "minimax/minimax-m4",
+        }),
+    "subquadratic/subq-snap-1.2": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            decisionsProtocol: "openai",
+            requiresBase64ImageUrls: true,
+            model: "subquadratic/subq-snap-1.2",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["subquadratic"] } },
+            },
         }),
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
         createVercelAIGatewayModelConfig({
@@ -1283,23 +1364,23 @@ export const portkeyConfig: PortkeyConfigMap = {
 
     // -- Claude via Anthropic and AWS Bedrock ---------------------------------
     "claude-sonnet-4-6": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-4-6",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-4.6:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-4-6",
             defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2": () =>
+    "anthropic/claude-sonnet-4.6:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-2",
-            defaultOptions: { max_tokens: 128000 },
+            model: "global.anthropic.claude-sonnet-4-6",
+            defaultOptions: { max_tokens: 64000 },
         }),
-    "anthropic/claude-fable-5.2:anthropic": () =>
+    "anthropic/claude-fable-5.2": () =>
         createAnthropicConfig({
             model: "claude-fable-5-2",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.2:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-2",
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-sonnet-5.5": () =>
@@ -1323,13 +1404,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-sonnet-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-sonnet-5",
-            defaultOptions: { max_tokens: 64000 },
-        }),
-    "anthropic/claude-sonnet-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-sonnet-5",
+            defaultOptions: { max_tokens: 64000 },
+        }),
+    "anthropic/claude-sonnet-5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         }),
     "claude-opus-4-6": () =>
@@ -1343,23 +1424,23 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-opus-5": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-opus-5:anthropic": () =>
         createAnthropicConfig({
             model: "claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5": () =>
+    "anthropic/claude-opus-5:aws": () =>
         createBedrockNativeConfig({
-            model: "global.anthropic.claude-opus-5-5",
+            model: "global.anthropic.claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         }),
-    "anthropic/claude-opus-5.5:anthropic": () =>
+    "anthropic/claude-opus-5.5": () =>
         createAnthropicConfig({
             model: "claude-opus-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-5.5:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-opus-5-5",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-fable-5": () =>
@@ -1368,13 +1449,13 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-fable-5.1": () =>
-        createBedrockNativeConfig({
-            model: "global.anthropic.claude-fable-5-1",
-            defaultOptions: { max_tokens: 128000 },
-        }),
-    "anthropic/claude-fable-5.1:anthropic": () =>
         createAnthropicConfig({
             model: "claude-fable-5-1",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-fable-5.1:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-fable-5-1",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-haiku-4-5": () =>
@@ -1519,10 +1600,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createDeepInfraModelConfig({
             model: "nvidia/NVIDIA-Nemotron-3.5-Lightning",
         }),
-    "accounts/fireworks/models/inkling": () =>
-        createFireworksModelConfig({
-            model: "accounts/fireworks/models/inkling",
-        }),
 
     // -- Vercel AI Gateway (Meta) --------------------------------------------
     "meta/llama-4-scout": () =>
@@ -1575,13 +1652,15 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- Azure (Myceli Prod — eastus, Meta Llama) ----------------------------
+    // Chat transport only: Azure's Responses API ignores instructions for these
+    // deployments and answers in Llama's tool format (`<|python_tag|>`).
     "Llama-3.3-70B-Instruct": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-3.3-70B-Instruct/chat/completions?api-version=2024-12-01-preview",
         ),
     "Llama-4-Maverick-17B-128E-Instruct-FP8": () =>
-        createAzureResponsesModelConfig(
+        createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
@@ -1618,6 +1697,21 @@ export const portkeyConfig: PortkeyConfigMap = {
     "stepfun/step-3.5-flash": () =>
         createOpenRouterModelConfig({
             model: "stepfun/step-3.5-flash",
+        }),
+    "stepfun/step-5": () =>
+        createVercelAIGatewayModelConfig({
+            model: "stepfun/step-5",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["stepfun"] } },
+            },
+        }),
+    "stepfun/step-5:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "stepfun/step-5",
+            defaultOptions: {
+                provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
+            },
         }),
     // Pinned to StepFun's own endpoint; other OpenRouter endpoints differ in
     // cache price, precision or context.
@@ -1658,25 +1752,18 @@ export const portkeyConfig: PortkeyConfigMap = {
     "inferenceport-lightning-text-v2.1": () =>
         createInferencePortModelConfig({ model: "lightning-text-v2.1" }),
 
-    // -- GPT-OSS 20B: DeepInfra, then Bedrock Mantle ----------------------------
+    // -- GPT-OSS 20B: DeepInfra, then Parasail through OpenRouter ------------
     "gpt-oss-20b": () =>
         createDeepInfraModelConfig({
             model: "openai/gpt-oss-20b",
             "max-tokens": 1500,
             responsesEndpoint: "https://api.deepinfra.com/v1/openai/responses",
         }),
-    // Mantle, not bedrock-runtime: the runtime endpoint inlines
-    // <reasoning>...</reasoning> into the message content.
-    "openai/gpt-oss-20b:aws": () =>
-        createBedrockNativeConfig({
-            model: "openai.gpt-oss-20b",
-            "aws-region": "us-east-1",
-            "max-tokens": 1500,
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            responsesEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/responses",
-        }),
+    "openai/gpt-oss-20b:openrouter:parasail": createPinnedOpenRouterConfig(
+        "openai/gpt-oss-20b",
+        "parasail",
+        1500,
+    ),
 
     // -- OVHcloud -------------------------------------------------------------
     "Qwen3Guard-Gen-8B": () =>

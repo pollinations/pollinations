@@ -2,6 +2,41 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.44] - 2026-12-07
+
+### Fixed
+
+- `models(kind)` and `audioTransform({ operation })` URL-encode the kind and
+  operation like the SDK's other path segments, so an unchecked value from
+  plain JavaScript can no longer add `/`, `?` or `#` and send the key to a
+  different endpoint.
+
+## [5.1.0-alpha.43] - 2026-12-05
+
+### Removed
+
+- `private` from the `text()`, `textStream()` and `chat()` options. The API
+  never read it for text, so it did not keep a generation private; the image
+  option was removed earlier for the same reason.
+
+### Fixed
+
+- Generation hooks honor the caller's `AbortSignal` like `cancel()`: an
+  already-aborted signal sends nothing, and a later abort keeps the last result
+  without setting an error.
+- Changing `PolliProvider`'s `appKey` resets authentication to the new app's
+  storage namespace.
+- `Message` accepts assistant turns with `null` content and `tool_calls`, so
+  tool-use history can be passed back without casts.
+- The `AudioGenerateOptions.model` doc comment names the real server default,
+  `openai/tts-1`.
+
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
+
 ## [5.1.0-alpha.41] - 2026-11-29
 
 ### Changed

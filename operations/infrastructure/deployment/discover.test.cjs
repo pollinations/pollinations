@@ -9,9 +9,7 @@ function fixture() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "deploy-discovery-"));
     fs.mkdirSync(path.join(root, "apps", "chat"), { recursive: true });
     fs.mkdirSync(path.join(root, "apps", "plain"), { recursive: true });
-    fs.mkdirSync(path.join(root, "apps", "discord-bots", "polli"), {
-        recursive: true,
-    });
+    fs.mkdirSync(path.join(root, "apps", "mcp", "exa"), { recursive: true });
     fs.mkdirSync(path.join(root, "operations", "kpi"), { recursive: true });
     fs.mkdirSync(path.join(root, "operations", "dashboards", "economics"), {
         recursive: true,
@@ -20,8 +18,8 @@ function fixture() {
         recursive: true,
     });
     fs.writeFileSync(
-        path.join(root, "apps", "discord-bots", "polli", "deploy.json"),
-        JSON.stringify({ target: "vps", credentials: "polli" }),
+        path.join(root, "apps", "mcp", "exa", "deploy.json"),
+        JSON.stringify({ target: "worker", credentials: "myceli" }),
     );
     fs.writeFileSync(
         path.join(root, "apps", "chat", "deploy.json"),
@@ -46,7 +44,7 @@ test("discovers only directories with valid manifests", () => {
     const root = fixture();
     assert.deepEqual(
         discover("apps", root).map((app) => app.path),
-        ["apps/chat", "apps/discord-bots/polli"],
+        ["apps/chat", "apps/mcp/exa"],
     );
     assert.deepEqual(
         discover("operations", root).map((app) => app.path),
@@ -56,7 +54,7 @@ test("discovers only directories with valid manifests", () => {
         discover("all", root).map((app) => [app.path, app.name]),
         [
             ["apps/chat", "chat"],
-            ["apps/discord-bots/polli", "polli"],
+            ["apps/mcp/exa", "exa-mcp"],
             ["operations/dashboards/economics", "economics"],
             ["operations/kpi", "kpi"],
         ],
@@ -69,10 +67,8 @@ test("selects direct and shared dependency changes", () => {
     const apps = discover("apps", root);
     assert.equal(selectChanged(apps, ["apps/chat/src/App.tsx"]).length, 1);
     assert.deepEqual(
-        selectChanged(apps, ["apps/discord-bots/polli/main.py"]).map(
-            (app) => app.path,
-        ),
-        ["apps/discord-bots/polli"],
+        selectChanged(apps, ["apps/mcp/exa/worker.js"]).map((app) => app.path),
+        ["apps/mcp/exa"],
     );
     assert.equal(selectChanged(apps, ["packages/ui/src/index.ts"]).length, 1);
     assert.equal(selectChanged(apps, ["README.md"]).length, 0);

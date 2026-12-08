@@ -1543,7 +1543,6 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertIn(f"deploy-cloudflare-production.yml:{target}", targets)
         self.assertIn("deploy-website-cloudflare.yml:deploy", targets)
         self.assertEqual(deploy_posts.required_targets(["operations/news/scripts/posts.py"]), [])
-        self.assertEqual(deploy_posts.required_targets(["apps/discord-bots/polli/main.py"]), [])
         self.assertEqual(deploy_posts.required_targets(["apps/mcp/pollinations/worker.js"]),
                          ["deploy-applications.yml:Deploy apps/mcp"])
         self.assertEqual(deploy_posts.required_targets(["apps/mcp/ask-jev/worker.js"]),
@@ -1636,6 +1635,44 @@ class DeploymentReadinessTest(unittest.TestCase):
             return {"status": "ahead"}
         with patch("deploy_posts.github", side_effect=api):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+
+class GithubRetryTest(unittest.TestCase):
+    class Response:
+        def __init__(self, status, body=None, headers=None):
+            self.status_code = status
+            self.body = body
+            self.headers = headers or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code))
+
+        def json(self):
+            return self.body
+
+    def test_retries_transient_github_errors_and_honors_retry_after(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            for first, delay in ((self.Response(502), 1),
+                                 (self.Response(429, headers={"retry-after": "7"}), 7)):
+                with patch("deploy_posts.github_api_request",
+                           side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
+                     patch("deploy_posts.time.sleep") as sleep:
+                    self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+                self.assertEqual(api.call_count, 2)
+                sleep.assert_called_once_with(delay)
+
+    def test_does_not_retry_a_client_error(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github_api_request",
+                   return_value=self.Response(404)) as api, \
+             patch("deploy_posts.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.github("compare/a...b")
+        self.assertEqual(api.call_count, 1)
+        sleep.assert_not_called()
 
 
 if __name__ == "__main__":

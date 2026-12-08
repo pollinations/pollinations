@@ -49,6 +49,39 @@ describe("large chat bodies", () => {
         expect(parts.slice(3)).toEqual(input.messages[0].content.slice(3));
     });
 
+    it("names the limit for text beyond the offloadable media", async () => {
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: "x".repeat(37 * 1024 * 1024) }],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Request body exceeds the 36 MiB limit, excluding offloaded media",
+        );
+    });
+
+    it("counts the compact body limit in UTF-8 bytes", async () => {
+        // The image takes the request over 32 MiB; the text is
+        // 10M UTF-16 code units, but 20 MB on the wire.
+        const url = `data:image/png;base64,${"A".repeat(14 * 1024 * 1024)}`;
+        const body = JSON.stringify({
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "image_url", image_url: { url } },
+                        { type: "text", text: "😀".repeat(5_000_000) },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Requests over 32 MiB must shrink to 16 MiB after media offload",
+        );
+    });
+
     it("offloads images from a 96 MiB JSON stream without changing messages", async () => {
         let index = 0;
         const stream = new ReadableStream<Uint8Array>({
@@ -177,7 +210,7 @@ describe("large chat route", () => {
         const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
             .update("chat-input\0")
             .update(userId)
-            .update("\0application/pdf\0")
+            .update("\0\0application/pdf\0")
             .update(bytes)
             .digest("hex");
         expect(await env.MEDIA.has(id)).toBe(true);
@@ -195,7 +228,7 @@ describe("large chat route", () => {
         }
     });
 
-    it("forwards over 32 MiB of base64 and data-URL audio as URLs to Fireworks Inkling", async () => {
+    it("rejects over 32 MiB of inline audio before any provider call", async () => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
         });
@@ -203,39 +236,19 @@ describe("large chat route", () => {
         bytes.write("OggS");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling",
+            model: "thinkingmachines/inkling-small",
             messages: [
                 {
                     role: "user",
-                    content: Array.from({ length: 2 }, (_, index) => ({
+                    content: Array.from({ length: 2 }, () => ({
                         type: "input_audio",
-                        input_audio: {
-                            data: index
-                                ? `data:audio/opus;base64,${base64}`
-                                : base64,
-                            format: "opus",
-                        },
+                        input_audio: { data: base64, format: "opus" },
                     })),
                 },
             ],
         });
         expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
-        let forwarded: unknown;
-        const fetch = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(async (url, init) => {
-                if (String(url).includes("/v1/chat/completions")) {
-                    forwarded = JSON.parse(String(init?.body));
-                    return Response.json(
-                        { error: { message: "provider test stop" } },
-                        { status: 400 },
-                    );
-                }
-                const host = new URL(String(url)).hostname;
-                if (host === "localhost" || host.endsWith(".tinybird.co"))
-                    return Response.json({});
-                throw new Error("Unexpected outbound fetch");
-            });
+        const fetch = vi.spyOn(globalThis, "fetch");
         try {
             const response = await SELF.fetch(
                 new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -247,43 +260,23 @@ describe("large chat route", () => {
                     body,
                 }),
             );
-            expect(response.status).toBeGreaterThanOrEqual(400);
+            expect(response.status).toBe(413);
             await response.arrayBuffer();
+            expect(
+                fetch.mock.calls.some(([url]) =>
+                    String(url).includes("/chat/completions"),
+                ),
+            ).toBe(false);
         } finally {
             fetch.mockRestore();
         }
-        // Bare base64 is wrapped with the ogg mime type, while an already
-        // encoded data: URL is offloaded as-is with its own mime type.
-        const bareId = createHmac("sha256", env.BETTER_AUTH_SECRET)
+        const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
             .update("chat-input\0")
             .update(userId)
             .update("\0audio/ogg\0")
             .update(bytes)
             .digest("hex");
-        const dataUrlId = createHmac("sha256", env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(userId)
-            .update("\0audio/opus\0")
-            .update(bytes)
-            .digest("hex");
-        expect(await env.MEDIA.has(bareId)).toBe(true);
-        expect(await env.MEDIA.has(dataUrlId)).toBe(true);
-        const parts = (
-            forwarded as {
-                messages: {
-                    content: { type: string; audio_url: { url: string } }[];
-                }[];
-            }
-        ).messages[0].content;
-        expect(parts).toHaveLength(2);
-        expect(parts[0]).toEqual({
-            type: "audio_url",
-            audio_url: { url: `https://media.pollinations.ai/${bareId}` },
-        });
-        expect(parts[1]).toEqual({
-            type: "audio_url",
-            audio_url: { url: `https://media.pollinations.ai/${dataUrlId}` },
-        });
+        expect(await env.MEDIA.has(id)).toBe(false);
     });
 
     it("accepts a 48 MiB mixed-media request through the real media service", async () => {
@@ -333,7 +326,7 @@ describe("large chat route", () => {
             const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
                 .update("chat-input\0")
                 .update(userId)
-                .update(`\0${contentType}\0`)
+                .update(`\0\0${contentType}\0`)
                 .update(imageBytes)
                 .digest("hex");
             expect(await env.MEDIA.has(id)).toBe(true);

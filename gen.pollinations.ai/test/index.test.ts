@@ -534,6 +534,7 @@ describe("gen worker routing", () => {
                 anchor: string;
                 "service-desc": { href: string; type: string }[];
                 "service-doc": { href: string; type: string }[];
+                "service-meta": { href: string; type: string }[];
             }[];
         };
         expect(body.linkset).toHaveLength(1);
@@ -547,6 +548,28 @@ describe("gen worker routing", () => {
         expect(linkset["service-doc"]).toEqual([
             { href: `${origin}/docs/llm.txt`, type: "text/plain" },
         ]);
+        // The standard discovery documents are reachable from the catalog
+        // alone, so an agent that only follows RFC 9727 finds them.
+        expect(linkset["service-meta"]).toEqual([
+            { href: `${origin}/llms.txt`, type: "text/plain" },
+            {
+                href: `${origin}/.well-known/agent-skills/index.json`,
+                type: "application/json",
+            },
+            {
+                href: `${origin}/.well-known/ai-catalog.json`,
+                type: "application/ai-catalog+json",
+            },
+            {
+                href: `${origin}/.well-known/oauth-protected-resource`,
+                type: "application/json",
+            },
+        ]);
+        // Every linked metadata document resolves on the serving host.
+        for (const meta of linkset["service-meta"]) {
+            const response = await fetchWorker(new URL(meta.href).pathname);
+            expect(response.status).toBe(200);
+        }
         expect(catalog.headers.get("Cache-Control")).toBe(
             "public, max-age=3600",
         );

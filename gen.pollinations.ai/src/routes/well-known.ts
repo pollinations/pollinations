@@ -115,7 +115,8 @@ export const wellKnownRoutes = new Hono<Env>()
     })
     .get("/api-catalog", (c) => {
         // RFC 9727 API catalog (linkset): lets agents discover the OpenAPI
-        // schema and the plain-text API guide without prior URL knowledge.
+        // schema, the plain-text API guide and the agent discovery documents
+        // without prior URL knowledge.
         // The origin follows the serving host (staging serves staging), like
         // llms.txt.
         const origin = getPublicOrigin(c);
@@ -144,6 +145,29 @@ export const wellKnownRoutes = new Hono<Env>()
                             {
                                 href: `${origin}/docs/llm.txt`,
                                 type: "text/plain",
+                            },
+                        ],
+                        // RFC 8631 service-meta: machine-readable metadata about
+                        // the service. Listing it here means a client that only
+                        // follows RFC 9727 still reaches the agent index, the
+                        // skill index, the MCP catalog and the OAuth resource
+                        // metadata.
+                        "service-meta": [
+                            {
+                                href: `${origin}/llms.txt`,
+                                type: "text/plain",
+                            },
+                            {
+                                href: `${origin}/.well-known/agent-skills/index.json`,
+                                type: "application/json",
+                            },
+                            {
+                                href: `${origin}/.well-known/ai-catalog.json`,
+                                type: "application/ai-catalog+json",
+                            },
+                            {
+                                href: `${origin}/.well-known/oauth-protected-resource`,
+                                type: "application/json",
                             },
                         ],
                     },

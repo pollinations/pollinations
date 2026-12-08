@@ -1,4 +1,5 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
@@ -239,6 +240,31 @@ describe("GET /api/account/balance", () => {
         expect(fix.pathname).toBe("/grant");
         expect(fix.searchParams.get("permission")).toBe("usage");
         expect(fix.searchParams.get("id")).toBe(created.id);
+    });
+
+    test("an agent run gets no grant link for a balance it can't read", async ({
+        accountToken,
+    }) => {
+        // The parent key already has account:usage, so granting it again would
+        // change nothing; agent tokens never carry account permissions.
+        const parent = await createApiKeyViaApi(accountToken, {
+            name: "agent-parent",
+            accountPermissions: ["usage"],
+        });
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+        });
+        const res = await getBalance({ Authorization: `Bearer ${token}` });
+        expect(res.status).toBe(403);
+        const { error } = await res.json<{
+            error: { message: string; fixUrl?: string };
+        }>();
+        expect(error.message).toContain(
+            "Agent runs can't use 'account:usage'.",
+        );
+        expect(error).not.toHaveProperty("fixUrl");
     });
 
     // A pack balance can go negative after a settlement overshoots. Spending

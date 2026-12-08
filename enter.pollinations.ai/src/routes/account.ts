@@ -1601,6 +1601,14 @@ export const accountRoutes = new Hono<Env>()
 
             // Unbudgeted keys cannot see any balance without account:usage.
             if (keyBudget == null && !canViewAccount) {
+                // Agent run tokens never carry account permissions
+                // (api-key.ts), so a grant link would widen the parent key
+                // without letting the agent in.
+                if (c.var.auth.agentRun) {
+                    throw new HTTPException(403, {
+                        message: "Agent runs can't use 'account:usage'.",
+                    });
+                }
                 throw permissionRequired(
                     c,
                     { permission: "usage" },

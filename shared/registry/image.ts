@@ -1696,6 +1696,140 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 15,
         defaultDuration: 5,
     },
+    "alibaba/happywan": {
+        aliases: ["happywan"],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate alibaba/happywan. Billed per second of output video at the
+        // selected resolution; audio is included in that rate.
+        cost: {
+            completionVideoSeconds: 0.05, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.1,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.2,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan",
+        description:
+            "Make sound-synced clips up to 45 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        minDuration: 2,
+        maxDuration: 45,
+        defaultDuration: 5,
+    },
+    "alibaba/happywan-prime": {
+        aliases: ["happywan-prime"],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate alibaba/happywan-prime. Same billing as HappyWan, at the
+        // Prime rates.
+        cost: {
+            completionVideoSeconds: 0.068, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.14,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.28,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan Prime",
+        description:
+            "Faster sound-synced clips up to 45 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        minDuration: 2,
+        maxDuration: 45,
+        defaultDuration: 5,
+    },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],
         provider: "alibaba",

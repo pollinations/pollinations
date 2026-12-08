@@ -286,6 +286,36 @@ test("feed_discover reads a declared link and never forwards caller credentials"
     await c.close();
 });
 
+test("feed_discover asks for HTML so a strict site answers instead of 406", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = String(input);
+        const accept = new Headers(init.headers).get("accept") ?? "";
+        if (!accept.includes("text/html"))
+            return new Response("Not Acceptable", { status: 406 });
+        if (url === "https://example.com/")
+            return new Response(
+                '<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Strict</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        { url: "https://example.com/feed.xml", type: "rss", title: "Strict" },
+    ]);
+    await c.close();
+});
+
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

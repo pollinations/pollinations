@@ -435,23 +435,22 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
-        ["anthropic/claude-haiku-5.5", "claude-haiku-5-5", "anthropic"],
-        ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5", "anthropic"],
-        ["anthropic/claude-opus-5.5", "claude-opus-5-5", "aws"],
-        ["anthropic/claude-fable-5.1", "claude-fable-5-1", "aws"],
+        ["anthropic/claude-haiku-5.5", "claude-haiku-5-5"],
+        ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"],
+        ["anthropic/claude-opus-5.5", "claude-opus-5-5"],
+        ["anthropic/claude-fable-5.1", "claude-fable-5-1"],
+        ["anthropic/claude-fable-5.2", "claude-fable-5-2"],
     ] as const)(
-        "keeps the configured primary and fallback for %s",
-        (model, upstream, provider) => {
-            const awsPrimary = provider === "aws";
-            const fallbackProvider = awsPrimary ? "anthropic" : "aws";
-            const fallbackName = `${model}:${fallbackProvider}`;
+        "tries direct Anthropic before AWS for %s",
+        (model, upstream) => {
+            const fallbackName = `${model}:aws`;
             const primary: ModelDefinition = TEXT_SERVICES[model];
             const fallback: ModelDefinition =
                 TEXT_SERVICES[fallbackName as keyof typeof TEXT_SERVICES];
-            expect(primary.provider).toBe(provider);
+            expect(primary.provider).toBe("anthropic");
             expect(primary.fallbacks).toEqual([fallbackName]);
             expect(fallback).toMatchObject({
-                provider: fallbackProvider,
+                provider: "aws",
                 hidden: true,
                 fallbackOnly: true,
                 aliases: [],
@@ -476,38 +475,38 @@ describe("static provider fallbacks", () => {
                 );
             }
             expect(findModelByName(model)?.config()).toMatchObject({
-                provider: awsPrimary ? "bedrock" : "anthropic",
-                model: awsPrimary ? `global.anthropic.${upstream}` : upstream,
+                provider: "anthropic",
+                model: upstream,
                 defaultOptions: { max_tokens: 128000 },
             });
             expect(findModelByName(fallbackName)?.config()).toMatchObject({
-                provider: awsPrimary ? "anthropic" : "bedrock",
-                model: awsPrimary ? upstream : `global.anthropic.${upstream}`,
+                provider: "bedrock",
+                model: `global.anthropic.${upstream}`,
                 defaultOptions: { max_tokens: 128000 },
             });
             expect(getVisibleTextModels()).not.toContain(fallbackName);
         },
     );
 
-    it("tries Bedrock before direct Anthropic for Claude Sonnet 5", () => {
+    it("tries direct Anthropic before Bedrock for Claude Sonnet 5", () => {
         const model = "anthropic/claude-sonnet-5";
         const primary: ModelDefinition = TEXT_SERVICES[model];
-        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:anthropic`];
-        expect(primary.provider).toBe("aws");
-        expect(primary.fallbacks).toEqual([`${model}:anthropic`]);
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
         expect(fallback).toMatchObject({
-            provider: "anthropic",
+            provider: "aws",
             hidden: true,
             fallbackOnly: true,
             aliases: [],
         });
         expect(fallback.cost).toEqual(primary.cost);
-        expect(findModelByName(`${model}:anthropic`)?.config()).toMatchObject({
-            provider: "anthropic",
-            model: "claude-sonnet-5",
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         });
-        expect(getVisibleTextModels()).not.toContain(`${model}:anthropic`);
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
     it("tries direct DeepInfra before OpenRouter for GLM 5.3 at the primary's user price", () => {
@@ -696,25 +695,25 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBeCloseTo(cost * 0.75, 8);
     });
 
-    it("tries Bedrock before direct Anthropic for Claude Opus 5", () => {
+    it("tries direct Anthropic before Bedrock for Claude Opus 5", () => {
         const model = "anthropic/claude-opus-5";
         const primary: ModelDefinition = TEXT_SERVICES[model];
-        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:anthropic`];
-        expect(primary.provider).toBe("aws");
-        expect(primary.fallbacks).toEqual([`${model}:anthropic`]);
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
         expect(fallback).toMatchObject({
-            provider: "anthropic",
+            provider: "aws",
             hidden: true,
             fallbackOnly: true,
             aliases: [],
         });
         expect(fallback.cost).toEqual(primary.cost);
-        expect(findModelByName(`${model}:anthropic`)?.config()).toMatchObject({
-            provider: "anthropic",
-            model: "claude-opus-5",
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-opus-5",
             defaultOptions: { max_tokens: 128000 },
         });
-        expect(getVisibleTextModels()).not.toContain(`${model}:anthropic`);
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
     it("preserves seeded requests on the Bedrock Mistral fallback", async () => {
@@ -727,25 +726,25 @@ describe("static provider fallbacks", () => {
         expect(unseeded?.options).toEqual({ temperature: 0.2 });
     });
 
-    it("tries Bedrock before direct Anthropic for Claude Sonnet 4.6", () => {
+    it("tries direct Anthropic before Bedrock for Claude Sonnet 4.6", () => {
         const model = "anthropic/claude-sonnet-4.6";
         const primary: ModelDefinition = TEXT_SERVICES[model];
-        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:anthropic`];
-        expect(primary.provider).toBe("aws");
-        expect(primary.fallbacks).toEqual([`${model}:anthropic`]);
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
         expect(fallback).toMatchObject({
-            provider: "anthropic",
+            provider: "aws",
             hidden: true,
             fallbackOnly: true,
             aliases: [],
         });
         expect(fallback.cost).toEqual(primary.cost);
-        expect(findModelByName(`${model}:anthropic`)?.config()).toMatchObject({
-            provider: "anthropic",
-            model: "claude-sonnet-4-6",
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-sonnet-4-6",
             defaultOptions: { max_tokens: 64000 },
         });
-        expect(getVisibleTextModels()).not.toContain(`${model}:anthropic`);
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
     it("keeps the Gemini quote while recording direct and OpenRouter costs", () => {
@@ -992,22 +991,6 @@ describe("static provider fallbacks", () => {
         },
     );
 
-    it("skips Inkling's Vercel fallback for schema requests it would not enforce", () => {
-        const fallback =
-            TEXT_SERVICES["thinkingmachines/inkling:vercel:togetherai"];
-        const messages = [{ role: "user", content: "hi" }];
-        expect(
-            supportsTextFallbackRequest(fallback, {
-                messages,
-                response_format: {
-                    type: "json_schema",
-                    json_schema: { name: "answer", schema: { type: "object" } },
-                },
-            }),
-        ).toBe(false);
-        expect(supportsTextFallbackRequest(fallback, { messages })).toBe(true);
-    });
-
     it("uses Replicate's 720p rate for Grok Video Pro with independent Fal backup", () => {
         const primary = IMAGE_SERVICES["x-ai/grok-imagine-video"];
         const fallback = IMAGE_SERVICES["x-ai/grok-imagine-video:fal"];
@@ -1120,10 +1103,10 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.00039525);
     });
 
-    it("keeps D1 paid-only and charges its public quote on OpenRouter fallback", () => {
-        const primary = TEXT_SERVICES["liquid/d1"];
-        const fallback = TEXT_SERVICES["liquid/d1:openrouter"];
-        expect(primary.fallbacks).toEqual(["liquid/d1:openrouter"]);
+    it("keeps d1.2 paid-only and charges its public quote on OpenRouter fallback", () => {
+        const primary = TEXT_SERVICES["liquid/d1.2"];
+        const fallback = TEXT_SERVICES["liquid/d1.2:openrouter"];
+        expect(primary.fallbacks).toEqual(["liquid/d1.2:openrouter"]);
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
@@ -1131,15 +1114,15 @@ describe("static provider fallbacks", () => {
             fallbackOnly: true,
             aliases: [],
         });
-        expect(findModelByName("liquid/d1:openrouter")?.config()).toMatchObject(
-            {
-                model: "liquid/d1",
-                provider: "openrouter",
-                directEndpoint: "https://openrouter.ai/api/alpha/decisions",
-            },
-        );
+        expect(
+            findModelByName("liquid/d1.2:openrouter")?.config(),
+        ).toMatchObject({
+            model: "liquid/d1.2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        });
         const billing = calculateUsageBilling({
-            model: "liquid/d1",
+            model: "liquid/d1.2",
             usage: {
                 promptTextTokens: 600,
                 promptCachedTokens: 400,
@@ -1244,7 +1227,7 @@ describe("static provider fallbacks", () => {
     it("keeps anthropic/claude-opus-5.5's public quote when its backup multiplier is 1", () => {
         const model = "anthropic/claude-opus-5.5";
         const primary = TEXT_SERVICES[model];
-        const fallback = TEXT_SERVICES["anthropic/claude-opus-5.5:anthropic"];
+        const fallback = TEXT_SERVICES["anthropic/claude-opus-5.5:aws"];
         const billed = calculateUsageBilling({
             model,
             usage: {
@@ -2091,10 +2074,10 @@ describe("static provider fallbacks", () => {
             completionTextTokens: 0.18 / 1_000_000,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.039 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.0039 / 1_000_000) * 1.055,
-            promptImageTokens: (0.039 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.039 / 1_000_000) * 1.055,
+            promptTextTokens: (0.034 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.0034 / 1_000_000) * 1.055,
+            promptImageTokens: (0.034 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.034 / 1_000_000) * 1.055,
             completionTextTokens: (1.25 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(

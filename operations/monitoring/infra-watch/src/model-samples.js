@@ -3,7 +3,7 @@ import {
     getRegistryModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
-import { modelCondition } from "./rules.js";
+import { modelCondition, NO_PROVIDER } from "./rules.js";
 
 const MINUTE = 60_000;
 const SAMPLE_MS = 5 * MINUTE;
@@ -35,7 +35,13 @@ function sampleRoutes(model, rows) {
     for (const row of rows) {
         const fallback = Boolean(Number(row.fallback));
         // Historical primary execution IDs can differ from the public ID.
-        const id = fallback ? row.id : model;
+        // Our own failures before any provider call get their own line.
+        const id =
+            row.provider === NO_PROVIDER
+                ? NO_PROVIDER
+                : fallback
+                  ? row.id
+                  : model;
         const route = routes.get(id) ?? {
             id,
             attempts: 0,

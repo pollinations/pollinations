@@ -96,6 +96,24 @@ test("accepts an optional screenshot URL", () => {
     );
 });
 
+test("rejects the same submission listed twice", () => {
+    assert.throws(
+        () => validateApps([APP, { ...APP }]),
+        (error) => error.message.includes("is already listed for"),
+    );
+
+    // A second app from one issue is a different listing, not a duplicate.
+    const second = { ...APP, name: "Second App" };
+    assert.deepEqual(validateApps([APP, second]), [APP, second]);
+
+    // Without an issue URL there is no submission identity to compare.
+    const noIssue = { ...APP, issueUrl: null };
+    assert.deepEqual(validateApps([noIssue, { ...noIssue }]), [
+        noIssue,
+        noIssue,
+    ]);
+});
+
 test("rejects missing and wrong-typed fields", () => {
     assert.throws(
         () => validateApps([{ ...APP, name: "" }]),

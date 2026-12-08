@@ -104,6 +104,23 @@ function validateApps(apps, filePath = APP_FILE) {
         }
     }
 
+    // The publication workflow prepends the submission it builds, and a
+    // re-run or a retried publication can reach the file twice. Two rows for
+    // one submission split its metrics and count it twice everywhere the
+    // catalog is aggregated, so refuse the pair instead of storing it.
+    const submissions = new Map();
+    for (const [index, app] of apps.entries()) {
+        if (!app.issueUrl) continue;
+        const identity = `${app.issueUrl}::${app.name.trim().toLowerCase()}`;
+        const first = submissions.get(identity);
+        if (first !== undefined) {
+            throw new Error(
+                `${filePath}[${index}] duplicates ${filePath}[${first}]: ${app.name} is already listed for ${app.issueUrl}`,
+            );
+        }
+        submissions.set(identity, index);
+    }
+
     return apps;
 }
 

@@ -321,8 +321,21 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-infra_watch"
       ]
+    },
+    "21618": {
+      "merge_sha": "174d5ee7de37c554b1e0b0775fb126bccdb2b963",
+      "merged_at": "2026-12-08T14:50:44Z",
+      "required": []
+    },
+    "21658": {
+      "merge_sha": "289e184945b31d83293018da6690023b165bfc08",
+      "merged_at": "2026-12-08T15:34:19Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/product-packaging-designer",
+        "deploy-applications.yml:Deploy apps/virtual-makeup"
+      ]
     }
   },
-  "production": "d995e3313c2150948140c2b1b1e530a422c2a644",
+  "production": "2c87ea94e25bd2194725b1db81f67a9c00997344",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

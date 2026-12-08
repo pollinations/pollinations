@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callHappyWanAPI } from "../../src/image/models/happyWanVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "../../src/image/models/happyWanVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const REPLICATE_PREDICTIONS =
@@ -176,5 +179,186 @@ describe("happyWanVideoModel", () => {
                 "standard",
             ),
         ).rejects.toThrow(/cannot be combined/);
+    });
+});
+
+
+const FAL_STATUS_URL = "https://queue.fal.run/status/happywan-test";
+const FAL_RESPONSE_URL = "https://queue.fal.run/response/happywan-test";
+
+interface FalRoute {
+    endpointId: string;
+    body: Record<string, unknown>;
+}
+
+function mockFalFetch(opts: {
+    routes: FalRoute[];
+    unitPrice: number;
+    units: number;
+    duration: number;
+}) {
+    return vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (url, init) => {
+            const href = typeof url === "string" ? url : url.toString();
+            if (href.startsWith("https://api.fal.ai/v1/models/pricing")) {
+                const endpointId =
+                    new URL(href).searchParams.get("endpoint_id") ?? "";
+                return new Response(
+                    JSON.stringify({
+                        prices: [
+                            {
+                                endpoint_id: endpointId,
+                                unit_price: opts.unitPrice,
+                                currency: "USD",
+                            },
+                        ],
+                    }),
+                    { status: 200 },
+                );
+            }
+            if (href.startsWith("https://queue.fal.run/")) {
+                const endpointId = href.slice("https://queue.fal.run/".length);
+                if (init?.method === "POST") {
+                    opts.routes.push({
+                        endpointId,
+                        body: JSON.parse(init?.body as string),
+                    });
+                    return new Response(
+                        JSON.stringify({
+                            status_url: FAL_STATUS_URL,
+                            response_url: FAL_RESPONSE_URL,
+                        }),
+                        { status: 200 },
+                    );
+                }
+                if (href === FAL_STATUS_URL) {
+                    return new Response(
+                        JSON.stringify({ status: "COMPLETED" }),
+                        { status: 200 },
+                    );
+                }
+                if (href === FAL_RESPONSE_URL) {
+                    return new Response(
+                        JSON.stringify({
+                            video: { url: VIDEO_URL },
+                            duration: opts.duration,
+                        }),
+                        {
+                            status: 200,
+                            headers: {
+                                "x-fal-billable-units": String(opts.units),
+                            },
+                        },
+                    );
+                }
+            }
+            if (href === VIDEO_URL) {
+                return new Response(new Uint8Array([0, 0, 0, 24]), {
+                    status: 200,
+                    headers: {
+                        "Content-Type": "video/mp4",
+                        "Content-Length": "4",
+                    },
+                });
+            }
+            return new Response("unexpected URL", { status: 404 });
+        });
+}
+
+function setFalEnv() {
+    syncImageEnv(
+        { FAL_KEY: "fal-test-key" } as CloudflareBindings,
+        ["FAL_KEY"],
+    );
+}
+
+describe("happyWanVideoModel fal fallback", () => {
+    it("bills the prime variant at fal's live charge, not the Standard base", async () => {
+        setFalEnv();
+        const routes: FalRoute[] = [];
+        // fal reports 28 billable units and a live $0.068 unit price for the
+        // prime endpoint, so its charge is 28 x $0.068 = $1.904. Converted
+        // at the registry prime-1080p rate ($0.28/s) that is 6.8 billable
+        // seconds and the caller pays exactly $1.904. The registry's prime
+        // rates (0.068-0.28) must not be dead code on the fal route.
+        mockFalFetch({ routes, unitPrice: 0.068, units: 28, duration: 10 });
+
+        const result = await callHappyWanFalAPI(
+            "a calm ocean at sunrise",
+            {
+                ...baseParams,
+                model: "alibaba/happywan-prime:fal",
+                resolution: "1080p",
+            },
+            "prime",
+        );
+
+        expect(routes).toHaveLength(1);
+        expect(routes[0].endpointId).toBe(
+            "alibaba/happy-wan/prime/text-to-video",
+        );
+        expect(routes[0].body).toMatchObject({
+            prompt: "a calm ocean at sunrise",
+            resolution: "1080p",
+            duration: 5,
+        });
+        expect(
+            result.trackingData.usage.completionVideoSeconds,
+        ).toBeCloseTo(6.8, 6);
+        expect(result.trackingData.providerBilling).toEqual({
+            units: 28,
+            unitCost: 0.068,
+        });
+        expect(result.trackingData.pricingInput).toEqual({
+            resolution: "1080p",
+        });
+        expect(result.mimeType).toBe("video/mp4");
+    });
+
+    it("bills the standard variant at list when fal's live price is list", async () => {
+        setFalEnv();
+        const routes: FalRoute[] = [];
+        // units x $0.05 at the 480p base rate: 10 seconds, unchanged parity
+        // with the list-priced standard endpoints.
+        mockFalFetch({ routes, unitPrice: 0.05, units: 10, duration: 10 });
+
+        const result = await callHappyWanFalAPI(
+            "a calm ocean at sunrise",
+            { ...baseParams, model: "alibaba/happywan:fal" },
+            "standard",
+        );
+
+        expect(routes[0].endpointId).toBe("alibaba/happy-wan/text-to-video");
+        expect(
+            result.trackingData.usage.completionVideoSeconds,
+        ).toBeCloseTo(10, 6);
+        expect(result.trackingData.providerBilling).toEqual({
+            units: 10,
+            unitCost: 0.05,
+        });
+    });
+
+    it("bills a fal promotion at fal's live charge", async () => {
+        setFalEnv();
+        const routes: FalRoute[] = [];
+        // The launch promotion halves the standard unit price to $0.025:
+        // 10 units x $0.025 = $0.25, i.e. 5 seconds at the $0.05 list rate.
+        // The caller pays the live charge, the avatar-6/flux-max convention.
+        mockFalFetch({ routes, unitPrice: 0.025, units: 10, duration: 10 });
+
+        const result = await callHappyWanFalAPI(
+            "a calm ocean at sunrise",
+            { ...baseParams, model: "alibaba/happywan:fal" },
+            "standard",
+        );
+
+        expect(
+            result.trackingData.usage.completionVideoSeconds,
+        ).toBeCloseTo(5, 6);
+        expect(result.trackingData.providerBilling).toEqual({
+            units: 10,
+            unitCost: 0.025,
+        });
     });
 });

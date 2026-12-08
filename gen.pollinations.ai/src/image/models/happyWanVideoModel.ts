@@ -227,9 +227,12 @@ export async function callHappyWanFalAPI(
     const outputRate =
         primary.costVariants?.[resolution]?.completionVideoSeconds ??
         primary.cost.completionVideoSeconds;
-    // fal's reported units are weighted relative to Standard 480p ($0.05 list).
-    // The catalog API supplies the actual unit price, including a promotion.
-    const billedSeconds = (units * 0.05) / outputRate;
+    // fal's charge is units x the endpoint's live unit price: the Prime
+    // endpoints price above the $0.05 Standard base (their registry sheet
+    // says 0.068-0.28 per second) and a promotion prices below it. Convert
+    // that charge to seconds at the registry rate — the avatar-6 convention
+    // — so the caller pays what fal bills for whatever endpoint ran.
+    const billedSeconds = (units * unitCost) / outputRate;
     return downloadHappyWan(result.video.url, result.duration, {
         actualModel: params.model,
         usage: { completionVideoSeconds: billedSeconds },

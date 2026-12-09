@@ -11,13 +11,18 @@ function fakeGen({ sse = false, isError = false } = {}) {
         const reply = (result) => {
             const message = { jsonrpc: "2.0", id: body.id, result };
             return sse
-                ? new Response(`event: message\ndata: ${JSON.stringify(message)}\n\n`, {
-                      headers: {
-                          "content-type": "text/event-stream",
-                          "mcp-session-id": "s1",
+                ? new Response(
+                      `event: message\ndata: ${JSON.stringify(message)}\n\n`,
+                      {
+                          headers: {
+                              "content-type": "text/event-stream",
+                              "mcp-session-id": "s1",
+                          },
                       },
-                  })
-                : Response.json(message, { headers: { "mcp-session-id": "s1" } });
+                  )
+                : Response.json(message, {
+                      headers: { "mcp-session-id": "s1" },
+                  });
         };
         if (body.method === "initialize") return reply({});
         if (body.method === "notifications/initialized")
@@ -29,7 +34,9 @@ function fakeGen({ sse = false, isError = false } = {}) {
                     type: "text",
                     text: isError
                         ? "LaTeX error at 3"
-                        : JSON.stringify({ url: "https://media.pollinations.ai/abc" }),
+                        : JSON.stringify({
+                              url: "https://media.pollinations.ai/abc",
+                          }),
                 },
             ],
         });
@@ -70,13 +77,21 @@ test("a tool error and a result without a url both fail the render", async () =>
         apiKey: "k",
         fetch: fakeGen({ isError: true }).fetch,
     })("visuals");
-    await assert.rejects(visualRenderers(call).renderMath({ latex: "x" }), /LaTeX error at 3/);
-    assert.throws(() => imageUrl([{ type: "text", text: "{}" }]), /no image url/);
+    await assert.rejects(
+        visualRenderers(call).renderMath({ latex: "x" }),
+        /LaTeX error at 3/,
+    );
+    assert.throws(
+        () => imageUrl([{ type: "text", text: "{}" }]),
+        /no image url/,
+    );
 });
 
 test("a diagram's source is sent as the source argument", async () => {
     const { fetch, seen } = fakeGen();
-    const call = mcpServer({ baseUrl: "https://g", apiKey: "k", fetch })("visuals");
+    const call = mcpServer({ baseUrl: "https://g", apiKey: "k", fetch })(
+        "visuals",
+    );
     await visualRenderers(call).renderDiagram("flowchart LR\n A-->B");
     assert.deepEqual(seen.at(-1).body.params, {
         name: "renderDiagram",

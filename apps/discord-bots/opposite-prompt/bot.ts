@@ -10,6 +10,7 @@ import {
     Partials,
 } from "discord.js";
 import { serveInteractions } from "../family/azure/interactions.ts";
+import { hourlyLimit } from "../rate-limit.js";
 
 const TOKEN = process.env.BOT_TOKEN_OPPOSITE_PROMPT;
 const API_KEY = process.env.TEXT_POLLINATIONS_TOKEN;
@@ -122,6 +123,11 @@ async function publishImage(image: Buffer): Promise<void> {
 
 const processing = new Set<string>();
 
+// Each answer costs a text call plus an image generation on the shared org
+// key; cap how many one person gets (polli's own control).
+const ANSWERS_PER_HOUR = 10;
+const allowed = hourlyLimit(ANSWERS_PER_HOUR);
+
 async function handleMessage(msg: Message, client: Client): Promise<void> {
     if (msg.author.bot) return;
     if (processing.has(msg.id)) return;
@@ -133,6 +139,15 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
 
     const prompt = msg.content.replace(/<@!?\d+>/g, "").trim();
     if (!prompt || prompt.startsWith("!")) return;
+
+    if (!allowed(msg.author.id)) {
+        try {
+            await msg.reply(
+                `You've reached the bot's limit of ${ANSWERS_PER_HOUR} answers an hour. Try again a bit later.`,
+            );
+        } catch {}
+        return;
+    }
 
     log(`Prompt from ${msg.author.username} in ${msg.channelId}: "${prompt}"`);
 

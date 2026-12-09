@@ -1034,6 +1034,40 @@ describe("docs routes", () => {
         expect(missingRes.status).toBe(404);
     });
 
+    it("serves each guide as its own indexable HTML page", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs/image-generation"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Robots-Tag")).toBeNull();
+        const html = await response.text();
+        expect(html).toContain(
+            "<title>Image Generation API – Pollinations.ai</title>",
+        );
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs/image-generation" />',
+        );
+        expect(html).toContain("<h1>Image Generation API</h1>");
+        // Rendered Markdown with registry values substituted.
+        expect(html).toContain("<code>");
+        expect(html).not.toContain("{{IMAGE_MODELS}}");
+        expect(html).toContain('href="/docs/text-generation"');
+        expect(html).toContain('href="https://enter.pollinations.ai/keys"');
+
+        const missing = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs/not-a-guide"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(missing.status).toBe(404);
+    });
+
     it("filters /docs/llm.txt by section", async () => {
         const ctx = createExecutionContext();
 

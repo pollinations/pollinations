@@ -22,6 +22,8 @@ import {
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
+import { micromark } from "micromark";
+import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { stringify as yamlStringify } from "yaml";
 import type { Env } from "@/env.ts";
 import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
@@ -33,7 +35,7 @@ import {
     API_REFERENCE_CUSTOM_CSS,
     POLLINATIONS_DOCS_CSS,
 } from "./docs-styles.ts";
-import { injectDocsSocialHead, SEO_TITLE } from "./seo.ts";
+import { guidePageHtml, injectDocsSocialHead, SEO_TITLE } from "./seo.ts";
 
 // Same amber favicon as gen.pollinations.ai/public/favicon-32x32.png. Scalar
 // needs this as a data URI, while conventional browser/favicon URLs are served
@@ -372,6 +374,147 @@ const REALTIME_DOCS = [
     `**Realtime models:** ${realtimeModelDisplayNames}`,
 ].join("\n");
 const EMBEDDINGS_DOCS = interpolate(EMBEDDINGS_MD.trim(), MODEL_VARS);
+
+// One indexable page per guide at /docs/<slug>, so search engines see each
+// topic at its own URL. Titles and descriptions target what developers search.
+export const DOC_GUIDES: Record<string, DocGuide> = {
+    introduction: {
+        title: "AI API for Text, Images, Video and Audio",
+        description:
+            "One API for text, images, video, audio, realtime voice and embeddings. Use any OpenAI SDK by changing its base URL.",
+        markdown: INTRODUCTION_DOCS,
+    },
+    "quick-start": {
+        title: "AI API Quick Start",
+        description:
+            "Generate text, images and audio in a few lines of Python, JavaScript or curl with the Pollinations API.",
+        markdown: QUICK_START_DOCS,
+    },
+    authentication: {
+        title: "API Keys and Authentication",
+        description:
+            "Create a secret API key, set budgets, expiry and permissions, and authenticate requests to the Pollinations API.",
+        markdown: AUTHENTICATION_DOCS,
+    },
+    "x402-prepaid-keys": {
+        title: "Buy an AI API Key with USDC (x402)",
+        description:
+            "Buy a prepaid Pollinations API key with USDC on Base over x402, from $0.01 and without creating an account.",
+        markdown: X402_PREPAID_KEYS_DOCS,
+    },
+    "text-generation": {
+        title: "OpenAI-Compatible Text Generation API",
+        description:
+            "Chat Completions and Responses APIs for many LLMs with streaming, tools, vision and structured outputs. Works with OpenAI SDKs.",
+        markdown: TEXT_GENERATION_DOCS,
+    },
+    "image-generation": {
+        title: "Image Generation API",
+        description:
+            "Generate images from text prompts with a simple GET request or an OpenAI-compatible endpoint. Flux, GPT Image and more models.",
+        markdown: IMAGE_GENERATION_DOCS,
+    },
+    "video-generation": {
+        title: "Video Generation API",
+        description:
+            "Generate MP4 videos from text prompts or reference images with Veo, Wan, Kling and other models through one API.",
+        markdown: VIDEO_GENERATION_DOCS,
+    },
+    "audio-generation": {
+        title: "Text-to-Speech, Music and Transcription API",
+        description:
+            "Text to speech, music generation and speech to text, with OpenAI-compatible audio endpoints and many voices.",
+        markdown: AUDIO_GENERATION_DOCS,
+    },
+    "3d-generation": {
+        title: "Text and Image to 3D Model API",
+        description:
+            "Generate 3D models in GLB format from text prompts and images with a simple GET request.",
+        markdown: MODEL3D_GENERATION_DOCS,
+    },
+    "async-jobs": {
+        title: "Async Media Generation Jobs",
+        description:
+            "Run long image, video, audio and 3D generations as async jobs: get a job id right away and fetch the result later.",
+        markdown: ASYNC_JOBS_DOCS,
+    },
+    embeddings: {
+        title: "Embeddings API",
+        description:
+            "Generate vector embeddings for search and RAG with an OpenAI-compatible embeddings endpoint.",
+        markdown: EMBEDDINGS_DOCS,
+    },
+    models: {
+        title: "AI Models List and Pricing API",
+        description:
+            "List every available text, image, video and audio model with pricing, capabilities and metadata. No API key needed.",
+        markdown: MODELS_DOCS,
+    },
+    "media-storage": {
+        title: "Media Upload and Storage API",
+        description:
+            "Upload images, audio and video to media.pollinations.ai and get back a stable id and URL.",
+        markdown: MEDIA_STORAGE_DOCS,
+    },
+    account: {
+        title: "Account, Balance and Usage API",
+        description:
+            "Read your balance and usage and manage API keys with the Pollinations account endpoints.",
+        markdown: ACCOUNT_DOCS,
+    },
+    safety: {
+        title: "Content Safety Checks",
+        description:
+            "Turn on optional safety checks for prompts before generation, and read which checks ran on each request.",
+        markdown: SAFETY_DOCS,
+    },
+    errors: {
+        title: "API Error Codes",
+        description:
+            "HTTP status codes and machine-readable error codes returned by the Pollinations API, and how to handle them.",
+        markdown: ERRORS_DOCS,
+    },
+    "public-stats": {
+        title: "Public Platform Stats API",
+        description:
+            "Anonymous, read-only Pollinations platform statistics. No account or API key needed.",
+        markdown: PUBLIC_STATS_DOCS,
+    },
+    mcp: {
+        title: "Hosted MCP Servers for AI Agents",
+        description:
+            "Connect any Model Context Protocol client to hosted MCP servers for image, text and audio generation and more.",
+        markdown: MCP_DOCS,
+    },
+    sandboxes: {
+        title: "Cloud Linux Sandboxes",
+        description:
+            "Start a cloud Linux computer you open with SSH or VS Code, on E2B or Azure, paid with credits.",
+        markdown: SANDBOXES_DOCS,
+    },
+    "sandboxes-api": {
+        title: "E2B-Compatible Sandboxes API",
+        description:
+            "Create and manage cloud sandboxes with E2B's SDKs and CLI pointed at the Pollinations sandboxes API.",
+        markdown: SANDBOXES_API_MD.trim(),
+    },
+    sites: {
+        title: "Free Static Site Hosting",
+        description:
+            "Publish a static site at <name>.pollinations.app for free with a Pollinations account.",
+        markdown: SITES_DOCS,
+    },
+};
+
+type DocGuide = { title: string; description: string; markdown: string };
+
+const renderMarkdown = (md: string): string =>
+    micromark(md, {
+        // First-party docs only: they embed a few <img> tags.
+        allowDangerousHtml: true,
+        extensions: [gfm()],
+        htmlExtensions: [gfmHtml()],
+    });
 
 // Composition: the "api" section copy mirrors the Scalar API Reference page
 // — intro + quick start + auth + all generation modalities + models + media
@@ -1254,6 +1397,23 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
         const tag = GUIDE_REDIRECT_TAGS[c.req.param("id")];
         if (!tag) return c.text("Guide not found", 404);
         return c.redirect(`/docs#tag/${tag}`, 301);
+    });
+    routes.get("/:slug", (c) => {
+        const slug = c.req.param("slug");
+        const guide = Object.hasOwn(DOC_GUIDES, slug) && DOC_GUIDES[slug];
+        if (!guide) return c.text("Guide not found", 404);
+        c.header("Cache-Control", "public, max-age=3600");
+        return c.html(
+            guidePageHtml(c, {
+                slug,
+                ...guide,
+                html: renderMarkdown(stripLeadingHeading(guide.markdown)),
+                guides: Object.entries(DOC_GUIDES).map(([s, g]) => ({
+                    slug: s,
+                    title: g.title,
+                })),
+            }),
+        );
     });
     return routes;
 }

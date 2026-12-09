@@ -46,6 +46,7 @@ import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
     buildMergedOpenApiSpec,
     createDocsRoutes,
+    DOC_GUIDES,
     LLMS_FULL_TEXT,
 } from "./routes/docs.ts";
 import {
@@ -133,9 +134,10 @@ function sitemapXml(c: Context<Env>): Response {
         [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-            "  <url>",
-            `    <loc>${origin}/docs</loc>`,
-            "  </url>",
+            ...["", ...Object.keys(DOC_GUIDES).map((slug) => `/${slug}`)].map(
+                (path) =>
+                    `  <url>\n    <loc>${origin}/docs${path}</loc>\n  </url>`,
+            ),
             "</urlset>",
         ].join("\n"),
         {

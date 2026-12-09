@@ -144,6 +144,76 @@ ${docsSocialHeadTags(c)}
 </html>`;
 }
 
+type GuidePage = {
+    slug: string;
+    title: string;
+    description: string;
+    /** The guide's Markdown, already rendered to HTML. */
+    html: string;
+    guides: { slug: string; title: string }[];
+};
+
+/** A server-rendered docs guide at /docs/<slug>, readable without JavaScript. */
+export function guidePageHtml(c: Context<Env>, page: GuidePage): string {
+    const origin = getPublicOrigin(c);
+    const heading = escapeAttribute(page.title);
+    const title = escapeAttribute(`${page.title} – Pollinations.ai`);
+    const description = escapeAttribute(page.description);
+    const canonical = escapeAttribute(`${origin}${SEO_PATH}/${page.slug}`);
+    const nav = page.guides
+        .map(
+            (guide) =>
+                `<li><a href="${SEO_PATH}/${guide.slug}"${guide.slug === page.slug ? ' aria-current="page"' : ""}>${escapeAttribute(guide.title)}</a></li>`,
+        )
+        .join("");
+    return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${title}</title>
+    <meta name="description" content="${description}" />
+    <link rel="canonical" href="${canonical}" />
+    <meta name="theme-color" content="${SEO_THEME_COLOR}" />
+    <meta property="og:title" content="${title}" />
+    <meta property="og:description" content="${description}" />
+    <meta property="og:url" content="${canonical}" />
+    <meta property="og:image" content="${origin}/og-image.png" />
+    <meta property="og:site_name" content="pollinations.ai" />
+    <meta property="og:type" content="article" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=dark" />
+    <style>
+      body { margin: 0; background: ${SEO_BACKGROUND_COLOR}; color: ${SEO_THEME_COLOR}; font: 16px/1.6 system-ui, sans-serif; }
+      a { color: #ffd479; }
+      header, main, nav, footer { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+      header { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; padding-top: 16px; }
+      pre, table { display: block; overflow-x: auto; }
+      pre { background: #1f1029; padding: 12px; border-radius: 6px; }
+      code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+      th, td { border: 1px solid #3a2a45; padding: 4px 8px; text-align: left; }
+      img { max-width: 100%; height: auto; }
+      nav ul { columns: 2 220px; padding-left: 18px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="${SEO_PATH}">← All API docs</a>
+      <a href="https://enter.pollinations.ai/keys">Get an API key</a>
+    </header>
+    <main>
+      <h1>${heading}</h1>
+${page.html}
+    </main>
+    <nav aria-label="Guides">
+      <h2>More guides</h2>
+      <ul>${nav}</ul>
+    </nav>
+    <footer><p><a href="${SEO_PATH}">Interactive API reference</a> · <a href="https://enter.pollinations.ai/keys">Get an API key</a></p></footer>
+  </body>
+</html>`;
+}
+
 export function manifestResponse(): Response {
     return new Response(`${JSON.stringify(WEB_APP_MANIFEST, null, 4)}\n`, {
         headers: {

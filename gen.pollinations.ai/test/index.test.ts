@@ -392,7 +392,13 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual(["https://staging.gen.pollinations.ai/docs"]);
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/image-generation",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/text-generation",
+        );
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {

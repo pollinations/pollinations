@@ -2,9 +2,9 @@ type RouteMeta = { title: string; description: string };
 
 export const ROUTE_META: Record<string, RouteMeta> = {
     "/": {
-        title: "Pollinations.ai | Open infrastructure for AI-natives. Models. Agents. Tools. One API.",
+        title: "Pollinations.ai – AI API for Images, Text, Video & Audio",
         description:
-            "The AI-native builder community. Generate images, video, speech, music and text. Build agents and apps.",
+            "One OpenAI-compatible API for image, text, video and audio models. Open source, pay as you go, with free credits from Quests.",
     },
     "/play": {
         title: "Play | pollinations.ai",

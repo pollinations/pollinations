@@ -45,11 +45,38 @@ const TYPE_IDS = {
 };
 const PRIVATE_THREAD = 12;
 const SEARCH_RETRIES = 3;
-const NOT_VERIFIED = "Unable to verify your Discord membership for this server.";
+const NOT_VERIFIED =
+    "Unable to verify your Discord membership for this server.";
 
-const sleep = (seconds) =>
-    new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-const compareIds = (a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0);
+const MAX_SEARCH_WAIT_SECONDS = 30;
+
+/** Resolves after `seconds`; rejects with the abort reason when `signal` fires. */
+const sleep = (seconds, signal) =>
+    new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason);
+        const timer = setTimeout(resolve, seconds * 1000);
+        signal?.addEventListener(
+            "abort",
+            () => {
+                clearTimeout(timer);
+                reject(signal.reason);
+            },
+            { once: true },
+        );
+    });
+
+/**
+ * For the client's `rest.rejectOnRateLimit`. discord.js otherwise waits out a
+ * 429 inside the REST queue, however long, so a search would block the turn;
+ * rejecting hands the limit to searchMessages, which retries within 30 s.
+ */
+export const rejectSearchRateLimit = (data) =>
+    data.route.endsWith("/messages/search");
+
+// @discordjs/rest names these `RateLimitError[<route>]`.
+const isRateLimit = (error) => String(error?.name).startsWith("RateLimitError");
+const compareIds = (a, b) =>
+    BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0;
 
 /** User, channel and role ids found in text as <@id>, <#id>, <@&id>. */
 export function parseMentions(text) {
@@ -77,7 +104,9 @@ function snowflake(name, value, mention) {
                 : text.match(mention)?.[1]
             : undefined;
     if (!id || BigInt(id) <= 0n)
-        throw new Error(`${name} must be a Discord snowflake or supported mention`);
+        throw new Error(
+            `${name} must be a Discord snowflake or supported mention`,
+        );
     return id;
 }
 
@@ -86,7 +115,8 @@ const isInt = (value, min, max) =>
 
 const hasAll = (permissions) =>
     Boolean(
-        permissions?.has("ViewChannel") && permissions.has("ReadMessageHistory"),
+        permissions?.has("ViewChannel") &&
+            permissions.has("ReadMessageHistory"),
     );
 
 const messageRecord = (message, extra = {}) => ({
@@ -112,7 +142,8 @@ ACTIONS:
 - members: Search by name/nickname, or filter by role
 - channels: Search by name or type (text, voice, forum, etc.)
 - threads: Search threads by name (includes archived)
-- roles: Search roles, optionally list members with that role
+- roles: Search roles
+- roles with include_members=true: also list each role's members [admin]
 - history: Recent messages from channel (no query needed)
 - context: Messages around a specific message_id
 - thread_history: Thread messages with pagination
@@ -149,7 +180,8 @@ Security: Results are filtered to channels the caller can read, including messag
                 },
                 channel_name: {
                     type: "string",
-                    description: "Find channel by name (alternative to channel_id)",
+                    description:
+                        "Find channel by name (alternative to channel_id)",
                 },
                 user_id: {
                     type: "string",
@@ -171,12 +203,29 @@ Security: Results are filtered to channels the caller can read, including messag
                 },
                 channel_type: {
                     type: "string",
-                    enum: ["text", "voice", "forum", "media", "category", "news", "stage"],
+                    enum: [
+                        "text",
+                        "voice",
+                        "forum",
+                        "media",
+                        "category",
+                        "news",
+                        "stage",
+                    ],
                     description: "Filter channels by type",
                 },
                 has: {
                     type: "string",
-                    enum: ["link", "embed", "file", "video", "image", "sound", "sticker", "poll"],
+                    enum: [
+                        "link",
+                        "embed",
+                        "file",
+                        "video",
+                        "image",
+                        "sound",
+                        "sticker",
+                        "poll",
+                    ],
                     description: "Filter by attachment type",
                 },
                 before: {
@@ -204,7 +253,8 @@ Security: Results are filtered to channels the caller can read, including messag
                 sort_order: {
                     type: "string",
                     enum: ["desc", "asc"],
-                    description: "desc=newest first (default), asc=oldest first",
+                    description:
+                        "desc=newest first (default), asc=oldest first",
                 },
                 author_type: {
                     type: "string",
@@ -217,11 +267,13 @@ Security: Results are filtered to channels the caller can read, including messag
                 },
                 link_hostname: {
                     type: "string",
-                    description: "Filter by URL domain (e.g., 'github.com', 'youtube.com')",
+                    description:
+                        "Filter by URL domain (e.g., 'github.com', 'youtube.com')",
                 },
                 attachment_extension: {
                     type: "string",
-                    description: "Filter by file type (e.g., 'pdf', 'png', 'txt')",
+                    description:
+                        "Filter by file type (e.g., 'pdf', 'png', 'txt')",
                 },
                 mentions: {
                     type: "string",
@@ -230,13 +282,15 @@ Security: Results are filtered to channels the caller can read, including messag
                 },
                 mention_everyone: {
                     type: "boolean",
-                    description: "Filter to messages containing @everyone or @here.",
+                    description:
+                        "Filter to messages containing @everyone or @here.",
                 },
                 offset: {
                     type: "integer",
                     minimum: 0,
                     maximum: 9975,
-                    description: "Discord search offset for targeted follow-up retrieval",
+                    description:
+                        "Discord search offset for targeted follow-up retrieval",
                 },
                 include_archived: {
                     type: "boolean",
@@ -244,12 +298,15 @@ Security: Results are filtered to channels the caller can read, including messag
                 },
                 include_members: {
                     type: "boolean",
-                    description: "Include member list for roles (default false; admin only)",
+                    description:
+                        "Include member list for roles (default false)",
                 },
             },
             required: ["action", "top_n"],
         },
-        actions: Object.fromEntries(ACTIONS.map((name) => [name, ROLES.member])),
+        actions: Object.fromEntries(
+            ACTIONS.map((name) => [name, ROLES.member]),
+        ),
         run: search,
     };
 }
@@ -267,7 +324,8 @@ async function search(args, ctx) {
         return { error: "top_n must be an integer between 1 and 25" };
     if (!isInt(offset, 0, 9975))
         return { error: "offset must be an integer between 0 and 9975" };
-    const action = typeof args.action === "string" ? args.action.toLowerCase() : "";
+    const action =
+        typeof args.action === "string" ? args.action.toLowerCase() : "";
     if (!ACTIONS.includes(action))
         return { error: `action must be one of: ${ACTIONS.join(", ")}` };
     const { guild, client } = ctx;
@@ -286,7 +344,11 @@ async function search(args, ctx) {
             if (
                 args[name] !== undefined &&
                 args[name] !== null &&
-                !(typeof args[name] === "string" && /^\d+$/.test(args[name]) && BigInt(args[name]) > 0n)
+                !(
+                    typeof args[name] === "string" &&
+                    /^\d+$/.test(args[name]) &&
+                    BigInt(args[name]) > 0n
+                )
             )
                 throw new Error(`${name} must be a positive message snowflake`);
     } catch (error) {
@@ -305,8 +367,7 @@ async function search(args, ctx) {
     }
     if (!isPublic && !member) return { error: NOT_VERIFIED };
 
-    const can = (channel, subject) =>
-        hasAll(channel.permissionsFor?.(subject));
+    const can = (channel, subject) => hasAll(channel.permissionsFor?.(subject));
     const botCan = (channel) => Boolean(botMember) && can(channel, botMember);
     const threadOk = (thread) => {
         if (isPublic) {
@@ -328,7 +389,9 @@ async function search(args, ctx) {
         if (channel.isThread?.()) return botCan(channel) && threadOk(channel);
         if (isPublic) {
             const everyone = guild.roles?.everyone;
-            return botCan(channel) && Boolean(everyone) && can(channel, everyone);
+            return (
+                botCan(channel) && Boolean(everyone) && can(channel, everyone)
+            );
         }
         return botCan(channel) && can(channel, member);
     };
@@ -339,12 +402,16 @@ async function search(args, ctx) {
             thread.type === PRIVATE_THREAD &&
             !thread.members?.cache?.has(member.id)
         )
-            await thread.members?.fetch?.({ member: member.id, cache: true }).catch(() => {});
+            await thread.members
+                ?.fetch?.({ member: member.id, cache: true })
+                .catch(() => {});
     };
     const fetchChannel = async (id) => {
         try {
             return (
-                guild.channels.cache.get(id) ?? (await client?.channels.fetch(id)) ?? null
+                guild.channels.cache.get(id) ??
+                (await client?.channels.fetch(id)) ??
+                null
             );
         } catch {
             return null;
@@ -354,9 +421,13 @@ async function search(args, ctx) {
 
     const everything = [...guild.channels.cache.values()];
     const threadsCached = everything.filter((channel) => channel.isThread?.());
-    const channelsCached = everything.filter((channel) => !channel.isThread?.());
+    const channelsCached = everything.filter(
+        (channel) => !channel.isThread?.(),
+    );
     const accessible = new Set(
-        everything.filter((channel) => canView(channel)).map((channel) => channel.id),
+        everything
+            .filter((channel) => canView(channel))
+            .map((channel) => channel.id),
     );
 
     let query = args.query;
@@ -368,24 +439,31 @@ async function search(args, ctx) {
         roleId ??= parsed.roleIds[0] ?? null;
     }
     const channelName = args.channel_name;
-    if (channelName && !channelId) channelId = parseMentions(channelName).channelIds[0] ?? null;
+    if (channelName && !channelId)
+        channelId = parseMentions(channelName).channelIds[0] ?? null;
     if (channelName && !channelId) {
-        const found = everything.find(
+        const found = channelsCached.find(
             (channel) =>
-                channel.name?.toLowerCase().includes(channelName.toLowerCase()) &&
-                canView(channel),
+                channel.name
+                    ?.toLowerCase()
+                    .includes(channelName.toLowerCase()) && canView(channel),
         );
         if (!found)
-            return { error: `Channel '${channelName}' was not found or is not accessible` };
+            return {
+                error: `Channel '${channelName}' was not found or is not accessible`,
+            };
         channelId = found.id;
     }
     let target = null;
     if (channelId) {
         target = await fetchChannel(channelId);
-        if (!target || foreign(target)) return { error: `Channel ${channelId} not found` };
+        if (!target || foreign(target))
+            return { error: `Channel ${channelId} not found` };
         if (target.isThread?.()) await verifyThread(target);
         if (!canView(target))
-            return { error: "You don't have permission to access that channel" };
+            return {
+                error: "You don't have permission to access that channel",
+            };
         accessible.add(target.id);
     }
     if (args.role_name && !roleId) {
@@ -398,10 +476,12 @@ async function search(args, ctx) {
 
     switch (action) {
         case "messages":
-            if (!query) return { error: "Query is required for message search" };
+            if (!query)
+                return { error: "Query is required for message search" };
             return searchMessages({
                 client,
                 guild,
+                signal: ctx.signal,
                 args,
                 query,
                 channelId,
@@ -414,7 +494,10 @@ async function search(args, ctx) {
                 sortOrder,
             });
         case "members":
-            if (isPublic) return { error: "Member search is available only from Discord" };
+            if (isPublic)
+                return {
+                    error: "Member search is available only from Discord",
+                };
             return searchMembers(guild, { query, userId, roleId, limit: topN });
         case "channels":
             return listChannels(channelsCached, canView, {
@@ -429,7 +512,8 @@ async function search(args, ctx) {
                 limit: topN,
             });
         case "roles":
-            if (isPublic) return { error: "Role search is available only from Discord" };
+            if (isPublic)
+                return { error: "Role search is available only from Discord" };
             if (includeMembers && !(ctx.role >= ROLES.admin))
                 return { error: "Role member expansion requires admin access" };
             return searchRoles(guild, { query, includeMembers, limit: topN });
@@ -438,11 +522,14 @@ async function search(args, ctx) {
             if (!channel) {
                 const id = ctx.channelId ?? ctx.channel?.id;
                 channel = id ? await fetchChannel(String(id)) : null;
-                if (!channel || foreign(channel)) return { error: `Channel ${id} not found` };
+                if (!channel || foreign(channel))
+                    return { error: `Channel ${id} not found` };
                 if (channel.isThread?.()) await verifyThread(channel);
             }
             if (!canView(channel))
-                return { error: "You don't have permission to view that channel" };
+                return {
+                    error: "You don't have permission to view that channel",
+                };
             return channelHistory(channel, {
                 limit: topN,
                 before: args.before,
@@ -450,19 +537,29 @@ async function search(args, ctx) {
             });
         }
         case "context":
-            if (!messageId) return { error: "message_id required for context action" };
+            if (!messageId)
+                return { error: "message_id required for context action" };
             if (!channelId)
-                return { error: "channel_id or channel_name required for context action" };
+                return {
+                    error: "channel_id or channel_name required for context action",
+                };
             return messageContext(target, messageId, Math.min(topN >> 1, 10));
         default: {
             // thread_history
-            if (!threadId) return { error: "thread_id required for thread_history action" };
+            if (!threadId)
+                return {
+                    error: "thread_id required for thread_history action",
+                };
             const thread = await fetchChannel(threadId);
-            if (!thread || foreign(thread)) return { error: `Thread ${threadId} not found` };
-            if (!thread.isThread?.()) return { error: `Channel ${threadId} is not a thread` };
+            if (!thread || foreign(thread))
+                return { error: `Thread ${threadId} not found` };
+            if (!thread.isThread?.())
+                return { error: `Channel ${threadId} is not a thread` };
             await verifyThread(thread);
             if (!canView(thread))
-                return { error: "You don't have permission to view that thread" };
+                return {
+                    error: "You don't have permission to view that thread",
+                };
             return threadHistory(thread, {
                 limit: topN,
                 before: args.before,
@@ -475,6 +572,7 @@ async function search(args, ctx) {
 async function searchMessages({
     client,
     guild,
+    signal,
     args,
     query,
     channelId,
@@ -510,26 +608,48 @@ async function searchMessages({
     for (let attempt = 0; attempt < SEARCH_RETRIES; attempt++) {
         let data;
         try {
-            data = await client.rest.get(`/guilds/${guild.id}/messages/search`, {
-                query: params,
-            });
+            data = await client.rest.get(
+                `/guilds/${guild.id}/messages/search`,
+                { query: params, signal },
+            );
         } catch (error) {
+            // Cancellation of the turn is not a search failure.
+            if (signal?.aborted) throw error;
             if (denied(error))
-                return { error: "Bot doesn't have permission to search messages in this guild" };
-            const wait = error?.retryAfter ? error.retryAfter / 1000 : 2;
-            if (error?.status === 429 && attempt < SEARCH_RETRIES - 1 && wait <= 30) {
-                await sleep(wait);
+                return {
+                    error: "Bot doesn't have permission to search messages in this guild",
+                };
+            const wait =
+                (error?.retryAfter ?? error?.timeToReset ?? 2000) / 1000;
+            if (
+                isRateLimit(error) &&
+                attempt < SEARCH_RETRIES - 1 &&
+                wait <= MAX_SEARCH_WAIT_SECONDS
+            ) {
+                await sleep(wait, signal);
                 continue;
             }
-            return { error: "Discord search is temporarily unavailable; retry shortly." };
+            return {
+                error: "Discord search is temporarily unavailable; retry shortly.",
+            };
         }
         // 202: the guild's index is not ready yet.
-        if (data && !Array.isArray(data.messages) && typeof data.retry_after === "number") {
-            if (attempt < SEARCH_RETRIES - 1 && data.retry_after >= 0 && data.retry_after <= 30) {
-                await sleep(data.retry_after);
+        if (
+            data &&
+            !Array.isArray(data.messages) &&
+            typeof data.retry_after === "number"
+        ) {
+            if (
+                attempt < SEARCH_RETRIES - 1 &&
+                data.retry_after >= 0 &&
+                data.retry_after <= MAX_SEARCH_WAIT_SECONDS
+            ) {
+                await sleep(data.retry_after, signal);
                 continue;
             }
-            return { error: "Discord search is temporarily unavailable; retry shortly." };
+            return {
+                error: "Discord search is temporarily unavailable; retry shortly.",
+            };
         }
         if (!Array.isArray(data?.messages))
             return { error: "Discord search returned an invalid response." };
@@ -571,11 +691,15 @@ async function ensureMembers(guild) {
     try {
         await guild.members.fetch();
     } catch {
-        return { error: "Unable to retrieve the complete member list for this server." };
+        return {
+            error: "Unable to retrieve the complete member list for this server.",
+        };
     }
     return guild.members.cache.size >= guild.memberCount
         ? null
-        : { error: "Unable to retrieve the complete member list for this server." };
+        : {
+              error: "Unable to retrieve the complete member list for this server.",
+          };
 }
 
 const memberRecord = (member) => ({
@@ -623,7 +747,9 @@ async function searchMembers(guild, { query, userId, roleId, limit }) {
                     )
                     .slice(0, limit);
             } else {
-                members = [...(await guild.members.search({ query, limit })).values()];
+                members = [
+                    ...(await guild.members.search({ query, limit })).values(),
+                ];
             }
             total = null;
         } else {
@@ -655,7 +781,9 @@ async function searchMembers(guild, { query, userId, roleId, limit }) {
 function listChannels(channels, canView, { query, type, limit }) {
     let found = channels.filter(canView);
     if (type && type.toLowerCase() in TYPE_IDS)
-        found = found.filter((channel) => channel.type === TYPE_IDS[type.toLowerCase()]);
+        found = found.filter(
+            (channel) => channel.type === TYPE_IDS[type.toLowerCase()],
+        );
     if (query)
         found = found.filter((channel) =>
             channel.name.toLowerCase().includes(query.toLowerCase()),
@@ -675,7 +803,12 @@ function listChannels(channels, canView, { query, type, limit }) {
     };
 }
 
-async function listThreads(active, channels, canView, { query, includeArchived, limit }) {
+async function listThreads(
+    active,
+    channels,
+    canView,
+    { query, includeArchived, limit },
+) {
     try {
         const threads = new Map();
         for (const thread of active)
@@ -683,9 +816,12 @@ async function listThreads(active, channels, canView, { query, includeArchived, 
         if (includeArchived)
             for (const channel of channels) {
                 // Text channels only, like the old Polli.
-                if (channel.type !== TYPE_IDS.text || !canView(channel)) continue;
+                if (channel.type !== TYPE_IDS.text || !canView(channel))
+                    continue;
                 try {
-                    const archived = await channel.threads.fetchArchived({ limit: 50 });
+                    const archived = await channel.threads.fetchArchived({
+                        limit: 50,
+                    });
                     for (const thread of archived.threads.values())
                         if (!threads.has(thread.id) && canView(thread))
                             threads.set(thread.id, thread);
@@ -711,7 +847,9 @@ async function listThreads(active, channels, canView, { query, includeArchived, 
                 locked: Boolean(thread.locked),
                 reported_message_count: thread.messageCount,
                 member_count: thread.memberCount,
-                created_at: thread.createdAt ? thread.createdAt.toISOString() : null,
+                created_at: thread.createdAt
+                    ? thread.createdAt.toISOString()
+                    : null,
                 jump_url: thread.url,
             })),
         };
@@ -747,10 +885,12 @@ async function searchRoles(guild, { query, includeMembers, limit }) {
                 mention: `<@&${role.id}>`,
                 ...(includeMembers
                     ? {
-                          members: [...role.members.values()].slice(0, 20).map((member) => ({
-                              id: member.id,
-                              name: member.displayName,
-                          })),
+                          members: [...role.members.values()]
+                              .slice(0, 20)
+                              .map((member) => ({
+                                  id: member.id,
+                                  name: member.displayName,
+                              })),
                       }
                     : {}),
             })),
@@ -820,9 +960,13 @@ async function messageContext(channel, messageId, count) {
         return {
             success: true,
             channel: channel.name,
-            before: (await around("before")).map((message) => messageRecord(message)),
+            before: (await around("before")).map((message) =>
+                messageRecord(message),
+            ),
             target: messageRecord(target),
-            after: (await around("after")).map((message) => messageRecord(message)),
+            after: (await around("after")).map((message) =>
+                messageRecord(message),
+            ),
         };
     } catch (error) {
         return failRead(error, "Message context", `channel #${channel.name}`);
@@ -839,13 +983,19 @@ async function threadHistory(thread, { limit, before, oldestFirst }) {
         });
         const sign = oldestFirst ? 1 : -1;
         const fetched = [...page.values()]
-            .filter((message) => !(oldestFirst && before) || compareIds(message.id, before) < 0)
+            .filter(
+                (message) =>
+                    !(oldestFirst && before) ||
+                    compareIds(message.id, before) < 0,
+            )
             .sort((a, b) => sign * compareIds(a.id, b.id));
         const participants = new Map();
         const messages = fetched.map((message) => {
             if (!participants.has(message.author.id))
                 participants.set(message.author.id, message.author.username);
-            return messageRecord(message, { attachments: message.attachments.size });
+            return messageRecord(message, {
+                attachments: message.attachments.size,
+            });
         });
         return {
             success: true,
@@ -853,7 +1003,9 @@ async function threadHistory(thread, { limit, before, oldestFirst }) {
             thread_id: thread.id,
             parent_channel: thread.parent?.name ?? null,
             owner_id: thread.ownerId ?? null,
-            created_at: thread.createdAt ? thread.createdAt.toISOString() : null,
+            created_at: thread.createdAt
+                ? thread.createdAt.toISOString()
+                : null,
             archived: Boolean(thread.archived),
             locked: Boolean(thread.locked),
             reported_message_count: thread.messageCount,
@@ -862,7 +1014,8 @@ async function threadHistory(thread, { limit, before, oldestFirst }) {
             retrieved_message_count: messages.length,
             messages,
             has_more: oldestFirst ? null : messages.length === size,
-            oldest_id: messages.length && !oldestFirst ? messages.at(-1).id : null,
+            oldest_id:
+                messages.length && !oldestFirst ? messages.at(-1).id : null,
             note:
                 messages.length && oldestFirst
                     ? "Results are oldest first. This page establishes a lower bound; no older-page cursor is provided."

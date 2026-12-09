@@ -4,6 +4,7 @@
 // in tools.js and refused again in `run`. Projects need the project token
 // (GitHub App or GITHUB_PROJECT_PAT), which `auth.token({ forProjects: true })` supplies.
 
+import { listProjects } from "./github.js";
 import { graphqlClient } from "./github-pr.js";
 import { ROLES } from "./tools.js";
 
@@ -29,13 +30,23 @@ const PARAMETERS = {
             description:
                 "Project number from URL (e.g., 20 from projects/20). NOT required for action='list'",
         },
-        issue_number: { type: "integer", description: "Issue number to add/update" },
+        issue_number: {
+            type: "integer",
+            description: "Issue number to add/update",
+        },
         status: {
             type: "string",
-            description: "Status/column name (e.g., 'Todo', 'In Progress', 'Done')",
+            description:
+                "Status/column name (e.g., 'Todo', 'In Progress', 'Done')",
         },
-        field_name: { type: "string", description: "Custom field name (for set_field)" },
-        field_value: { type: "string", description: "Field value to set (for set_field)" },
+        field_name: {
+            type: "string",
+            description: "Custom field name (for set_field)",
+        },
+        field_value: {
+            type: "string",
+            description: "Field value to set (for set_field)",
+        },
     },
     required: ["action"],
 };
@@ -52,7 +63,6 @@ Actions:
 - set_status: Update column (project_number, issue_number, status) [admin]
 - set_field: Set custom field (project_number, issue_number, field_name, field_value) [admin]`;
 
-const PROJECT_FIELDS = "id number title shortDescription url closed";
 const lower = (s) => String(s).toLowerCase();
 
 /**
@@ -74,7 +84,8 @@ export function projectTools({ auth, fetch, config = {} }) {
         );
 
     const find = (project, number) =>
-        (project.items?.nodes ?? []).find((n) => n?.content?.number === number)?.id;
+        (project.items?.nodes ?? []).find((n) => n?.content?.number === number)
+            ?.id;
 
     async function contentNode(number) {
         const lookup = async (kind) => {
@@ -103,7 +114,8 @@ export function projectTools({ auth, fetch, config = {} }) {
                 error: `Project #${projectNumber} not found or not accessible`,
             };
         const content = await contentNode(number);
-        if (!content) return { success: false, error: `Issue/PR #${number} not found` };
+        if (!content)
+            return { success: false, error: `Issue/PR #${number} not found` };
         const r = await run(
             "mutation AddToProject($projectId: ID!, $contentId: ID!) { addProjectV2ItemById(input: {projectId: $projectId, contentId: $contentId}) { item { id } } }",
             { projectId, contentId: content.id },
@@ -119,56 +131,9 @@ export function projectTools({ auth, fetch, config = {} }) {
                 message: `Added ${label} #${number} to project #${projectNumber}`,
             };
         }
-        return { success: false, error: "Failed to add to project - check permissions" };
-    }
-
-    async function list(limit) {
-        const shape = (p, level) => ({
-            id: p.id,
-            number: p.number,
-            title: p.title,
-            description: p.shortDescription ?? "",
-            url: p.url,
-            closed: p.closed,
-            level,
-        });
-        const projects = [];
-        let orgMore = false;
-        let repoMore = false;
-        const org = await run(
-            `query ListOrgProjects($org: String!, $limit: Int!) { organization(login: $org) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${PROJECT_FIELDS} } } } }`,
-            { org: owner, limit },
-        );
-        if (!org.error && org.data?.organization) {
-            const c = org.data.organization.projectsV2 ?? {};
-            orgMore = Boolean(c.pageInfo?.hasNextPage);
-            for (const p of c.nodes ?? []) if (p) projects.push(shape(p, "organization"));
-        }
-        const rp = await run(
-            `query ListRepoProjects($owner: String!, $repo: String!, $limit: Int!) { repository(owner: $owner, name: $repo) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${PROJECT_FIELDS} } } } }`,
-            { owner, repo: repoName, limit },
-        );
-        if (!rp.error && rp.data?.repository) {
-            const c = rp.data.repository.projectsV2 ?? {};
-            repoMore = Boolean(c.pageInfo?.hasNextPage);
-            for (const p of c.nodes ?? [])
-                if (p && !projects.some((e) => e.number === p.number))
-                    projects.push(shape(p, "repository"));
-        }
-        if (!projects.length)
-            return {
-                projects: [],
-                count: 0,
-                message:
-                    "No projects found. Either GITHUB_PROJECT_PAT is not set, or the organization has no ProjectV2 boards.",
-            };
         return {
-            projects,
-            count: projects.length,
-            requested_per_scope: limit,
-            truncated: orgMore || repoMore,
-            truncation_note:
-                "Organization and repository project lists are each bounded by the requested limit.",
+            success: false,
+            error: "Failed to add to project - check permissions",
         };
     }
 
@@ -242,8 +207,9 @@ export function projectTools({ auth, fetch, config = {} }) {
             const content = node?.content;
             if (!content) continue;
             const itemStatus =
-                (node.fieldValues?.nodes ?? []).find((fv) => fv?.field?.name === "Status")?.name ??
-                null;
+                (node.fieldValues?.nodes ?? []).find(
+                    (fv) => fv?.field?.name === "Status",
+                )?.name ?? null;
             if (status && itemStatus !== status) continue;
             items.push({
                 number: content.number,
@@ -257,7 +223,12 @@ export function projectTools({ auth, fetch, config = {} }) {
                 labels: (content.labels?.nodes ?? []).map((l) => l.name),
             });
         }
-        return { project: project.title, filter: status ?? null, count: items.length, items };
+        return {
+            project: project.title,
+            filter: status ?? null,
+            count: items.length,
+            items,
+        };
     }
 
     async function getItem(projectNumber, number) {
@@ -266,14 +237,20 @@ export function projectTools({ auth, fetch, config = {} }) {
         const item = r.items.find((i) => i.number === number);
         return item
             ? { item }
-            : { error: `Issue #${number} not found in project #${projectNumber}` };
+            : {
+                  error: `Issue #${number} not found in project #${projectNumber}`,
+              };
     }
 
     async function remove(projectNumber, number) {
         const r = await projectItems(projectNumber);
         if (r.error) return { success: false, error: r.error };
         const project = r.data?.organization?.projectV2;
-        if (!project) return { success: false, error: `Project #${projectNumber} not found` };
+        if (!project)
+            return {
+                success: false,
+                error: `Project #${projectNumber} not found`,
+            };
         const id = find(project, number);
         if (!id)
             return {
@@ -286,11 +263,20 @@ export function projectTools({ auth, fetch, config = {} }) {
         );
         if (m.error) return { success: false, error: m.error };
         return m.data?.deleteProjectV2Item
-            ? { success: true, message: `Removed #${number} from project #${projectNumber}` }
+            ? {
+                  success: true,
+                  message: `Removed #${number} from project #${projectNumber}`,
+              }
             : { success: false, error: "Failed to remove item" };
     }
 
-    async function setField(projectNumber, number, fieldName, value, statusOnly) {
+    async function setField(
+        projectNumber,
+        number,
+        fieldName,
+        value,
+        statusOnly,
+    ) {
         const r = await run(
             `query GetProjectForFieldUpdate($org: String!, $number: Int!) { organization(login: $org) { projectV2(number: $number) { id
   fields(first: 20) { nodes { ... on ProjectV2Field { id name dataType } ... on ProjectV2SingleSelectField { id name options { id name } } } }
@@ -300,7 +286,11 @@ export function projectTools({ auth, fetch, config = {} }) {
         );
         if (r.error) return { success: false, error: r.error };
         const project = r.data?.organization?.projectV2;
-        if (!project) return { success: false, error: `Project #${projectNumber} not found` };
+        if (!project)
+            return {
+                success: false,
+                error: `Project #${projectNumber} not found`,
+            };
         const fields = project.fields?.nodes ?? [];
         const target = fields.find(
             (f) =>
@@ -327,7 +317,9 @@ export function projectTools({ auth, fetch, config = {} }) {
         let mutation;
         let variables;
         if (target.options) {
-            const option = target.options.find((o) => lower(o.name) === lower(value));
+            const option = target.options.find(
+                (o) => lower(o.name) === lower(value),
+            );
             if (!option)
                 return {
                     success: false,
@@ -351,7 +343,9 @@ export function projectTools({ auth, fetch, config = {} }) {
         if (!m.data?.updateProjectV2ItemFieldValue)
             return {
                 success: false,
-                error: statusOnly ? "Failed to update status" : "Failed to update field",
+                error: statusOnly
+                    ? "Failed to update status"
+                    : "Failed to update field",
             };
         return {
             success: true,
@@ -362,7 +356,7 @@ export function projectTools({ auth, fetch, config = {} }) {
     }
 
     const handlers = {
-        list: (a) => list(a.limit ?? 50),
+        list: (a) => listProjects(run, owner, repoName, a.limit ?? 50),
         view: async (a) => {
             const r = await view(a.project_number);
             return r.error
@@ -374,7 +368,11 @@ export function projectTools({ auth, fetch, config = {} }) {
                 : r;
         },
         list_items: async (a) => {
-            const r = await listItems(a.project_number, a.status, a.limit ?? 50);
+            const r = await listItems(
+                a.project_number,
+                a.status,
+                a.limit ?? 50,
+            );
             return r.error
                 ? {
                       error: r.error,
@@ -390,23 +388,45 @@ export function projectTools({ auth, fetch, config = {} }) {
         add: (a) =>
             a.issue_number
                 ? add(a.issue_number, a.project_number)
-                : { error: "issue_number (or PR number) required for 'add' action" },
+                : {
+                      error: "issue_number (or PR number) required for 'add' action",
+                  },
         remove: (a) =>
             a.issue_number
                 ? remove(a.project_number, a.issue_number)
                 : { error: "issue_number required for 'remove' action" },
         set_status: (a) =>
             a.issue_number && a.status
-                ? setField(a.project_number, a.issue_number, "Status", a.status, true)
-                : { error: "issue_number and status required for 'set_status' action" },
+                ? setField(
+                      a.project_number,
+                      a.issue_number,
+                      "Status",
+                      a.status,
+                      true,
+                  )
+                : {
+                      error: "issue_number and status required for 'set_status' action",
+                  },
         set_field: (a) =>
             !a.issue_number || !a.field_name || !a.field_value
                 ? {
                       error: "issue_number, field_name, and field_value required for 'set_field' action",
                   }
                 : lower(a.field_name) === "status"
-                  ? setField(a.project_number, a.issue_number, "Status", a.field_value, true)
-                  : setField(a.project_number, a.issue_number, a.field_name, a.field_value, false),
+                  ? setField(
+                        a.project_number,
+                        a.issue_number,
+                        "Status",
+                        a.field_value,
+                        true,
+                    )
+                  : setField(
+                        a.project_number,
+                        a.issue_number,
+                        a.field_name,
+                        a.field_value,
+                        false,
+                    ),
     };
 
     return [

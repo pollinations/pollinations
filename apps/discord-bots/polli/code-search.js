@@ -17,6 +17,7 @@ const MAX_LINE_CHARS = 300;
 const MAX_FILE_LINES = 800;
 const MAX_LIST_ENTRIES = 300;
 const COMMAND_TIMEOUT_MS = 30_000;
+const CLONE_TIMEOUT_MS = 300_000;
 const GRAPH_TIMEOUT_MS = 60_000;
 const GRAPH_SYNC_TIMEOUT_MS = 300_000;
 const MAX_RESULTS = 50;
@@ -228,11 +229,7 @@ function repoOps({ repoDir, run, appDir = APP_DIR }) {
             const parts = (prefix ? file.slice(prefix.length + 1) : file).split(
                 "/",
             );
-            for (
-                let level = 0;
-                level < Math.min(levels, parts.length);
-                level++
-            )
+            for (let level = 0; level < Math.min(levels, parts.length); level++)
                 entries.add(
                     parts.slice(0, level + 1).join("/") +
                         (level + 1 < parts.length ? "/" : ""),
@@ -282,7 +279,9 @@ function repoOps({ repoDir, run, appDir = APP_DIR }) {
                 "No code graph built yet. Run syncRepo() first.",
             );
         if (!(await isFile(shimOf(appDir))))
-            throw new RepoError("Pinned CodeGraph dependency is not installed.");
+            throw new RepoError(
+                "Pinned CodeGraph dependency is not installed.",
+            );
         const stdout = await graphProcess([shimOf(appDir), ...args]);
         if (!stdout) return {};
         try {
@@ -402,7 +401,9 @@ function repoOps({ repoDir, run, appDir = APP_DIR }) {
     /** Build or synchronize the graph with the same pinned CLI package. */
     async function syncGraph() {
         if (!(await isFile(shimOf(appDir))))
-            throw new RepoError("Pinned CodeGraph dependency is not installed.");
+            throw new RepoError(
+                "Pinned CodeGraph dependency is not installed.",
+            );
         const exists = await isDir(path.join(root, ".codegraph"));
         const args = exists ? ["sync", "--quiet"] : ["init", ".", "--yes"];
         await graphProcess([shimOf(appDir), ...args], GRAPH_SYNC_TIMEOUT_MS);
@@ -599,27 +600,15 @@ export function codeSearchTool({ repoDir, run, appDir }) {
     };
 }
 
-/**
- * Bring the clone to origin/<branch> (clone on first run), then build or sync
- * the CodeGraph index over it. The clone sync throws on failure; a graph
- * failure leaves the fresh clone in place and is reported in `graph.error`.
- */
-export async function syncRepo({ repoDir, run, url, branch, appDir }) {
-    const ops = repoOps({ repoDir, run, appDir });
-    if (await isDir(path.join(ops.root, ".git"))) {
-        for (const args of [
-            ["fetch", "--depth=1", "origin", branch],
-            ["reset", "--hard", `origin/${branch}`],
-        ]) {
-            const { code, stderr } = await ops.git(args);
-            if (code !== 0)
-                throw new RepoError(
-                    `git ${args[0]} failed: ${stderr.trim().slice(0, 200)}`,
-                );
-        }
-    } else {
-        const parent = path.dirname(ops.root);
-        await fs.mkdir(parent, { recursive: true });
+/** Fresh shallow clone; a failed or timed-out clone leaves no partial directory. */
+async function cloneRepo(run, root, url, branch) {
+    const parent = path.dirname(root);
+    await fs.mkdir(parent, { recursive: true });
+    const existed = await fs.stat(root).then(
+        () => true,
+        () => false,
+    );
+    try {
         const { code, stderr } = await exec(
             run,
             "git",
@@ -630,16 +619,51 @@ export async function syncRepo({ repoDir, run, url, branch, appDir }) {
                 "--branch",
                 branch,
                 url,
-                ops.root,
+                root,
             ],
             parent,
-            COMMAND_TIMEOUT_MS,
+            CLONE_TIMEOUT_MS,
+            "git clone",
         );
         if (code !== 0)
             throw new RepoError(
                 `git clone failed: ${stderr.trim().slice(0, 200)}`,
             );
+    } catch (error) {
+        // Otherwise the next sync would find a .git and fetch into a broken clone.
+        if (!existed) await fs.rm(root, { recursive: true, force: true });
+        throw error;
     }
+}
+
+/**
+ * Bring the clone to origin/<branch> (clone on first run), then build or sync
+ * the CodeGraph index over it. The clone sync throws on failure; a graph
+ * failure leaves the fresh clone in place and is reported in `graph.error`.
+ */
+export async function syncRepo({ repoDir, run, url, branch, appDir }) {
+    const ops = repoOps({ repoDir, run, appDir });
+    if (await isDir(path.join(ops.root, ".git"))) {
+        try {
+            for (const args of [
+                ["fetch", "--depth=1", "origin", branch],
+                ["reset", "--hard", `origin/${branch}`],
+            ]) {
+                const { code, stderr } = await ops.git(args);
+                if (code !== 0)
+                    throw new RepoError(
+                        `git ${args[0]} failed: ${stderr.trim().slice(0, 200)}`,
+                    );
+            }
+        } catch (error) {
+            // A clone without a commit (an interrupted first clone) is rebuilt;
+            // a working clone is kept when only the network failed.
+            if ((await ops.git(["rev-parse", "--verify", "HEAD"])).code === 0)
+                throw error;
+            await fs.rm(ops.root, { recursive: true, force: true });
+            await cloneRepo(run, ops.root, url, branch);
+        }
+    } else await cloneRepo(run, ops.root, url, branch);
     const status = await ops.repoStatus();
     try {
         return { ...status, graph: await ops.syncGraph() };

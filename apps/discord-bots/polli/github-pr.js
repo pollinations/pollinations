@@ -11,6 +11,19 @@ const API = "https://api.github.com";
 const GRAPHQL = `${API}/graphql`;
 const LOGIN_RE = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const NO_TOKEN = { error: "GitHub token not configured" };
+// tools.js cuts any result over 60,000 characters mid-JSON, so large text
+// fields are shortened here, measured as JSON, and flagged `truncated`.
+const MAX_TEXT_JSON_CHARS = 40_000;
+
+/** `text` cut so its JSON form fits `budget` characters. */
+export function fitText(text, budget = MAX_TEXT_JSON_CHARS) {
+    if (JSON.stringify(text).length <= budget)
+        return { text, truncated: false };
+    let end = Math.min(text.length, budget);
+    while (end > 0 && JSON.stringify(text.slice(0, end)).length > budget)
+        end = Math.floor(end * 0.9);
+    return { text: text.slice(0, end), truncated: true };
+}
 const FAILED = { error: "GitHub request failed" };
 
 /**
@@ -211,7 +224,8 @@ export function splitDiffByFile(diff) {
         if (line.startsWith("diff --git")) {
             flush();
             lines = [line];
-            filename = line.match(/^diff --git a\/(.*?) b\/(.*)/)?.[2] ?? "unknown";
+            filename =
+                line.match(/^diff --git a\/(.*?) b\/(.*)/)?.[2] ?? "unknown";
         } else lines.push(line);
     }
     flush();
@@ -220,7 +234,8 @@ export function splitDiffByFile(diff) {
 
 /** Large and security-sensitive files review alone; small ones are packed. */
 export function batchFiles(files) {
-    const solo = (f) => f.diff.length >= MIN_HUNK_CHARS_FOR_SOLO_REVIEW || f.highPriority;
+    const solo = (f) =>
+        f.diff.length >= MIN_HUNK_CHARS_FOR_SOLO_REVIEW || f.highPriority;
     const batches = files.filter(solo).map((f) => [f]);
     let current = [];
     let chars = 0;
@@ -241,7 +256,8 @@ function parseReview(response) {
     let review = response.trim();
     if (review.startsWith("```")) {
         let lines = review.split("\n").slice(1);
-        if (lines.length && lines.at(-1).trim() === "```") lines = lines.slice(0, -1);
+        if (lines.length && lines.at(-1).trim() === "```")
+            lines = lines.slice(0, -1);
         review = lines.join("\n");
     }
     return review.trim();
@@ -257,7 +273,9 @@ async function pool(items, limit, fn) {
             results[i] = await fn(items[i]);
         }
     };
-    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    await Promise.all(
+        Array.from({ length: Math.min(limit, items.length) }, worker),
+    );
     return results;
 }
 
@@ -343,7 +361,8 @@ const PARAMETERS = {
         reviewers: {
             type: "array",
             items: { type: "string" },
-            description: "GitHub usernames (for request_review, remove_reviewer)",
+            description:
+                "GitHub usernames (for request_review, remove_reviewer)",
         },
         team_reviewers: {
             type: "array",
@@ -369,19 +388,26 @@ const PARAMETERS = {
             description:
                 "Review effort: low for simple checks, mid for moderate changes, high for complex/security-sensitive changes.",
         },
-        path: str("File path for inline comment/suggestion (e.g., 'src/main.py')"),
+        path: str(
+            "File path for inline comment/suggestion (e.g., 'src/main.py')",
+        ),
         line: int("Line number for inline comment/suggestion"),
         side: {
             type: "string",
             enum: ["LEFT", "RIGHT"],
-            description: "Diff side: LEFT=deletions, RIGHT=additions (default RIGHT)",
+            description:
+                "Diff side: LEFT=deletions, RIGHT=additions (default RIGHT)",
         },
         suggestion: str("Suggested code replacement (for suggest action)"),
-        thread_id: str("Review thread ID (for resolve_thread, unresolve_thread)"),
+        thread_id: str(
+            "Review thread ID (for resolve_thread, unresolve_thread)",
+        ),
         file_path: str(
             "File path for get_file_at_ref (e.g., '.github/workflows/ci.yml', 'src/main.py')",
         ),
-        ref: str("Git ref (branch name, tag, or commit SHA) for get_file_at_ref"),
+        ref: str(
+            "Git ref (branch name, tag, or commit SHA) for get_file_at_ref",
+        ),
     },
     required: ["action"],
 };
@@ -429,7 +455,18 @@ export function prTools({ auth, fetch, ask, config = {} }) {
 
     // REST call. Returns {data} or an {error} result; `special` maps a status
     // to a function of the error body that yields the message.
-    async function rest(path, { method = "GET", body, accept, ok = [200], text, n, special = {} } = {}) {
+    async function rest(
+        path,
+        {
+            method = "GET",
+            body,
+            accept,
+            ok = [200],
+            text,
+            n,
+            special = {},
+        } = {},
+    ) {
         // The write token never leaves this repository, however the path is
         // spelled (a file_path of `../../other/repo/...` included).
         if (!new URL(`${API}${path}`).pathname.startsWith(`/repos/${repo}/`))
@@ -449,11 +486,17 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                 signal: AbortSignal.timeout(60_000),
             });
             if (ok.includes(response.status))
-                return { data: text ? await response.text() : await response.json().catch(() => ({})) };
+                return {
+                    data: text
+                        ? await response.text()
+                        : await response.json().catch(() => ({})),
+                };
             if (response.status === 404 && n != null) return notFound(n);
             if (special[response.status])
                 return {
-                    error: special[response.status](await response.json().catch(() => ({}))),
+                    error: special[response.status](
+                        await response.json().catch(() => ({})),
+                    ),
                 };
             return { error: `GitHub API error: ${response.status}` };
         } catch {
@@ -508,7 +551,12 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             assignees: (pr.assignees?.nodes ?? []).map((a) => a.login),
             requested_reviewers: (pr.reviewRequests?.nodes ?? [])
                 .filter((x) => x.requestedReviewer)
-                .map((x) => x.requestedReviewer.login ?? x.requestedReviewer.name ?? "unknown"),
+                .map(
+                    (x) =>
+                        x.requestedReviewer.login ??
+                        x.requestedReviewer.name ??
+                        "unknown",
+                ),
             reviews: (pr.reviews?.nodes ?? []).map((x) => ({
                 user: login(x.author),
                 state: x.state,
@@ -539,8 +587,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         if (!(await auth.token())) return NO_TOKEN;
         if (author && !LOGIN_RE.test(author))
             return { error: "author must be a valid GitHub login" };
-        if (query != null && !query.trim()) return { error: "query must not be blank" };
-        if (cursor && query == null) return { error: "cursor requires query search mode" };
+        if (query != null && !query.trim())
+            return { error: "query must not be blank" };
+        if (cursor && query == null)
+            return { error: "cursor requires query search mode" };
         state = state ?? (query != null ? "all" : "open");
         limit = Math.max(1, Math.min(limit, 100));
 
@@ -561,7 +611,8 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                     "is:pr",
                     author && `author:${author}`,
                     state !== "all" && `is:${state}`,
-                    base && `base:"${base.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`,
+                    base &&
+                        `base:"${base.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`,
                 ]
                     .filter(Boolean)
                     .join(" ");
@@ -595,7 +646,9 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             };
         }
 
-        const gqlState = { open: "OPEN", closed: "CLOSED", merged: "MERGED" }[state.toLowerCase()];
+        const gqlState = { open: "OPEN", closed: "CLOSED", merged: "MERGED" }[
+            state.toLowerCase()
+        ];
         const r = await gql(
             `query($owner: String!, $repo: String!, $limit: Int!, $states: [PullRequestState!]) {
   repository(owner: $owner, name: $repo) {
@@ -606,7 +659,12 @@ export function prTools({ auth, fetch, ask, config = {} }) {
     }
   }
 }`,
-            { owner, repo: repoName, limit, ...(gqlState ? { states: [gqlState] } : {}) },
+            {
+                owner,
+                repo: repoName,
+                limit,
+                ...(gqlState ? { states: [gqlState] } : {}),
+            },
         );
         if (r.error) return { error: r.error };
         const connection = r.data?.repository?.pullRequests ?? {};
@@ -626,22 +684,42 @@ export function prTools({ auth, fetch, ask, config = {} }) {
     }
 
     async function getFiles(n) {
-        const r = await rest(`/repos/${repo}/pulls/${n}/files?per_page=100`, { n });
+        const r = await rest(`/repos/${repo}/pulls/${n}/files?per_page=100`, {
+            n,
+        });
         if (r.error) return r;
-        const files = r.data.map((f) => ({
-            filename: f.filename,
-            status: f.status,
-            additions: f.additions,
-            deletions: f.deletions,
-            changes: f.changes,
-            patch: f.patch || null,
-        }));
+        let budget = MAX_TEXT_JSON_CHARS;
+        let truncated = false;
+        const files = r.data.map((f) => {
+            let patch = f.patch || null;
+            if (patch) {
+                const fit = fitText(patch, budget);
+                budget -= JSON.stringify(fit.text).length;
+                truncated ||= fit.truncated;
+                patch = fit.text || null;
+            }
+            return {
+                filename: f.filename,
+                status: f.status,
+                additions: f.additions,
+                deletions: f.deletions,
+                changes: f.changes,
+                patch,
+            };
+        });
         return {
             pr_number: n,
             files,
+            truncated,
             count: files.length,
-            total_additions: files.reduce((s, f) => s + Number(f.additions ?? 0), 0),
-            total_deletions: files.reduce((s, f) => s + Number(f.deletions ?? 0), 0),
+            total_additions: files.reduce(
+                (s, f) => s + Number(f.additions ?? 0),
+                0,
+            ),
+            total_deletions: files.reduce(
+                (s, f) => s + Number(f.deletions ?? 0),
+                0,
+            ),
         };
     }
 
@@ -672,16 +750,32 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         const pr = r.data?.repository?.pullRequest;
         if (!pr) return notFound(n);
         const commit = pr.commits?.nodes?.[0]?.commit;
-        if (!commit) return { pr_number: n, checks: [], overall_state: "UNKNOWN" };
+        if (!commit)
+            return { pr_number: n, checks: [], overall_state: "UNKNOWN" };
         const sha = (commit.oid ?? "").slice(0, 7);
         const rollup = commit.statusCheckRollup;
-        if (!rollup) return { pr_number: n, sha, checks: [], overall_state: "NO_CHECKS" };
+        if (!rollup)
+            return {
+                pr_number: n,
+                sha,
+                checks: [],
+                overall_state: "NO_CHECKS",
+            };
         const checks = [];
         for (const c of rollup.contexts?.nodes ?? []) {
             if (c.__typename === "CheckRun")
-                checks.push({ name: c.name, status: c.status, conclusion: c.conclusion, url: c.detailsUrl });
+                checks.push({
+                    name: c.name,
+                    status: c.status,
+                    conclusion: c.conclusion,
+                    url: c.detailsUrl,
+                });
             else if (c.__typename === "StatusContext")
-                checks.push({ name: c.context, state: c.state, url: c.targetUrl });
+                checks.push({
+                    name: c.context,
+                    state: c.state,
+                    url: c.targetUrl,
+                });
         }
         return {
             pr_number: n,
@@ -693,7 +787,9 @@ export function prTools({ auth, fetch, ask, config = {} }) {
     }
 
     async function getCommits(n) {
-        const r = await rest(`/repos/${repo}/pulls/${n}/commits?per_page=100`, { n });
+        const r = await rest(`/repos/${repo}/pulls/${n}/commits?per_page=100`, {
+            n,
+        });
         if (r.error) return r;
         const commits = r.data.map((c) => ({
             sha: c.sha.slice(0, 7),
@@ -733,7 +829,9 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                 line: t.line ?? null,
                 comments_count: comments.length,
                 first_comment: comments[0]?.body ?? null,
-                author: comments[0]?.author ? comments[0].author.login : "unknown",
+                author: comments[0]?.author
+                    ? comments[0].author.login
+                    : "unknown",
             };
         });
         const resolved = threads.filter((t) => t.resolved).length;
@@ -747,7 +845,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
     }
 
     async function getReviewComments(n) {
-        const r = await rest(`/repos/${repo}/pulls/${n}/comments?per_page=100`, { n });
+        const r = await rest(
+            `/repos/${repo}/pulls/${n}/comments?per_page=100`,
+            { n },
+        );
         if (r.error) return r;
         const comments = r.data.map((c) => ({
             id: c.id,
@@ -764,13 +865,18 @@ export function prTools({ auth, fetch, ask, config = {} }) {
 
     async function getFileAtRef(path, ref) {
         const encoded = path.split("/").map(encodeURIComponent).join("/");
-        const r = await rest(`/repos/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`, {
-            special: {
-                404: () => `File '${path}' not found at ref '${ref}'`,
+        const r = await rest(
+            `/repos/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`,
+            {
+                special: {
+                    404: () => `File '${path}' not found at ref '${ref}'`,
+                },
             },
-        });
+        );
         if (r.error)
-            return r.error.startsWith("File '") ? { error: r.error, not_found: true } : r;
+            return r.error.startsWith("File '")
+                ? { error: r.error, not_found: true }
+                : r;
         const data = r.data;
         let content = "";
         if (data.encoding === "base64" && data.content) {
@@ -782,10 +888,12 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                 content = "[Binary file or decoding error]";
             }
         }
+        const fit = fitText(content);
         return {
             path,
             ref,
-            content,
+            content: fit.text,
+            truncated: fit.truncated,
             size: data.size ?? 0,
             sha: (data.sha ?? "").slice(0, 7),
             url: data.html_url ?? "",
@@ -834,7 +942,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                 index: i,
                 date: edit.editedAt.slice(0, 16).replace("T", " "),
                 by: edit.editor ? edit.editor.login : "ghost",
-                diff: editIndex === i || diff.length <= 500 ? diff : `${diff.slice(0, 500)}...`,
+                diff:
+                    editIndex === i || diff.length <= 500
+                        ? diff
+                        : `${diff.slice(0, 500)}...`,
                 truncated: editIndex !== i && diff.length > 500,
             });
         });
@@ -866,7 +977,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             body: reviewerPayload(reviewers, teams),
             ok: [200, 201],
             n,
-            special: { 422: (d) => `Cannot request reviewer: ${d.message ?? "validation failed"}` },
+            special: {
+                422: (d) =>
+                    `Cannot request reviewer: ${d.message ?? "validation failed"}`,
+            },
         });
         return r.error
             ? r
@@ -905,16 +1019,27 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             method: "POST",
             body: { event, ...(body ? { body } : {}) },
             n,
-            special: { 422: (d) => `Review failed: ${d.message ?? "validation failed"}` },
+            special: {
+                422: (d) =>
+                    `Review failed: ${d.message ?? "validation failed"}`,
+            },
         });
         return r.error
             ? r
-            : { success: true, pr_number: n, review_id: r.data.id, event, pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  review_id: r.data.id,
+                  event,
+                  pr_url: url(n),
+              };
     }
 
     async function mergePr(n, commitTitle, commitMessage, method = "merge") {
         if (!["merge", "squash", "rebase"].includes(method))
-            return { error: "Invalid merge_method. Must be one of: ['merge', 'squash', 'rebase']" };
+            return {
+                error: "Invalid merge_method. Must be one of: ['merge', 'squash', 'rebase']",
+            };
         const r = await rest(`/repos/${repo}/pulls/${n}/merge`, {
             method: "PUT",
             body: {
@@ -924,7 +1049,8 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             },
             n,
             special: {
-                405: () => "PR cannot be merged (not mergeable or already merged)",
+                405: () =>
+                    "PR cannot be merged (not mergeable or already merged)",
                 409: (d) => `Merge conflict: ${d.message ?? "conflict"}`,
             },
         });
@@ -949,10 +1075,19 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             ...(state === "open" || state === "closed" ? { state } : {}),
             ...(base ? { base } : {}),
         };
-        const r = await rest(`/repos/${repo}/pulls/${n}`, { method: "PATCH", body: payload, n });
+        const r = await rest(`/repos/${repo}/pulls/${n}`, {
+            method: "PATCH",
+            body: payload,
+            n,
+        });
         return r.error
             ? r
-            : { success: true, pr_number: n, updated: Object.keys(payload), pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  updated: Object.keys(payload),
+                  pr_url: url(n),
+              };
     }
 
     async function createPr({ title, body, head, base, draft }) {
@@ -960,7 +1095,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             method: "POST",
             body: { title, body, head, base, draft },
             ok: [201],
-            special: { 422: (d) => `Cannot create PR: ${d.message ?? "validation failed"}` },
+            special: {
+                422: (d) =>
+                    `Cannot create PR: ${d.message ?? "validation failed"}`,
+            },
         });
         return r.error
             ? r
@@ -979,7 +1117,9 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             return {
                 success: true,
                 pr_number: n,
-                message: draft ? "PR is already a draft" : "PR is already ready for review",
+                message: draft
+                    ? "PR is already a draft"
+                    : "PR is already ready for review",
             };
         const mutation = draft
             ? "mutation($pullRequestId: ID!) { convertPullRequestToDraft(input: {pullRequestId: $pullRequestId}) { pullRequest { number isDraft } } }"
@@ -995,17 +1135,27 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             method: "PUT",
             ok: [202],
             n,
-            special: { 422: () => "Branch cannot be updated (no updates available or conflict)" },
+            special: {
+                422: () =>
+                    "Branch cannot be updated (no updates available or conflict)",
+            },
         });
         return r.error
             ? r
-            : { success: true, pr_number: n, message: "Branch updated", pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  message: "Branch updated",
+                  pr_url: url(n),
+              };
     }
 
     async function addComment(n, body, author) {
         const r = await rest(`/repos/${repo}/issues/${n}/comments`, {
             method: "POST",
-            body: { body: `${body}\n\n---\n**From:** \`${author}\` • *via Discord*` },
+            body: {
+                body: `${body}\n\n---\n**From:** \`${author}\` • *via Discord*`,
+            },
             ok: [201],
             n,
         });
@@ -1031,11 +1181,21 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             },
             ok: [201],
             n,
-            special: { 422: (d) => `Invalid comment position: ${d.message ?? "validation failed"}` },
+            special: {
+                422: (d) =>
+                    `Invalid comment position: ${d.message ?? "validation failed"}`,
+            },
         });
         return r.error
             ? r
-            : { success: true, pr_number: n, comment_id: r.data.id, path, line, pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  comment_id: r.data.id,
+                  path,
+                  line,
+                  pr_url: url(n),
+              };
     }
 
     const addSuggestion = (n, path, line, suggestion, message, side, author) =>
@@ -1053,22 +1213,31 @@ export function prTools({ auth, fetch, ask, config = {} }) {
             `mutation($threadId: ID!) { ${name}(input: {threadId: $threadId}) { thread { id isResolved } } }`,
             { threadId },
         );
-        return r.error ? { error: r.error } : { success: true, thread_id: threadId, resolved };
+        return r.error
+            ? { error: r.error }
+            : { success: true, thread_id: threadId, resolved };
     }
 
-    async function enableAutoMerge(n, method = "SQUASH") {
+    async function enableAutoMerge(n, method) {
         const pr = await getPr(n);
         if (pr.error) return pr;
         const mergeMethod =
-            { merge: "MERGE", squash: "SQUASH", rebase: "REBASE" }[method.toLowerCase()] ??
-            method.toUpperCase();
+            { merge: "MERGE", squash: "SQUASH", rebase: "REBASE" }[
+                method.toLowerCase()
+            ] ?? method.toUpperCase();
         const r = await gql(
             "mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: {pullRequestId: $pullRequestId, mergeMethod: $mergeMethod}) { pullRequest { number autoMergeRequest { enabledAt } } } }",
             { pullRequestId: pr.node_id, mergeMethod },
         );
         return r.error
             ? { error: r.error }
-            : { success: true, pr_number: n, auto_merge: true, merge_method: mergeMethod, pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  auto_merge: true,
+                  merge_method: mergeMethod,
+                  pr_url: url(n),
+              };
     }
 
     async function disableAutoMerge(n) {
@@ -1080,7 +1249,12 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         );
         return r.error
             ? { error: r.error }
-            : { success: true, pr_number: n, auto_merge: false, pr_url: url(n) };
+            : {
+                  success: true,
+                  pr_number: n,
+                  auto_merge: false,
+                  pr_url: url(n),
+              };
     }
 
     // ---- AI review ----
@@ -1096,7 +1270,10 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                     model,
                     [
                         { role: "system", content: FILE_REVIEW_PROMPT },
-                        { role: "user", content: batch.map((f) => f.diff).join("") },
+                        {
+                            role: "user",
+                            content: batch.map((f) => f.diff).join(""),
+                        },
                     ],
                     { temperature: 0.2, max_tokens: 4096 },
                 );
@@ -1104,18 +1281,29 @@ export function prTools({ auth, fetch, ask, config = {} }) {
                 return {
                     ...base,
                     findings: "",
-                    error: error?.name === "TimeoutError" ? "review_timeout" : "review_request_failed",
+                    error:
+                        error?.name === "TimeoutError"
+                            ? "review_timeout"
+                            : "review_request_failed",
                 };
             }
-            if (!response) return { ...base, findings: "", error: "empty_review_response" };
+            if (!response)
+                return {
+                    ...base,
+                    findings: "",
+                    error: "empty_review_response",
+                };
             return { ...base, findings: parseReview(response) };
         });
     }
 
     async function synthesize(pr, reviewed, errored, model) {
-        const clean = reviewed.filter((f) => !f.findings.toUpperCase().startsWith("LGTM"));
+        const clean = reviewed.filter(
+            (f) => !f.findings.toUpperCase().startsWith("LGTM"),
+        );
         if (!clean.length) {
-            let summary = "**LGTM** - No major issues found across reviewed files.";
+            let summary =
+                "**LGTM** - No major issues found across reviewed files.";
             if (errored.length)
                 summary += `\n\n_Note: ${errored.length} review batch(es) did not complete._`;
             return summary;
@@ -1162,13 +1350,17 @@ should be called out first if they have any findings.`,
         if (diffResult.error) return diffResult;
         if (!diffResult.diff) return { error: "No diff available for this PR" };
         const files = splitDiffByFile(diffResult.diff);
-        if (!files.length) return { error: "No reviewable code files in this PR" };
+        if (!files.length)
+            return { error: "No reviewable code files in this PR" };
 
         let findings;
         try {
             findings = await reviewBatches(files, model);
         } catch {
-            return { error: "Failed to generate review", error_category: "review_execution_failed" };
+            return {
+                error: "Failed to generate review",
+                error_category: "review_execution_failed",
+            };
         }
         const successful = findings.filter((f) => !f.error);
         const reviewed = successful.filter((f) => f.findings);
@@ -1187,7 +1379,10 @@ should be called out first if they have any findings.`,
         try {
             review = await synthesize(pr, reviewed, errored, model);
         } catch {
-            return { error: "Failed to synthesize review", error_category: "synthesis_failed" };
+            return {
+                error: "Failed to synthesize review",
+                error_category: "synthesis_failed",
+            };
         }
         if (!review) return { error: "Failed to generate review" };
 
@@ -1198,7 +1393,10 @@ should be called out first if they have any findings.`,
             pr_url: pr.url,
             review,
             files_requested: files.length,
-            files_successfully_reviewed: successful.reduce((s, f) => s + f.filenames.length, 0),
+            files_successfully_reviewed: successful.reduce(
+                (s, f) => s + f.filenames.length,
+                0,
+            ),
             successful_batches: successful.length,
             failed_batches: errored.length,
             file_review_errors: errored.map((f) => f.error),
@@ -1226,7 +1424,17 @@ should be called out first if they have any findings.`,
                 ? getHistory(a.pr_number, a.limit ?? 10, a.edit_index)
                 : { error: "pr_number required for 'get_history' action" },
         get_files: needPr((a) => getFiles(a.pr_number)),
-        get_diff: needPr((a) => getDiff(a.pr_number)),
+        get_diff: needPr(async (a) => {
+            const r = await getDiff(a.pr_number);
+            if (r.error) return r;
+            const fit = fitText(r.diff ?? "");
+            return {
+                ...r,
+                diff: fit.text,
+                truncated: fit.truncated,
+                ...(fit.truncated ? { total_chars: r.diff.length } : {}),
+            };
+        }),
         get_checks: needPr((a) => getChecks(a.pr_number)),
         get_commits: needPr((a) => getCommits(a.pr_number)),
         get_threads: needPr((a) => getThreads(a.pr_number)),
@@ -1237,7 +1445,14 @@ should be called out first if they have any findings.`,
                 : {
                       error: "file_path required (e.g., file_path='.github/workflows/ci.yml', ref='main' or branch name)",
                   },
-        review: needPr((a, ctx) => reviewPr(a.pr_number, a.post_review_to_github ?? false, ctx.author, a.complexity)),
+        review: needPr((a, ctx) =>
+            reviewPr(
+                a.pr_number,
+                a.post_review_to_github ?? false,
+                ctx.author,
+                a.complexity,
+            ),
+        ),
         request_review: needPr((a) =>
             a.reviewers?.length || a.team_reviewers?.length
                 ? requestReviewers(a.pr_number, a.reviewers, a.team_reviewers)
@@ -1254,7 +1469,12 @@ should be called out first if they have any findings.`,
                 ? createReview(a.pr_number, "REQUEST_CHANGES", a.body)
                 : { error: "pr_number and body required" },
         merge: needPr((a) =>
-            mergePr(a.pr_number, a.commit_title, a.commit_message, a.merge_method ?? "merge"),
+            mergePr(
+                a.pr_number,
+                a.commit_title,
+                a.commit_message,
+                a.merge_method ?? "merge",
+            ),
         ),
         update: needPr((a) => updatePr(a.pr_number, a)),
         close: needPr((a) => updatePr(a.pr_number, { state: "closed" })),
@@ -1278,11 +1498,26 @@ should be called out first if they have any findings.`,
                 : { error: "pr_number and comment required" },
         inline_comment: (a, ctx) =>
             a.pr_number && a.path && a.line && a.comment
-                ? addInlineComment(a.pr_number, a.comment, a.path, a.line, a.side ?? "RIGHT", ctx.author)
+                ? addInlineComment(
+                      a.pr_number,
+                      a.comment,
+                      a.path,
+                      a.line,
+                      a.side ?? "RIGHT",
+                      ctx.author,
+                  )
                 : { error: "pr_number, path, line, and comment required" },
         suggest: (a, ctx) =>
             a.pr_number && a.path && a.line && a.suggestion
-                ? addSuggestion(a.pr_number, a.path, a.line, a.suggestion, a.comment ?? "", a.side ?? "RIGHT", ctx.author)
+                ? addSuggestion(
+                      a.pr_number,
+                      a.path,
+                      a.line,
+                      a.suggestion,
+                      a.comment ?? "",
+                      a.side ?? "RIGHT",
+                      ctx.author,
+                  )
                 : { error: "pr_number, path, line, and suggestion required" },
         resolve_thread: (a) =>
             a.thread_id
@@ -1292,7 +1527,9 @@ should be called out first if they have any findings.`,
             a.thread_id
                 ? threadMutation(a.thread_id, "unresolveReviewThread", false)
                 : { error: "thread_id required" },
-        enable_auto_merge: needPr((a) => enableAutoMerge(a.pr_number, a.merge_method ?? "SQUASH")),
+        enable_auto_merge: needPr((a) =>
+            enableAutoMerge(a.pr_number, a.merge_method ?? "merge"),
+        ),
         disable_auto_merge: needPr((a) => disableAutoMerge(a.pr_number)),
     };
 
@@ -1306,15 +1543,26 @@ should be called out first if they have any findings.`,
                 const action = String(args.action ?? "").toLowerCase();
                 const handler = handlers[action];
                 if (!handler)
-                    return { error: `Unknown action: ${action}`, valid_actions: Object.keys(handlers) };
+                    return {
+                        error: `Unknown action: ${action}`,
+                        valid_actions: Object.keys(handlers),
+                    };
                 if (ADMIN.includes(action) && ctx.role < ROLES.admin)
                     return {
                         error: `The '${action}' action requires admin permissions. Ask a team member with admin access!`,
                     };
-                if (args.pr_number != null && !(Number.isSafeInteger(args.pr_number) && args.pr_number > 0))
+                if (
+                    args.pr_number != null &&
+                    !(
+                        Number.isSafeInteger(args.pr_number) &&
+                        args.pr_number > 0
+                    )
+                )
                     return { error: "pr_number must be a positive integer" };
                 // Who is asking comes from the gateway event, never from arguments.
-                return handler(args, { author: ctx.userName ?? "Discord User" });
+                return handler(args, {
+                    author: ctx.userName ?? "Discord User",
+                });
             },
         },
     ];

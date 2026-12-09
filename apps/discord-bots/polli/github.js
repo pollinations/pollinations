@@ -9,12 +9,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { ROLES } from "./tools.js";
 
 export const GITHUB_REPO = "pollinations/pollinations";
-export const BOT_USERNAME = "polly-bot-pollinations-ai";
-// GitHub user ids of the maintainers (old config.json github.admin_user_ids).
-export const ADMIN_GITHUB_USER_IDS = [
-    5099901, 158852059, 3340175, 36901823, 74301576,
-];
-export const WHITELISTED_REPOS = [GITHUB_REPO];
 // Issue #6418 (Seed Upgrade Tracking) can be edited by anyone.
 export const SEED_TRACKING_ISSUE = 6418;
 
@@ -27,6 +21,7 @@ const READ_ONLY_PERMISSIONS = {
     metadata: "read",
 };
 const CACHE_TTL_MS = 300_000;
+const CACHE_MAX_ENTRIES = 512;
 
 const b64url = (value) => Buffer.from(value).toString("base64url");
 
@@ -59,7 +54,11 @@ export function githubAuth({
     const appJwt = () => {
         const seconds = Math.floor(now() / 1000);
         const data = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(
-            JSON.stringify({ iat: seconds - 30, exp: seconds + 60, iss: appId }),
+            JSON.stringify({
+                iat: seconds - 30,
+                exp: seconds + 60,
+                iss: appId,
+            }),
         )}`;
         const signature = createSign("RSA-SHA256")
             .update(data)
@@ -130,10 +129,13 @@ export function buildScopedSearchQuery(
     { repository, kind, state, author, base },
 ) {
     const qualifiers = {};
-    for (const [, key, value] of nativeQuery.matchAll(QUALIFIER_RE))
-        (qualifiers[key.toLowerCase()] ??= []).push(
+    for (const [, key, value] of nativeQuery.matchAll(QUALIFIER_RE)) {
+        const name = key.toLowerCase();
+        qualifiers[name] = [
+            ...(qualifiers[name] ?? []),
             value.replace(/^"|"$/g, "").toLowerCase(),
-        );
+        ];
+    }
     const repos = qualifiers.repo ?? [];
     // org:/user:/owner: widen the search beyond the pinned repository.
     if (
@@ -172,8 +174,69 @@ export function buildScopedSearchQuery(
         parts.push(`is:${wanted}`);
     if (author) parts.push(`author:${author}`);
     if (base)
-        parts.push(`base:"${base.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`);
+        parts.push(
+            `base:"${base.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`,
+        );
     return parts.join(" ");
+}
+
+// --- projects -------------------------------------------------------------
+
+const PROJECT_FIELDS = "id number title shortDescription url closed";
+
+/**
+ * Organization and repository ProjectV2 boards, deduplicated by number.
+ * `run(query, variables)` is a GraphQL caller holding the project token.
+ */
+export async function listProjects(run, owner, repoName, limit) {
+    const projects = [];
+    let truncated = false;
+    const scopes = [
+        [
+            `query ListOrgProjects($org: String!, $limit: Int!) { organization(login: $org) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${PROJECT_FIELDS} } } } }`,
+            { org: owner, limit },
+            "organization",
+        ],
+        [
+            `query ListRepoProjects($owner: String!, $repo: String!, $limit: Int!) { repository(owner: $owner, name: $repo) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${PROJECT_FIELDS} } } } }`,
+            { owner, repo: repoName, limit },
+            "repository",
+        ],
+    ];
+    for (const [query, variables, level] of scopes) {
+        const result = await run(query, variables);
+        const connection = result.error
+            ? null
+            : result.data?.[level]?.projectsV2;
+        if (!connection) continue;
+        truncated ||= Boolean(connection.pageInfo?.hasNextPage);
+        for (const p of connection.nodes ?? [])
+            if (p && !projects.some((known) => known.number === p.number))
+                projects.push({
+                    id: p.id,
+                    number: p.number,
+                    title: p.title,
+                    description: p.shortDescription ?? "",
+                    url: p.url,
+                    closed: p.closed,
+                    level,
+                });
+    }
+    if (!projects.length)
+        return {
+            projects: [],
+            count: 0,
+            message:
+                "No projects found. Either GITHUB_PROJECT_PAT is not set, or the organization has no ProjectV2 boards.",
+        };
+    return {
+        projects,
+        count: projects.length,
+        requested_per_scope: limit,
+        truncated,
+        truncation_note:
+            "Organization and repository project lists are each bounded by the requested limit.",
+    };
 }
 
 // --- formatting -------------------------------------------------------------
@@ -221,6 +284,7 @@ function formatIssueFull(issue) {
     };
     if (issue.comments?.nodes)
         result.comments = issue.comments.nodes.map((c) => ({
+            id: c.databaseId,
             author: login(c.author),
             body: c.body,
             created_at: day(c.createdAt),
@@ -318,16 +382,28 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
     const now = config.now ?? Date.now;
     const cache = new Map();
     const issueUrl = (number) => `https://github.com/${repo}/issues/${number}`;
+    const comments = `/repos/${repo}/issues`;
 
     const cached = async (key, load) => {
         const hit = cache.get(key);
         if (hit && hit.expiresAt > now()) return hit.value;
         const value = await load();
-        if (!value.error) cache.set(key, { value, expiresAt: now() + CACHE_TTL_MS });
+        if (!value.error) {
+            for (const [stale, entry] of cache)
+                if (entry.expiresAt <= now()) cache.delete(stale);
+            // Map order is insertion order: drop the oldest entry when full.
+            if (cache.size >= CACHE_MAX_ENTRIES)
+                cache.delete(cache.keys().next().value);
+            cache.set(key, { value, expiresAt: now() + CACHE_TTL_MS });
+        }
         return value;
     };
 
-    async function gql(query, variables, { readOnly = false, forProjects = false } = {}) {
+    async function gql(
+        query,
+        variables,
+        { readOnly = false, forProjects = false } = {},
+    ) {
         const token = readOnly
             ? await auth.readToken(repoName)
             : await auth.token({ forProjects });
@@ -347,7 +423,9 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             const response = await fetchFn(`${API}/graphql`, {
                 method: "POST",
                 headers,
-                body: JSON.stringify(variables ? { query, variables } : { query }),
+                body: JSON.stringify(
+                    variables ? { query, variables } : { query },
+                ),
                 signal: AbortSignal.timeout(15_000),
             });
             if (response.status !== 200)
@@ -369,6 +447,12 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
 
     /** One REST call; resolves {status, data} or {error}. */
     async function rest(method, path, body, token) {
+        const timeout =
+            method === "GET"
+                ? 15_000
+                : method === "POST" && path === comments
+                  ? 60_000
+                  : 10_000;
         const url = path.startsWith("http") ? path : `${API}${path}`;
         // The write token never leaves this repository, however the path is
         // spelled (`..`, `%2e%2e`): only the read-only token may go elsewhere.
@@ -383,10 +467,12 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                     Authorization: `Bearer ${bearer}`,
                     Accept: "application/vnd.github+json",
                     "X-GitHub-Api-Version": "2022-11-28",
-                    ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+                    ...(body === undefined
+                        ? {}
+                        : { "Content-Type": "application/json" }),
                 },
                 body: body === undefined ? undefined : JSON.stringify(body),
-                signal: AbortSignal.timeout(15_000),
+                signal: AbortSignal.timeout(timeout),
             });
             const text = await response.text();
             let data = null;
@@ -405,14 +491,14 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
     async function write(method, path, body, ok, success, errors = {}) {
         const result = await rest(method, path, body);
         if (result.error) return { success: false, error: result.error };
-        if (ok.includes(result.status)) return { success: true, ...success(result.data) };
+        if (ok.includes(result.status))
+            return { success: true, ...success(result.data) };
         return {
             success: false,
-            error: errors[result.status] ?? `GitHub API error: ${result.status}`,
+            error:
+                errors[result.status] ?? `GitHub API error: ${result.status}`,
         };
     }
-
-    const comments = `/repos/${repo}/issues`;
 
     // --- reads ---
 
@@ -425,7 +511,7 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                   author { login }
                   labels(first: 10) { nodes { name } }
                   assignees(first: 5) { nodes { login } }
-                  comments(last: $commentsCount) { totalCount nodes { author { login } body createdAt } }
+                  comments(last: $commentsCount) { totalCount nodes { databaseId author { login } body createdAt } }
                   subIssues(first: 50) { totalCount nodes { number title state url } }
                   subIssuesSummary { total completed percentCompleted }
                   parent { number title state url }
@@ -436,12 +522,16 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         );
         if (result.error) return { error: result.error };
         const issue = result.data?.repository?.issue;
-        return issue ? formatIssueFull(issue) : { error: `Issue #${number} not found` };
+        return issue
+            ? formatIssueFull(issue)
+            : { error: `Issue #${number} not found` };
     }
 
     async function searchIssuesFull({ keywords, state, limit, query, cursor }) {
-        if (query != null && !query.trim()) return { error: "query must not be blank" };
-        if (cursor && query == null) return { error: "cursor requires query search mode" };
+        if (query != null && !query.trim())
+            return { error: "query must not be blank" };
+        if (cursor && query == null)
+            return { error: "cursor requires query search mode" };
         const scoped = buildScopedSearchQuery(query ?? keywords, {
             repository: repo,
             kind: "issue",
@@ -457,13 +547,23 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                   labels(first: 5) { nodes { name } } comments { totalCount } } }
               }
             }`,
-            { query: scoped, limit: clamp(limit, 1, 100), after: cursor ?? null },
+            {
+                query: scoped,
+                limit: clamp(limit, 1, 100),
+                after: cursor ?? null,
+            },
         );
         if (result.error)
             return { error: result.error, partial: result.partial ?? false };
         const connection = result.data?.search;
         if (!connection)
-            return { items: [], count: 0, matched_total: 0, truncated: false, next_cursor: null };
+            return {
+                items: [],
+                count: 0,
+                matched_total: 0,
+                truncated: false,
+                next_cursor: null,
+            };
         const items = connection.nodes.filter(Boolean).map(formatIssueList);
         const more = Boolean(connection.pageInfo?.hasNextPage);
         return {
@@ -491,7 +591,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             { query: scoped, limit },
         );
         if (result.error) return [{ error: result.error }];
-        return (result.data?.search?.nodes ?? []).filter(Boolean).map(formatIssueList);
+        return (result.data?.search?.nodes ?? [])
+            .filter(Boolean)
+            .map(formatIssueList)
+            .map((issue) => ({ ...issue, labels: issue.labels.slice(0, 3) }));
     }
 
     // Names on an issue's Author line: `ada`, or `ada`, `bea` for several.
@@ -506,8 +609,15 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
 
     async function searchUserIssues(username, state, limit) {
         const wanted = clamp(limit, 1, 100);
-        const stateFilter = state === "open" ? "is:open" : state === "closed" ? "is:closed" : "";
-        const escaped = username.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+        const stateFilter =
+            state === "open"
+                ? "is:open"
+                : state === "closed"
+                  ? "is:closed"
+                  : "";
+        const escaped = username
+            .replaceAll("\\", "\\\\")
+            .replaceAll('"', '\\"');
         const query = `repo:${repo} is:issue ${stateFilter} "**Author:**" "${escaped}"`;
         const matches = [];
         let cursor = null;
@@ -529,7 +639,9 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 if (
                     issue.body
                         .split("\n")
-                        .some((line) => authorNames(line).includes(username.toLowerCase()))
+                        .some((line) =>
+                            authorNames(line).includes(username.toLowerCase()),
+                        )
                 ) {
                     matches.push(issue);
                     if (matches.length >= wanted) return matches;
@@ -541,7 +653,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         return matches;
     }
 
-    async function getEditHistory(number, { limit = 10, editIndex, isPr = false }) {
+    async function getEditHistory(
+        number,
+        { limit = 10, editIndex, isPr = false },
+    ) {
         if (editIndex != null && editIndex < 0)
             return { error: "edit_index must be zero or greater" };
         const kind = isPr ? "pullRequest" : "issue";
@@ -561,16 +676,21 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         );
         if (result.error) return { error: result.error };
         const data = result.data?.repository?.[kind];
-        if (!data) return { error: `${isPr ? "PR" : "Issue"} #${number} not found` };
-        const titleChanges = (data.timelineItems?.nodes ?? []).filter(Boolean).map((e) => ({
-            date: e.createdAt.slice(0, 16).replace("T", " "),
-            by: login(e.actor),
-            from: e.previousTitle,
-            to: e.currentTitle,
-        }));
+        if (!data)
+            return { error: `${isPr ? "PR" : "Issue"} #${number} not found` };
+        const titleChanges = (data.timelineItems?.nodes ?? [])
+            .filter(Boolean)
+            .map((e) => ({
+                date: e.createdAt.slice(0, 16).replace("T", " "),
+                by: login(e.actor),
+                from: e.previousTitle,
+                to: e.currentTitle,
+            }));
         const edits = data.userContentEdits?.nodes ?? [];
         if (editIndex != null && editIndex >= edits.length)
-            return { error: `edit_index ${editIndex} is outside the ${edits.length} fetched edit(s)` };
+            return {
+                error: `edit_index ${editIndex} is outside the ${edits.length} fetched edit(s)`,
+            };
         const bodyEdits = edits.flatMap((edit, index) => {
             if (!edit) return [];
             const diff = edit.diff ?? "(no diff available)";
@@ -579,7 +699,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                     index,
                     date: edit.editedAt.slice(0, 16).replace("T", " "),
                     by: login(edit.editor),
-                    diff: index === editIndex || diff.length <= 500 ? diff : `${diff.slice(0, 500)}...`,
+                    diff:
+                        index === editIndex || diff.length <= 500
+                            ? diff
+                            : `${diff.slice(0, 500)}...`,
                     truncated: editIndex !== index && diff.length > 500,
                 },
             ];
@@ -615,7 +738,11 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             if (result.error) return { error: result.error };
             const connection = result.data?.repository?.labels ?? {};
             const labels = (connection.nodes ?? [])
-                .map((l) => ({ name: l.name, color: l.color, open_issues: l.issues.totalCount }))
+                .map((l) => ({
+                    name: l.name,
+                    color: l.color,
+                    open_issues: l.issues.totalCount,
+                }))
                 .sort((a, b) => b.open_issues - a.open_issues);
             return {
                 labels,
@@ -626,12 +753,18 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         });
     };
 
-    const fetchMilestones = ({ state = "open", limit = 100, after = null } = {}) => {
+    const fetchMilestones = ({
+        state = "open",
+        limit = 100,
+        after = null,
+    } = {}) => {
         const size = clamp(limit, 1, 100);
         const upper = state.toUpperCase();
-        return cached(`milestones:${upper}:${size}:${after ?? ""}`, async () => {
-            const result = await gql(
-                `query Milestones($owner: String!, $repo: String!, $states: [MilestoneState!], $limit: Int!, $after: String) {
+        return cached(
+            `milestones:${upper}:${size}:${after ?? ""}`,
+            async () => {
+                const result = await gql(
+                    `query Milestones($owner: String!, $repo: String!, $states: [MilestoneState!], $limit: Int!, $after: String) {
                   repository(owner: $owner, name: $repo) {
                     milestones(first: $limit, after: $after, states: $states, orderBy: {field: DUE_DATE, direction: ASC}) {
                       pageInfo { hasNextPage endCursor }
@@ -640,34 +773,35 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                     }
                   }
                 }`,
-                {
-                    owner,
-                    repo: repoName,
-                    states: upper === "ALL" ? ["OPEN", "CLOSED"] : [upper],
-                    limit: size,
-                    after,
-                },
-            );
-            if (result.error) return { error: result.error };
-            const connection = result.data?.repository?.milestones ?? {};
-            const milestones = (connection.nodes ?? []).map((m) => ({
-                title: m.title,
-                description: m.description ?? "",
-                state: m.state.toLowerCase(),
-                number: m.number,
-                open_issues: m.issues.totalCount,
-                closed_issues: m.closedIssues.totalCount,
-                progress: m.progressPercentage ?? 0,
-                due_on: m.dueOn ? day(m.dueOn) : null,
-            }));
-            const more = Boolean(connection.pageInfo?.hasNextPage);
-            return {
-                milestones,
-                count: milestones.length,
-                truncated: more,
-                next_cursor: more ? connection.pageInfo.endCursor : null,
-            };
-        });
+                    {
+                        owner,
+                        repo: repoName,
+                        states: upper === "ALL" ? ["OPEN", "CLOSED"] : [upper],
+                        limit: size,
+                        after,
+                    },
+                );
+                if (result.error) return { error: result.error };
+                const connection = result.data?.repository?.milestones ?? {};
+                const milestones = (connection.nodes ?? []).map((m) => ({
+                    title: m.title,
+                    description: m.description ?? "",
+                    state: m.state.toLowerCase(),
+                    number: m.number,
+                    open_issues: m.issues.totalCount,
+                    closed_issues: m.closedIssues.totalCount,
+                    progress: m.progressPercentage ?? 0,
+                    due_on: m.dueOn ? day(m.dueOn) : null,
+                }));
+                const more = Boolean(connection.pageInfo?.hasNextPage);
+                return {
+                    milestones,
+                    count: milestones.length,
+                    truncated: more,
+                    next_cursor: more ? connection.pageInfo.endCursor : null,
+                };
+            },
+        );
     };
 
     // --- writes ---
@@ -679,16 +813,24 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             }`,
             { owner, repo: repoName, number },
         );
-        return result.error ? { error: result.error } : { id: result.data?.repository?.issue?.id };
+        return result.error
+            ? { error: result.error }
+            : { id: result.data?.repository?.issue?.id };
     };
 
     async function subIssue(kind, parent, child) {
         const parentId = await nodeId(parent);
         if (!parentId.id)
-            return { success: false, error: parentId.error ?? `Parent issue #${parent} not found` };
+            return {
+                success: false,
+                error: parentId.error ?? `Parent issue #${parent} not found`,
+            };
         const childId = await nodeId(child);
         if (!childId.id)
-            return { success: false, error: childId.error ?? `Child issue #${child} not found` };
+            return {
+                success: false,
+                error: childId.error ?? `Child issue #${child} not found`,
+            };
         const name = kind === "add" ? "addSubIssue" : "removeSubIssue";
         const result = await gql(
             `mutation SubIssue($parentId: ID!, $childId: ID!) {
@@ -700,7 +842,8 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         );
         if (result.error) return { success: false, error: result.error };
         const data = result.data?.[name];
-        if (!data) return { success: false, error: `Failed to ${kind} sub-issue` };
+        if (!data)
+            return { success: false, error: `Failed to ${kind} sub-issue` };
         return kind === "add"
             ? {
                   success: true,
@@ -757,24 +900,40 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
 
     /** Loads a comment and refuses unless the requester wrote it via Discord. */
     async function ownedComment(commentId, requester, verb) {
+        if (!requester)
+            return {
+                success: false,
+                error: `You can only ${verb} comments you originally requested`,
+            };
         const found = await rest("GET", `${comments}/comments/${commentId}`);
         if (found.error) return { success: false, error: found.error };
-        if (found.status !== 200) return { success: false, error: `Comment ${commentId} not found` };
+        if (found.status !== 200)
+            return { success: false, error: `Comment ${commentId} not found` };
         if (!ownsComment(found.data?.body, requester))
-            return { success: false, error: `You can only ${verb} comments you originally requested` };
+            return {
+                success: false,
+                error: `You can only ${verb} comments you originally requested`,
+            };
         return null;
     }
 
-    const issueResult = (number, extra = {}) => () => ({
-        issue_number: number,
-        ...extra,
-        issue_url: issueUrl(number),
-    });
+    const issueResult =
+        (number, extra = {}) =>
+        () => ({
+            issue_number: number,
+            ...extra,
+            issue_url: issueUrl(number),
+        });
 
     async function milestoneNumber(name) {
-        const result = await rest("GET", `/repos/${repo}/milestones?per_page=100`);
+        const result = await rest(
+            "GET",
+            `/repos/${repo}/milestones?per_page=100`,
+        );
         return (
-            (result.data ?? []).find?.((m) => m.title.toLowerCase() === name.toLowerCase())?.number ?? null
+            (result.data ?? []).find?.(
+                (m) => m.title.toLowerCase() === name.toLowerCase(),
+            )?.number ?? null
         );
     }
 
@@ -787,11 +946,23 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             };
         // Numbers end up in REST paths and comment text: positive integers only.
         for (const key of ["issue_number", "comment_id", "child_issue_number"])
-            if (args[key] != null && !(Number.isSafeInteger(args[key]) && args[key] > 0))
+            if (
+                args[key] != null &&
+                !(Number.isSafeInteger(args[key]) && args[key] > 0)
+            )
                 return { error: `${key} must be a positive integer` };
-        if (args.related_issues != null && !(Array.isArray(args.related_issues) && args.related_issues.every((n) => Number.isSafeInteger(n) && n > 0)))
+        if (
+            args.related_issues != null &&
+            !(
+                Array.isArray(args.related_issues) &&
+                args.related_issues.every(
+                    (n) => Number.isSafeInteger(n) && n > 0,
+                )
+            )
+        )
             return { error: "related_issues must be positive integers" };
-        const seedEdit = action === "edit" && args.issue_number === SEED_TRACKING_ISSUE;
+        const seedEdit =
+            action === "edit" && args.issue_number === SEED_TRACKING_ISSUE;
         if (!seedEdit && (ctx.role ?? ROLES.member) < needed) {
             const level = needed === ROLES.admin ? "admin" : "collaborator";
             return {
@@ -800,13 +971,20 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         }
         const number = args.issue_number;
         const requester = ctx.username ?? "Discord User";
-        const missing = (text, ...values) => (values.every(Boolean) ? null : { error: text });
+        const missing = (text, ...values) =>
+            values.every(Boolean) ? null : { error: text };
 
         switch (action) {
             case "get": {
-                const bad = missing("issue_number required for 'get' action", number);
+                const bad = missing(
+                    "issue_number required for 'get' action",
+                    number,
+                );
                 if (bad) return bad;
-                const issue = await getIssueFull(number, args.include_comments ? 5 : 0);
+                const issue = await getIssueFull(
+                    number,
+                    args.include_comments ? 5 : 0,
+                );
                 if (issue.error)
                     return issue.error === `Issue #${number} not found`
                         ? {
@@ -816,13 +994,17 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                           }
                         : issue;
                 const result = { issue };
-                if (args.include_comments && issue.comments) result.comments = issue.comments;
+                if (args.include_comments && issue.comments)
+                    result.comments = issue.comments;
                 delete issue.comments;
                 return result;
             }
             case "get_history":
                 return (
-                    missing("issue_number required for 'get_history' action", number) ??
+                    missing(
+                        "issue_number required for 'get_history' action",
+                        number,
+                    ) ??
                     getEditHistory(number, {
                         limit: args.limit || 10,
                         editIndex: args.edit_index,
@@ -830,8 +1012,11 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 );
             case "search": {
                 if (!args.keywords && args.query == null)
-                    return { error: "keywords or query required for 'search' action" };
-                const state = args.state || (args.query != null ? "all" : "open");
+                    return {
+                        error: "keywords or query required for 'search' action",
+                    };
+                const state =
+                    args.state || (args.query != null ? "all" : "open");
                 const found = await searchIssuesFull({
                     keywords: args.keywords,
                     state,
@@ -852,17 +1037,29 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             }
             case "search_user": {
                 if (!args.discord_username)
-                    return { error: "discord_username required for 'search_user' action" };
+                    return {
+                        error: "discord_username required for 'search_user' action",
+                    };
                 const issues = await searchUserIssues(
                     args.discord_username,
                     args.state || "open",
                     args.limit ?? 10,
                 );
-                return { issues, count: issues.length, discord_username: args.discord_username };
+                return {
+                    issues,
+                    count: issues.length,
+                    discord_username: args.discord_username,
+                };
             }
             case "find_similar": {
-                if (!args.keywords) return { error: "keywords required for 'find_similar' action" };
-                const issues = await findSimilar(args.keywords, clamp(args.limit || 5, 1, 100));
+                if (!args.keywords)
+                    return {
+                        error: "keywords required for 'find_similar' action",
+                    };
+                const issues = await findSimilar(
+                    args.keywords,
+                    clamp(args.limit || 5, 1, 100),
+                );
                 return {
                     similar_issues: issues,
                     count: issues.length,
@@ -871,7 +1068,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 };
             }
             case "list_labels":
-                return fetchLabels({ limit: args.limit ?? 50, after: args.cursor ?? null });
+                return fetchLabels({
+                    limit: args.limit ?? 50,
+                    after: args.cursor ?? null,
+                });
             case "list_milestones":
                 return fetchMilestones({
                     state: args.state || "open",
@@ -880,7 +1080,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 });
             case "get_sub_issues":
             case "get_parent": {
-                const bad = missing(`issue_number required for '${action}' action`, number);
+                const bad = missing(
+                    `issue_number required for '${action}' action`,
+                    number,
+                );
                 if (bad) return bad;
                 const issue = await getIssueFull(number, 0);
                 if (issue.error) return issue;
@@ -906,22 +1109,39 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             }
             case "create":
                 return (
-                    missing("title and description required for 'create' action", args.title, args.description) ??
-                    createIssue(args, ctx)
+                    missing(
+                        "title and description required for 'create' action",
+                        args.title,
+                        args.description,
+                    ) ?? createIssue(args, ctx)
                 );
             case "comment":
                 return (
-                    missing("issue_number and comment required for 'comment' action", number, args.comment) ??
-                    addComment(number, args.comment, requester)
+                    missing(
+                        "issue_number and comment required for 'comment' action",
+                        number,
+                        args.comment,
+                    ) ?? addComment(number, args.comment, requester)
                 );
             case "edit_comment":
             case "delete_comment": {
                 const editing = action === "edit_comment";
                 const bad = editing
-                    ? missing("comment_id and body required for 'edit_comment' action", args.comment_id, args.body)
-                    : missing("comment_id required for 'delete_comment' action", args.comment_id);
+                    ? missing(
+                          "comment_id and body required for 'edit_comment' action",
+                          args.comment_id,
+                          args.body,
+                      )
+                    : missing(
+                          "comment_id required for 'delete_comment' action",
+                          args.comment_id,
+                      );
                 if (bad) return bad;
-                const refused = await ownedComment(args.comment_id, requester, editing ? "edit" : "delete");
+                const refused = await ownedComment(
+                    args.comment_id,
+                    ctx.username,
+                    editing ? "edit" : "delete",
+                );
                 if (refused) return refused;
                 const done = () => ({ comment_id: args.comment_id });
                 const errors = {
@@ -930,57 +1150,123 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 };
                 // The footer is re-applied so the author keeps ownership of an edited comment.
                 return editing
-                    ? write("PATCH", `${comments}/comments/${args.comment_id}`, { body: withFooter(args.body, requester) }, [200], done, errors)
-                    : write("DELETE", `${comments}/comments/${args.comment_id}`, undefined, [204], done, errors);
+                    ? write(
+                          "PATCH",
+                          `${comments}/comments/${args.comment_id}`,
+                          { body: withFooter(args.body, requester) },
+                          [200],
+                          done,
+                          errors,
+                      )
+                    : write(
+                          "DELETE",
+                          `${comments}/comments/${args.comment_id}`,
+                          undefined,
+                          [204],
+                          done,
+                          errors,
+                      );
             }
             case "close": {
-                const bad = missing("issue_number required for 'close' action", number);
+                const bad = missing(
+                    "issue_number required for 'close' action",
+                    number,
+                );
                 if (bad) return bad;
-                if (args.comment) await addComment(number, args.comment, requester);
+                if (args.comment)
+                    await addComment(number, args.comment, requester);
                 return write(
                     "PATCH",
                     `${comments}/${number}`,
                     {
                         state: "closed",
-                        state_reason: (args.reason ?? "completed") === "completed" ? "completed" : "not_planned",
+                        state_reason:
+                            (args.reason ?? "completed") === "completed"
+                                ? "completed"
+                                : "not_planned",
                     },
                     [200],
                     issueResult(number),
                 );
             }
             case "reopen": {
-                const bad = missing("issue_number required for 'reopen' action", number);
+                const bad = missing(
+                    "issue_number required for 'reopen' action",
+                    number,
+                );
                 if (bad) return bad;
-                if (args.comment) await addComment(number, args.comment, requester);
-                return write("PATCH", `${comments}/${number}`, { state: "open" }, [200], issueResult(number));
+                if (args.comment)
+                    await addComment(number, args.comment, requester);
+                return write(
+                    "PATCH",
+                    `${comments}/${number}`,
+                    { state: "open" },
+                    [200],
+                    issueResult(number),
+                );
             }
             case "edit": {
-                const bad = missing("issue_number required for 'edit' action", number);
+                const bad = missing(
+                    "issue_number required for 'edit' action",
+                    number,
+                );
                 if (bad) return bad;
                 if (!args.title && !args.body)
-                    return { success: false, error: "Nothing to update - provide title or body" };
+                    return {
+                        success: false,
+                        error: "Nothing to update - provide title or body",
+                    };
                 const payload = {
                     ...(args.title ? { title: args.title } : {}),
                     ...(args.body ? { body: args.body } : {}),
                 };
-                return write("PATCH", `${comments}/${number}`, payload, [200], issueResult(number, { updated: Object.keys(payload) }));
+                return write(
+                    "PATCH",
+                    `${comments}/${number}`,
+                    payload,
+                    [200],
+                    issueResult(number, { updated: Object.keys(payload) }),
+                );
             }
             case "label": {
-                const bad = missing("issue_number and labels required for 'label' action", number, args.labels?.length);
+                const bad = missing(
+                    "issue_number and labels required for 'label' action",
+                    number,
+                    args.labels?.length,
+                );
                 if (bad) return bad;
-                return write("POST", `${comments}/${number}/labels`, { labels: args.labels }, [200, 201], issueResult(number, { labels_added: args.labels }));
+                return write(
+                    "POST",
+                    `${comments}/${number}/labels`,
+                    { labels: args.labels },
+                    [200, 201],
+                    issueResult(number, { labels_added: args.labels }),
+                );
             }
             case "unlabel": {
-                const bad = missing("issue_number and labels required for 'unlabel' action", number, args.labels?.length);
+                const bad = missing(
+                    "issue_number and labels required for 'unlabel' action",
+                    number,
+                    args.labels?.length,
+                );
                 if (bad) return bad;
                 const results = await Promise.all(
                     args.labels.map(async (label) => {
-                        const r = await rest("DELETE", `${comments}/${number}/labels/${encodeURIComponent(label)}`);
-                        return { label, ok: [200, 204].includes(r.status), why: r.error ?? String(r.status) };
+                        const r = await rest(
+                            "DELETE",
+                            `${comments}/${number}/labels/${encodeURIComponent(label)}`,
+                        );
+                        return {
+                            label,
+                            ok: [200, 204].includes(r.status),
+                            why: r.error ?? String(r.status),
+                        };
                     }),
                 );
                 const removed = results.filter((r) => r.ok).map((r) => r.label);
-                const errors = results.filter((r) => !r.ok).map((r) => `${r.label}: ${r.why}`);
+                const errors = results
+                    .filter((r) => !r.ok)
+                    .map((r) => `${r.label}: ${r.why}`);
                 return {
                     success: removed.length > 0,
                     issue_number: number,
@@ -990,50 +1276,131 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 };
             }
             case "assign": {
-                const bad = missing("issue_number and assignees required for 'assign' action", number, args.assignees?.length);
+                const bad = missing(
+                    "issue_number and assignees required for 'assign' action",
+                    number,
+                    args.assignees?.length,
+                );
                 if (bad) return bad;
-                return write("POST", `${comments}/${number}/assignees`, { assignees: args.assignees }, [200, 201], issueResult(number, { assignees_added: args.assignees }), {
-                    403: "Permission denied - the bot's GitHub token doesn't have write access to this repository",
-                    404: `Issue #${number} not found or user doesn't exist`,
-                });
+                return write(
+                    "POST",
+                    `${comments}/${number}/assignees`,
+                    { assignees: args.assignees },
+                    [200, 201],
+                    issueResult(number, { assignees_added: args.assignees }),
+                    {
+                        403: "Permission denied - the bot's GitHub token doesn't have write access to this repository",
+                        404: `Issue #${number} not found or user doesn't exist`,
+                    },
+                );
             }
             case "unassign": {
-                const bad = missing("issue_number and assignees required for 'unassign' action", number, args.assignees?.length);
+                const bad = missing(
+                    "issue_number and assignees required for 'unassign' action",
+                    number,
+                    args.assignees?.length,
+                );
                 if (bad) return bad;
-                return write("DELETE", `${comments}/${number}/assignees`, { assignees: args.assignees }, [200], issueResult(number, { assignees_removed: args.assignees }));
+                return write(
+                    "DELETE",
+                    `${comments}/${number}/assignees`,
+                    { assignees: args.assignees },
+                    [200],
+                    issueResult(number, { assignees_removed: args.assignees }),
+                );
             }
             case "milestone": {
-                const bad = missing("issue_number and milestone required for 'milestone' action", number, args.milestone);
+                const bad = missing(
+                    "issue_number and milestone required for 'milestone' action",
+                    number,
+                    args.milestone,
+                );
                 if (bad) return bad;
-                const remove = ["none", "null", "remove"].includes(args.milestone.toLowerCase());
-                const target = remove ? null : await milestoneNumber(args.milestone);
+                const remove = ["none", "null", "remove"].includes(
+                    args.milestone.toLowerCase(),
+                );
+                const target = remove
+                    ? null
+                    : await milestoneNumber(args.milestone);
                 if (!remove && target == null)
-                    return { success: false, error: `Milestone '${args.milestone}' not found` };
-                return write("PATCH", `${comments}/${number}`, { milestone: target }, [200], issueResult(number, { milestone: remove ? null : args.milestone }));
+                    return {
+                        success: false,
+                        error: `Milestone '${args.milestone}' not found`,
+                    };
+                return write(
+                    "PATCH",
+                    `${comments}/${number}`,
+                    { milestone: target },
+                    [200],
+                    issueResult(number, {
+                        milestone: remove ? null : args.milestone,
+                    }),
+                );
             }
             case "lock": {
                 if (!number || typeof args.lock !== "boolean")
-                    return { error: "issue_number and lock (true/false) required for 'lock' action" };
+                    return {
+                        error: "issue_number and lock (true/false) required for 'lock' action",
+                    };
                 const reason = String(args.reason ?? "").replaceAll("_", " ");
-                const body = args.lock && LOCK_REASONS.has(reason) ? { lock_reason: reason } : undefined;
-                return write(args.lock ? "PUT" : "DELETE", `${comments}/${number}/lock`, body, [204], issueResult(number, args.lock ? { locked: true, reason: body?.lock_reason ?? null } : { locked: false }));
+                const body =
+                    args.lock && LOCK_REASONS.has(reason)
+                        ? { lock_reason: reason }
+                        : undefined;
+                return write(
+                    args.lock ? "PUT" : "DELETE",
+                    `${comments}/${number}/lock`,
+                    body,
+                    [204],
+                    issueResult(
+                        number,
+                        args.lock
+                            ? {
+                                  locked: true,
+                                  reason: body?.lock_reason ?? null,
+                              }
+                            : { locked: false },
+                    ),
+                );
             }
             case "link": {
-                const bad = missing("issue_number, related_issues, and relationship required for 'link' action", number, args.related_issues?.length, args.relationship);
+                const bad = missing(
+                    "issue_number, related_issues, and relationship required for 'link' action",
+                    number,
+                    args.related_issues?.length,
+                    args.relationship,
+                );
                 if (bad) return bad;
                 const prefix = LINK_TEXT[args.relationship] ?? "Related to";
                 const refs = args.related_issues.map((n) => `#${n}`).join(" ");
-                const result = await addComment(number, `**${prefix}** ${refs}`, requester);
+                const result = await addComment(
+                    number,
+                    `**${prefix}** ${refs}`,
+                    requester,
+                );
                 return result.success
-                    ? { ...result, relationship: args.relationship, linked_issues: args.related_issues }
+                    ? {
+                          ...result,
+                          relationship: args.relationship,
+                          linked_issues: args.related_issues,
+                      }
                     : result;
             }
             case "create_sub_issue": {
-                const bad = missing("issue_number (parent), title, and description required for 'create_sub_issue' action", number, args.title, args.description);
+                const bad = missing(
+                    "issue_number (parent), title, and description required for 'create_sub_issue' action",
+                    number,
+                    args.title,
+                    args.description,
+                );
                 if (bad) return bad;
                 const created = await createIssue(args, ctx);
                 if (!created.success) return created;
-                const linked = await subIssue("add", number, created.issue_number);
+                const linked = await subIssue(
+                    "add",
+                    number,
+                    created.issue_number,
+                );
                 return linked.success
                     ? {
                           success: true,
@@ -1054,55 +1421,32 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             }
             default: {
                 // add_sub_issue / remove_sub_issue
-                const bad = missing(`issue_number (parent) and child_issue_number required for '${action}' action`, number, args.child_issue_number);
-                return bad ?? subIssue(action === "add_sub_issue" ? "add" : "remove", number, args.child_issue_number);
+                const bad = missing(
+                    `issue_number (parent) and child_issue_number required for '${action}' action`,
+                    number,
+                    args.child_issue_number,
+                );
+                return (
+                    bad ??
+                    subIssue(
+                        action === "add_sub_issue" ? "add" : "remove",
+                        number,
+                        args.child_issue_number,
+                    )
+                );
             }
         }
     }
 
     // --- overview ---
 
-    async function listProjects(limit) {
-        const projects = [];
-        let truncated = false;
-        const fields = "id number title shortDescription url closed";
-        const scopes = [
-            [
-                `query ListOrgProjects($org: String!, $limit: Int!) {
-                  organization(login: $org) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${fields} } } }
-                }`,
-                { org: owner, limit },
-                "organization",
-            ],
-            [
-                `query ListRepoProjects($owner: String!, $repo: String!, $limit: Int!) {
-                  repository(owner: $owner, name: $repo) { projectsV2(first: $limit, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage } nodes { ${fields} } } }
-                }`,
-                { owner, repo: repoName, limit },
-                "repository",
-            ],
-        ];
-        for (const [query, variables, level] of scopes) {
-            const result = await gql(query, variables, { forProjects: true });
-            const connection = result.data?.[level]?.projectsV2;
-            if (result.error || !connection) continue;
-            truncated ||= Boolean(connection.pageInfo?.hasNextPage);
-            for (const p of connection.nodes.filter(Boolean))
-                if (!projects.some((known) => known.number === p.number))
-                    projects.push({
-                        id: p.id,
-                        number: p.number,
-                        title: p.title,
-                        description: p.shortDescription ?? "",
-                        url: p.url,
-                        closed: p.closed,
-                        level,
-                    });
-        }
-        return projects.length
-            ? { projects, count: projects.length, truncated }
-            : { projects: [], count: 0, message: "No projects found. Either GITHUB_PROJECT_PAT is not set, or the organization has no ProjectV2 boards." };
-    }
+    const listOwnProjects = (limit) =>
+        listProjects(
+            (query, variables) => gql(query, variables, { forProjects: true }),
+            owner,
+            repoName,
+            limit,
+        );
 
     async function repoOverview({ issuesLimit = 10, includeProjects = true }) {
         const result = await gql(
@@ -1141,7 +1485,11 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 comments: i.comments?.totalCount ?? 0,
             })),
             labels: (data.labels?.nodes ?? [])
-                .map((l) => ({ name: l.name, color: l.color, open_issues: l.issues.totalCount }))
+                .map((l) => ({
+                    name: l.name,
+                    color: l.color,
+                    open_issues: l.issues.totalCount,
+                }))
                 .sort((a, b) => b.open_issues - a.open_issues),
             milestones: (data.milestones?.nodes ?? []).map((m) => ({
                 title: m.title,
@@ -1153,7 +1501,7 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             })),
         };
         if (includeProjects) {
-            const projects = await listProjects(100);
+            const projects = await listOwnProjects(100);
             if (!projects.error) {
                 overview.projects = projects.projects.map((p) => ({
                     number: p.number,
@@ -1199,7 +1547,10 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             ...(includeBody ? { body: i.body ?? "" } : {}),
         }));
         return {
-            counts: { open: data.open?.totalCount ?? 0, closed: data.closed?.totalCount ?? 0 },
+            counts: {
+                open: data.open?.totalCount ?? 0,
+                closed: data.closed?.totalCount ?? 0,
+            },
             items,
             fetched: items.length,
         };
@@ -1216,7 +1567,8 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             }`,
             { query: `repo:${repo} is:issue author:${author}`, limit },
         );
-        if (result.error) return { error: result.error, partial: result.partial ?? false };
+        if (result.error)
+            return { error: result.error, partial: result.partial ?? false };
         const connection = result.data?.search ?? {};
         const items = (connection.nodes ?? []).filter(Boolean).map((node) => {
             const item = formatIssueList(node);
@@ -1232,9 +1584,21 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         };
     }
 
-    async function listPrs({ state = "all", limit = 10, author, query, cursor }) {
-        if (author && !LOGIN_RE.test(author)) return { error: "author must be a valid GitHub login" };
-        const scoped = buildScopedSearchQuery(query ?? "", { repository: repo, kind: "pr", state, author });
+    async function listPrs({
+        state = "all",
+        limit = 10,
+        author,
+        query,
+        cursor,
+    }) {
+        if (author && !LOGIN_RE.test(author))
+            return { error: "author must be a valid GitHub login" };
+        const scoped = buildScopedSearchQuery(query ?? "", {
+            repository: repo,
+            kind: "pr",
+            state,
+            author,
+        });
         if (typeof scoped !== "string") return scoped;
         const result = await gql(
             `query SearchPullRequests($query: String!, $limit: Int!, $after: String) {
@@ -1244,9 +1608,14 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 nodes { ... on PullRequest { number title state isDraft url author { login } headRefName baseRefName createdAt updatedAt labels(first: 5) { nodes { name } } } }
               }
             }`,
-            { query: scoped, limit: clamp(limit, 1, 100), after: cursor ?? null },
+            {
+                query: scoped,
+                limit: clamp(limit, 1, 100),
+                after: cursor ?? null,
+            },
         );
-        if (result.error) return { error: result.error, partial: result.partial ?? false };
+        if (result.error)
+            return { error: result.error, partial: result.partial ?? false };
         const connection = result.data?.search ?? {};
         const prs = (connection.nodes ?? []).filter(Boolean).map((pr) => ({
             number: pr.number,
@@ -1283,7 +1652,9 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             { limit },
         );
         if (result.error) return { error: result.error };
-        const nodes = result.data?.repository?.defaultBranchRef?.target?.history?.nodes ?? [];
+        const nodes =
+            result.data?.repository?.defaultBranchRef?.target?.history?.nodes ??
+            [];
         return {
             items: nodes.map((c) => ({
                 sha: c.oid.slice(0, 7),
@@ -1333,13 +1704,15 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         );
         if (result.error) return { error: result.error };
         return {
-            items: (result.data?.repository?.releases?.nodes ?? []).map((r) => ({
-                name: r.name || r.tagName,
-                tag: r.tagName,
-                published: r.publishedAt ? day(r.publishedAt) : "draft",
-                url: r.url,
-                prerelease: r.isPrerelease,
-            })),
+            items: (result.data?.repository?.releases?.nodes ?? []).map(
+                (r) => ({
+                    name: r.name || r.tagName,
+                    tag: r.tagName,
+                    published: r.publishedAt ? day(r.publishedAt) : "draft",
+                    url: r.url,
+                    prerelease: r.isPrerelease,
+                }),
+            ),
         };
     }
 
@@ -1375,10 +1748,18 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
     };
 
     async function customRequest(args) {
-        const { request = "", include_body: includeBody = false, graphql_query: graphqlQuery, rest_endpoint: restEndpoint, rest_url: restUrl, author } = args;
+        const {
+            request = "",
+            include_body: includeBody = false,
+            graphql_query: graphqlQuery,
+            rest_endpoint: restEndpoint,
+            rest_url: restUrl,
+            author,
+        } = args;
         const limit = args.limit ?? 50;
         const page = args.page ?? 1;
-        if (author && !LOGIN_RE.test(author)) return { error: "author must be a valid GitHub login" };
+        if (author && !LOGIN_RE.test(author))
+            return { error: "author must be a valid GitHub login" };
 
         if (graphqlQuery) {
             // The model writes this query, so it runs with the read-only token:
@@ -1392,7 +1773,9 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                 mode: "graphql",
                 query: graphqlQuery.slice(0, 200),
                 data: result.data,
-                ...(result.error ? { error: result.error, partial: result.partial ?? false } : {}),
+                ...(result.error
+                    ? { error: result.error, partial: result.partial ?? false }
+                    : {}),
             };
         }
 
@@ -1401,14 +1784,27 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
 
         const restMode = async (url, label) => {
             const token = await auth.readToken(repoName);
-            if (!token) return { ...label, error: "GitHub token not configured" };
-            const result = await rest("GET", paged(url, limit, page), undefined, token);
+            if (!token)
+                return { ...label, error: "GitHub token not configured" };
+            const result = await rest(
+                "GET",
+                paged(url, limit, page),
+                undefined,
+                token,
+            );
             const outcome = result.error
                 ? { error: result.error }
                 : result.status === 200
                   ? { data: result.data }
                   : { error: `GitHub API returned ${result.status}` };
-            return { mode: "rest", ...label, page, per_page: clamp(limit, 1, 100), truncated: page === 10, ...outcome };
+            return {
+                mode: "rest",
+                ...label,
+                page,
+                per_page: clamp(limit, 1, 100),
+                truncated: page === 10,
+                ...outcome,
+            };
         };
 
         if (restUrl) {
@@ -1416,14 +1812,26 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
             try {
                 parsed = new URL(restUrl);
             } catch {
-                return { error: "rest_url must start with https://api.github.com/" };
+                return {
+                    error: "rest_url must start with https://api.github.com/",
+                };
             }
             if (!restUrl.startsWith(`${API}/`) || parsed.origin !== API)
-                return { error: "rest_url must start with https://api.github.com/" };
+                return {
+                    error: "rest_url must start with https://api.github.com/",
+                };
             return restMode(restUrl, { url: restUrl });
         }
         if (restEndpoint) {
             const endpoint = restEndpoint.replace(/^\/+|\/+$/g, "");
+            if (
+                endpoint
+                    .split(/[/?#]/)
+                    .some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
+            )
+                return {
+                    error: "rest_endpoint must not contain . or .. segments",
+                };
             return restMode(`${API}/repos/${repo}/${endpoint}`, { endpoint });
         }
 
@@ -1432,8 +1840,12 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         const wants = {
             prs: PR_INTENT_RE.test(text),
             issues: ISSUE_INTENT_RE.test(text),
-            commits: ["commit", "contributor", "active", "activity"].some((w) => text.includes(w)),
-            stats: ["stat", "health", "overview", "summary"].some((w) => text.includes(w)),
+            commits: ["commit", "contributor", "active", "activity"].some((w) =>
+                text.includes(w),
+            ),
+            stats: ["stat", "health", "overview", "summary"].some((w) =>
+                text.includes(w),
+            ),
             releases: text.includes("release"),
             branches: text.includes("branch"),
             labels: text.includes("label"),
@@ -1442,9 +1854,17 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
 
         const data = {};
         if (wants.issues)
-            data.issues = author ? await issuesByAuthor(author, cap, includeBody) : await fetchAllIssues(cap, includeBody);
+            data.issues = author
+                ? await issuesByAuthor(author, cap, includeBody)
+                : await fetchAllIssues(cap, includeBody);
         if (wants.prs) {
-            const state = /\bmerged\b/.test(text) ? "merged" : /\bclosed\b/.test(text) ? "closed" : /\bopen\b/.test(text) ? "open" : "all";
+            const state = /\bmerged\b/.test(text)
+                ? "merged"
+                : /\bclosed\b/.test(text)
+                  ? "closed"
+                  : /\bopen\b/.test(text)
+                    ? "open"
+                    : "all";
             data.pull_requests = await listPrs({ state, limit: cap, author });
         }
         if (wants.commits) data.commits = await fetchCommits(cap);
@@ -1462,8 +1882,16 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
     // --- tool definitions ---
 
     const str = (description) => ({ type: "string", description });
-    const int = (description, extra = {}) => ({ type: "integer", description, ...extra });
-    const strs = (description) => ({ type: "array", items: { type: "string" }, description });
+    const int = (description, extra = {}) => ({
+        type: "integer",
+        description,
+        ...extra,
+    });
+    const strs = (description) => ({
+        type: "array",
+        items: { type: "string" },
+        description,
+    });
 
     const github_issue = {
         name: "github_issue",
@@ -1492,33 +1920,77 @@ Actions:
         parameters: {
             type: "object",
             properties: {
-                action: { type: "string", enum: [], description: "Issue operation to perform." },
-                issue_number: int("Issue number (for get, close, comment, edit, label, assign, etc.)"),
-                cursor: str("Returned next_cursor for native-query search, labels, or milestones; keep the same filters."),
-                edit_index: int("For get_history: fetched edit index, zero is most recent.", { minimum: 0 }),
+                action: {
+                    type: "string",
+                    enum: [],
+                    description: "Issue operation to perform.",
+                },
+                issue_number: int(
+                    "Issue number (for get, close, comment, edit, label, assign, etc.)",
+                ),
+                cursor: str(
+                    "Returned next_cursor for native-query search, labels, or milestones; keep the same filters.",
+                ),
+                edit_index: int(
+                    "For get_history: fetched edit index, zero is most recent.",
+                    { minimum: 0 },
+                ),
                 keywords: str("Search terms (for search, find_similar)"),
-                query: str("For search: native GitHub qualifiers, e.g. is:closed label:bug. Repository-scoped; no implicit open filter."),
-                state: { type: "string", enum: ["open", "closed", "all"], description: "Filter state (for search actions)" },
+                query: str(
+                    "For search: native GitHub qualifiers, e.g. is:closed label:bug. Repository-scoped; no implicit open filter.",
+                ),
+                state: {
+                    type: "string",
+                    enum: ["open", "closed", "all"],
+                    description: "Filter state (for search actions)",
+                },
                 title: str("Issue title (for create, edit)"),
                 description: str("Issue body/description (for create)"),
                 body: str("New body text (for edit, edit_comment)"),
                 comment: str("Comment text (for comment, close, reopen)"),
                 reason: {
                     type: "string",
-                    enum: ["completed", "not_planned", "duplicate", "off-topic", "too_heated", "resolved", "spam"],
-                    description: "Close reason (for close) or lock reason (for lock)",
+                    enum: [
+                        "completed",
+                        "not_planned",
+                        "duplicate",
+                        "off-topic",
+                        "too_heated",
+                        "resolved",
+                        "spam",
+                    ],
+                    description:
+                        "Close reason (for close) or lock reason (for lock)",
                 },
                 labels: strs("Labels (for label, unlabel)"),
                 assignees: strs("GitHub usernames (for assign, unassign)"),
                 milestone: str("Milestone name or 'none' (for milestone)"),
-                lock: { type: "boolean", description: "True to lock, false to unlock (for lock)" },
-                related_issues: { type: "array", items: { type: "integer" }, description: "Related issue numbers (for link)" },
-                relationship: { type: "string", enum: Object.keys(LINK_TEXT), description: "Relationship type (for link)" },
+                lock: {
+                    type: "boolean",
+                    description: "True to lock, false to unlock (for lock)",
+                },
+                related_issues: {
+                    type: "array",
+                    items: { type: "integer" },
+                    description: "Related issue numbers (for link)",
+                },
+                relationship: {
+                    type: "string",
+                    enum: Object.keys(LINK_TEXT),
+                    description: "Relationship type (for link)",
+                },
                 discord_username: str("Discord username (for search_user)"),
-                include_comments: { type: "boolean", description: "Include comments (for get)" },
+                include_comments: {
+                    type: "boolean",
+                    description: "Include comments (for get)",
+                },
                 limit: int("Max results (for search, find_similar)"),
-                child_issue_number: int("Child/sub-issue number (for add_sub_issue, remove_sub_issue)"),
-                comment_id: int("Comment ID (for edit_comment, delete_comment) - get from issue comments"),
+                child_issue_number: int(
+                    "Child/sub-issue number (for add_sub_issue, remove_sub_issue)",
+                ),
+                comment_id: int(
+                    "Comment ID (for edit_comment, delete_comment) - get from issue comments",
+                ),
             },
             required: ["action"],
         },
@@ -1533,8 +2005,13 @@ Actions:
         parameters: {
             type: "object",
             properties: {
-                issues_limit: int("Number of recent issues to include (default 10, max 50)"),
-                include_projects: { type: "boolean", description: "Include projects list (default true)" },
+                issues_limit: int(
+                    "Number of recent issues to include (default 10, max 50)",
+                ),
+                include_projects: {
+                    type: "boolean",
+                    description: "Include projects list (default true)",
+                },
             },
             required: [],
         },
@@ -1555,17 +2032,35 @@ Modes (use exactly one):
 - rest_url: Full GitHub API URL for endpoints outside the repo scope (e.g. "https://api.github.com/users/octocat")
 - request: Plain English fallback - fetches issues/PRs/commits/stats by keyword matching
 
-Read-only - mutations are blocked.`,
+Read-only - mutations are blocked.
+Use web_search_exa or web_fetch_exa to look up GitHub API docs if unsure about query structure.`,
         parameters: {
             type: "object",
             properties: {
-                graphql_query: str("Raw GraphQL query. Variables $owner: String!, $repo: String!, $limit: Int! are auto-provided."),
-                rest_endpoint: str("REST path relative to /repos/{owner}/{repo}/ (e.g. 'actions/runs', 'issues/123/comments')"),
-                rest_url: str("Full GitHub API URL for non-repo endpoints (e.g. 'https://api.github.com/users/octocat')"),
-                request: str("Plain English fallback - describe what data you need"),
-                author: str("GitHub author login for issue/PR retrieval in request mode; use this field rather than only mentioning an author in request text."),
-                page: int("REST page number (default 1); limit sets the page size.", { minimum: 1, maximum: 10 }),
-                include_body: { type: "boolean", description: "Include full body text in results (for request mode)" },
+                graphql_query: str(
+                    "Raw GraphQL query. Variables $owner: String!, $repo: String!, $limit: Int! are auto-provided.",
+                ),
+                rest_endpoint: str(
+                    "REST path relative to /repos/{owner}/{repo}/ (e.g. 'actions/runs', 'issues/123/comments')",
+                ),
+                rest_url: str(
+                    "Full GitHub API URL for non-repo endpoints (e.g. 'https://api.github.com/users/octocat')",
+                ),
+                request: str(
+                    "Plain English fallback - describe what data you need",
+                ),
+                author: str(
+                    "GitHub author login for issue/PR retrieval in request mode; use this field rather than only mentioning an author in request text.",
+                ),
+                page: int(
+                    "REST page number (default 1); limit sets the page size.",
+                    { minimum: 1, maximum: 10 },
+                ),
+                include_body: {
+                    type: "boolean",
+                    description:
+                        "Include full body text in results (for request mode)",
+                },
                 limit: int("Max items (default 50, max 100)"),
             },
             required: [],

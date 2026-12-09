@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readResponseBytes } from "../../../../shared/response-bytes.ts";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
@@ -43,12 +44,15 @@ function publicAudioUrl(source) {
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
+const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
+
 async function fetchPublicAudio(source) {
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
         response = await fetch(source, {
             redirect: "manual",
+            signal: AbortSignal.timeout(120_000),
         });
     } catch {
         throw new Error(
@@ -67,8 +71,23 @@ async function fetchPublicAudio(source) {
     if (!response.ok) {
         throw new Error(`Source returned HTTP ${response.status}`);
     }
+    // The file is downloaded into this Worker's isolate before Gen sees it, so
+    // the documented 50 MB limit is enforced while reading, not after
+    // buffering (Content-Length first, then the streamed byte count).
+    const bytes = await readResponseBytes(
+        response,
+        MAX_AUDIO_BYTES,
+        (total) =>
+            new Error(
+                `Source audio must be 50 MB or smaller (got ${total} bytes).`,
+            ),
+    );
     return {
-        blob: await response.blob(),
+        blob: new Blob([bytes], {
+            type:
+                response.headers.get("content-type") ??
+                "application/octet-stream",
+        }),
         filename: source.pathname.split("/").pop() || "audio",
     };
 }

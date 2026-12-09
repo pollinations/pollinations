@@ -420,3 +420,72 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
     assert.equal(res.content[0].type, "text");
     assert.match(res.content[0].text, /"status": "pending"/);
 });
+
+test("refuses to download audio above the 50 MB limit before any gen spend", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === SOURCE) {
+            // Declares an oversized body: the refusal must come from the
+            // header check before anything is read or re-uploaded.
+            return new Response(new Uint8Array([1, 2, 3]), {
+                headers: {
+                    "Content-Type": "audio/mpeg",
+                    "Content-Length": String(60 * 1024 * 1024),
+                },
+            });
+        }
+        throw new Error(`Unexpected gen call for oversized audio: ${url}`);
+    };
+
+    await assert.rejects(
+        transcribeAudio({ source: SOURCE }, CONTEXT),
+        /50 MB or smaller/,
+    );
+    // The download was refused before the transcription upload was attempted.
+    assert.deepEqual(calls, [SOURCE]);
+});
+
+test("stops streaming audio that exceeds the limit without a declared length", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === SOURCE) {
+            // No Content-Length; the body itself streams past the cap.
+            const chunks = [];
+            const chunk = new Uint8Array(9 * 1024 * 1024);
+            for (let i = 0; i < 7; i += 1) chunks.push(chunk);
+            let index = 0;
+            const body = new ReadableStream({
+                pull(controller) {
+                    if (index < chunks.length) {
+                        controller.enqueue(chunks[index]);
+                        index += 1;
+                    } else {
+                        controller.close();
+                    }
+                },
+            });
+            return new Response(body, {
+                headers: { "Content-Type": "audio/mpeg" },
+            });
+        }
+        throw new Error(`Unexpected gen call for oversized audio: ${url}`);
+    };
+
+    await assert.rejects(
+        transcribeAudio({ source: SOURCE }, CONTEXT),
+        /50 MB or smaller/,
+    );
+    assert.deepEqual(calls, [SOURCE]);
+});

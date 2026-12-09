@@ -325,9 +325,9 @@ async def classify(request: Request, _=Depends(verify_backend_token)):
 
 
 if __name__ == "__main__":
+    # Single worker process keeps one CUDA model replica with async micro-batching.
     uvicorn.run(
         app,
         host="0.0.0.0",
         port=int(os.getenv("PORT", "8000")),
-        workers=int(os.getenv("UVICORN_WORKERS", "1")),
     )

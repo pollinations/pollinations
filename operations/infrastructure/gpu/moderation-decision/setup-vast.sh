@@ -1,9 +1,13 @@
 #!/bin/bash
-# Provision Stage-2 System One Decision Worker (Elephant-1 9B + vLLM) on Vast.ai.
+# Provision Stage-2 System One Decision Worker (baselabs/elephant-1 via OneJev/qev)
+# on a 24 GB Vast.ai GPU instance (RTX 3090 / RTX 4090 / RTX PRO 4000).
 #
-# Tested on 1x 24 GB GPU (RTX 3090 / RTX 4090 / RTX PRO 4000).
-# Runs vLLM with --enable-prefix-caching on 127.0.0.1:8001 and the FastAPI
-# /v1/systemone adapter on 0.0.0.0:8000 behind Cloudflare Tunnel MODERATION_DECISION_VPC.
+# Base image required by baselabs/elephant-1/setup.sh:
+#   pytorch/pytorch:2.8.0-cuda12.8-cudnn9-devel
+#
+# Installs baselabs/elephant-1's pinned OneJev runtime + serve.patch and exposes
+# the authenticated /v1/systemone gateway on 0.0.0.0:8000 behind Workers VPC
+# MODERATION_DECISION_VPC (or localhost over SSH when TUNNEL_ENABLED=false).
 #
 # Usage:
 #   PLN_GPU_TOKEN=... \
@@ -16,7 +20,10 @@ WORK_DIR="${WORK_DIR:-/workspace/pollinations}"
 GIT_BRANCH="${GIT_BRANCH:-main}"
 VENV="${VENV:-/workspace/moderation-decision-venv}"
 CACHE_DIR="${CACHE_DIR:-/workspace/hf-cache}"
-VLLM_MODEL_ID="${VLLM_MODEL_ID:-baselabs/elephant-1}"
+MODEL_ID="${DECISION_MODEL_ID:-baselabs/elephant-1}"
+MODEL_DIR="${MODEL_DIR:-/workspace/models/elephant-1}"
+RUNTIME_DIR="${RUNTIME_DIR:-/workspace/onejev-runtime}"
+DECISION_BACKEND="${DECISION_BACKEND:-qev_local}"
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
 TUNNEL_TOKEN_FILE="/root/.cloudflared_token"
 TUNNEL_ENABLED_FILE="/root/.cloudflared_tunnel_enabled"
@@ -50,7 +57,7 @@ fi
 bash "$WORK_DIR/operations/infrastructure/gpu/install-cloudflared.sh"
 
 SERVICE_DIR="$WORK_DIR/operations/infrastructure/gpu/moderation-decision"
-mkdir -p "$CACHE_DIR"
+mkdir -p "$CACHE_DIR" "$MODEL_DIR" "$RUNTIME_DIR"
 
 if [ ! -d "$VENV" ]; then
     python3 -m venv --system-site-packages "$VENV"
@@ -58,6 +65,19 @@ fi
 "$VENV/bin/pip" install --upgrade -q pip
 "$VENV/bin/pip" install -q --resume-retries 20 --timeout 60 --retries 10 \
     -r "$SERVICE_DIR/requirements.txt"
+
+# Download baselabs/elephant-1 weights + official OneJev/qev setup.sh + serve.patch.
+export HF_HUB_CACHE="$CACHE_DIR"
+export HF_XET_HIGH_PERFORMANCE=1
+"$VENV/bin/hf" download "$MODEL_ID" --local-dir "$MODEL_DIR"
+if [ -f "$MODEL_DIR/setup.sh" ]; then
+    # Run inside the venv so OneJev/qev installs against the container's CUDA PyTorch.
+    (
+        # shellcheck disable=SC1091
+        source "$VENV/bin/activate"
+        bash "$MODEL_DIR/setup.sh" "$RUNTIME_DIR"
+    )
+fi
 
 printf '%s' "$PLN_GPU_TOKEN" > /root/.pln_gpu_token
 if [ -n "${CLOUDFLARED_TUNNEL_TOKEN:-}" ]; then
@@ -75,25 +95,15 @@ else
     rm -f "$TUNNEL_ENABLED_FILE"
 fi
 
-cat > /root/run-moderation-vllm.sh <<EOF
-#!/bin/bash
-export HF_HUB_CACHE="$CACHE_DIR"
-export HF_XET_HIGH_PERFORMANCE=1
-exec "$VENV/bin/vllm" serve "$VLLM_MODEL_ID" \
-    --host 127.0.0.1 \
-    --port 8001 \
-    --dtype bfloat16 \
-    --max-model-len "${MAX_MODEL_LEN:-8192}" \
-    --gpu-memory-utilization "${GPU_MEMORY_UTILIZATION:-0.90}" \
-    --enable-prefix-caching
-EOF
-
 cat > /root/run-moderation-decision.sh <<EOF
 #!/bin/bash
 export PLN_GPU_TOKEN="\$(cat /root/.pln_gpu_token)"
-export VLLM_BASE_URL="http://127.0.0.1:8001/v1"
-export VLLM_MODEL_ID="$VLLM_MODEL_ID"
+export HF_HUB_CACHE="$CACHE_DIR"
+export HF_XET_HIGH_PERFORMANCE=1
+export DECISION_BACKEND="$DECISION_BACKEND"
+export DECISION_MODEL_ID="$MODEL_DIR"
 export DECISION_MODEL_LABEL="${DECISION_MODEL_LABEL:-elephant-1}"
+export UPSTREAM_BASE_URL="${UPSTREAM_BASE_URL:-http://127.0.0.1:8001}"
 export QUEUE_LIMIT="${QUEUE_LIMIT:-32}"
 export MAX_CONCURRENT="${MAX_CONCURRENT:-16}"
 cd "$SERVICE_DIR"
@@ -104,11 +114,9 @@ install -m 700 "$WORK_DIR/operations/infrastructure/gpu/watch-tunnel.sh" /root/w
 
 cat > /root/onstart.sh <<'EOF'
 #!/bin/bash
-screen -S moderation-vllm -X quit 2>/dev/null || true
 screen -S moderation-decision -X quit 2>/dev/null || true
 screen -S cloudflared -X quit 2>/dev/null || true
 screen -S cloudflared-watchdog -X quit 2>/dev/null || true
-screen -dmS moderation-vllm bash -c 'while true; do /root/run-moderation-vllm.sh >> /root/moderation-vllm.log 2>&1; sleep 5; done'
 screen -dmS moderation-decision bash -c 'while true; do /root/run-moderation-decision.sh >> /root/moderation-decision.log 2>&1; sleep 5; done'
 
 if [ ! -f /root/.cloudflared_tunnel_enabled ]; then
@@ -124,7 +132,7 @@ fi
 screen -dmS cloudflared bash -c 'until curl -fsS --max-time 3 http://127.0.0.1:8000/health >/dev/null; do echo "Waiting for moderation-decision health before joining tunnel" >> /root/cloudflared.log; sleep 3; done; while true; do cloudflared tunnel --no-autoupdate --protocol quic --metrics 127.0.0.1:20241 run --token-file /root/.cloudflared_token >> /root/cloudflared.log 2>&1; sleep 5; done'
 screen -dmS cloudflared-watchdog bash /root/watch-tunnel.sh 127.0.0.1:20241 /root/cloudflared.log 2
 EOF
-chmod 700 /root/run-moderation-vllm.sh /root/run-moderation-decision.sh /root/onstart.sh
+chmod 700 /root/run-moderation-decision.sh /root/onstart.sh
 
 TUNNEL_LOG_START=0
 if [ -f /root/cloudflared.log ]; then

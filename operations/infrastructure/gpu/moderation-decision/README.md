@@ -1,19 +1,18 @@
-# Moderation Decision Worker (`Elephant-1` `/v1/systemone`)
+# Moderation Decision Worker (`baselabs/elephant-1` `/v1/systemone`)
 
-Stage-2 multimodal policy decision server exposing `POST /v1/systemone` and `GET /health` on port `8000` over a local `vllm serve` backend (`--enable-prefix-caching` on `127.0.0.1:8001`). Designed for 2x Vast.ai 24 GB GPUs (RTX 3090 / RTX 4090 / RTX PRO 4000) behind Workers VPC `MODERATION_DECISION_VPC`.
+Stage-2 multimodal policy decision server exposing authenticated `POST /v1/systemone` and `GET /health` on port `8000`. Designed for 2x Vast.ai 24 GB GPUs (RTX 3090 / RTX 4090 / RTX PRO 4000) running `pytorch/pytorch:2.8.0-cuda12.8-cudnn9-devel` behind Workers VPC `MODERATION_DECISION_VPC`.
+
+## Backends (`DECISION_BACKEND`)
+
+- `qev_local` (default in `setup-vast.sh`): runs `baselabs/elephant-1` in-process via `qev.engine.DecisionEngine` (installed by the model repo's official `setup.sh` + `OneJev` `serve.patch`) so Elephant-1 uses its native block-bidirectional single-pass prefill and calibrated probabilities.
+- `systemone_http` (default in `server.py`): forwards native `/v1/systemone` JSON payloads to a local OneJev/Flide server at `UPSTREAM_BASE_URL` (`http://127.0.0.1:8001`).
+- `vllm`: optional fallback adapter translating `/v1/systemone` questions to OpenAI `/v1/chat/completions` single-token logprobs for generic VLMs.
 
 ## Endpoints
 
-- `GET /health`: verifies the local vLLM backend is ready and reports queue depth.
+- `GET /health`: verifies engine readiness and reports queue depth.
 - `POST /v1/systemone` (requires `x-backend-token` or `Authorization: Bearer <PLN_GPU_TOKEN>`):
-  - Evaluates `noul`, `choice`, and `score` questions in parallel over a shared prompt + image prefix KV cache using single-token logprobs.
-
-## Environment Variables
-
-- `PLN_GPU_TOKEN` (required): shared backend auth token.
-- `VLLM_MODEL_ID`: HuggingFace model id served by vLLM (default `baselabs/elephant-1`).
-- `DECISION_MODEL_LABEL`: model name returned in responses (default `elephant-1`).
-- `QUEUE_LIMIT` / `MAX_CONCURRENT`: backpressure limits (defaults `32` / `16`).
+  - Evaluates `noul`, `choice`, and `score` questions over text or multimodal `state`.
 
 ## Local Tests
 

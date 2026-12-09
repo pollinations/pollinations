@@ -218,7 +218,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.releaseOrExpire();
+                await this.releaseOrExpire(true);
                 return;
             }
 
@@ -415,25 +415,26 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
      * Runs once the job is gone. A SQLite-backed object keeps about 12 KB of
      * metadata after its last key is deleted, until deleteAll(), and every
      * request gets its own object. An async record stays until it expires;
-     * a sync run may have replaced the alarm that expires it. Before the
-     * 2026-02-24 compatibility date, deleteAll() leaves the alarm in place.
+     * a sync run may have replaced the alarm that expires it.
+     *
+     * deleteAll() always holds outgoing responses until it reaches disk, and
+     * a failed write drops them. Paths that answer callers only schedule an
+     * alarm, which reclaims the storage once it finds no job.
      */
-    private async releaseOrExpire(): Promise<void> {
+    private async releaseOrExpire(reclaimNow = false): Promise<void> {
         const record = await this.readRecord();
-        if (!record) {
-            // Best effort: a throw inside blockConcurrencyWhile resets the
-            // object, failing callers whose request already finished.
-            try {
-                await this.ctx.storage.deleteAlarm();
-                await this.ctx.storage.deleteAll();
-            } catch (error) {
-                console.error("Coordinator storage cleanup failed", error);
-            }
-            return;
+        if (record) {
+            await this.ctx.storage.setAlarm(
+                (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
+            );
+        } else if (!reclaimNow) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else {
+            // Before the 2026-02-24 compatibility date, deleteAll() keeps
+            // the alarm.
+            await this.ctx.storage.deleteAlarm();
+            await this.ctx.storage.deleteAll();
         }
-        await this.ctx.storage.setAlarm(
-            (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
-        );
     }
 
     private async clear(

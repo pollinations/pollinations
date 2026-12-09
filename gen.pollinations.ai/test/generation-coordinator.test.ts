@@ -1101,13 +1101,14 @@ describe("GenerationCoordinator", () => {
         },
     );
 
-    it("frees a coordinator's storage once its job finishes", async () => {
+    it("frees a coordinator's storage in a later alarm", async () => {
         const stub = env.GENERATION_COORDINATOR.getByName(
             `test-${crypto.randomUUID()}`,
         );
         const sizes = await runInDurableObject(
             stub,
             async (coordinator, state) => {
+                const deleteAll = vi.spyOn(state.storage, "deleteAll");
                 const empty = state.storage.sql.databaseSize;
                 const result = coordinator.startAndWait(
                     testJob(`missing-${crypto.randomUUID()}`),
@@ -1116,39 +1117,30 @@ describe("GenerationCoordinator", () => {
                 const queued = state.storage.sql.databaseSize;
                 await coordinator.alarm();
                 await result;
+                // deleteAll() would hold the caller's response until it
+                // reaches disk, so the response path only schedules it.
+                const answered = {
+                    deleteAllCalls: deleteAll.mock.calls.length,
+                    reclaimAlarm: (await state.storage.getAlarm()) !== null,
+                };
+                await coordinator.alarm();
                 return {
                     empty,
                     queued,
+                    answered,
                     done: state.storage.sql.databaseSize,
                     alarm: await state.storage.getAlarm(),
                 };
             },
         );
+        expect(sizes.answered).toEqual({
+            deleteAllCalls: 0,
+            reclaimAlarm: true,
+        });
         // Deleting every key keeps SQLite metadata; deleteAll() frees it.
         expect(sizes.queued).toBeGreaterThan(sizes.empty);
         expect(sizes.done).toBe(sizes.empty);
         expect(sizes.alarm).toBeNull();
-    });
-
-    it("answers callers when storage cleanup fails", async () => {
-        const stub = env.GENERATION_COORDINATOR.getByName(
-            `test-${crypto.randomUUID()}`,
-        );
-        const outcome = await runInDurableObject(
-            stub,
-            async (coordinator, state) => {
-                vi.spyOn(state.storage, "deleteAll").mockRejectedValue(
-                    new Error("cleanup failed"),
-                );
-                const result = coordinator.startAndWait(
-                    testJob(`missing-${crypto.randomUUID()}`),
-                );
-                await waitForAlarm(state);
-                await coordinator.alarm();
-                return result;
-            },
-        );
-        expect(outcome.status).toBeDefined();
     });
 
     it("keeps expiring an async record after a sync run replaced its alarm", async () => {

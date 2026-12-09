@@ -211,28 +211,19 @@ function handoffOutcome(outcome: GenerationOutcome): HandoffOutcome {
 export const generationHandoffRoutes = new Hono<Env>().post(
     "/:id{[0-9a-f]{64}}",
     async (c) => {
-        const nonce = c.req.header(GENERATION_HANDOFF_HEADER) ?? "";
-        // A job admitted before GenerationCoordinatorV2 hands off from the
-        // old namespace.
-        const namespaces = [
-            c.env.GENERATION_COORDINATOR,
-            c.env.GENERATION_COORDINATOR_LEGACY,
-        ];
-        let job: GenerationJobHead | null = null;
-        for (const coordinators of namespaces) {
-            if (!coordinators) continue;
-            let id: DurableObjectId;
-            try {
-                id = coordinators.idFromString(c.req.param("id"));
-            } catch {
-                continue;
-            }
-            // RPC typing can't map the auth snapshot; the value is unchanged.
-            job = (await coordinators
-                .get(id)
-                .takeHandoff(nonce)) as GenerationJobHead | null;
-            if (job) break;
+        const coordinators = c.env.GENERATION_COORDINATOR;
+        let id: DurableObjectId;
+        try {
+            id = coordinators.idFromString(c.req.param("id"));
+        } catch {
+            return c.notFound();
         }
+        // RPC typing can't map the auth snapshot; the value is unchanged.
+        const job = (await coordinators
+            .get(id)
+            .takeHandoff(
+                c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
+            )) as GenerationJobHead | null;
         if (!job) return c.notFound();
         // Correlate handoff errors with the verified job's billing event.
         c.set("requestId", job.requestId);

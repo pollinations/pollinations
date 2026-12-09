@@ -94,11 +94,18 @@ export async function execute(tools, call, ctx) {
                 `${args.action ?? call.name} is not available to this user`,
             );
         const result = await tool.run(args, ctx);
-        return typeof result === "string" ? result : JSON.stringify(result);
+        const text = typeof result === "string" ? result : JSON.stringify(result);
+        // One huge result would make the whole run fail; cut it and say so.
+        return text.length > MAX_RESULT_CHARS
+            ? `${text.slice(0, MAX_RESULT_CHARS)}
+[truncated: result exceeded ${MAX_RESULT_CHARS} characters]`
+            : text;
     } catch (error) {
         return JSON.stringify({ error: error.message });
     }
 }
+
+const MAX_RESULT_CHARS = 60_000;
 
 // Chat messages (text, or text plus image_url parts) as Responses input.
 export function toInput(messages) {

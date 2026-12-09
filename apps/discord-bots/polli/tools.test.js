@@ -242,3 +242,10 @@ test("earlier evidence is replayed ahead of the turn and onRound sees the round'
     assert.equal(first.at(-1).call_id, "old");
     assert.equal(hook, "project");
 });
+
+test("execute cuts a huge tool result", async () => {
+    const big = { name: "big", description: "", parameters: {}, run: () => "x".repeat(200_000) };
+    const out = await execute([big], { name: "big", arguments: "{}" }, { role: 0 });
+    assert.ok(out.length < 61_000);
+    assert.match(out, /truncated/);
+});

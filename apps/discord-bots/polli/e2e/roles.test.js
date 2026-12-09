@@ -175,6 +175,8 @@ test("a second author joining before tools run drops to member + public scope", 
         },
         (body) => {
             assert.match(JSON.stringify(body.input), /Another message arrived/);
+            // The model is told the rights shrank, not left with ADMIN MODE.
+            assert.match(JSON.stringify(body.input), /rights for this turn changed.*USER MODE/);
             return [
                 call("github_issue", { action: "close", issue_number: 5 }),
                 call("discord_search", { action: "members", top_n: 3 }),

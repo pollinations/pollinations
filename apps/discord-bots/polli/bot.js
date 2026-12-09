@@ -55,7 +55,7 @@ import { graphqlClient, prTools } from "./github-pr.js";
 import { projectTools } from "./github-projects.js";
 import { deliver, renderVisuals } from "./media.js";
 import { mcpServer, visualRenderers } from "./mcp-client.js";
-import { systemMessages } from "./prompts.js";
+import { modeChange, systemMessages } from "./prompts.js";
 import {
     answerOrRetry,
     deliverReply,
@@ -276,7 +276,7 @@ export function start({ client: injected } = {}) {
             scope: assisted() ? "public" : "caller",
             userId: request.user.id,
             username: request.user.username,
-            userName: identity(request.user),
+            userName: request.user.username,
             displayName: request.user.displayName ?? request.user.username,
             member: request.member,
             client,
@@ -327,9 +327,13 @@ export function start({ client: injected } = {}) {
                     });
                     if (!pending.length) return [];
                     for (const item of pending) note(item);
+                    const before = ctx.role;
                     ctx.role = rolesOf();
                     if (turn.mixed || assisted()) ctx.scope = "public";
-                    return describePending(pending);
+                    const added = describePending(pending);
+                    return ctx.role === before
+                        ? added
+                        : [{ role: "system", content: modeChange(ctx.role) }, ...added];
                 },
             });
         } finally {

@@ -144,6 +144,10 @@ const MODE = {
         "\n\n## USER MODE\nUser is NOT admin. Read-only + create/comment only. Admin actions will return permission error.",
 };
 
+// Replaces the opening mode block when the turn's role changes mid-turn.
+export const modeChange = (role) =>
+    `The rights for this turn changed. These replace any earlier mode instructions.${MODE[role]}`;
+
 // Ids come from the gateway event, never from message text.
 function locationBlock({ sourceChannelId, parentChannelId, channelId, threadId }) {
     const lines = [

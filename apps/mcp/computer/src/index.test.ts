@@ -157,6 +157,97 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("bills each successful call in a batch and skips failures", async () => {
+        const response = await SELF.fetch(MCP_URL, {
+            method: "POST",
+            headers: {
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-billing-batch",
+            },
+            body: JSON.stringify([
+                {
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: { command: "echo one" },
+                    },
+                },
+                {
+                    jsonrpc: "2.0",
+                    id: 2,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: { command: "cat /workspace/missing.txt" },
+                    },
+                },
+                {
+                    jsonrpc: "2.0",
+                    id: 3,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: { command: "echo two" },
+                    },
+                },
+            ]),
+        });
+        expect(response.status).toBe(200);
+        expect(response.headers.get(MCP_USAGE_HEADERS.cost)).toBe("0.0004");
+        expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("batch");
+        expect(response.headers.get(MCP_USAGE_HEADERS.status)).toBe("200");
+        expect(response.headers.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(
+            "computer.tool_call.v1",
+        );
+        expect(response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe(
+            "2",
+        );
+        await response.arrayBuffer();
+    });
+
+    it("does not bill a batch with no successful calls", async () => {
+        const response = await SELF.fetch(MCP_URL, {
+            method: "POST",
+            headers: {
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-billing-batch-failed",
+            },
+            body: JSON.stringify([
+                {
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: { command: "cat /workspace/missing.txt" },
+                    },
+                },
+                {
+                    jsonrpc: "2.0",
+                    id: 2,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: {
+                            command: "cat /workspace/missing-too.txt",
+                        },
+                    },
+                },
+            ]),
+        });
+        expect(response.status).toBe(200);
+        expect(response.headers.get(MCP_USAGE_HEADERS.cost)).toBe("0");
+        expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("batch");
+        expect(response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe(
+            "0",
+        );
+        await response.arrayBuffer();
+    });
+
     it("seeds a README that explains the memory convention", async () => {
         const client = await connect("user-readme");
         const readme = await bash(client, "cat /workspace/README.md");

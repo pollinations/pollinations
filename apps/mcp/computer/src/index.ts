@@ -199,12 +199,9 @@ export class Computer extends withWorkspace(
         const response = await transport.handleRequest(request, {
             parsedBody: payload,
         });
-        const failed =
-            payload.method === "tools/call" &&
-            (await isToolErrorResponse(response, payload.id));
         return withMcpUsageHeaders(
             response,
-            toolCallUsage(payload, response, failed),
+            await toolCallUsage(payload, response),
         );
     }
 }
@@ -214,44 +211,65 @@ type JsonRpcPayload = {
     method?: string;
     params?: { name?: string };
 };
+type JsonRpcPayloadOrBatch = JsonRpcPayload | JsonRpcPayload[];
+type JsonRpcReply = {
+    id?: string | number | null;
+    error?: unknown;
+    result?: { isError?: boolean };
+};
 
-function parseJsonRpc(text: string): JsonRpcPayload {
+function parseJsonRpc(text: string): JsonRpcPayloadOrBatch {
     try {
-        return JSON.parse(text) as JsonRpcPayload;
+        return JSON.parse(text) as JsonRpcPayloadOrBatch;
     } catch {
         return {};
     }
 }
 
-// MCP tool failures are HTTP 200: the result carries `isError`, or the
-// response is a JSON-RPC error. Only successful calls are billable.
-async function isToolErrorResponse(
+async function responseReplies(
     response: Response,
-    id: JsonRpcPayload["id"],
-): Promise<boolean> {
-    if (!response.ok) return false;
+): Promise<JsonRpcReply[] | undefined> {
+    if (!response.ok) return undefined;
     const body = await response
         .clone()
         .json()
         .catch(() => undefined);
-    const messages = Array.isArray(body) ? body : [body];
-    const message =
-        messages.find((candidate) => candidate?.id === id) ?? messages[0];
-    return Boolean(message?.error) || message?.result?.isError === true;
+    if (Array.isArray(body)) return body as JsonRpcReply[];
+    if (body && typeof body === "object") return [body as JsonRpcReply];
+    return undefined;
 }
 
-function toolCallUsage(
-    payload: JsonRpcPayload,
+function toolCalls(payload: JsonRpcPayloadOrBatch): JsonRpcPayload[] {
+    const messages = Array.isArray(payload) ? payload : [payload];
+    return messages.filter((message) => message?.method === "tools/call");
+}
+
+// Flat rate per successful tool call; discovery requests are free. A batch
+// request runs every tools/call in it, so bill the successful ones together.
+async function toolCallUsage(
+    payload: JsonRpcPayloadOrBatch,
     response: Response,
-    failed: boolean,
 ) {
-    if (payload.method !== "tools/call" || !response.ok) return undefined;
+    const calls = toolCalls(payload);
+    if (calls.length === 0 || !response.ok) return undefined;
+    const replies = await responseReplies(response);
+    let units = 0;
+    for (const call of calls) {
+        if (call.id === undefined || call.id === null) continue;
+        const reply = replies?.find((candidate) => candidate.id === call.id);
+        if (!reply || reply.error) continue;
+        if (reply.result?.isError === true) continue;
+        units += 1;
+    }
     return {
-        cost: failed ? 0 : COMPUTER_TOOL_CALL_PRICE,
-        tool: payload.params?.name ?? "unknown",
+        cost: COMPUTER_TOOL_CALL_PRICE * units,
+        tool:
+            calls.length === 1
+                ? (calls[0]?.params?.name ?? "unknown")
+                : "batch",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,
-        adjustmentUnits: failed ? 0 : 1,
+        adjustmentUnits: units,
     };
 }
 

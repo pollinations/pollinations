@@ -8,7 +8,7 @@ import { pathForKey } from "./keys.js";
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
 const REPO = "pollinations/pollinations";
-const MAX_LINES = 400;
+const MAX_LINES = 800;
 // The same 10 MiB as sync-index.js, so any file search_code finds can be read.
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 // Limits of the old local-clone tools (ripgrep over a shallow clone), kept as
@@ -24,6 +24,10 @@ const MAX_CONTEXT_LINES = 10;
 const MAX_GREP_FILES = 200;
 const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const GREP_CONCURRENCY = 10;
+// A JS RegExp is not linear-time like ripgrep: refuse a quantified group that
+// itself holds a quantifier, or a backreference, and test only a line's start.
+const REDOS = /\([^)]*[+*{][^)]*\)[+*{]|\\[1-9]/;
+const MAX_LINE_SCAN_CHARS = 2000;
 const GITHUB_API = `https://api.github.com/repos/${REPO}`;
 
 const json = (value) => ({
@@ -304,6 +308,7 @@ async function status() {
         subject: commit.commit.message.split("\n")[0],
         fileCount: files.length,
         truncated,
+        note: "Latest commit on main. The search index is synced from main by a workflow and can lag it; each search_code result carries the revision it was indexed from.",
     };
 }
 
@@ -316,6 +321,10 @@ async function grep({
     contextLines,
     maxResults,
 }) {
+    if (!literal && REDOS.test(pattern))
+        throw new Error(
+            "Pattern has a repeated group or a backreference, which can run for a very long time. Rewrite it without nesting quantifiers, or set literal.",
+        );
     const source = literal
         ? pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
         : pattern;
@@ -326,9 +335,11 @@ async function grep({
         throw new Error(`Invalid pattern: ${error.message}`);
     }
     const { files } = await trackedFiles();
-    const candidates = selectFiles(files, { path, glob }).filter(
+    const selected = selectFiles(files, { path, glob });
+    const candidates = selected.filter(
         ({ size }) => size <= MAX_GREP_FILE_BYTES,
     );
+    const tooLarge = selected.length - candidates.length;
     const scan = candidates.slice(0, MAX_GREP_FILES);
     const matches = [];
     let skipped = 0;
@@ -353,7 +364,7 @@ async function grep({
         if (!lines) continue;
         for (const [number, line] of lines.entries()) {
             if (matches.length >= maxResults) break;
-            if (!regex.test(line)) continue;
+            if (!regex.test(line.slice(0, MAX_LINE_SCAN_CHARS))) continue;
             matches.push({
                 file: scan[index].path,
                 line: number + 1,
@@ -378,8 +389,17 @@ async function grep({
         filesSkipped: skipped,
         // Over the file cap, later files were not read.
         scanLimited: candidates.length > MAX_GREP_FILES,
-        ...(candidates.length > MAX_GREP_FILES && {
-            hint: `Matched ${candidates.length} files but scanned the first ${MAX_GREP_FILES}. Narrow with path or glob.`,
+        ...(tooLarge && { filesTooLarge: tooLarge }),
+        ...((candidates.length > MAX_GREP_FILES || tooLarge) && {
+            warning: `INCOMPLETE: ${[
+                candidates.length > MAX_GREP_FILES &&
+                    `only the first ${MAX_GREP_FILES} of ${candidates.length} files were scanned`,
+                tooLarge && `${tooLarge} files over 1 MiB were not scanned`,
+            ]
+                .filter(Boolean)
+                .join(
+                    " and ",
+                )}. No match here does not mean the text is absent. Repeat with a narrower path or glob.`,
         }),
     };
 }
@@ -504,7 +524,7 @@ function buildServer(env, reportUsage) {
     server.registerTool(
         "grep",
         {
-            description: `Exact or regex search (case-insensitive by default) over the file contents of pollinations/pollinations on main, line by line. Use it for exact names and strings that search_code ranks poorly. It reads at most ${MAX_GREP_FILES} files of up to 1 MiB, so set path and/or glob (a glob without a slash matches file names, such as *.ts) to the area; the result says when files were left unscanned. Up to ${MAX_MATCHES} matches.`,
+            description: `Exact or regex search (case-insensitive by default) over the file contents of pollinations/pollinations on main, line by line. Use it for exact names and strings that search_code ranks poorly. It reads at most ${MAX_GREP_FILES} files of up to 1 MiB, so always set path and/or glob (a glob without a slash matches file names, such as *.ts) to the area. When the result has a warning or scanLimited, it is incomplete: an empty result is not an answer, narrow and repeat. Patterns with nested quantifiers or backreferences are refused. Up to ${MAX_MATCHES} matches.`,
             inputSchema: z.object({
                 pattern: z.string().min(1).max(500),
                 path: repoFolder.optional(),
@@ -543,7 +563,7 @@ function buildServer(env, reportUsage) {
                     .int()
                     .min(1)
                     .max(MAX_LIST_ENTRIES)
-                    .default(200),
+                    .default(50),
             }),
             annotations,
         },
@@ -565,7 +585,7 @@ function buildServer(env, reportUsage) {
         "status",
         {
             description:
-                "The current commit of main in pollinations/pollinations (hash, date, subject) and the number of tracked files: how fresh these results are.",
+                "The current commit of main in pollinations/pollinations (hash, date, subject) and the number of tracked files: the freshness of read_file, grep and list_files. search_code can lag main; its results show their own revision.",
             inputSchema: z.object({}),
             annotations,
         },

@@ -17,11 +17,13 @@ const API = "https://api.github.com";
 const MAX_BYTES = 5 * 1024 * 1024;
 const TOO_LARGE = "GitHub response is too large";
 
-const GITHUB_LOGIN_RE = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const GITHUB_LOGIN_RE =
+    /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const QUALIFIER_RE =
-    /(?:^|(?<=[\s(]))(repo|is|state|author|base|label|milestone):("[^"]*"|[^\s()]+)/gi;
+    /(?:^|(?<=[\s(]))(repo|org|user|owner|is|state|author|base|label|milestone):("[^"]*"|[^\s()]+)/gi;
 const PR_INTENT_RE = /\bprs?\b|\bpull requests?\b|\bmerge(?:d)?\b/i;
-const ISSUE_INTENT_RE = /\bissues?\b|\bspam\b|\bstale\b|\bbugs?\b|\breports?\b/i;
+const ISSUE_INTENT_RE =
+    /\bissues?\b|\bspam\b|\bstale\b|\bbugs?\b|\breports?\b/i;
 
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 const day = (s) => (s ? s.slice(0, 10) : "");
@@ -40,7 +42,13 @@ export function buildScopedSearchQuery(
             value.replace(/^"+|"+$/g, "").toLowerCase(),
         );
     }
-    if ((found.repo ?? []).some((v) => v !== repository.toLowerCase())) {
+    // org:/user:/owner: widen the search beyond the pinned repository.
+    if (
+        found.org ||
+        found.user ||
+        found.owner ||
+        (found.repo ?? []).some((v) => v !== repository.toLowerCase())
+    ) {
         return {
             error: "query repo qualifier conflicts with the configured repository",
         };
@@ -125,7 +133,9 @@ function makeClient(env, fetchImpl) {
             const response = await fetchImpl(`${API}/graphql`, {
                 method: "POST",
                 headers,
-                body: JSON.stringify(variables ? { query, variables } : { query }),
+                body: JSON.stringify(
+                    variables ? { query, variables } : { query },
+                ),
                 signal: AbortSignal.timeout(15_000),
             });
             const raw = await read(response);
@@ -146,7 +156,9 @@ function makeClient(env, fetchImpl) {
         } catch (error) {
             return {
                 error:
-                    error?.message === TOO_LARGE ? TOO_LARGE : "GitHub request failed",
+                    error?.message === TOO_LARGE
+                        ? TOO_LARGE
+                        : "GitHub request failed",
             };
         }
     }
@@ -166,7 +178,9 @@ function makeClient(env, fetchImpl) {
         } catch (error) {
             return {
                 error:
-                    error?.message === TOO_LARGE ? TOO_LARGE : "GitHub request failed",
+                    error?.message === TOO_LARGE
+                        ? TOO_LARGE
+                        : "GitHub request failed",
             };
         }
     }
@@ -285,7 +299,8 @@ async function searchIssuesFull(gh, { keywords, state, limit, query, cursor }) {
         });
         if (typeof search !== "string") return search;
     } else {
-        const filter = state === "open" || state === "closed" ? `is:${state}` : "";
+        const filter =
+            state === "open" || state === "closed" ? `is:${state}` : "";
         search = `repo:${REPO} is:issue ${filter} ${keywords}`;
     }
     const result = await gh.gql(
@@ -349,15 +364,27 @@ async function findSimilarIssues(gh, keywords, limit) {
         },
     );
     if (result.error) return { error: result.error };
-    return (result.data?.search?.nodes ?? []).filter(Boolean).map(formatIssueList);
+    return (result.data?.search?.nodes ?? [])
+        .filter(Boolean)
+        .map(formatIssueList);
 }
 
-// Issues whose canonical submitted "**Author:**" line exactly matches.
+// Names on an issue's Author line: `ada`, or `ada`, `bea` for several.
+export function authorNames(line) {
+    const match = line.trim().match(/^\*\*Authors?:\*\*\s*(.*)$/);
+    if (!match) return [];
+    return match[1]
+        .replace(/\s*\(UID:[^)]*\)\s*$/, "")
+        .split(",")
+        .map((name) => name.trim().replace(/^`|`$/g, "").toLowerCase());
+}
+
+// Issues whose submitted "**Author:**" line names the user.
 async function searchUserIssues(gh, username, state, limit) {
     const wanted = clamp(limit, 1, 100);
     const filter = state === "open" || state === "closed" ? `is:${state}` : "";
     const search = `repo:${REPO} is:issue ${filter} "**Author:**" "${quote(username)}"`;
-    const canonical = `**Author:** ${username}`.toLowerCase();
+    const wantedName = username.toLowerCase();
     const matches = [];
     let cursor = null;
     for (let page = 0; page < 10; page++) {
@@ -382,7 +409,9 @@ async function searchUserIssues(gh, username, state, limit) {
             if (!node) continue;
             const issue = formatIssueList(node);
             if (
-                issue.body.split(/\r?\n/).some((l) => l.trim().toLowerCase() === canonical)
+                issue.body
+                    .split(/\r?\n/)
+                    .some((l) => authorNames(l).includes(wantedName))
             ) {
                 matches.push(issue);
                 if (matches.length >= wanted) return matches;
@@ -449,7 +478,8 @@ async function getEditHistory(gh, number, isPr, limit, editIndex) {
             index: i,
             date: edit.editedAt.slice(0, 16).replace("T", " "),
             by: login(edit.editor),
-            diff: full || diff.length <= 500 ? diff : `${diff.slice(0, 500)}...`,
+            diff:
+                full || diff.length <= 500 ? diff : `${diff.slice(0, 500)}...`,
             truncated: !full && diff.length > 500,
         });
     });
@@ -477,7 +507,12 @@ async function fetchLabels(gh, limit = 50, after) {
                 }
             }
         }`,
-        { owner: OWNER, repo: NAME, limit: clamp(limit, 1, 100), after: after ?? null },
+        {
+            owner: OWNER,
+            repo: NAME,
+            limit: clamp(limit, 1, 100),
+            after: after ?? null,
+        },
     );
     if (result.error) return { error: result.error };
     const connection = result.data?.repository?.labels ?? {};
@@ -599,7 +634,12 @@ async function getPr(gh, number) {
         assignees: (pr.assignees?.nodes ?? []).map((a) => a.login),
         requested_reviewers: (pr.reviewRequests?.nodes ?? [])
             .filter((r) => r.requestedReviewer)
-            .map((r) => r.requestedReviewer.login ?? r.requestedReviewer.name ?? "unknown"),
+            .map(
+                (r) =>
+                    r.requestedReviewer.login ??
+                    r.requestedReviewer.name ??
+                    "unknown",
+            ),
         reviews: (pr.reviews?.nodes ?? []).map((r) => ({
             user: login(r.author, "unknown"),
             state: r.state,
@@ -711,7 +751,12 @@ async function listPrs(gh, { state, limit = 10, base, author, query, cursor }) {
                 }
             }
         }`,
-        { owner: OWNER, repo: NAME, limit, ...(gqlState && { states: [gqlState] }) },
+        {
+            owner: OWNER,
+            repo: NAME,
+            limit,
+            ...(gqlState && { states: [gqlState] }),
+        },
     );
     if (result.error) return { error: result.error };
     const connection = result.data?.repository?.pullRequests ?? {};
@@ -761,8 +806,14 @@ async function getPrFiles(gh, number) {
         pr_number: number,
         files,
         count: files.length,
-        total_additions: files.reduce((n, f) => n + Number(f.additions || 0), 0),
-        total_deletions: files.reduce((n, f) => n + Number(f.deletions || 0), 0),
+        total_additions: files.reduce(
+            (n, f) => n + Number(f.additions || 0),
+            0,
+        ),
+        total_deletions: files.reduce(
+            (n, f) => n + Number(f.deletions || 0),
+            0,
+        ),
     };
 }
 
@@ -812,7 +863,12 @@ async function getPrChecks(gh, number) {
     const sha = (commit.oid ?? "").slice(0, 7);
     const rollup = commit.statusCheckRollup;
     if (!rollup) {
-        return { pr_number: number, sha, checks: [], overall_state: "NO_CHECKS" };
+        return {
+            pr_number: number,
+            sha,
+            checks: [],
+            overall_state: "NO_CHECKS",
+        };
     }
     const checks = [];
     for (const ctx of rollup.contexts?.nodes ?? []) {
@@ -824,7 +880,11 @@ async function getPrChecks(gh, number) {
                 url: ctx.detailsUrl,
             });
         } else if (ctx?.__typename === "StatusContext") {
-            checks.push({ name: ctx.context, state: ctx.state, url: ctx.targetUrl });
+            checks.push({
+                name: ctx.context,
+                state: ctx.state,
+                url: ctx.targetUrl,
+            });
         }
     }
     return {
@@ -935,7 +995,9 @@ async function getFileAtRef(gh, path, ref) {
     let content = "";
     if (data.encoding === "base64" && data.content) {
         try {
-            const bytes = Uint8Array.from(atob(data.content), (c) => c.charCodeAt(0));
+            const bytes = Uint8Array.from(atob(data.content), (c) =>
+                c.charCodeAt(0),
+            );
             content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         } catch {
             content = "[Binary file or decoding error]";
@@ -953,8 +1015,7 @@ async function getFileAtRef(gh, path, ref) {
 
 // -------------------------------------------------------------- projects
 
-const PROJECT_FIELDS =
-    "id number title shortDescription url closed";
+const PROJECT_FIELDS = "id number title shortDescription url closed";
 
 async function listProjects(gh, limit = 20) {
     const scopes = [
@@ -1011,7 +1072,7 @@ async function listProjects(gh, limit = 20) {
             projects: [],
             count: 0,
             message:
-                "No projects found. The token may lack Projects read access, or the organization has no ProjectV2 boards.",
+                "No projects found. The read token is limited to this repository, so only boards linked to the repository can be listed; organization boards are not readable.",
         };
     }
     return {
@@ -1061,8 +1122,8 @@ async function getProjectView(gh, number) {
     if (!project) {
         if (orgError?.includes("Could not resolve")) {
             return {
-                error: `Project #${number} not found. The read token needs organization Projects read access.`,
-                hint: "A repository-scoped installation token cannot read organization ProjectV2 boards without it.",
+                error: `Project #${number} not found. The read token is limited to this repository and reads only boards linked to it.`,
+                hint: "A repository-scoped read token cannot read organization ProjectV2 boards.",
             };
         }
         return { error: `Project #${number} not found` };
@@ -1113,8 +1174,9 @@ async function listProjectItems(gh, number, status, limit = 50) {
         const content = node?.content;
         if (!content) continue;
         const itemStatus =
-            (node.fieldValues?.nodes ?? []).find((fv) => fv?.field?.name === "Status")
-                ?.name ?? null;
+            (node.fieldValues?.nodes ?? []).find(
+                (fv) => fv?.field?.name === "Status",
+            )?.name ?? null;
         if (status && itemStatus !== status) continue;
         items.push({
             number: content.number,
@@ -1127,7 +1189,12 @@ async function listProjectItems(gh, number, status, limit = 50) {
             labels: names(content.labels),
         });
     }
-    return { project: project.title, filter: status ?? null, count: items.length, items };
+    return {
+        project: project.title,
+        filter: status ?? null,
+        count: items.length,
+        items,
+    };
 }
 
 async function getProjectItem(gh, projectNumber, issueNumber) {
@@ -1136,7 +1203,9 @@ async function getProjectItem(gh, projectNumber, issueNumber) {
     const item = result.items.find((i) => i.number === issueNumber);
     return item
         ? { item }
-        : { error: `Issue #${issueNumber} not found in project #${projectNumber}` };
+        : {
+              error: `Issue #${issueNumber} not found in project #${projectNumber}`,
+          };
 }
 
 // -------------------------------------------------------------- overview
@@ -1466,17 +1535,22 @@ async function customRequest(gh, args) {
         return response;
     }
 
-    if (page < 1 || page > 10) return { error: "page must be between 1 and 10" };
+    if (page < 1 || page > 10)
+        return { error: "page must be between 1 and 10" };
 
     if (restUrl) {
         let url;
         try {
             url = new URL(restUrl);
         } catch {
-            return { error: "rest_url must start with https://api.github.com/" };
+            return {
+                error: "rest_url must start with https://api.github.com/",
+            };
         }
         if (!restUrl.startsWith(`${API}/`) || url.origin !== API) {
-            return { error: "rest_url must start with https://api.github.com/" };
+            return {
+                error: "rest_url must start with https://api.github.com/",
+            };
         }
         return restRequest(gh, pagedUrl(url, limit, page), { url: restUrl });
     }
@@ -1493,10 +1567,10 @@ async function customRequest(gh, args) {
 
     const text = request.toLowerCase();
     limit = Math.min(limit, 100);
-    let needsPrs = PR_INTENT_RE.test(text);
+    const needsPrs = PR_INTENT_RE.test(text);
     let needsIssues = ISSUE_INTENT_RE.test(text);
-    const needsCommits = ["commit", "contributor", "active", "activity"].some((w) =>
-        text.includes(w),
+    const needsCommits = ["commit", "contributor", "active", "activity"].some(
+        (w) => text.includes(w),
     );
     const needsStats = ["stat", "health", "overview", "summary"].some((w) =>
         text.includes(w),
@@ -1505,7 +1579,15 @@ async function customRequest(gh, args) {
     const needsBranches = text.includes("branch");
     const needsLabels = text.includes("label");
     if (
-        !(needsIssues || needsPrs || needsCommits || needsStats || needsReleases || needsBranches || needsLabels)
+        !(
+            needsIssues ||
+            needsPrs ||
+            needsCommits ||
+            needsStats ||
+            needsReleases ||
+            needsBranches ||
+            needsLabels
+        )
     ) {
         needsIssues = true;
     }
@@ -1524,7 +1606,11 @@ async function customRequest(gh, args) {
               : /\bopen\b/.test(text)
                 ? "open"
                 : "all";
-        data.pull_requests = await listPrs(gh, { limit, state: prState, author });
+        data.pull_requests = await listPrs(gh, {
+            limit,
+            state: prState,
+            author,
+        });
     }
     if (needsCommits) data.commits = await fetchCommits(gh, limit);
     if (needsStats) data.repo_stats = await fetchRepoStats(gh);
@@ -1541,7 +1627,8 @@ async function customRequest(gh, args) {
 // ----------------------------------------------------------------- server
 
 const issueNumber = z.number().int().min(1);
-const limitOf = (def, max = 100) => z.number().int().min(1).max(max).default(def);
+const limitOf = (def, max = 100) =>
+    z.number().int().min(1).max(max).default(def);
 const editIndex = z.number().int().min(0).optional();
 
 function buildServer(env, fetchImpl) {
@@ -1576,9 +1663,16 @@ function buildServer(env, fetchImpl) {
     tool(
         "get_issue",
         "Get an issue: state, labels, assignees, sub-issues, parent. include_comments adds the last 5 comments.",
-        { issue_number: issueNumber, include_comments: z.boolean().default(false) },
+        {
+            issue_number: issueNumber,
+            include_comments: z.boolean().default(false),
+        },
         async ({ issue_number, include_comments }) => {
-            const found = await getIssueFull(gh, issue_number, include_comments ? 5 : 0);
+            const found = await getIssueFull(
+                gh,
+                issue_number,
+                include_comments ? 5 : 0,
+            );
             if (found.error) {
                 return found.not_found
                     ? {
@@ -1599,7 +1693,11 @@ function buildServer(env, fetchImpl) {
     tool(
         "get_issue_history",
         "Edit history of an issue: title changes and body edits. edit_index N returns the full diff of that edit (0 is most recent).",
-        { issue_number: issueNumber, limit: limitOf(10), edit_index: editIndex },
+        {
+            issue_number: issueNumber,
+            limit: limitOf(10),
+            edit_index: editIndex,
+        },
         ({ issue_number, limit, edit_index }) =>
             getEditHistory(gh, issue_number, false, limit, edit_index),
     );
@@ -1615,7 +1713,9 @@ function buildServer(env, fetchImpl) {
         },
         async ({ keywords, query, state, limit, cursor }) => {
             if (!keywords && query === undefined) {
-                return { error: "keywords or query required for 'search' action" };
+                return {
+                    error: "keywords or query required for 'search' action",
+                };
             }
             const issues = await searchIssuesFull(gh, {
                 keywords,
@@ -1645,7 +1745,12 @@ function buildServer(env, fetchImpl) {
             limit: limitOf(10),
         },
         async ({ discord_username, state, limit }) => {
-            const issues = await searchUserIssues(gh, discord_username, state, limit);
+            const issues = await searchUserIssues(
+                gh,
+                discord_username,
+                state,
+                limit,
+            );
             if (issues.error) return issues;
             return { issues, count: issues.length, discord_username };
         },
@@ -1777,7 +1882,10 @@ function buildServer(env, fetchImpl) {
     tool(
         "get_file_at_ref",
         "Read a file at a branch, tag or commit, e.g. a PR's head branch. Default ref is main.",
-        { file_path: repoPath, ref: z.string().min(1).max(250).default("main") },
+        {
+            file_path: repoPath,
+            ref: z.string().min(1).max(250).default("main"),
+        },
         ({ file_path, ref }) => getFileAtRef(gh, file_path, ref),
     );
     tool(
@@ -1818,7 +1926,12 @@ function buildServer(env, fetchImpl) {
             limit: limitOf(50),
         },
         async ({ project_number, status, limit }) => {
-            const result = await listProjectItems(gh, project_number, status, limit);
+            const result = await listProjectItems(
+                gh,
+                project_number,
+                status,
+                limit,
+            );
             return result.error
                 ? {
                       ...result,
@@ -1871,11 +1984,17 @@ export function createWorker({ fetchImpl }) {
             if (new URL(request.url).pathname !== "/") {
                 return new Response("Not found", { status: 404 });
             }
-            const requestBody = await readMcpRequestBody(request, readRequestBody);
+            const requestBody = await readMcpRequestBody(
+                request,
+                readRequestBody,
+            );
             if (requestBody instanceof Response) return requestBody;
-            const handler = createMcpHandler(() => buildServer(env, fetchImpl), {
-                onerror: (error) => console.error(error),
-            });
+            const handler = createMcpHandler(
+                () => buildServer(env, fetchImpl),
+                {
+                    onerror: (error) => console.error(error),
+                },
+            );
             return handler.fetch(request, requestBody);
         },
     };

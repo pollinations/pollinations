@@ -126,6 +126,17 @@ function readField(element, field) {
     const target = field.selector
         ? element.querySelector(field.selector)
         : element;
+    // A list without a selector is the element itself.
+    if (
+        !field.selector &&
+        (field.type === "list" || field.type === "nested_list")
+    ) {
+        return [
+            field.type === "list"
+                ? readLeaf(element, field)
+                : readObject(element, field.fields ?? []),
+        ];
+    }
     if (field.type === "list") {
         return element
             .querySelectorAll(field.selector)
@@ -179,7 +190,7 @@ export const REGEX_PRESETS = {
     date: /\b\d{4}-\d{2}-\d{2}\b/g,
     currency:
         /[$€£¥]\s?\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|JPY|CNY|RUB)\b/g,
-    ip: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g,
+    ip: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
     hashtag: /#[A-Za-z0-9_]+/g,
     twitter: /@[A-Za-z0-9_]{1,15}/g,
 };
@@ -204,7 +215,11 @@ export function regexExtract(text, patterns) {
             const value = name === "url" ? decodeEntities(match[0]) : match[0];
             if (seen.has(`${name}\0${value}`)) continue;
             seen.add(`${name}\0${value}`);
-            found.push({ label: name, value });
+            found.push({
+                label: name,
+                value,
+                span: [match.index, match.index + match[0].length],
+            });
         }
     }
     return found;
@@ -234,8 +249,10 @@ export function rankBySimilarity(queryVector, chunks, vectors) {
         .map((text, index) => ({
             text,
             similarity:
-                vectors[index].reduce((sum, x, i) => sum + x * queryVector[i], 0) /
-                (norm(vectors[index]) * queryNorm || 1),
+                vectors[index].reduce(
+                    (sum, x, i) => sum + x * queryVector[i],
+                    0,
+                ) / (norm(vectors[index]) * queryNorm || 1),
         }))
         .filter(({ similarity }) => similarity >= SEMANTIC_MIN_SIMILARITY)
         .sort((a, b) => b.similarity - a.similarity)

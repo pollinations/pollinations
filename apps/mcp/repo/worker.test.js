@@ -354,7 +354,10 @@ test("grep reports an invalid pattern and tells the caller when it left files un
     );
     assert.equal(limited.filesScanned, 200);
     assert.equal(limited.scanLimited, true);
-    assert.match(limited.hint, /Narrow with path or glob/);
+    assert.match(
+        limited.warning,
+        /INCOMPLETE: only the first 200 of 201 files.*not mean the text is absent/,
+    );
 });
 
 test("list_files filters by folder and glob and reports truncation", async (t) => {
@@ -414,8 +417,39 @@ test("status reports the commit on main and the tracked file count", async (t) =
             subject: "feat: subject",
             fileCount: 5,
             truncated: false,
+            note: value(await c.callTool({ name: "status", arguments: {} }))
+                .note,
         },
     );
+    assert.match(
+        value(await c.callTool({ name: "status", arguments: {} })).note,
+        /index.*can lag/,
+    );
+});
+
+test("grep refuses nested quantifiers, and list_files defaults to 50 paths", async (t) => {
+    const c = await client(t, {});
+    mock.method(globalThis, "fetch", async (input) =>
+        String(input).endsWith("recursive=1")
+            ? Response.json({
+                  tree: Array.from({ length: 80 }, (_, i) => ({
+                      type: "blob",
+                      path: `f${i}.txt`,
+                      size: 1,
+                  })),
+              })
+            : new Response("aaa"),
+    );
+    const bad = await c.callTool({
+        name: "grep",
+        arguments: { pattern: "(a+)+$" },
+    });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /nested quantifiers|repeated group/);
+    const listed = value(
+        await c.callTool({ name: "list_files", arguments: {} }),
+    );
+    assert.equal(listed.files.length, 50);
 });
 
 test("the new tools return no usage receipt and refuse a folder that escapes the repository", async (t) => {

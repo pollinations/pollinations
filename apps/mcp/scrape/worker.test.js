@@ -64,7 +64,10 @@ function harness({ html = ARTICLE, gotoError } = {}) {
     return { state, worker };
 }
 
-async function connect({ worker }, headers = { authorization: "Bearer sk_caller" }) {
+async function connect(
+    { worker },
+    headers = { authorization: "Bearer sk_caller" },
+) {
     const responses = [];
     const client = new Client(
         { name: "scrape-test", version: "1" },
@@ -136,9 +139,13 @@ test("regexExtract dedupes, decodes URL entities and expands all", () => {
         ["email", "url"],
     );
     assert.deepEqual(found, [
-        { label: "email", value: "a@b.co" },
-        { label: "url", value: "https://x.org/?a=1&b=2" },
+        { label: "email", value: "a@b.co", span: [0, 6] },
+        { label: "url", value: "https://x.org/?a=1&b=2", span: [23, 49] },
     ]);
+    assert.deepEqual(
+        regexExtract("1.2.3.4 999.1.1.1 256.1.1.1", ["ip"]).map((m) => m.value),
+        ["1.2.3.4"],
+    );
     assert.ok(regexExtract("2026-01-02 #tag", ["all"]).length >= 2);
 });
 
@@ -163,13 +170,17 @@ test("rankBySimilarity keeps the five closest passages at or above 0.3", () => {
 test("parseFile parses JSON and YAML, detects text types and extracts presets", () => {
     assert.deepEqual(parseFile('{"a":1}', "text").parsed, { a: 1 });
     assert.equal(parseFile('{"a":1}', "text").content, null);
-    assert.deepEqual(parseFile("a: 1\nb: [2]", "yaml").parsed, { a: 1, b: [2] });
+    assert.deepEqual(parseFile("a: 1\nb: [2]", "yaml").parsed, {
+        a: 1,
+        b: [2],
+    });
     assert.equal(parseFile("def f(): pass", "text").detectedType, "code");
     assert.equal(parseFile("2026-01-02 boom", "text").detectedType, "log");
     assert.match(parseFile("{bad", "json").parseError, /./);
-    assert.deepEqual(parseFile("mail a@b.co", "text", ["email"]).extractedPatterns, [
-        { label: "email", value: "a@b.co" },
-    ]);
+    assert.deepEqual(
+        parseFile("mail a@b.co", "text", ["email"]).extractedPatterns,
+        [{ label: "email", value: "a@b.co", span: [5, 11] }],
+    );
 });
 
 test("scrape reads a page with a plain fetch, drops page chrome, and starts no browser", async () => {
@@ -197,7 +208,10 @@ test("scrape reads a page with a plain fetch, drops page chrome, and starts no b
     assert.equal(h.state.launches, 0);
     assert.equal(calls.length, 1);
     assert.equal(usage(c).get(MCP_USAGE_HEADERS.adjustmentUnits), "0");
-    assert.equal(usage(c).get(MCP_USAGE_HEADERS.adjustmentId), "scrape.browser_run.v1");
+    assert.equal(
+        usage(c).get(MCP_USAGE_HEADERS.adjustmentId),
+        "scrape.browser_run.v1",
+    );
 });
 
 test("a bot-blocked fetch falls to Jina, then to the browser, which is billed", async () => {
@@ -224,9 +238,13 @@ test("a login wall seen even by the browser is a failure, not content", async ()
         "https://site.test": () => new Response("blocked", { status: 403 }),
         "https://r.jina.ai/": () => new Response("", { status: 500 }),
     });
-    const h = harness({ html: "<html><body>Please log in to continue</body></html>" });
+    const h = harness({
+        html: "<html><body>Please log in to continue</body></html>",
+    });
     const c = await connect(h);
-    const result = await call(c.client, "scrape", { url: "https://site.test/a" });
+    const result = await call(c.client, "scrape", {
+        url: "https://site.test/a",
+    });
 
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /login or blocked automated access/);
@@ -292,7 +310,9 @@ test("x.com posts are read through fxtwitter instead of the login wall", async (
 test("non-http URLs are refused", async () => {
     mockFetch({});
     const c = await connect(harness());
-    const result = await call(c.client, "scrape", { url: "file:///etc/passwd" });
+    const result = await call(c.client, "scrape", {
+        url: "file:///etc/passwd",
+    });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /must include http/);
 });
@@ -300,10 +320,14 @@ test("non-http URLs are refused", async () => {
 test("extract calls Gen with the caller's own key, maps complexity to a model and bounds the page text", async () => {
     const calls = mockFetch({
         "https://site.test": () =>
-            new Response(`<html><body><p>${"word ".repeat(10_000)}</p></body></html>`),
+            new Response(
+                `<html><body><p>${"word ".repeat(10_000)}</p></body></html>`,
+            ),
         "https://gen.test/v1/chat/completions": () =>
             Response.json({
-                choices: [{ message: { content: '```json\n{"price": 5}\n```' } }],
+                choices: [
+                    { message: { content: '```json\n{"price": 5}\n```' } },
+                ],
             }),
     });
     const c = await connect(harness());
@@ -362,7 +386,10 @@ test("css_extract returns rows, and retries an empty static page once in the bro
         fields: [{ name: "v", selector: "b", type: "text" }],
     };
     const result = data(
-        await call(c.client, "css_extract", { url: "https://site.test", schema }),
+        await call(c.client, "css_extract", {
+            url: "https://site.test",
+            schema,
+        }),
     );
     assert.equal(result.fetcher, "browser");
     assert.equal(result.extracted.length, 30);
@@ -396,7 +423,10 @@ test("semantic ranks passages by embedding similarity through the caller's key",
     });
     const c = await connect(harness());
     const result = data(
-        await call(c.client, "semantic", { url: "https://site.test", query: "pets" }),
+        await call(c.client, "semantic", {
+            url: "https://site.test",
+            query: "pets",
+        }),
     );
     assert.equal(result.extracted.length, 1);
     assert.match(result.extracted[0].text, /^cats/);
@@ -408,10 +438,14 @@ test("semantic ranks passages by embedding similarity through the caller's key",
 test("regex defaults to email, url and phone over the page HTML", async () => {
     mockFetch({
         "https://site.test": () =>
-            new Response(`<html><body>${ARTICLE}<p>write to me@x.org</p></body></html>`),
+            new Response(
+                `<html><body>${ARTICLE}<p>write to me@x.org</p></body></html>`,
+            ),
     });
     const c = await connect(harness());
-    const result = data(await call(c.client, "regex", { url: "https://site.test" }));
+    const result = data(
+        await call(c.client, "regex", { url: "https://site.test" }),
+    );
     assert.ok(
         result.extracted.some(
             ({ label, value }) => label === "email" && value === "me@x.org",
@@ -425,7 +459,9 @@ test("multi takes at most 10 URLs, shares one browser, and reports a failed URL 
         "https://bad.test": () => new Response("blocked", { status: 403 }),
         "https://r.jina.ai/": () => new Response("", { status: 500 }),
     });
-    const h = harness({ html: "<html><body>Please log in to continue</body></html>" });
+    const h = harness({
+        html: "<html><body>Please log in to continue</body></html>",
+    });
     const c = await connect(h);
     const tooMany = await call(c.client, "multi", {
         urls: Array.from({ length: 11 }, (_, i) => `https://ok.test/${i}`),
@@ -434,7 +470,11 @@ test("multi takes at most 10 URLs, shares one browser, and reports a failed URL 
 
     const result = data(
         await call(c.client, "multi", {
-            urls: ["https://ok.test/1", "https://bad.test/1", "https://bad.test/2"],
+            urls: [
+                "https://ok.test/1",
+                "https://bad.test/1",
+                "https://bad.test/2",
+            ],
         }),
     );
     assert.equal(result.succeeded, 1);
@@ -448,7 +488,9 @@ test("multi takes at most 10 URLs, shares one browser, and reports a failed URL 
 test("multi cuts an oversized item and omits late results past the response limit", async () => {
     mockFetch({
         "https://big.test": () =>
-            new Response(`<html><body><p>${"x ".repeat(8_000)}</p></body></html>`),
+            new Response(
+                `<html><body><p>${"x ".repeat(8_000)}</p></body></html>`,
+            ),
     });
     const c = await connect(harness());
     const result = data(
@@ -468,7 +510,9 @@ test("fetch_file detects the type from the URL and parse_file runs a model over 
     });
     const c = await connect(harness());
     const fetched = data(
-        await call(c.client, "fetch_file", { url: "https://files.test/a.yaml" }),
+        await call(c.client, "fetch_file", {
+            url: "https://files.test/a.yaml",
+        }),
     );
     assert.equal(fetched.detectedType, "yaml");
     assert.deepEqual(fetched.parsed, { a: 1 });
@@ -481,4 +525,64 @@ test("fetch_file detects the type from the URL and parse_file runs a model over 
     );
     assert.deepEqual(parsed.parsed, { k: "v" });
     assert.match(parsed.llmError, /HTTP 500/);
+});
+
+test("a PDF is refused as binary instead of returned as garbage text", async () => {
+    mockFetch({
+        "https://site.test": () =>
+            new Response("%PDF-1.7 binary", {
+                headers: { "content-type": "application/pdf" },
+            }),
+    });
+    const h = harness();
+    const c = await connect(h);
+    const result = await call(c.client, "scrape", {
+        url: "https://site.test/a.pdf",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /application\/pdf.*binary/);
+    assert.equal(h.state.launches, 0);
+});
+
+test("a page in a declared non-UTF-8 charset is decoded with it", async () => {
+    const body = `<html><head><title>Café</title></head><body><article>${"<p>Café au lait is a long enough sentence for content.</p>".repeat(5)}</article></body></html>`;
+    const bytes = Uint8Array.from(body, (ch) => ch.charCodeAt(0));
+    mockFetch({
+        "https://site.test": () =>
+            new Response(bytes, {
+                headers: { "content-type": "text/html; charset=iso-8859-1" },
+            }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "scrape", { url: "https://site.test/" }),
+    );
+    assert.equal(result.title, "Café");
+});
+
+test("extract fails when any item of a list result carries an error", async () => {
+    mockFetch({
+        "https://site.test": () => new Response(ARTICLE),
+        "https://gen.test/v1/chat/completions": () =>
+            Response.json({
+                choices: [
+                    { message: { content: '[{"a":1},{"error":"no data"}]' } },
+                ],
+            }),
+    });
+    const c = await connect(harness());
+    const result = await call(c.client, "extract", {
+        url: "https://site.test",
+        instruction: "x",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /no data/);
+});
+
+test("cssExtract reads a list field without a selector from the element itself", () => {
+    const rows = cssExtract('<ul><li class="i">a</li></ul>', {
+        baseSelector: ".i",
+        fields: [{ name: "all", type: "list" }],
+    });
+    assert.deepEqual(rows, [{ all: ["a"] }]);
 });

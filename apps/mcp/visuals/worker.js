@@ -23,21 +23,21 @@ const MAX_STUDIO_PIXELS = 64_000_000;
 const MAX_STUDIO_TILE_BYTES = 20 * 1024 * 1024;
 const MAX_STUDIO_TILES = 10;
 const MIN_STUDIO_TILE_HEIGHT = 128;
-const STUDIO_FORBIDDEN = [
-    "import ",
-    "export ",
-    "require(",
-    "fetch(",
-    "xmlhttprequest",
-    "<script",
-    "<iframe",
-    "<form",
-    "javascript:",
-];
-// In CSS pixels. At deviceScaleFactor 2 the PNG is at most 4,000 px a side
-// and 10 million px in all.
-const MAX_IMAGE_SIDE = 2_000;
-const MAX_IMAGE_AREA = 2_500_000;
+const STUDIO_FORBIDDEN =
+    /\b(import|export|require|fetch|XMLHttpRequest)\b|<\/?(?:script|iframe|form)\b|javascript:/i;
+// No network and no navigation; Babel's output and Tailwind need inline code
+// and eval.
+const STUDIO_CSP =
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; img-src data:";
+// In CSS pixels. At deviceScaleFactor 2 the PNG is at most 6,000 px a side
+// and 22.5 million px in all. A larger image is scaled down, not refused,
+// until the text would be unreadable.
+const MAX_IMAGE_SIDE = 3_000;
+const MAX_IMAGE_AREA = 5_625_000;
+const MIN_IMAGE_SCALE = 0.25;
+// Old Polli's chart limits: 100 points, 2,500 heatmap cells.
+const MAX_CHART_ROWS = 100;
+const MAX_HEATMAP_CELLS = 2_500;
 
 // Polli's Discord-dark palette; the series order is colour-blind safe on the
 // dark surface.
@@ -133,8 +133,40 @@ async function drawDiagram({ source, palette }) {
         mermaid.initialize({
             startOnLoad: false,
             securityLevel: "strict",
-            theme: "dark",
-            themeVariables: { background: palette.bg },
+            theme: "base",
+            fontFamily: "Noto Sans, ui-sans-serif, system-ui, sans-serif",
+            flowchart: {
+                curve: "basis",
+                nodeSpacing: 54,
+                rankSpacing: 70,
+                padding: 18,
+            },
+            sequence: {
+                diagramMarginX: 42,
+                diagramMarginY: 28,
+                actorMargin: 72,
+                messageMargin: 42,
+            },
+            themeVariables: {
+                background: palette.bg,
+                primaryColor: "#1f232b",
+                primaryTextColor: "#ffffff",
+                primaryBorderColor: palette.series[0],
+                secondaryColor: "#202a27",
+                secondaryTextColor: "#ffffff",
+                secondaryBorderColor: palette.series[2],
+                tertiaryColor: "#29231b",
+                tertiaryTextColor: "#ffffff",
+                tertiaryBorderColor: palette.series[3],
+                lineColor: "#898781",
+                textColor: "#ffffff",
+                mainBkg: palette.surface,
+                nodeBorder: palette.series[0],
+                clusterBkg: "#151515",
+                clusterBorder: palette.border,
+                edgeLabelBackground: palette.surface,
+                fontSize: "17px",
+            },
         });
         const { svg } = await mermaid.render("diagram", source);
         document.getElementById("out").innerHTML = svg;
@@ -145,10 +177,11 @@ async function drawDiagram({ source, palette }) {
 
 function drawMath({ latex, displayMode }) {
     try {
-        document.getElementById("out").innerHTML = katex.renderToString(
-            latex,
-            { displayMode, throwOnError: true, output: "html" },
-        );
+        document.getElementById("out").innerHTML = katex.renderToString(latex, {
+            displayMode,
+            throwOnError: true,
+            output: "html",
+        });
     } catch (error) {
         return String(error?.message ?? error);
     }
@@ -274,8 +307,17 @@ async function openPage(browser, deps, job) {
     page.on("request", (request) =>
         request.url() === "about:blank" ? request.continue() : request.abort(),
     );
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.setViewport(job.viewport ?? DEFAULT_VIEWPORT);
-    await page.setContent(PAGE);
+    await page.setContent(
+        job.csp
+            ? PAGE.replace(
+                  "<head>",
+                  `<head><meta http-equiv="Content-Security-Policy" content="${job.csp}">`,
+              )
+            : PAGE,
+    );
     for (const name of job.scripts) {
         await page.addScriptTag({ content: deps.libraries[name] });
     }
@@ -285,6 +327,9 @@ async function openPage(browser, deps, job) {
     // The library's own message names the bad field or line.
     const inputError = await page.evaluate(job.draw, job.input);
     if (inputError) throw new ToolFailure(422, inputError);
+    if (pageErrors.length) {
+        throw new ToolFailure(422, `Visual page error: ${pageErrors[0]}`);
+    }
     return page;
 }
 
@@ -358,15 +403,30 @@ async function capture(browser, deps, job) {
     // grid or a long table is measured before it is captured.
     const element = await page.$("#out");
     const { width, height } = await element.boundingBox();
-    if (
-        width > MAX_IMAGE_SIDE ||
-        height > MAX_IMAGE_SIDE ||
-        width * height > MAX_IMAGE_AREA
-    ) {
+    const scale = Math.min(
+        1,
+        MAX_IMAGE_SIDE / Math.max(width, height),
+        Math.sqrt(MAX_IMAGE_AREA / (width * height)),
+    );
+    if (scale < MIN_IMAGE_SCALE) {
         throw new ToolFailure(
             422,
-            `The image would be ${Math.ceil(width)}x${Math.ceil(height)} px, larger than ${MAX_IMAGE_SIDE} px a side or ${MAX_IMAGE_AREA.toLocaleString("en")} px in all. Split it into several visuals, or use fewer facets, categories or rows.`,
+            `The image would be ${Math.ceil(width)}x${Math.ceil(height)} px, too large to scale down readably. Split it into several visuals, or use fewer facets, categories or rows.`,
         );
+    }
+    if (scale < 1) {
+        const png = await page.screenshot({
+            type: "png",
+            captureBeyondViewport: true,
+            clip: {
+                x: 0,
+                y: 0,
+                width: Math.ceil(width),
+                height: Math.ceil(height),
+                scale,
+            },
+        });
+        return { pngs: [png], extra: { scaledTo: Number(scale.toFixed(2)) } };
     }
     return { pngs: [await element.screenshot({ type: "png" })], extra: {} };
 }
@@ -389,8 +449,9 @@ async function host(env, tool, png) {
     }
 }
 
-// Bills the time a browser was open when it produced the images, or when the
-// caller's own input could not be drawn (422). A browser that never started,
+// Bills the time a browser was open when it produced the images, when the
+// caller's own input could not be drawn (422) or when it ran past the
+// deadline (504). A browser that never started,
 // a crash, and an image storage could not keep cost the caller nothing. The
 // receipt is written last, so it carries the call's real outcome. Every job
 // (a table's pages) shares one browser launch.
@@ -410,7 +471,24 @@ async function render(env, deps, reportUsage, tool, jobs, extra = {}) {
         const pngs = [];
         try {
             for (const job of jobs) {
-                const captured = await capture(browser, deps, job);
+                // A stuck page cannot hold the browser: the deadline rejects and
+                // the finally below closes it.
+                let timer;
+                const captured = await Promise.race([
+                    capture(browser, deps, job),
+                    new Promise((_, reject) => {
+                        timer = setTimeout(
+                            () =>
+                                reject(
+                                    new ToolFailure(
+                                        504,
+                                        `Render exceeded ${RENDER_TIMEOUT_MS / 1000} s. Simplify the input.`,
+                                    ),
+                                ),
+                            RENDER_TIMEOUT_MS,
+                        );
+                    }),
+                ]).finally(() => clearTimeout(timer));
                 pngs.push(...captured.pngs);
                 captureExtra = { ...captureExtra, ...captured.extra };
             }
@@ -427,7 +505,10 @@ async function render(env, deps, reportUsage, tool, jobs, extra = {}) {
                 : new ToolFailure(502, `Rendering failed: ${error.message}`);
     }
 
-    const seconds = !failure || failure.status === 422 ? browserMs / 1000 : 0;
+    const seconds =
+        !failure || failure.status === 422 || failure.status === 504
+            ? browserMs / 1000
+            : 0;
     reportUsage({
         cost: seconds * VISUALS_BROWSER_PRICE_PER_SECOND,
         tool,
@@ -450,7 +531,7 @@ async function render(env, deps, reportUsage, tool, jobs, extra = {}) {
                 type: "text",
                 text: JSON.stringify({
                     url: urls[0],
-                    ...(urls.length > 1 && { urls }),
+                    urls,
                     ...extra,
                     ...captureExtra,
                 }),
@@ -505,17 +586,37 @@ function cleanStudioSource(source) {
         text = text.includes("\n") ? text.slice(text.indexOf("\n") + 1) : "";
         text = text.trimEnd().replace(/```$/, "").trim();
     }
-    const lower = text.toLowerCase();
-    if (STUDIO_FORBIDDEN.some((token) => lower.includes(token))) {
+    if (STUDIO_FORBIDDEN.test(text)) {
         throw new ToolFailure(
             422,
             "Visual source contains a disallowed browser capability: no import, export, require, fetch, XMLHttpRequest, script, iframe, form or javascript: URLs.",
         );
     }
     if (!text.includes("function Visual")) {
-        throw new ToolFailure(422, "Visual source must define function Visual().");
+        throw new ToolFailure(
+            422,
+            "Visual source must define function Visual().",
+        );
     }
     return text;
+}
+
+const isHeatmap = (spec) =>
+    (spec.mark?.type ?? spec.mark) === "rect" ||
+    (spec.layer ?? []).some((l) => (l.mark?.type ?? l.mark) === "rect");
+
+// Old Polli bucket-summed past 100 points; the model aggregates instead, so
+// the error says how.
+export function chartSizeError(spec) {
+    const rows = spec.data?.values?.length ?? 0;
+    if (isHeatmap(spec)) {
+        return rows > MAX_HEATMAP_CELLS
+            ? `Heatmap has ${rows} cells; it is unreadable past ${MAX_HEATMAP_CELLS}. Summarize it to at most ${MAX_HEATMAP_CELLS} rows in data.values.`
+            : undefined;
+    }
+    return rows > MAX_CHART_ROWS
+        ? `Chart has ${rows} rows in data.values; send at most ${MAX_CHART_ROWS} marks. Aggregate first (sum or average into buckets such as days or weeks) and send the buckets.`
+        : undefined;
 }
 
 const BILLING = `Billed at $${VISUALS_BROWSER_PRICE_PER_SECOND.toFixed(8)} per second of browser time, usually 3 to 6 seconds.`;
@@ -532,19 +633,27 @@ function buildServer(env, deps, reportUsage) {
     server.registerTool(
         "renderChart",
         {
-            description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
+            description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values (at most ${MAX_CHART_ROWS}, or ${MAX_HEATMAP_CELLS} cells for a rect heatmap: aggregate excess detail first); data.url cannot load. Never use dual axes, rainbow scales or 3D; keep pie and donut charts to 8 slices or fewer. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
-                    .looseObject({
-                        data: z
-                            .looseObject({
-                                url: z
-                                    .never({
-                                        error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
-                                    })
-                                    .optional(),
-                            })
-                            .optional(),
+                    .looseObject(
+                        {
+                            data: z
+                                .looseObject({
+                                    url: z
+                                        .never({
+                                            error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
+                                        })
+                                        .optional(),
+                                })
+                                .optional(),
+                        },
+                        {
+                            error: 'spec must be a Vega-Lite spec object, not a string or array: {"data":{"values":[{"x":"a","y":1}]},"mark":"bar","encoding":{"x":{"field":"x","type":"nominal"},"y":{"field":"y","type":"quantitative"}}}.',
+                        },
+                    )
+                    .refine((spec) => !chartSizeError(spec), {
+                        error: ({ input }) => chartSizeError(input),
                     })
                     .describe(
                         'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',
@@ -566,7 +675,9 @@ function buildServer(env, deps, reportUsage) {
             description: `Render Mermaid source as a PNG and return its hosted link. Any Mermaid type works: flowchart, sequenceDiagram, classDiagram, stateDiagram, erDiagram, gantt, pie, mindmap, timeline, gitGraph. A syntax error is returned with the line it is on. ${BILLING}`,
             inputSchema: z.object({
                 source: z
-                    .string()
+                    .string({
+                        error: 'source must be Mermaid source as a plain string, e.g. "flowchart TD\\n  A --> B".',
+                    })
                     .min(1)
                     .max(20_000)
                     .describe(
@@ -626,11 +737,15 @@ function buildServer(env, deps, reportUsage) {
                 .object({
                     title: z.string().max(200).optional(),
                     headers: z
-                        .array(z.string().max(1000))
+                        .array(z.string().max(1000), {
+                            error: 'headers must be an array of strings, with rows an array of string arrays: {"headers":["a","b"],"rows":[["1","2"]]}.',
+                        })
                         .min(1)
                         .max(MAX_TABLE_COLUMNS),
                     rows: z
-                        .array(z.array(z.string().max(1000)))
+                        .array(z.array(z.string().max(1000)), {
+                            error: 'rows must be an array of string arrays, one per row: {"headers":["a","b"],"rows":[["1","2"]]}. Convert numbers to strings.',
+                        })
                         .min(1)
                         .max(TABLE_ROWS_PER_PAGE * MAX_TABLE_PAGES),
                     align: z
@@ -718,10 +833,17 @@ function buildServer(env, deps, reportUsage) {
             const viewport = { width, height, deviceScaleFactor: 1 };
             return render(env, deps, reportUsage, "renderStudio", [
                 {
-                    scripts: ["react", "reactDom", "babel", "lucide", "tailwind"],
+                    scripts: [
+                        "react",
+                        "reactDom",
+                        "babel",
+                        "lucide",
+                        "tailwind",
+                    ],
                     draw: drawStudio,
                     input: { source: cleaned },
                     viewport,
+                    csp: STUDIO_CSP,
                     tiles: true,
                 },
             ]);

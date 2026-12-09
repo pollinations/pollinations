@@ -4,7 +4,12 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { buildScopedSearchQuery, createWorker, hasGraphqlWrite } from "./worker.js";
+import {
+    authorNames,
+    buildScopedSearchQuery,
+    createWorker,
+    hasGraphqlWrite,
+} from "./worker.js";
 
 const TOKEN = "ro-token";
 
@@ -116,9 +121,21 @@ test("get_issue queries the allowlisted repo with the read token and moves comme
                     },
                     subIssues: {
                         totalCount: 1,
-                        nodes: [{ number: 8, title: "child", state: "CLOSED", url: "u" }],
+                        nodes: [
+                            {
+                                number: 8,
+                                title: "child",
+                                state: "CLOSED",
+                                url: "u",
+                            },
+                        ],
                     },
-                    parent: { number: 1, title: "root", state: "OPEN", url: "p" },
+                    parent: {
+                        number: 1,
+                        title: "root",
+                        state: "OPEN",
+                        url: "p",
+                    },
                 },
             },
         },
@@ -202,7 +219,8 @@ test("search_issues pins the repo, preserves native qualifiers and forwards the 
 test("search_issues rejects queries that escape the repo or the item kind, and keyword cursors", async (t) => {
     const { calls, call } = await connect(t, () => ({}));
     assert.match(
-        (await call("search_issues", { query: "(repo:evil/other OR bug)" })).value.error,
+        (await call("search_issues", { query: "(repo:evil/other OR bug)" }))
+            .value.error,
         /repo qualifier conflicts/,
     );
     assert.match(
@@ -210,7 +228,8 @@ test("search_issues rejects queries that escape the repo or the item kind, and k
         /must target issues/,
     );
     assert.match(
-        (await call("search_issues", { query: "is:open", state: "closed" })).value.error,
+        (await call("search_issues", { query: "is:open", state: "closed" }))
+            .value.error,
         /state qualifier conflicts/,
     );
     assert.match(
@@ -218,7 +237,8 @@ test("search_issues rejects queries that escape the repo or the item kind, and k
         /must not be blank/,
     );
     assert.match(
-        (await call("search_issues", { keywords: "x", cursor: "c" })).value.error,
+        (await call("search_issues", { keywords: "x", cursor: "c" })).value
+            .error,
         /cursor requires query/,
     );
     assert.equal(calls.length, 0);
@@ -232,13 +252,18 @@ test("search_user_issues walks later pages for the exact canonical author line",
         },
         {
             pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [issueNode(2, "text\n**Author:** ada\nmore"), issueNode(3, "**Author:** Adam")],
+            nodes: [
+                issueNode(2, "text\n**Author:** ada\nmore"),
+                issueNode(3, "**Author:** Adam"),
+            ],
         },
     ];
     const { calls, call } = await connect(t, () => ({
         data: { search: pages.shift() },
     }));
-    const { value } = await call("search_user_issues", { discord_username: "Ada" });
+    const { value } = await call("search_user_issues", {
+        discord_username: "Ada",
+    });
     assert.deepEqual(
         value.issues.map((i) => i.number),
         [2],
@@ -254,7 +279,10 @@ test("list_milestones omits the cursor when not truncated; list_labels sorts by 
                   data: {
                       repository: {
                           milestones: {
-                              pageInfo: { hasNextPage: false, endCursor: "stale" },
+                              pageInfo: {
+                                  hasNextPage: false,
+                                  endCursor: "stale",
+                              },
                               nodes: [],
                           },
                       },
@@ -266,8 +294,16 @@ test("list_milestones omits the cursor when not truncated; list_labels sorts by 
                           labels: {
                               pageInfo: { hasNextPage: false, endCursor: null },
                               nodes: [
-                                  { name: "a", color: "1", issues: { totalCount: 1 } },
-                                  { name: "b", color: "2", issues: { totalCount: 5 } },
+                                  {
+                                      name: "a",
+                                      color: "1",
+                                      issues: { totalCount: 1 },
+                                  },
+                                  {
+                                      name: "b",
+                                      color: "2",
+                                      issues: { totalCount: 5 },
+                                  },
                               ],
                           },
                       },
@@ -297,8 +333,16 @@ test("get_issue_history truncates old diffs except the requested edit", async (t
                     userContentEdits: {
                         totalCount: 2,
                         nodes: [
-                            { editedAt: "2026-01-03T10:00:00Z", editor: { login: "e" }, diff: long },
-                            { editedAt: "2026-01-02T10:00:00Z", editor: null, diff: long },
+                            {
+                                editedAt: "2026-01-03T10:00:00Z",
+                                editor: { login: "e" },
+                                diff: long,
+                            },
+                            {
+                                editedAt: "2026-01-02T10:00:00Z",
+                                editor: null,
+                                diff: long,
+                            },
                         ],
                     },
                     timelineItems: {
@@ -315,7 +359,10 @@ test("get_issue_history truncates old diffs except the requested edit", async (t
             },
         },
     }));
-    const { value } = await call("get_issue_history", { issue_number: 5, edit_index: 1 });
+    const { value } = await call("get_issue_history", {
+        issue_number: 5,
+        edit_index: 1,
+    });
     assert.equal(value.body_edits[0].diff.length, 503);
     assert.equal(value.body_edits[0].truncated, true);
     assert.equal(value.body_edits[1].diff.length, 600);
@@ -327,7 +374,9 @@ test("get_issue_history truncates old diffs except the requested edit", async (t
         from: "old",
         to: "t",
     });
-    const outside = (await call("get_issue_history", { issue_number: 5, edit_index: 4 })).value;
+    const outside = (
+        await call("get_issue_history", { issue_number: 5, edit_index: 4 })
+    ).value;
     assert.match(outside.error, /outside the 2 fetched/);
 });
 
@@ -355,7 +404,11 @@ test("list_prs scopes native search to the repo and refuses injected authors", a
             },
         },
     }));
-    const { value } = await call("list_prs", { author: "octocat", base: "main", state: "merged" });
+    const { value } = await call("list_prs", {
+        author: "octocat",
+        base: "main",
+        state: "merged",
+    });
     assert.equal(
         calls[0].variables.query,
         'repo:pollinations/pollinations is:pr author:octocat is:merged base:"main"',
@@ -376,7 +429,11 @@ test("list_prs without filters lists by state in the repo", async (t) => {
     const { calls, call } = await connect(t, () => ({
         data: {
             repository: {
-                pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false }, nodes: [] },
+                pullRequests: {
+                    totalCount: 0,
+                    pageInfo: { hasNextPage: false },
+                    nodes: [],
+                },
             },
         },
     }));
@@ -392,17 +449,39 @@ test("list_prs without filters lists by state in the repo", async (t) => {
 test("PR REST reads are GET-only against the repo, with diff media type", async (t) => {
     const { calls, call } = await connect(t, ({ url, headers }) => {
         if (url.includes("/files"))
-            return [{ filename: "a.js", status: "modified", additions: 2, deletions: 1, changes: 3, patch: "@@" }];
+            return [
+                {
+                    filename: "a.js",
+                    status: "modified",
+                    additions: 2,
+                    deletions: 1,
+                    changes: 3,
+                    patch: "@@",
+                },
+            ];
         if (url.includes("/commits"))
             return [
                 {
                     sha: "abcdef1234567",
                     html_url: "u",
-                    commit: { message: "title\nbody", author: { name: "Ada", date: "2026-03-04T00:00:00Z" } },
+                    commit: {
+                        message: "title\nbody",
+                        author: { name: "Ada", date: "2026-03-04T00:00:00Z" },
+                    },
                 },
             ];
         if (url.includes("/comments"))
-            return [{ id: 1, path: "a.js", original_line: 4, body: "b", user: null, created_at: "2026-03-04T00:00:00Z", html_url: "u" }];
+            return [
+                {
+                    id: 1,
+                    path: "a.js",
+                    original_line: 4,
+                    body: "b",
+                    user: null,
+                    created_at: "2026-03-04T00:00:00Z",
+                    html_url: "u",
+                },
+            ];
         return new Response(`diff via ${headers.Accept}`);
     });
     const files = (await call("get_pr_files", { pr_number: 9 })).value;
@@ -413,20 +492,28 @@ test("PR REST reads are GET-only against the repo, with diff media type", async 
         { sha: commits.commits[0].sha, message: commits.commits[0].message },
         { sha: "abcdef1", message: "title" },
     );
-    const comments = (await call("get_pr_review_comments", { pr_number: 9 })).value;
+    const comments = (await call("get_pr_review_comments", { pr_number: 9 }))
+        .value;
     assert.equal(comments.comments[0].line, 4);
     assert.equal(comments.comments[0].author, "unknown");
     const diff = (await call("get_pr_diff", { pr_number: 9 })).value;
     assert.equal(diff.diff, "diff via application/vnd.github.v3.diff");
     for (const c of calls) {
         assert.equal(c.method, "GET");
-        assert.ok(c.url.startsWith("https://api.github.com/repos/pollinations/pollinations/pulls/9"));
+        assert.ok(
+            c.url.startsWith(
+                "https://api.github.com/repos/pollinations/pollinations/pulls/9",
+            ),
+        );
         assert.equal(c.headers.Authorization, `Bearer ${TOKEN}`);
     }
 });
 
 test("PR REST reads report 404 as not_found", async (t) => {
-    const { call } = await connect(t, () => new Response("nope", { status: 404 }));
+    const { call } = await connect(
+        t,
+        () => new Response("nope", { status: 404 }),
+    );
     const result = await call("get_pr_diff", { pr_number: 404 });
     assert.equal(result.value.not_found, true);
     assert.equal(result.isError, true);
@@ -446,8 +533,19 @@ test("get_pr_checks flattens check runs and status contexts", async (t) => {
                                         state: "FAILURE",
                                         contexts: {
                                             nodes: [
-                                                { __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "d" },
-                                                { __typename: "StatusContext", context: "legacy", state: "SUCCESS", targetUrl: "t" },
+                                                {
+                                                    __typename: "CheckRun",
+                                                    name: "ci",
+                                                    status: "COMPLETED",
+                                                    conclusion: "FAILURE",
+                                                    detailsUrl: "d",
+                                                },
+                                                {
+                                                    __typename: "StatusContext",
+                                                    context: "legacy",
+                                                    state: "SUCCESS",
+                                                    targetUrl: "t",
+                                                },
                                             ],
                                         },
                                     },
@@ -475,8 +573,26 @@ test("get_pr_threads counts resolved and unresolved threads", async (t) => {
                 pullRequest: {
                     reviewThreads: {
                         nodes: [
-                            { id: "a", isResolved: true, isOutdated: false, path: "x", line: 1, comments: { nodes: [{ body: "c", author: { login: "r" } }] } },
-                            { id: "b", isResolved: false, isOutdated: true, path: null, line: null, comments: { nodes: [] } },
+                            {
+                                id: "a",
+                                isResolved: true,
+                                isOutdated: false,
+                                path: "x",
+                                line: 1,
+                                comments: {
+                                    nodes: [
+                                        { body: "c", author: { login: "r" } },
+                                    ],
+                                },
+                            },
+                            {
+                                id: "b",
+                                isResolved: false,
+                                isOutdated: true,
+                                path: null,
+                                line: null,
+                                comments: { nodes: [] },
+                            },
                         ],
                     },
                 },
@@ -493,7 +609,9 @@ test("get_pr_threads counts resolved and unresolved threads", async (t) => {
 test("get_file_at_ref decodes content, encodes the ref and refuses path traversal", async (t) => {
     const { calls, call } = await connect(t, () => ({
         encoding: "base64",
-        content: Buffer.from("héllo\n").toString("base64").replace(/.{8}/g, "$&\n"),
+        content: Buffer.from("héllo\n")
+            .toString("base64")
+            .replace(/.{8}/g, "$&\n"),
         size: 7,
         sha: "abcdef123",
         html_url: "u",
@@ -528,9 +646,27 @@ test("projects: both scopes listed without false truncation; item type follows t
     });
     const { call } = await connect(t, ({ query }) => {
         if (query.includes("ListOrgProjects"))
-            return { data: { organization: { projectsV2: { pageInfo: { hasNextPage: false }, nodes: [project(1, "Org")] } } } };
+            return {
+                data: {
+                    organization: {
+                        projectsV2: {
+                            pageInfo: { hasNextPage: false },
+                            nodes: [project(1, "Org")],
+                        },
+                    },
+                },
+            };
         if (query.includes("ListRepoProjects"))
-            return { data: { repository: { projectsV2: { pageInfo: { hasNextPage: false }, nodes: [project(1, "dup"), project(2, "Repo")] } } } };
+            return {
+                data: {
+                    repository: {
+                        projectsV2: {
+                            pageInfo: { hasNextPage: false },
+                            nodes: [project(1, "dup"), project(2, "Repo")],
+                        },
+                    },
+                },
+            };
         return {
             data: {
                 organization: {
@@ -539,12 +675,37 @@ test("projects: both scopes listed without false truncation; item type follows t
                         items: {
                             nodes: [
                                 {
-                                    content: { number: 10, title: "i", state: "OPEN", url: "u", labels: { nodes: [{ name: "bug" }] } },
-                                    fieldValues: { nodes: [{ name: "Todo", field: { name: "Status" } }] },
+                                    content: {
+                                        number: 10,
+                                        title: "i",
+                                        state: "OPEN",
+                                        url: "u",
+                                        labels: { nodes: [{ name: "bug" }] },
+                                    },
+                                    fieldValues: {
+                                        nodes: [
+                                            {
+                                                name: "Todo",
+                                                field: { name: "Status" },
+                                            },
+                                        ],
+                                    },
                                 },
                                 {
-                                    content: { number: 11, title: "p", state: "MERGED", url: "u" },
-                                    fieldValues: { nodes: [{ name: "Done", field: { name: "Status" } }] },
+                                    content: {
+                                        number: 11,
+                                        title: "p",
+                                        state: "MERGED",
+                                        url: "u",
+                                    },
+                                    fieldValues: {
+                                        nodes: [
+                                            {
+                                                name: "Done",
+                                                field: { name: "Status" },
+                                            },
+                                        ],
+                                    },
                                 },
                                 { content: null, fieldValues: { nodes: [] } },
                             ],
@@ -559,17 +720,42 @@ test("projects: both scopes listed without false truncation; item type follows t
     assert.equal(list.truncated, false);
     assert.deepEqual(
         list.projects.map((p) => [p.number, p.level]),
-        [[1, "organization"], [2, "repository"]],
+        [
+            [1, "organization"],
+            [2, "repository"],
+        ],
     );
-    const items = (await call("list_project_items", { project_number: 3 })).value;
+    const items = (await call("list_project_items", { project_number: 3 }))
+        .value;
     assert.deepEqual(
         items.items.map((i) => [i.number, i.type, i.status]),
-        [[10, "issue", "Todo"], [11, "pr", "Done"]],
+        [
+            [10, "issue", "Todo"],
+            [11, "pr", "Done"],
+        ],
     );
-    const done = (await call("list_project_items", { project_number: 3, status: "Done" })).value;
+    const done = (
+        await call("list_project_items", { project_number: 3, status: "Done" })
+    ).value;
     assert.equal(done.count, 1);
-    assert.equal((await call("get_project_item", { project_number: 3, issue_number: 11 })).value.item.type, "pr");
-    assert.match((await call("get_project_item", { project_number: 3, issue_number: 99 })).value.error, /not found in project #3/);
+    assert.equal(
+        (
+            await call("get_project_item", {
+                project_number: 3,
+                issue_number: 11,
+            })
+        ).value.item.type,
+        "pr",
+    );
+    assert.match(
+        (
+            await call("get_project_item", {
+                project_number: 3,
+                issue_number: 99,
+            })
+        ).value.error,
+        /not found in project #3/,
+    );
 });
 
 test("get_project reads Status options", async (t) => {
@@ -582,7 +768,16 @@ test("get_project reads Status options", async (t) => {
                     url: "u",
                     closed: false,
                     fields: {
-                        nodes: [{ id: "f", name: "Title" }, { id: "s", name: "Status", options: [{ id: "1", name: "Todo", color: "RED" }] }],
+                        nodes: [
+                            { id: "f", name: "Title" },
+                            {
+                                id: "s",
+                                name: "Status",
+                                options: [
+                                    { id: "1", name: "Todo", color: "RED" },
+                                ],
+                            },
+                        ],
                     },
                 },
             },
@@ -600,12 +795,19 @@ test("get_repo_overview keeps every requested project", async (t) => {
                     organization: {
                         projectsV2: {
                             pageInfo: { hasNextPage: false },
-                            nodes: Array.from({ length: 26 }, (_, i) => ({ id: `${i}`, number: i, title: `${i}`, url: "u", closed: false })),
+                            nodes: Array.from({ length: 26 }, (_, i) => ({
+                                id: `${i}`,
+                                number: i,
+                                title: `${i}`,
+                                url: "u",
+                                closed: false,
+                            })),
                         },
                     },
                 },
             };
-        if (query.includes("ListRepoProjects")) return { data: { repository: null } };
+        if (query.includes("ListRepoProjects"))
+            return { data: { repository: null } };
         return {
             data: {
                 repository: {
@@ -621,7 +823,9 @@ test("get_repo_overview keeps every requested project", async (t) => {
     const { value } = await call("get_repo_overview", { issues_limit: 50 });
     assert.deepEqual(value.issue_counts, { open: 3, closed: 4 });
     assert.equal(value.projects.length, 26);
-    const without = (await call("get_repo_overview", { include_projects: false })).value;
+    const without = (
+        await call("get_repo_overview", { include_projects: false })
+    ).value;
     assert.equal(without.projects, undefined);
 });
 
@@ -631,10 +835,15 @@ test("github_request graphql runs with the read token and injected variables, pr
         errors: [{ message: "field unavailable" }],
     }));
     const result = await call("github_request", {
-        graphql_query: "query { repository(owner: $owner, name: $repo) { name } }",
+        graphql_query:
+            "query { repository(owner: $owner, name: $repo) { name } }",
         limit: 30,
     });
-    assert.deepEqual(calls[0].variables, { owner: "pollinations", repo: "pollinations", limit: 30 });
+    assert.deepEqual(calls[0].variables, {
+        owner: "pollinations",
+        repo: "pollinations",
+        limit: 30,
+    });
     assert.equal(calls[0].headers.Authorization, `Bearer ${TOKEN}`);
     assert.deepEqual(result.value.data, { repository: null });
     assert.equal(result.value.partial, true);
@@ -654,41 +863,70 @@ test("github_request refuses mutations and subscriptions without calling GitHub"
     }
     assert.equal(calls.length, 0);
     // The word inside a string or comment is not an operation.
-    assert.equal(hasGraphqlWrite('query { search(query: "mutation bug", type: ISSUE, first: 1) { issueCount } } # mutation'), false);
+    assert.equal(
+        hasGraphqlWrite(
+            'query { search(query: "mutation bug", type: ISSUE, first: 1) { issueCount } } # mutation',
+        ),
+        false,
+    );
 });
 
 test("github_request rest_endpoint stays in the repo, normalizes the query and pins paging", async (t) => {
     const { calls, call } = await connect(t, () => [{ id: 1 }]);
-    const ok = (await call("github_request", { rest_endpoint: "/issues?state=open&page=99", limit: 20, page: 2 })).value;
+    const ok = (
+        await call("github_request", {
+            rest_endpoint: "/issues?state=open&page=99",
+            limit: 20,
+            page: 2,
+        })
+    ).value;
     const url = new URL(calls[0].url);
     assert.equal(url.pathname, "/repos/pollinations/pollinations/issues");
-    assert.deepEqual(Object.fromEntries(url.searchParams), { state: "open", page: "2", per_page: "20" });
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+        state: "open",
+        page: "2",
+        per_page: "20",
+    });
     assert.equal(calls[0].method, "GET");
     assert.deepEqual(ok.data, [{ id: 1 }]);
     assert.equal(ok.truncated, false);
 
-    const last = (await call("github_request", { rest_endpoint: "issues", page: 10 })).value;
+    const last = (
+        await call("github_request", { rest_endpoint: "issues", page: 10 })
+    ).value;
     assert.equal(last.truncated, true);
 
     for (const endpoint of ["../../other/repo/issues", "%2e%2e/%2e%2e/x"]) {
-        const refused = (await call("github_request", { rest_endpoint: endpoint })).value;
+        const refused = (
+            await call("github_request", { rest_endpoint: endpoint })
+        ).value;
         assert.match(refused.error, /must stay inside/);
     }
     assert.equal(calls.length, 2);
 });
 
 test("github_request rest_url must be api.github.com and reports non-200 statuses", async (t) => {
-    const { calls, call } = await connect(t, () => new Response("{}", { status: 403 }));
+    const { calls, call } = await connect(
+        t,
+        () => new Response("{}", { status: 403 }),
+    );
     for (const rest_url of [
         "https://evil.test/https://api.github.com/",
         "https://api.github.com.evil.test/x",
         "https://api.github.com@evil.test/x",
         "http://api.github.com/users/octocat",
     ]) {
-        assert.match((await call("github_request", { rest_url })).value.error, /must start with https:\/\/api\.github\.com\//);
+        assert.match(
+            (await call("github_request", { rest_url })).value.error,
+            /must start with https:\/\/api\.github\.com\//,
+        );
     }
     assert.equal(calls.length, 0);
-    const forbidden = (await call("github_request", { rest_url: "https://api.github.com/users/octocat" })).value;
+    const forbidden = (
+        await call("github_request", {
+            rest_url: "https://api.github.com/users/octocat",
+        })
+    ).value;
     assert.equal(forbidden.error, "GitHub API returned 403");
     assert.equal(calls.length, 1);
 });
@@ -696,14 +934,31 @@ test("github_request rest_url must be api.github.com and reports non-200 statuse
 test("github_request request mode routes by intent and rejects author injection", async (t) => {
     const { calls, call } = await connect(t, ({ query }) => {
         if (query.includes("SearchPullRequests"))
-            return { data: { search: { issueCount: 0, pageInfo: { hasNextPage: false }, nodes: [] } } };
+            return {
+                data: {
+                    search: {
+                        issueCount: 0,
+                        pageInfo: { hasNextPage: false },
+                        nodes: [],
+                    },
+                },
+            };
         return {
             data: {
-                repository: { open: { totalCount: 1 }, closed: { totalCount: 2 }, issues: { nodes: [] } },
+                repository: {
+                    open: { totalCount: 1 },
+                    closed: { totalCount: 2 },
+                    issues: { nodes: [] },
+                },
             },
         };
     });
-    const prs = (await call("github_request", { request: "PRs by author", author: "octocat" })).value;
+    const prs = (
+        await call("github_request", {
+            request: "PRs by author",
+            author: "octocat",
+        })
+    ).value;
     assert.equal(prs.data.issues, undefined);
     assert.equal(prs.data.pull_requests.author, "octocat");
     assert.equal(prs.data.pull_requests.state, "all");
@@ -713,12 +968,18 @@ test("github_request request mode routes by intent and rejects author injection"
     assert.deepEqual(bug.data.issues.counts, { open: 1, closed: 2 });
     assert.equal(bug.data.pull_requests, undefined);
 
-    const closed = (await call("github_request", { request: "closed PRs" })).value;
+    const closed = (await call("github_request", { request: "closed PRs" }))
+        .value;
     assert.equal(closed.data.pull_requests.state, "closed");
 
     const before = calls.length;
     assert.match(
-        (await call("github_request", { request: "issues", author: "octocat is:closed" })).value.error,
+        (
+            await call("github_request", {
+                request: "issues",
+                author: "octocat is:closed",
+            })
+        ).value.error,
         /valid GitHub login/,
     );
     assert.equal(calls.length, before);
@@ -726,24 +987,49 @@ test("github_request request mode routes by intent and rejects author injection"
 
 test("github_request author search honors include_body", async (t) => {
     const { calls, call } = await connect(t, () => ({
-        data: { search: { issueCount: 2, pageInfo: { hasNextPage: true }, nodes: [issueNode(9, "private body")] } },
+        data: {
+            search: {
+                issueCount: 2,
+                pageInfo: { hasNextPage: true },
+                nodes: [issueNode(9, "private body")],
+            },
+        },
     }));
-    const noBody = (await call("github_request", { request: "issues", author: "octocat", limit: 1 })).value;
+    const noBody = (
+        await call("github_request", {
+            request: "issues",
+            author: "octocat",
+            limit: 1,
+        })
+    ).value;
     assert.equal(noBody.data.issues.matched_total, 2);
     assert.equal(noBody.data.issues.truncated, true);
     assert.equal("body" in noBody.data.issues.items[0], false);
     assert.ok(!calls[0].query.includes(" body "));
-    const withBody = (await call("github_request", { request: "issues", author: "octocat", include_body: true })).value;
+    const withBody = (
+        await call("github_request", {
+            request: "issues",
+            author: "octocat",
+            include_body: true,
+        })
+    ).value;
     assert.equal(withBody.data.issues.items[0].body, "private body");
 });
 
 test("buildScopedSearchQuery pins scope and keeps native qualifiers", () => {
     assert.equal(
-        buildScopedSearchQuery("is:merged author:ada", { repository: "pollinations/pollinations", kind: "pr" }),
+        buildScopedSearchQuery("is:merged author:ada", {
+            repository: "pollinations/pollinations",
+            kind: "pr",
+        }),
         "repo:pollinations/pollinations is:pr (is:merged author:ada)",
     );
     assert.equal(
-        buildScopedSearchQuery("review:approved", { repository: "pollinations/pollinations", kind: "pr", state: "merged" }),
+        buildScopedSearchQuery("review:approved", {
+            repository: "pollinations/pollinations",
+            kind: "pr",
+            state: "merged",
+        }),
         "repo:pollinations/pollinations is:pr (review:approved) is:merged",
     );
 });
@@ -751,8 +1037,53 @@ test("buildScopedSearchQuery pins scope and keeps native qualifiers", () => {
 test("responses over the byte cap fail instead of being buffered", async (t) => {
     const { call } = await connect(
         t,
-        () => new Response("x", { headers: { "content-length": String(6 * 1024 * 1024) } }),
+        () =>
+            new Response("x", {
+                headers: { "content-length": String(6 * 1024 * 1024) },
+            }),
     );
     const result = await call("get_pr_diff", { pr_number: 1 });
     assert.equal(result.value.error, "GitHub response is too large");
+});
+
+test("buildScopedSearchQuery refuses org/user/owner qualifiers", () => {
+    for (const q of ["org:other bug", "user:someone bug", "(owner:x) bug"]) {
+        assert.match(
+            buildScopedSearchQuery(q, { repository: "o/r", kind: "issue" })
+                .error,
+            /conflicts with the configured repository/,
+        );
+    }
+});
+
+test("authorNames reads the bot's backticked Author line with UID", () => {
+    assert.deepEqual(authorNames("**Author:** `Ada` (UID: `42`)"), ["ada"]);
+    assert.deepEqual(authorNames("**Authors:** `ada`, `bea`"), ["ada", "bea"]);
+    assert.deepEqual(authorNames("text"), []);
+});
+
+test("search_user_issues matches the backticked author line", async (t) => {
+    const { call } = await connect(t, () => ({
+        data: {
+            search: {
+                pageInfo: { hasNextPage: false },
+                nodes: [issueNode(7, "**Author:** `Ada` (UID: `42`)")],
+            },
+        },
+    }));
+    const { value } = await call("search_user_issues", {
+        discord_username: "ada",
+    });
+    assert.deepEqual(
+        value.issues.map((i) => i.number),
+        [7],
+    );
+});
+
+test("projects: empty result explains the repository-scoped token", async (t) => {
+    const { call } = await connect(t, () => ({
+        errors: [{ message: "nope" }],
+    }));
+    const { value } = await call("list_projects", {});
+    assert.match(value.message, /limited to this repository/);
 });

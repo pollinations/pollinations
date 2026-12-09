@@ -21,6 +21,8 @@ function createHarness({
     uploadError,
     content = { width: 1440, height: 900 },
     tileBytes = () => PNG.byteLength,
+    hang,
+    pageError,
 } = {}) {
     const calls = {
         launches: 0,
@@ -40,6 +42,13 @@ function createHarness({
             assert.equal(on, true);
         },
         on(event, handler) {
+            if (event === "pageerror") {
+                calls.pageErrorHandlers = [
+                    ...(calls.pageErrorHandlers ?? []),
+                    handler,
+                ];
+                return;
+            }
             assert.equal(event, "request");
             for (const url of ["about:blank", "https://example.com/data"]) {
                 handler({
@@ -52,7 +61,9 @@ function createHarness({
         async setViewport(viewport) {
             calls.viewports.push(viewport);
         },
-        async setContent() {},
+        async setContent(html) {
+            calls.html = html;
+        },
         async addScriptTag({ content }) {
             calls.scripts.push(content);
         },
@@ -63,6 +74,11 @@ function createHarness({
             if (disconnect) throw new Error("Protocol error: Target closed");
             if (draw.name === "measureContent") return content;
             calls.inputs.push(input);
+            if (hang) await new Promise(() => {});
+            if (pageError) {
+                for (const h of calls.pageErrorHandlers)
+                    h({ message: pageError });
+            }
             return evaluateError;
         },
         async screenshot({ clip }) {
@@ -249,8 +265,17 @@ test("a browser Cloudflare refuses to start costs nothing", async () => {
     });
 });
 
-test("an image too large to capture is refused with how to split it, and bills the drawing", async () => {
-    const harness = createHarness({ box: { width: 6000, height: 300 } });
+test("a large image is scaled down, and one too large to read is refused with how to split it", async () => {
+    const wide = createHarness({ box: { width: 6000, height: 300 } });
+    const ok = await (await connect(wide)).callTool({
+        name: "renderChart",
+        arguments: CHART,
+    });
+    assert.notEqual(ok.isError, true);
+    assert.equal(wide.calls.clips[0].scale, 0.5);
+    assert.equal(JSON.parse(ok.content.at(-1).text).scaledTo, 0.5);
+
+    const harness = createHarness({ box: { width: 20000, height: 300 } });
     const client = await connect(harness);
     const result = await client.callTool({
         name: "renderChart",
@@ -258,10 +283,45 @@ test("an image too large to capture is refused with how to split it, and bills t
     });
 
     assert.equal(result.isError, true);
-    assert.match(result.content[0].text, /6000x300 px.*Split it/s);
+    assert.match(result.content[0].text, /20000x300 px.*Split it/s);
     assert.equal(harness.calls.uploads.length, 0);
     assert.equal(charge(harness.calls).status, "422");
     assert.equal(harness.calls.closed, 1);
+});
+
+test("a render past the deadline is cut off, closes the browser and bills its seconds", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const harness = createHarness({ hang: true });
+    const client = await connect(harness);
+    const pending = client.callTool({ name: "renderChart", arguments: CHART });
+    for (let i = 0; i < 50 && !harness.calls.inputs.length; i++) {
+        await new Promise((r) => setImmediate(r));
+    }
+    t.mock.timers.tick(30_000);
+    const result = await pending;
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /exceeded 30 s/);
+    assert.equal(harness.calls.closed, 1);
+    assert.equal(charge(harness.calls).status, "504");
+    assert.ok(charge(harness.calls).seconds >= 30);
+});
+
+test("a chart over 100 rows or a heatmap over 2,500 cells is refused with how to shrink it", async () => {
+    const rows = (n) => Array.from({ length: n }, (_, i) => ({ x: i, y: i }));
+    const harness = createHarness();
+    const client = await connect(harness);
+    const call = (spec) =>
+        client.callTool({ name: "renderChart", arguments: { spec } });
+    const many = await call({ data: { values: rows(101) }, mark: "line" });
+    assert.equal(many.isError, true);
+    assert.match(many.content[0].text, /at most 100 marks\. Aggregate first/);
+    const dense = await call({ data: { values: rows(2501) }, mark: "rect" });
+    assert.match(dense.content[0].text, /2500/);
+    const fine = await call({ data: { values: rows(2500) }, mark: "rect" });
+    assert.notEqual(fine.isError, true);
+    const bad = await call("not an object");
+    assert.match(bad.content[0].text, /Vega-Lite spec object/);
+    assert.equal(harness.calls.launches, 1);
 });
 
 test("an image storage cannot keep is reported as failed and costs nothing", async () => {
@@ -410,10 +470,7 @@ test("a table turns links into numbered references and returns them", async () =
 
     const [input] = harness.calls.inputs;
     assert.equal(input.rows[0][0][0].text, "[1] (example.com)");
-    assert.equal(
-        input.rows[1][0][0].text,
-        "[1] (example.com) and [2] (b.org)",
-    );
+    assert.equal(input.rows[1][0][0].text, "[1] (example.com) and [2] (b.org)");
     assert.deepEqual(textOf(result).links, [
         "https://www.example.com/a",
         "https://b.org/x",
@@ -512,6 +569,9 @@ test("renderStudio strips a code fence and refuses disallowed capabilities or a 
     assert.equal(harness.calls.inputs[0].source, STUDIO);
 
     for (const source of [
+        `${STUDIO} fetch ("x")`,
+        `${STUDIO} import("x")`,
+        `${STUDIO} window["fetch"]`,
         `${STUDIO} fetch("x")`,
         `import x from "y"; ${STUDIO}`,
         `${STUDIO} <script>`,
@@ -576,4 +636,18 @@ test("renderStudio refuses content past the axis limit and a page that errors", 
     });
     assert.equal(failed.isError, true);
     assert.match(failed.content[0].text, /Visual is not defined/);
+});
+
+test("renderStudio sets a CSP and reports page errors thrown while drawing", async () => {
+    const harness = createHarness({ pageError: "boom" });
+    const result = await (await connect(harness)).callTool({
+        name: "renderStudio",
+        arguments: { source: STUDIO },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Visual page error: boom/);
+    assert.match(
+        harness.calls.html,
+        /Content-Security-Policy.*default-src 'none'/,
+    );
 });

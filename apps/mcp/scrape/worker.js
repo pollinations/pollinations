@@ -7,7 +7,7 @@ import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { VISUALS_BROWSER_PRICE_PER_SECOND } from "../../../shared/registry/mcp.ts";
-import { readResponseText } from "../../../shared/response-bytes.ts";
+import { readResponseBytes } from "../../../shared/response-bytes.ts";
 import {
     cssExtract,
     fileTypeFromUrl,
@@ -18,8 +18,8 @@ import {
     pageParts,
     pageTitle,
     parseFile,
-    rankBySimilarity,
     REGEX_PRESETS,
+    rankBySimilarity,
     regexExtract,
     semanticChunks,
 } from "./extract.js";
@@ -119,6 +119,43 @@ function createSession(env, deps) {
 
 // --- fetchers ---------------------------------------------------------------
 
+const TEXT_TYPE =
+    /^(text\/|application\/(json|javascript|x-ndjson|xml|xhtml\+xml)|image\/svg\+xml)|[+]xml$|[+]json$/;
+
+// Decodes a body in the charset the server or the page declares. A binary
+// content type (PDF, image, archive) is refused: decoded as text it would come
+// back as garbage "success".
+export async function readText(response, maxBytes, tooLarge) {
+    const type = (response.headers.get("content-type") ?? "").toLowerCase();
+    const mime = type.split(";")[0].trim();
+    if (mime && !TEXT_TYPE.test(mime) && mime !== "application/octet-stream") {
+        await response.body?.cancel().catch(() => {});
+        throw new ToolFailure(
+            415,
+            `The URL serves ${mime}, which is binary and cannot be read as text.`,
+        );
+    }
+    const bytes = await readResponseBytes(response, maxBytes, tooLarge);
+    if (bytes.subarray(0, 8192).includes(0)) {
+        throw new ToolFailure(
+            415,
+            `The URL serves binary data${mime ? ` (${mime})` : ""} that cannot be read as text.`,
+        );
+    }
+    const declared =
+        type.match(/charset=["']?([\w-]+)/)?.[1] ??
+        new TextDecoder("latin1")
+            .decode(bytes.subarray(0, 1024))
+            .match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1];
+    let decoder;
+    try {
+        decoder = new TextDecoder(declared ?? "utf-8");
+    } catch {
+        decoder = new TextDecoder();
+    }
+    return decoder.decode(bytes);
+}
+
 async function fetchHtml(url, timeoutMs) {
     const response = await fetch(url, {
         headers: {
@@ -128,7 +165,7 @@ async function fetchHtml(url, timeoutMs) {
         redirect: "follow",
         signal: AbortSignal.timeout(timeoutMs),
     });
-    const html = await readResponseText(
+    const html = await readText(
         response,
         MAX_HTML_BYTES,
         () => new Error("Page is larger than 5 MiB."),
@@ -248,10 +285,7 @@ async function browserPage(ctx, url, { waitFor, jsCode }) {
                 `Timeout after ${ctx.timeoutMs / 1000}s - page took too long to load`,
             );
         }
-        throw new ToolFailure(
-            502,
-            `Failed to fetch page: ${error.message}`,
-        );
+        throw new ToolFailure(502, `Failed to fetch page: ${error.message}`);
     } finally {
         await page.close().catch(() => undefined);
     }
@@ -288,7 +322,8 @@ async function getPage(ctx, urlText, options = {}) {
                     };
                 }
             }
-        } catch {
+        } catch (error) {
+            if (error.status === 415) throw error;
             // Fall through to the next fetcher.
         }
         if (!options.htmlNeeded) {
@@ -300,10 +335,7 @@ async function getPage(ctx, urlText, options = {}) {
     const markdown = htmlToMarkdown(rendered.html, {
         images: options.images,
     });
-    if (
-        isBotBlocked(rendered.html, 200) ||
-        looksLikeLoginWall(markdown)
-    ) {
+    if (isBotBlocked(rendered.html, 200) || looksLikeLoginWall(markdown)) {
         throw new ToolFailure(
             403,
             "Page requires a login or blocked automated access; no content available.",
@@ -377,8 +409,11 @@ async function llmExtract(ctx, markdown, { instruction, schema, complexity }) {
     } catch {
         throw new ToolFailure(502, "Extraction returned invalid JSON.");
     }
-    if (parsed?.error) {
-        throw new ToolFailure(502, `Extraction failed: ${parsed.error}`);
+    const failed = Array.isArray(parsed)
+        ? parsed.find((item) => item?.error)
+        : parsed;
+    if (failed?.error) {
+        throw new ToolFailure(502, `Extraction failed: ${failed.error}`);
     }
     return parsed;
 }
@@ -550,7 +585,11 @@ async function scrapeMany(ctx, urls, mode) {
 
 // --- files ------------------------------------------------------------------
 
-async function parseFileTool(ctx, content, { fileType, instruction, patterns, complexity }) {
+async function parseFileTool(
+    ctx,
+    content,
+    { fileType, instruction, patterns, complexity },
+) {
     const result = parseFile(content, fileType, patterns);
     if (instruction) {
         try {
@@ -583,7 +622,7 @@ async function fetchFile(urlText, timeoutMs) {
         );
     }
     if (!response.ok) throw new ToolFailure(502, `HTTP ${response.status}`);
-    return readResponseText(
+    return readText(
         response,
         MAX_FILE_BYTES,
         () => new ToolFailure(422, "File is larger than 5 MiB."),
@@ -608,7 +647,14 @@ const cssField = z.lazy(() =>
         name: z.string(),
         selector: z.string().optional(),
         type: z
-            .enum(["text", "attribute", "html", "nested", "list", "nested_list"])
+            .enum([
+                "text",
+                "attribute",
+                "html",
+                "nested",
+                "list",
+                "nested_list",
+            ])
             .optional(),
         attribute: z.string().optional(),
         default: z.any().optional(),
@@ -627,7 +673,9 @@ const cssSchema = z
 const patterns = z
     .array(z.enum([...Object.keys(REGEX_PRESETS), "all"]))
     .min(1)
-    .describe("Presets: email, phone, url, date, currency, ip, hashtag, twitter, all.");
+    .describe(
+        "Presets: email, phone, url, date, currency, ip, hashtag, twitter, all.",
+    );
 
 function buildServer(env, deps, reportUsage, authorization) {
     const server = new McpServer(
@@ -808,14 +856,10 @@ function buildServer(env, deps, reportUsage, authorization) {
         },
         (args) =>
             run("fetch_file", DEFAULT_TIMEOUT_SECONDS, async (ctx) =>
-                parseFileTool(
-                    ctx,
-                    await fetchFile(args.url, ctx.timeoutMs),
-                    {
-                        ...args,
-                        fileType: args.fileType ?? fileTypeFromUrl(args.url),
-                    },
-                ),
+                parseFileTool(ctx, await fetchFile(args.url, ctx.timeoutMs), {
+                    ...args,
+                    fileType: args.fileType ?? fileTypeFromUrl(args.url),
+                }),
             ),
     );
     server.registerTool(

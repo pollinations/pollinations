@@ -1198,3 +1198,8 @@ test("robots.txt is a real robots file, not a generation", async () => {
     );
     expect(text).toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
 });
+
+test("only the exact /robots.txt is the robots file", async () => {
+    const { text } = await call("/robots.txt/cat");
+    expect(text).not.toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
+});

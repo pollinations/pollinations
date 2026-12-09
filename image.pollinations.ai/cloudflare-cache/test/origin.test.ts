@@ -630,13 +630,39 @@ test("search engines get robots.txt and browsers on / get the website", async ()
     expect(robots.response.status).toBe(200);
     expect(robots.text).toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
 
-    const page = await call("/", {
-        headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
-        testEnv: gen.testEnv,
-    });
-    expect(page.response.status).toBe(301);
-    expect(page.response.headers.get("location")).toBe(
-        "https://pollinations.ai/",
-    );
+    for (const accept of [
+        "text/html,application/xhtml+xml,*/*;q=0.8",
+        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    ]) {
+        const page = await call("/", {
+            headers: { accept },
+            testEnv: gen.testEnv,
+        });
+        expect(page.response.status, accept).toBe(301);
+        expect(page.response.headers.get("location")).toBe(
+            "https://pollinations.ai/",
+        );
+        expect(page.response.headers.get("cache-control")).toBe("no-store");
+        expect(page.response.headers.get("vary")).toContain("Accept");
+    }
     expect(gen.requests).toHaveLength(0);
+});
+
+test("/ keeps its image for <img>, SDKs and HTML at q=0, uncached", async () => {
+    for (const accept of [
+        "image/avif,image/webp,image/*,*/*;q=0.8",
+        "image/jpeg, text/html;q=0",
+        "text/html;q=0, image/jpeg",
+    ]) {
+        const { response } = await call("/", { headers: { accept } });
+        expect(response.status, accept).not.toBe(301);
+        expect(response.headers.get("cache-control"), accept).toBe("no-store");
+        expect(response.headers.get("vary"), accept).toContain("Accept");
+    }
+});
+
+test("only the exact /robots.txt is the robots file", async () => {
+    const gen = recordingGen();
+    await call("/robots.txt/cat", { testEnv: gen.testEnv });
+    expect(gen.requests).toHaveLength(1);
 });

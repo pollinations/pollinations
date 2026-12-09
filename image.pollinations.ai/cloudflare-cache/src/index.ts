@@ -44,15 +44,23 @@ app.all("*", async (c) => {
     const url = new URL(c.req.url);
     const pathname = url.pathname;
 
-    // A person (or search engine) opening the bare host gets the website,
-    // not an image of an empty prompt. <img> and scripts don't accept HTML.
-    if (
-        pathname === "/" &&
-        ["GET", "HEAD"].includes(c.req.method) &&
-        (c.req.header("accept") ?? "").includes("text/html")
-    ) {
-        c.header("Vary", "Accept");
-        return c.redirect("https://pollinations.ai/", 301);
+    const read = ["GET", "HEAD"].includes(c.req.method);
+    if (read && pathname === "/robots.txt") return utility("GET", pathname);
+
+    // A browser or search engine opening the bare host gets the website, not
+    // an image of an empty prompt. Pages list text/html first; <img>, SDKs
+    // and scripts don't. Neither answer may be cached across the two.
+    if (pathname === "/") {
+        if (read && pagePreferred(c.req.header("accept"))) {
+            c.header("Cache-Control", "no-store");
+            c.header("Vary", "Accept");
+            return c.redirect("https://pollinations.ai/", 301);
+        }
+        url.pathname = "/prompt/";
+        const response = await generateOr500(c, url, "*");
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Vary", "Accept");
+        return response;
     }
 
     // Known utility paths keep their path. The public feed is gone: /feed
@@ -64,7 +72,6 @@ app.all("*", async (c) => {
         "/register",
         "/feed",
         "/favicon.ico",
-        "/robots.txt",
         "/crossdomain.xml",
         "/.well-known",
     ];
@@ -80,6 +87,16 @@ app.all("*", async (c) => {
     }
     return generateOr500(c, url, "*");
 });
+
+/** Accept's first media range is text/html with a nonzero q, as page loads send */
+function pagePreferred(accept = "") {
+    const [type, ...params] = accept.split(",")[0].split(";");
+    const q = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+    return (
+        type.trim().toLowerCase() === "text/html" &&
+        (q === undefined || Number(q.trim().slice(2)) > 0)
+    );
+}
 
 /**
  * generate(), with an exception answered as Hono's default error handler

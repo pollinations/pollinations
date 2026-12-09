@@ -21,6 +21,7 @@ import { integerTools } from "./tools/integer.js";
 import { levenshteinTools } from "./tools/levenshtein.js";
 import { loanTools } from "./tools/loan.js";
 import { modularTools } from "./tools/modular.js";
+import { patchTools } from "./tools/patch.js";
 import { qrTools } from "./tools/qr.js";
 import { roboticsTools } from "./tools/robotics.js";
 import { rruleTools } from "./tools/rrule.js";
@@ -50,6 +51,7 @@ const handler = createMcpHandler(
             ...integerTools,
             ...loanTools,
             ...diffTools,
+            ...patchTools,
             ...fractionTools,
             ...versionTools,
             ...calendarTools,

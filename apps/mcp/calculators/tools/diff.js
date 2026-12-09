@@ -5,7 +5,7 @@ import { z } from "zod";
 // reports as a replacement. Keeping the terminator on the line itself is also what lets
 // the no-newline marker be printed directly after the line it describes, instead of being
 // guessed once at the end of the whole diff.
-function splitLines(text) {
+export function splitLines(text) {
     if (text === "") return [];
     const raw = text.split("\n");
     const endsWithNewline = raw[raw.length - 1] === "";

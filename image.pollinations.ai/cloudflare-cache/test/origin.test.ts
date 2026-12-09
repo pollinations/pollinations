@@ -653,6 +653,7 @@ test("/ keeps its image for <img>, SDKs and HTML at q=0, uncached", async () => 
         "image/avif,image/webp,image/*,*/*;q=0.8",
         "image/jpeg, text/html;q=0",
         "text/html;q=0, image/jpeg",
+        "text/html;q=0.1, image/jpeg;q=1",
     ]) {
         const { response } = await call("/", { headers: { accept } });
         expect(response.status, accept).not.toBe(301);

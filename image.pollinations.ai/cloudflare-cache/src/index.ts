@@ -88,13 +88,21 @@ app.all("*", async (c) => {
     return generateOr500(c, url, "*");
 });
 
-/** Accept's first media range is text/html with a nonzero q, as page loads send */
+/** Accept lists text/html first, at a q no other media range beats, as page loads send */
 function pagePreferred(accept = "") {
-    const [type, ...params] = accept.split(",")[0].split(";");
-    const q = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+    const ranges = accept.split(",").map((range) => {
+        const [type, ...params] = range.split(";");
+        const q = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+        return {
+            type: type.trim().toLowerCase(),
+            q: q === undefined ? 1 : Number(q.trim().slice(2)),
+        };
+    });
+    const [first] = ranges;
     return (
-        type.trim().toLowerCase() === "text/html" &&
-        (q === undefined || Number(q.trim().slice(2)) > 0)
+        first.type === "text/html" &&
+        first.q > 0 &&
+        ranges.every((range) => range.q <= first.q)
     );
 }
 

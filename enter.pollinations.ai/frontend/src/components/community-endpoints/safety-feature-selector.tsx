@@ -36,8 +36,7 @@ export function SafetyFeatureSelector({
                     >
                         Terms of Service
                     </InlineLink>
-                    . This includes the bans on pornography, child sexual abuse
-                    material, and nonconsensual deepfakes.
+                    .
                 </p>
             </div>
             <div className="space-y-1">

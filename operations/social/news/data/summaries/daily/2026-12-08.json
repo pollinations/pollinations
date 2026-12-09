@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-08",
+  "period_start": "2026-12-08",
+  "period_end": "2026-12-08",
+  "title": "Nano Banana 3 joins the image models",
+  "summary": "Nano Banana 3 arrived, six apps got new addresses, and Liquid d1 requests found their way to d1.2.\n\nAdded `google/gemini-nano-banana-3` for paid image generation and editing from text and image inputs, at up to 4K. The generated API docs now list the model.\n\nMoved twelve apps and editor plug-ins out of their old monorepo directories. Six apps moved to pollinations.app sites, with redirects from their old hosts that preserve paths and query strings. AI Dungeon Master players can export browser-local saves from the old host before moving.\n\nRequests for `liquid/d1` and `d1.2` now resolve to `liquid/d1.2`, including streaming chat requests and native decisions requests. Scores and probabilities may differ from the original d1. The model remains paid-only. Separately, generated text API docs refreshed their available-model list.",
+  "pr_count": 8,
+  "prs": [
+    {
+      "number": 20753,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21634,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21639,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21646,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21652,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21658,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21662,
+      "date": "2026-12-08"
+    },
+    {
+      "number": 21665,
+      "date": "2026-12-08"
+    }
+  ],
+  "generated_at": "2026-12-09T06:07:29.154772+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Nano Banana 3 arrives",
+      "text": "Generate and edit images with `google/gemini-nano-banana-3` using text and image inputs, at up to 4K. This model is paid-only. [View the model](https://enter.pollinations.ai/models?q=google/gemini-nano-banana-3).",
+      "prs": [
+        21662
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

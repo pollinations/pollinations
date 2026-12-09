@@ -287,7 +287,8 @@ export function hourlyLimit(limit, now = () => Date.now()) {
         calls.set(id, [...recent, now()]);
         // Forget people with no calls in the last hour.
         for (const [other, times] of calls)
-            if (other !== id && times.every((at) => at <= hourAgo)) calls.delete(other);
+            if (other !== id && times.every((at) => at <= hourAgo))
+                calls.delete(other);
         return true;
     };
 }

@@ -284,7 +284,9 @@ export async function renderVisuals(
             images.push({ marker, url, name });
             return marker;
         } catch (error) {
-            console.error(`polli ${kind} render failed: ${error?.name} ${error?.status ?? ""}`);
+            console.error(
+                `polli ${kind} render failed: ${error?.name} ${error?.status ?? ""}`,
+            );
             return null;
         }
     };
@@ -423,7 +425,9 @@ export async function deliver(
             return await raw(body, first);
         } catch (error) {
             if (!body.files?.length) throw error;
-            console.error(`polli attachment failed: ${error?.name} ${error?.code ?? ""}`);
+            console.error(
+                `polli attachment failed: ${error?.name} ${error?.code ?? ""}`,
+            );
             return raw(
                 {
                     content: [

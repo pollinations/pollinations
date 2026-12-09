@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callFluxMaxVideoAPI } from "../../src/image/models/fluxMaxVideoModel.ts";
+import {
+    callFlux31VideoAPI,
+    callFluxMaxVideoAPI,
+} from "../../src/image/models/fluxMaxVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const TEXT_ENDPOINT =
@@ -67,7 +70,7 @@ function mockFluxFetch(requests: ProviderRequest[]) {
                       >)
                     : undefined,
             });
-            if (href === TEXT_ENDPOINT || href === IMAGE_ENDPOINT) {
+            if (init?.method === "POST") {
                 return Response.json({
                     status_url: STATUS_URL,
                     response_url: RESULT_URL,
@@ -186,5 +189,82 @@ describe("callFluxMaxVideoAPI", () => {
             }),
         ).rejects.toMatchObject({ status: 400 });
         expect(fetchSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe("callFlux31VideoAPI", () => {
+    it("sends text-to-video without seed or audio switch and bills fal's units", async () => {
+        const requests: ProviderRequest[] = [];
+        mockFluxFetch(requests);
+
+        const result = await callFlux31VideoAPI("a fox in snow", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video",
+            audio: false,
+        });
+
+        expect(requests[0]).toEqual({
+            url: "https://queue.fal.run/blackforestlabs/flux-3.1/text-to-video",
+            body: {
+                prompt: "a fox in snow",
+                resolution: "720p",
+                duration: 5,
+                aspect_ratio: "16:9",
+            },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "black-forest-labs/flux-3.1-video",
+            usage: { completionVideoSeconds: 5 },
+            providerBilling: { units: 6, unitCost: UNIT_PRICE },
+        });
+    });
+
+    it("routes a start frame to image-to-video", async () => {
+        const requests: ProviderRequest[] = [];
+        mockFluxFetch(requests);
+
+        await callFlux31VideoAPI("the cat blinks", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video",
+            image: ["https://example.com/start.png"],
+            resolution: "1080p",
+        });
+
+        expect(requests[0]).toEqual({
+            url: "https://queue.fal.run/blackforestlabs/flux-3.1/image-to-video",
+            body: {
+                prompt: "the cat blinks",
+                image_url: "https://example.com/start.png",
+                resolution: "1080p",
+                duration: 5,
+            },
+        });
+    });
+
+    it("routes references to reference-to-video", async () => {
+        const requests: ProviderRequest[] = [];
+        mockFluxFetch(requests);
+
+        await callFlux31VideoAPI("image 1 dances to audio 1", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video",
+            aspectRatio: "9:21",
+            reference_images: ["https://example.com/a.png"],
+            reference_videos: ["https://example.com/b.mp4"],
+            reference_audios: ["https://example.com/c.mp3"],
+        });
+
+        expect(requests[0]).toEqual({
+            url: "https://queue.fal.run/blackforestlabs/flux-3.1/reference-to-video",
+            body: {
+                prompt: "image 1 dances to audio 1",
+                resolution: "720p",
+                duration: 5,
+                aspect_ratio: "9:21",
+                image_urls: ["https://example.com/a.png"],
+                video_urls: ["https://example.com/b.mp4"],
+                audio_urls: ["https://example.com/c.mp3"],
+            },
+        });
     });
 });

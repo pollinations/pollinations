@@ -9,7 +9,7 @@ const SUPPRESS_EMBEDS = 4; // MessageFlags.SuppressEmbeds
 const MAX_FILES = 10; // Discord's attachments-per-message cap
 const MAX_VISUALS = MAX_FILES; // bounds billed browser renders per reply
 const TABLE_PAGE_ROWS = 50;
-const TABLE_MAX_COLUMNS = 12; // visuals Worker limit
+const TABLE_MAX_COLUMNS = 30; // visuals Worker limit
 
 // --- LaTeX -----------------------------------------------------------------
 
@@ -205,28 +205,20 @@ export function tableAsMarkdown(headers, rows) {
 }
 
 const LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
-const INLINE_MARKUP =
-    /`([^`]+)`|\*\*\*([^*]+?)\*\*\*|\*\*([^*]+?)\*\*|\*([^*]+?)\*|__([^_]+?)__/g;
-
-// The Worker draws cells as plain text: links become "[n] (domain)" with the
-// URLs listed under the picture, and **bold**/`code` markers are dropped.
-function plainCell(cell, links) {
-    return cell
-        .replace(LINK, (_, _label, md, bare) => {
-            const url = md ?? bare;
-            if (!links.includes(url)) links.push(url);
-            let host = "";
-            try {
-                host = new URL(url).host.replace(/^www\./, "");
-            } catch {
-                // an unparseable URL keeps its number and loses the domain
-            }
-            return `[${links.indexOf(url) + 1}] (${host})`;
-        })
-        .replace(
-            INLINE_MARKUP,
-            (_, ...groups) => groups.find((g) => typeof g === "string") ?? "",
-        );
+// Links become "[n] (domain)" with the URLs listed under the picture; the
+// Worker draws **bold**, *italic*, `code` and __underline__ markers itself.
+function numberLinks(cell, links) {
+    return cell.replace(LINK, (_, _label, md, bare) => {
+        const url = md ?? bare;
+        if (!links.includes(url)) links.push(url);
+        let host = "";
+        try {
+            host = new URL(url).host.replace(/^www\./, "");
+        } catch {
+            // an unparseable URL keeps its number and loses the domain
+        }
+        return `[${links.indexOf(url) + 1}] (${host})`;
+    });
 }
 
 // --- Code blocks -----------------------------------------------------------
@@ -292,7 +284,7 @@ export async function renderVisuals(
             images.push({ marker, url, name });
             return marker;
         } catch (error) {
-            console.error(`polli ${kind} render failed:`, error.message);
+            console.error(`polli ${kind} render failed: ${error?.name} ${error?.status ?? ""}`);
             return null;
         }
     };
@@ -312,8 +304,8 @@ export async function renderVisuals(
     out = extracted.text;
     for (const [idx, { headers, rows }] of extracted.tables.entries()) {
         const links = [];
-        const h = headers.map((c) => plainCell(c, links));
-        const r = rows.map((row) => row.map((c) => plainCell(c, links)));
+        const h = headers.map((c) => numberLinks(c, links));
+        const r = rows.map((row) => row.map((c) => numberLinks(c, links)));
         const pages = [];
         for (let k = 0; k < r.length; k += TABLE_PAGE_ROWS)
             pages.push(r.slice(k, k + TABLE_PAGE_ROWS));
@@ -329,7 +321,7 @@ export async function renderVisuals(
                         renderTable({
                             title:
                                 pages.length > 1
-                                    ? `Table (${p + 1}/${pages.length})`
+                                    ? `Table · ${p + 1}/${pages.length}`
                                     : undefined,
                             headers: h,
                             rows: page,
@@ -354,8 +346,7 @@ export async function renderVisuals(
         out = out.replace(
             `__TABLE_IMG_${idx}__`,
             () =>
-                body ||
-                `\n\`\`\`\n${tableAsMarkdown(headers, rows)}\n\`\`\`\n`,
+                body || `\n\`\`\`\n${tableAsMarkdown(headers, rows)}\n\`\`\`\n`,
         );
     }
 
@@ -368,7 +359,9 @@ export async function renderVisuals(
                   )
                 : null;
         out = out.replace(expr, () =>
-            marker ? `\n${marker}\n` : `\n\`\`\`latex\n${expr.trim()}\n\`\`\`\n`,
+            marker
+                ? `\n${marker}\n`
+                : `\n\`\`\`latex\n${expr.trim()}\n\`\`\`\n`,
         );
     }
 
@@ -430,7 +423,7 @@ export async function deliver(
             return await raw(body, first);
         } catch (error) {
             if (!body.files?.length) throw error;
-            console.error("polli attachment failed:", error.message);
+            console.error(`polli attachment failed: ${error?.name} ${error?.code ?? ""}`);
             return raw(
                 {
                     content: [
@@ -465,7 +458,10 @@ export async function deliver(
             if (chunk || out.length)
                 await post(
                     {
-                        ...(chunk && { content: chunk, flags: SUPPRESS_EMBEDS }),
+                        ...(chunk && {
+                            content: chunk,
+                            flags: SUPPRESS_EMBEDS,
+                        }),
                         ...(out.length && { files: out }),
                     },
                     !firstSent,

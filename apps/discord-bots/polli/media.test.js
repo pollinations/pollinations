@@ -71,7 +71,9 @@ test("renderVisuals swaps each visual for a marker line", async () => {
     const { text, images } = await renderVisuals(
         `intro\n\`\`\`mermaid\nA-->B\n\`\`\`\n${TABLE}\n$$E=mc^2$$\nπ≈3.14159265358979 $\\pi$`,
         {
-            renderDiagram: async (s) => (calls.push(["d", s]), "https://m/d.png"),
+            renderDiagram: async (s) => (
+                calls.push(["d", s]), "https://m/d.png"
+            ),
             renderTable: async (t) => (calls.push(["t", t]), "https://m/t.png"),
             renderMath: async (m) => (calls.push(["m", m]), "https://m/m.png"),
         },
@@ -86,7 +88,8 @@ test("renderVisuals swaps each visual for a marker line", async () => {
     );
     assert.equal(calls[2][1].latex, "E=mc^2");
     assert.equal(calls[1][1].headers.length, 2);
-    for (const { marker } of images) assert.match(text, new RegExp(`\\n${marker}\\n`));
+    for (const { marker } of images)
+        assert.match(text, new RegExp(`\\n${marker}\\n`));
     assert.match(text, /3\.1416\.\.\. π/);
 });
 
@@ -104,30 +107,36 @@ test("a failed render leaves readable text", async () => {
     assert.match(text, /```latex\n\$\$x\$\$\n```/);
 });
 
-test("table links are numbered, listed, and markup is stripped", async () => {
+test("table links are numbered and listed; inline markup is kept for the Worker", async () => {
     let seen;
     const { text } = await renderVisuals(
         "| n | l |\n|---|---|\n| **bold** | [site](https://www.example.com/x) |",
         { renderTable: async (t) => ((seen = t), "https://m/t.png") },
     );
-    assert.deepEqual(seen.rows, [["bold", "[1] (example.com)"]]);
+    assert.deepEqual(seen.rows, [["**bold**", "[1] (example.com)"]]);
     assert.match(text, /\*\*References:\*\*\n- https:\/\/www\.example\.com\/x/);
 });
 
-test("tables over 50 rows are paged and wider than 12 columns fall back", async () => {
+test("tables over 50 rows are paged and wider than 30 columns fall back", async () => {
     const rows = Array.from({ length: 120 }, (_, i) => `| ${i} |`).join("\n");
     const pages = [];
     const { images } = await renderVisuals(`| n |\n|---|\n${rows}`, {
-        renderTable: async (t) => (pages.push(t), `https://m/${pages.length}.png`),
+        renderTable: async (t) => (
+            pages.push(t), `https://m/${pages.length}.png`
+        ),
     });
     assert.deepEqual(
         pages.map((p) => p.rows.length),
         [50, 50, 20],
     );
     assert.equal(images.length, 3);
-    const wide = Array.from({ length: 13 }, (_, i) => `c${i}`);
+    assert.deepEqual(
+        pages.map((p) => p.title),
+        ["Table · 1/3", "Table · 2/3", "Table · 3/3"],
+    );
+    const wide = Array.from({ length: 31 }, (_, i) => `c${i}`);
     const out = await renderVisuals(
-        `| ${wide.join(" | ")} |\n|${"---|".repeat(13)}\n| ${wide.join(" | ")} |`,
+        `| ${wide.join(" | ")} |\n|${"---|".repeat(31)}\n| ${wide.join(" | ")} |`,
         { renderTable: async () => "https://m/x.png" },
     );
     assert.equal(out.images.length, 0);
@@ -143,7 +152,10 @@ test("tableAsMarkdown aligns columns", () => {
 
 const recorder = () => {
     const sent = [];
-    return { sent, send: async (payload, first) => void sent.push({ ...payload, first }) };
+    return {
+        sent,
+        send: async (payload, first) => void sent.push({ ...payload, first }),
+    };
 };
 const file = (n) => ({ attachment: `https://m/${n}.png`, name: `${n}.png` });
 
@@ -152,7 +164,10 @@ test("first message is a reply, embeds suppressed, long text split in 2000", asy
     const text = Array.from({ length: 60 }, () => "x".repeat(99)).join("\n");
     await deliver({}, { text }, { send: r.send });
     assert.ok(r.sent.length >= 3);
-    assert.deepEqual(r.sent.map((m) => m.first), r.sent.map((_, i) => i === 0));
+    assert.deepEqual(
+        r.sent.map((m) => m.first),
+        r.sent.map((_, i) => i === 0),
+    );
     for (const m of r.sent) {
         assert.ok(m.content.length <= 2000);
         assert.equal(m.flags, 4);
@@ -170,10 +185,22 @@ test("default send replies to replyTo first, then posts in the thread", async ()
 
 test("a picture ends the message that introduces it", async () => {
     const r = recorder();
-    const images = [{ marker: "__INLINE_IMG_table_0__", url: "https://m/t.png", name: "table_0.png" }];
-    await deliver({}, { text: "intro\n__INLINE_IMG_table_0__\nafter", images }, { send: r.send });
+    const images = [
+        {
+            marker: "__INLINE_IMG_table_0__",
+            url: "https://m/t.png",
+            name: "table_0.png",
+        },
+    ];
+    await deliver(
+        {},
+        { text: "intro\n__INLINE_IMG_table_0__\nafter", images },
+        { send: r.send },
+    );
     assert.equal(r.sent[0].content, "intro");
-    assert.deepEqual(r.sent[0].files, [{ attachment: "https://m/t.png", name: "table_0.png" }]);
+    assert.deepEqual(r.sent[0].files, [
+        { attachment: "https://m/t.png", name: "table_0.png" },
+    ]);
     assert.equal(r.sent[1].content, "after");
     assert.equal(r.sent[1].files, undefined);
 });
@@ -194,7 +221,10 @@ test("at most 10 files per message, the rest in file-only messages", async () =>
         name: `${n}.png`,
     }));
     await deliver({}, { text: "go", images }, { send: r.send });
-    assert.deepEqual(r.sent.map((m) => m.files.length), [10, 2]);
+    assert.deepEqual(
+        r.sent.map((m) => m.files.length),
+        [10, 2],
+    );
     assert.equal(r.sent[1].content, undefined);
 });
 
@@ -208,8 +238,15 @@ test("generic files ride on the first message only", async () => {
 
 test("an oversized code block is split into fenced messages", async () => {
     const r = recorder();
-    const code = Array.from({ length: 300 }, (_, i) => `const v${i} = ${i};`).join("\n");
-    await deliver({}, { text: `see\n\`\`\`js\n${code}\n\`\`\`` }, { send: r.send });
+    const code = Array.from(
+        { length: 300 },
+        (_, i) => `const v${i} = ${i};`,
+    ).join("\n");
+    await deliver(
+        {},
+        { text: `see\n\`\`\`js\n${code}\n\`\`\`` },
+        { send: r.send },
+    );
     assert.equal(r.sent[0].content, "see");
     const blocks = r.sent.slice(1);
     assert.ok(blocks.length > 1);

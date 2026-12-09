@@ -4,7 +4,8 @@ import {
     buildUrl,
     createMCPResponse,
     createTextContent,
-    fetchMediaLink,
+    readMediaLink,
+    requestMedia,
 } from "../utils/coreUtils.js";
 import { validateModel3d } from "../utils/models.js";
 
@@ -21,11 +22,11 @@ async function generate3D(params, context) {
         }
     }
 
-    const { prompt, ...options } = params;
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(`/3d/${encodeURIComponent(prompt)}`, options),
-        context,
-    );
+    const { prompt, async: asyncFlag, ...options } = params;
+    const url = buildUrl(`/3d/${encodeURIComponent(prompt)}`, options);
+    const { job, response } = await requestMedia(url, {}, context, asyncFlag);
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -59,6 +60,12 @@ export const model3dTools = [
             resolution: z.enum(["low", "medium", "high"]).optional(),
             seed: z.number().int().optional(),
             safe: z.union([z.string(), z.boolean()]).optional(),
+            async: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Return a job id immediately instead of waiting for the model; poll getGenerationJob for the result",
+                ),
         },
         generate3D,
     ],

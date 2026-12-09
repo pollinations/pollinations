@@ -10,7 +10,8 @@ import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
+import { limitAccountAction } from "../services/action-cooldown.ts";
 import {
     deleteSite,
     prepareInlineFiles,
@@ -160,9 +161,18 @@ async function findSite(db: ReturnType<typeof drizzle>, name: string) {
     return row;
 }
 
+function siteCountLimit(env: Env["Bindings"], userId: string): number {
+    // Keep the numeric limit in the Sites API response for this account, too.
+    return env.SITES_UNLIMITED_USER_ID === userId
+        ? Number.MAX_SAFE_INTEGER
+        : SITE_LIMITS.sites;
+}
+
 // The first upload claims the name. One statement checks the per-account
 // limit and inserts, so parallel claims can't exceed it.
-async function claimSite(d1: D1Database, name: string, userId: string) {
+async function claimSite(env: Env["Bindings"], name: string, userId: string) {
+    const d1 = env.DB;
+    const limit = siteCountLimit(env, userId);
     const db = drizzle(d1);
     const existing = await findSite(db, name);
     if (existing) return requireUsable(existing, userId);
@@ -173,12 +183,12 @@ async function claimSite(d1: D1Database, name: string, userId: string) {
              WHERE (SELECT count(*) FROM site WHERE user_id = ?) < ?
              ON CONFLICT DO NOTHING`,
         )
-        .bind(name, userId, userId, SITE_LIMITS.sites)
+        .bind(name, userId, userId, limit)
         .run();
     const row = await findSite(db, name);
     if (!row) {
         throw new HTTPException(403, {
-            message: `You can have at most ${SITE_LIMITS.sites} sites. Delete one with DELETE /account/sites/{name} first.`,
+            message: `You can have at most ${limit} sites. Delete one with DELETE /account/sites/{name} first.`,
         });
     }
     // Someone else may have claimed it between the read and the insert.
@@ -192,8 +202,7 @@ const errors = {
     },
 };
 
-export const sitesRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+export const sitesRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
         describeRoute({
@@ -234,7 +243,10 @@ export const sitesRoutes = new Hono<Env>()
                 .orderBy(desc(site.createdAt));
             return c.json({
                 data: rows.map((row) => toResponse(c.env, row)),
-                limits: SITE_LIMITS,
+                limits: {
+                    ...SITE_LIMITS,
+                    sites: siteCountLimit(c.env, user.id),
+                },
             });
         },
     )
@@ -249,6 +261,10 @@ export const sitesRoutes = new Hono<Env>()
                 "`buckets` lists the hashes Cloudflare doesn't have yet. POST each bucket to `uploadUrl` with `Authorization: Bearer <jwt>` as multipart form data, one field per file: the hash as name, the base64 content as value. The last upload returns the JWT for step 2. If `buckets` is empty, use `jwt` as is.",
             ].join("\n"),
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Upload session",
                     content: {
@@ -285,8 +301,9 @@ export const sitesRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "site-upload", user.id);
             const { name } = c.req.valid("param");
-            await claimSite(c.env.DB, name, user.id);
+            await claimSite(c.env, name, user.id);
             return c.json(
                 await startSiteUpload(
                     c.env,
@@ -309,6 +326,10 @@ export const sitesRoutes = new Hono<Env>()
                     ", and the first deploy claims the name.",
             ].join("\n"),
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Published site",
                     content: {
@@ -352,6 +373,7 @@ export const sitesRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "site-publish", user.id);
             const { name } = c.req.valid("param");
             const body = c.req.valid("json");
             const db = drizzle(c.env.DB);
@@ -367,7 +389,7 @@ export const sitesRoutes = new Hono<Env>()
                 if (!checked.success) {
                     throw new ValidationError(checked.error, "json");
                 }
-                await claimSite(c.env.DB, name, user.id);
+                await claimSite(c.env, name, user.id);
                 const session = await startSiteUpload(c.env, name, manifest);
                 jwt = await uploadSiteFiles(c.env, session, contents);
             }
@@ -387,6 +409,10 @@ export const sitesRoutes = new Hono<Env>()
             summary: "Delete Site",
             description: "Takes the site offline and frees its name.",
             responses: {
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
                 200: {
                     description: "Deleted site",
                     content: {
@@ -406,6 +432,7 @@ export const sitesRoutes = new Hono<Env>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "machines");
+            await limitAccountAction(c, "deployment-delete", user.id);
             const { name } = c.req.valid("param");
             const db = drizzle(c.env.DB);
             const row = await findSite(db, name);

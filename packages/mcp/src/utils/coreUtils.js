@@ -140,11 +140,10 @@ export async function postChatCompletion(body, context) {
 }
 
 /**
- * @param {string} url - URL to fetch
+ * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
  */
-export async function fetchMediaLink(url, context) {
-    const response = await fetchResponseWithAuth(url, {}, context);
+export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
@@ -158,6 +157,43 @@ export async function fetchMediaLink(url, context) {
 }
 
 /**
+ * @param {string} url - URL to fetch
+ * @param {Object} [options] - Fetch options, such as method and body
+ * @param {Object} context - Request context carrying the caller's bearer token
+ * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
+ */
+export async function fetchMediaLink(url, options = {}, context) {
+    return readMediaLink(await fetchResponseWithAuth(url, options, context));
+}
+
+/**
+ * Request a media generation. With `preferAsync`, gen answers an uncached
+ * request with HTTP 202 and a job instead of holding the connection open. A
+ * cached result still comes back as HTTP 200 and is returned as `response`,
+ * so the caller reads it without a second request.
+ *
+ * @param {string} url - Generation URL
+ * @param {Object} options - Fetch options, such as method and body
+ * @param {Object} context - Request context carrying the caller's bearer token
+ * @param {boolean} [preferAsync] - Send `Prefer: respond-async`
+ * @returns {Promise<{job?: Object, response?: Response}>}
+ */
+export async function requestMedia(url, options, context, preferAsync) {
+    const response = await fetchResponseWithAuth(
+        url,
+        preferAsync
+            ? {
+                  ...options,
+                  headers: { ...options.headers, Prefer: "respond-async" },
+              }
+            : options,
+        context,
+    );
+    if (response.status !== 202) return { response };
+    return { job: await response.json() };
+}
+
+/**
  * @param {number} status - HTTP status code
  * @param {string} errorText - Raw error text from response
  * @returns {string} - User-friendly error message
@@ -167,8 +203,18 @@ export function parseApiError(status, errorText) {
     try {
         parsed = JSON.parse(errorText);
     } catch {}
+    const gatewayMessage =
+        parsed?.error?.message ?? parsed?.message ?? parsed?.error;
+    const rawMessage = gatewayMessage ?? errorText;
     const errorMessage =
-        parsed?.error?.message || parsed?.message || parsed?.error || errorText;
+        typeof rawMessage === "string"
+            ? rawMessage
+            : JSON.stringify(rawMessage);
+    // Gateway failures can also have an HTML response from an intermediary.
+    const jsonMessage =
+        typeof gatewayMessage === "string" && gatewayMessage.trim()
+            ? gatewayMessage
+            : undefined;
     switch (status) {
         case 400:
             if (
@@ -188,17 +234,17 @@ export function parseApiError(status, errorText) {
                 "Authentication failed. Send a valid API key as an Authorization bearer token. Get your key at https://enter.pollinations.ai/keys"
             );
         case 402:
-            return (
-                errorMessage ||
-                "Insufficient pollen balance or API key budget exhausted."
-            );
+            return errorMessage || "Check the account balance and key budget.";
         case 403:
             return (
                 errorMessage ||
                 "Access forbidden. Your API key may not have permission for this operation."
             );
         case 404:
-            return `Resource not found. The requested endpoint or model may not exist.`;
+            return (
+                jsonMessage ??
+                "Resource not found. The requested endpoint or model may not exist."
+            );
         case 429:
             return (
                 errorMessage || "Rate limited. You're making too many requests."
@@ -208,7 +254,10 @@ export function parseApiError(status, errorText) {
         case 502:
         case 503:
         case 504:
-            return `Service temporarily unavailable. Please try again in a few moments.`;
+            return (
+                jsonMessage ??
+                "Service temporarily unavailable. Please try again in a few moments."
+            );
         default:
             return `Request failed (${status}): ${errorMessage}`;
     }

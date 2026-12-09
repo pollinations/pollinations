@@ -65,7 +65,7 @@ PAGES = {
     "My Models": "https://enter.pollinations.ai/my-models",
     "My Apps": "https://enter.pollinations.ai/my-apps",
     "API keys": "https://enter.pollinations.ai/keys",
-    "Pollen": "https://enter.pollinations.ai/pollen",
+    "Balance": "https://enter.pollinations.ai/pollen",
     "Quests": "https://enter.pollinations.ai/quests",
     "Sandboxes": "https://enter.pollinations.ai/sandboxes",
     "Activity": "https://enter.pollinations.ai/activity",
@@ -79,23 +79,34 @@ query($owner: String!, $name: String!, $number: Int!) {
     projectItems(first: 10) { nodes {
       project { id }
       area: fieldValueByName(name: "Area") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-      type: fieldValueByName(name: "Work type") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       source: fieldValueByName(name: "Source") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
     } }
   } }
 }"""
 
 
+# GitHub's API answers a transient 502 often enough that one request cost a
+# whole deploy-post run (and kept issue #18538 open). All calls here are GETs,
+# so retrying is safe. Honor Retry-After when it is a number; otherwise back off.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
 def github(path: str, **params):
     repository = get_env("GITHUB_REPOSITORY")
-    response = github_api_request(
-        "GET",
-        f"{GITHUB_API_BASE}/repos/{repository}/{path}",
-        headers=_github_headers(get_env("GITHUB_TOKEN")),
-        params=params,
-    )
-    response.raise_for_status()
-    return response.json()
+    headers = _github_headers(get_env("GITHUB_TOKEN"))
+    url = f"{GITHUB_API_BASE}/repos/{repository}/{path}"
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        response = github_api_request("GET", url, headers=headers, params=params)
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            response.raise_for_status()
+            return response.json()
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def pages(path: str, key: str, **params):
@@ -122,7 +133,9 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         filters = {job: config["on"]["push"]["paths"]} if job else {}
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
-            filters = {f"deploy-{service}": patterns for service, patterns in
+            # A filter key such as infra_watch names the deploy-infra-watch job;
+            # the workflow's job ids use hyphens throughout.
+            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
                        yaml.safe_load(step["with"]["filters"]).items()}
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):
@@ -134,11 +147,10 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
-        if app["path"] == "apps/polli":
-            continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
-        required.append(f"{workflow}:Deploy {app['path']}")
+        target = app.get("deploymentId", app["path"])
+        required.append(f"{workflow}:Deploy {target}")
     return sorted(required)
 
 
@@ -188,7 +200,13 @@ def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
 
 def waiting_for(held: dict) -> dict[str, list[str]]:
     """Find successful deployment jobs containing each held PR, without an age cutoff."""
-    waiting = {number: set(pr["required"]) for number, pr in held.items()}
+    # Older held entries saved the paths-filter key instead of the Actions job ID.
+    old_target = "deploy-cloudflare-production.yml:deploy-infra_watch"
+    job_target = "deploy-cloudflare-production.yml:deploy-infra-watch"
+    waiting = {
+        number: {job_target if target == old_target else target for target in pr["required"]}
+        for number, pr in held.items()
+    }
     for workflow in [*WORKFLOWS, LEGACY]:
         pending = {number for number, targets in waiting.items()
                    if any(target.startswith(workflow + ":") for target in targets)}
@@ -229,7 +247,7 @@ def save_state(state: dict, sha: str | None) -> str:
 
 
 def dev_project(number: int) -> dict:
-    """The PR's Area, Work type and Source, as set on the Dev project."""
+    """The PR's Area and Source, as set on the Dev project."""
     owner, name = get_env("GITHUB_REPOSITORY").split("/")
     response = github_api_request(
         "POST", f"{GITHUB_API_BASE}/graphql", headers=_github_headers(get_env("DEV_PROJECT_TOKEN")),
@@ -247,7 +265,7 @@ def links_for(app: dict) -> dict:
 
 def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     """The post: one card titled with the PR's change, the text's bullets with known links only,
-    a line of labels (Area, Work type, PR), the picture, and the author, Source and merge time."""
+    a line of labels (Area, PR), the picture, and the author, Source and merge time."""
     title, _, rest = text.strip().partition("\n")
     # A trailing slash added or dropped by the writer still matches.
     allowed = {url.rstrip("/") for url in links_for(app).values()}
@@ -255,7 +273,7 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
     if app and app["app_url"].rstrip("/") not in rest:
         rest += f"\n\n🔗 [{app['app_name']}]({app['app_url']})"
     # Inline code is the only text with a background that Discord gives a card.
-    labels = " ".join(f"`{label}`" for label in (fields.get("area"), fields.get("type"), f"PR #{pr['number']}") if label)
+    labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
     footer = " · ".join(filter(None, (pr["user"]["login"], fields.get("source"))))
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),

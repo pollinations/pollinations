@@ -80,10 +80,18 @@ async function generateText(params, context) {
         const choice = result.choices?.[0];
         const assistantMessage = choice?.message;
 
+        // The gateway returns 200 with finish_reason "error" when generation
+        // fails part way; don't hand the partial text back as a success.
+        if (result.choices?.some((c) => c?.finish_reason === "error")) {
+            throw new Error("Chat completion failed");
+        }
+
         const responseContent = [];
 
         if (assistantMessage?.content) {
             responseContent.push(createTextContent(assistantMessage.content));
+        } else if (assistantMessage?.refusal) {
+            responseContent.push(createTextContent(assistantMessage.refusal));
         }
 
         if (assistantMessage?.reasoning_content) {
@@ -124,7 +132,14 @@ async function generateText(params, context) {
             responseContent.push({
                 type: "audio",
                 data: assistantMessage.audio.data,
-                mimeType: format === "mp3" ? "audio/mpeg" : `audio/${format}`,
+                // pcm16 is raw PCM, which the API labels audio/pcm; audio/pcm16
+                // is not the media type clients expect.
+                mimeType:
+                    format === "mp3"
+                        ? "audio/mpeg"
+                        : format === "pcm16"
+                          ? "audio/pcm"
+                          : `audio/${format}`,
             });
             if (assistantMessage.audio.transcript) {
                 responseContent.push(

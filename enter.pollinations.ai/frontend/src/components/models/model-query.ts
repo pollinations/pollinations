@@ -46,6 +46,19 @@ export const MODEL_QUERY_FILTER_KEYS = [
     "capability",
 ] as const;
 
+/**
+ * The model catalog already has category tabs, so its search box does not
+ * offer a second `type:` selector that could contradict the selected tab.
+ */
+export const MODEL_PAGE_QUERY_FILTER_KEYS = [
+    "access",
+    "source",
+    "status",
+    "publisher",
+    "id",
+    "capability",
+] as const satisfies readonly ModelQueryFilterKey[];
+
 const isModelAccess = (value: string): value is ModelAccess =>
     ACCESS_VALUES.includes(value as ModelAccess);
 
@@ -318,7 +331,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
             return Boolean(model.community) === (filter.value === "community");
         case "status":
             if (filter.value === "all") return true;
-            if (filter.value === "reliable" && model.community && !model.agent)
+            if (filter.value === "reliable" && model.community)
                 return isModelReliable(model.health?.success_rate);
             return model.health?.status === "healthy";
         case "publisher": {

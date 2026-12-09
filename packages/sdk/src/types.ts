@@ -51,6 +51,12 @@ export interface ImageGenerateOptions extends RequestOptions {
     safe?: boolean;
     /** Output quality (default: 'medium') */
     quality?: ImageQuality;
+    /** Output format on models that accept an explicit format */
+    outputFormat?: "png" | "webp" | "gif";
+    /** Number of frames for animated GIF output */
+    frameCount?: number;
+    /** Display time for each GIF frame in milliseconds */
+    frameDurationMs?: number;
     /** Reference image URL(s) for image-to-image generation */
     referenceImage?: string | string[];
     /** Enable transparent background - outputs PNG (default: false) */
@@ -234,7 +240,9 @@ export type MessageContent = string | MessageContentPart[];
 /** A chat message */
 export interface Message {
     role: MessageRole;
-    content: MessageContent;
+    content: MessageContent | null;
+    /** Assistant tool calls, replayed before the matching tool results. */
+    tool_calls?: ToolCall[];
     name?: string;
     /** For tool messages */
     tool_call_id?: string;
@@ -260,8 +268,6 @@ export interface TextGenerateOptions extends RequestOptions {
     presencePenalty?: number;
     /** Enable streaming response (default: false) */
     stream?: boolean;
-    /** Keep generation private (default: false) */
-    private?: boolean;
 }
 
 /** Response format options */
@@ -339,8 +345,6 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Keep generation private (default: false) */
-    private?: boolean;
     /** Enable streaming response (default: false) */
     stream?: boolean;
     /** Include usage stats in streaming response */
@@ -513,7 +517,7 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 export interface AudioGenerateOptions extends RequestOptions {
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
-    /** Audio model to use (server default: 'elevenlabs/eleven-v3') */
+    /** Audio model to use (server default: 'openai/tts-1') */
     model?: AudioModel;
     /** Duration in seconds (for music models like elevenmusic) */
     duration?: number;
@@ -525,6 +529,8 @@ export interface AudioGenerateOptions extends RequestOptions {
 export interface AudioSpeechOptions extends AudioGenerateOptions {
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
 }
 
 export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
@@ -560,6 +566,12 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+}
+
+/** Multipart options for the stem separation endpoint. */
+export interface StemSeparationOptions extends RequestOptions {
+    model?: AudioModel;
+    stemVariationId?: "two_stems_v1" | "six_stems_v1";
 }
 
 /** Response from dedicated audio endpoints (binary audio data) */
@@ -853,7 +865,7 @@ export interface AuthorizeOptions {
     authBaseUrl?: string;
     /** Model categories (e.g. `image`, `text`) or model IDs the key can use; a model ID allows only that model */
     models?: string[];
-    /** Numeric pollen cap. Omit for the default cap. */
+    /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
     /** Key lifetime in days (default: 30) */
     expiry?: number;
@@ -878,7 +890,7 @@ export interface AccountProfile {
 /** Account balance */
 export interface AccountBalance {
     /**
-     * Pollen remaining for this caller. Budgeted API keys see the key budget
+     * Balance remaining for this caller, in US dollars. Budgeted API keys see the key budget
      * here, not the account total.
      */
     balance: number;
@@ -1087,7 +1099,7 @@ export interface CreateKeyOptions {
     expiresIn?: number;
     /** Restrict to model categories (text, image, ...) or model IDs; a model ID allows only that model */
     allowedModels?: string[];
-    /** Pollen budget cap */
+    /** Budget cap in US dollars */
     pollenBudget?: number;
     /**
      * Account permissions to grant (e.g. `["profile", "usage"]`).
@@ -1096,7 +1108,7 @@ export interface CreateKeyOptions {
      * `"keys"` lets the new key create, list, and revoke keys.
      */
     accountPermissions?: KeyAccountPermission[];
-    /** Never spend paid Pollen; requests stop when Quest Pollen runs out */
+    /** Never spend the paid balance; requests stop when the Quest balance runs out */
     questPollenOnly?: boolean;
     /**
      * Allowed OAuth redirect URIs for publishable app keys. Required when
@@ -1271,10 +1283,17 @@ export interface ModelInfo {
     description?: string;
     aliases?: string[];
     community?: boolean;
+    health?: {
+        status: "healthy" | "degraded" | "down" | "unknown";
+        success_rate: number | null;
+        requests: number;
+    };
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
     output_modalities?: ModelOutputModality[];
+    /** Safety checks the gateway always applies to text input; callers cannot disable them. */
+    required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
     min_duration?: number;
@@ -1296,7 +1315,7 @@ export interface ModelInfo {
     supported_endpoints?: string[];
     supportsSystemMessages?: boolean;
     is_specialized?: boolean;
-    /** True when only Paid Pollen can be spent on this model; false when Quest Pollen also works. */
+    /** True when only the paid balance can be spent on this model; false when the Quest balance also works. */
     paid_only: boolean;
     pricing?: Record<string, string> & { currency: "pollen" };
 }

@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -62,6 +63,8 @@ export interface ApiKeyAuthBindings {
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
     BETTER_AUTH_SECRET?: string;
+    INVALID_KEY_RATE_LIMITER?: RateLimit;
+    KEY_LOOKUP_BUDGET?: RateLimit;
 }
 
 export class BannedAccountError extends Error {
@@ -222,11 +225,32 @@ export function assertNotBanned(user: {
 // A key that is unknown, disabled or expired stays rejected from the cache for
 // this long, so a flood repeating bad keys stops reaching D1.
 const INVALID_KEY_CACHE_SECONDS = 300;
+// Let manual unbans take effect quickly, and never cache past a temporary ban.
+const BANNED_KEY_CACHE_SECONDS = 30;
+// A key that just passed is trusted this long at one location, so a client
+// repeating requests, refused or served, reaches D1 once per window instead of
+// hundreds of times a second. A top-up, budget change, revocation or ban is
+// seen this much later; money is still set aside against the live balance.
+const VALID_KEY_CACHE_SECONDS = 10;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
+// Each made-up key costs D1 one lookup. An address that sent more of them than
+// INVALID_KEY_RATE_LIMITER allows (120 a minute) is refused this long before D1; a
+// working key already remembered at this location is still served.
+const KEY_GUESSING_BLOCK_SECONDS = 60;
+
+export type KeyLookupOutcome = "valid" | "rejected" | "error";
 
 export async function authenticateApiKeyRequest(opts: {
+    /** Reuse a successful key lookup for VALID_KEY_CACHE_SECONDS. */
+    rememberValid?: boolean;
+    onKeyGuessingBlock?: () => void;
+    /**
+     * Called with the lookup's outcome when KEY_LOOKUP_BUDGET would have
+     * refused it. The budget only measures for now: the lookup still runs.
+     */
+    onKeyLookupOverBudget?: (outcome: KeyLookupOutcome) => void;
     request: Request;
     env: ApiKeyAuthBindings;
     ctx?: Pick<ExecutionContext, "waitUntil">;
@@ -240,7 +264,7 @@ export async function authenticateApiKeyRequest(opts: {
     }
 
     if (rawApiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
-        return authenticateAgentRunToken(rawApiKey, opts.env);
+        return authenticateAgentRunToken(rawApiKey, opts);
     }
     if (rawApiKey.startsWith(SESSION_TOKEN_PREFIX)) {
         return authenticateSessionToken(rawApiKey, opts.env);
@@ -254,10 +278,96 @@ export async function authenticateApiKeyRequest(opts: {
         new URL(`/__invalid-api-key/${keyHash}`, opts.request.url),
     );
     const invalidKeys = await caches.open("invalid-api-keys");
-    if (await invalidKeys.match(invalidKeyCacheKey)) return null;
+    const cached = await invalidKeys.match(invalidKeyCacheKey);
+    if (cached) {
+        // Invalid keys have an empty entry; banned keys preserve the refusal.
+        const message = await cached.text();
+        if (message) throw new BannedAccountError(message);
+        return null;
+    }
 
-    const row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
-    const result = toActiveAuthResult(row, rawApiKey, opts.env);
+    const validKeyCacheKey = new Request(
+        new URL(`/__valid-api-key/${keyHash}`, opts.request.url),
+    );
+    if (opts.rememberValid) {
+        // A key that expired meanwhile falls through to the live lookup,
+        // which remembers the refusal.
+        const row = await recallValidRow(validKeyCacheKey);
+        const result = row && toActiveAuthResult(row, rawApiKey, opts.env);
+        if (result) return result;
+    }
+
+    // Internal calls between Workers carry no client address and are not counted.
+    const ip = opts.request.headers.get("cf-connecting-ip");
+    const guessingKey = new Request(
+        new URL(
+            `/__key-guessing/${encodeURIComponent(ip ?? "")}`,
+            opts.request.url,
+        ),
+    );
+    if (ip && (await invalidKeys.match(guessingKey))) {
+        opts.onKeyGuessingBlock?.();
+        throw new HTTPException(429, {
+            message:
+                "Too many invalid API keys from this address. Retry in a minute.",
+        });
+    }
+
+    // Counted per location, just before the D1 lookup nothing above served.
+    let overBudget = false;
+    try {
+        const counted = await opts.env.KEY_LOOKUP_BUDGET?.limit({
+            key: "key-lookup",
+        });
+        overBudget = counted?.success === false;
+    } catch {
+        // Only measures: a failing counter must not stop authentication.
+    }
+    const report = (outcome: KeyLookupOutcome) => {
+        if (overBudget) opts.onKeyLookupOverBudget?.(outcome);
+    };
+    let row: Awaited<ReturnType<typeof selectApiKeyRow>>;
+    try {
+        row = await selectApiKeyRow(opts.env, eq(schema.apikey.key, keyHash));
+    } catch (error) {
+        report("error");
+        throw error;
+    }
+    let result: ReturnType<typeof toActiveAuthResult>;
+    try {
+        result = toActiveAuthResult(row, rawApiKey, opts.env);
+    } catch (error) {
+        report("rejected");
+        // BYOP users regain access as soon as the app owner's ban is lifted.
+        if (
+            error instanceof BannedAccountError &&
+            row &&
+            isUserBanned(row.user)
+        ) {
+            const remainingSeconds = row.user.banExpires
+                ? Math.floor(
+                      (row.user.banExpires.getTime() - Date.now()) / 1000,
+                  )
+                : BANNED_KEY_CACHE_SECONDS;
+            const seconds = Math.min(
+                BANNED_KEY_CACHE_SECONDS,
+                remainingSeconds,
+            );
+            if (seconds > 0) {
+                runInBackground(
+                    invalidKeys.put(
+                        invalidKeyCacheKey,
+                        new Response(error.message, {
+                            headers: { "Cache-Control": `max-age=${seconds}` },
+                        }),
+                    ),
+                    opts.ctx,
+                );
+            }
+        }
+        throw error;
+    }
+    report(result && row ? "valid" : "rejected");
     if (!result || !row) {
         const remember = invalidKeys.put(
             invalidKeyCacheKey,
@@ -268,8 +378,28 @@ export async function authenticateApiKeyRequest(opts: {
             }),
         );
         runInBackground(remember, opts.ctx);
+        const guesses = ip
+            ? await opts.env.INVALID_KEY_RATE_LIMITER?.limit({
+                  key: `invalid-key:ip:${ip}`,
+              })
+            : undefined;
+        if (guesses && !guesses.success) {
+            runInBackground(
+                invalidKeys.put(
+                    guessingKey,
+                    new Response(null, {
+                        headers: {
+                            "Cache-Control": `max-age=${KEY_GUESSING_BLOCK_SECONDS}`,
+                        },
+                    }),
+                ),
+                opts.ctx,
+            );
+        }
         return null;
     }
+
+    if (opts.rememberValid) rememberValidRow(validKeyCacheKey, row, opts.ctx);
 
     const lastRequest = row.apiKey.lastRequest;
     const staleBefore = new Date(Date.now() - LAST_REQUEST_WRITE_INTERVAL_MS);
@@ -290,6 +420,42 @@ export async function authenticateApiKeyRequest(opts: {
         runInBackground(touch, opts.ctx);
     }
     return result;
+}
+
+/** A key row that passed at this location within VALID_KEY_CACHE_SECONDS. */
+async function recallValidRow(cacheKey: Request): Promise<ApiKeyRow> {
+    const validKeys = await caches.open("valid-api-keys");
+    const remembered = await validKeys.match(cacheKey);
+    if (!remembered) return undefined;
+    // Dates were stored as { $date }.
+    return JSON.parse(await remembered.text(), (_, value) =>
+        value?.$date === undefined ? value : new Date(value.$date),
+    );
+}
+
+function rememberValidRow(
+    cacheKey: Request,
+    row: NonNullable<ApiKeyRow>,
+    ctx?: Pick<ExecutionContext, "waitUntil">,
+): void {
+    const body = JSON.stringify(
+        row,
+        function (this: Record<string, unknown>, key: string, value: unknown) {
+            const date = this[key];
+            return date instanceof Date ? { $date: date.getTime() } : value;
+        },
+    );
+    const remember = caches.open("valid-api-keys").then((validKeys) =>
+        validKeys.put(
+            cacheKey,
+            new Response(body, {
+                headers: {
+                    "Cache-Control": `max-age=${VALID_KEY_CACHE_SECONDS}`,
+                },
+            }),
+        ),
+    );
+    runInBackground(remember, ctx);
 }
 
 function runInBackground(
@@ -326,8 +492,14 @@ function isUsable(key: {
 
 async function authenticateAgentRunToken(
     rawToken: string,
-    env: ApiKeyAuthBindings,
+    opts: {
+        rememberValid?: boolean;
+        request: Request;
+        env: ApiKeyAuthBindings;
+        ctx?: Pick<ExecutionContext, "waitUntil">;
+    },
 ): Promise<ApiKeyAuthResult | null> {
+    const { env } = opts;
     if (!env.BETTER_AUTH_SECRET) return null;
 
     let claims: AgentRunClaims;
@@ -337,11 +509,25 @@ async function authenticateAgentRunToken(
         return null;
     }
 
-    const parent = await loadActiveApiKeyAuthResult({
-        apiKeyId: claims.parentApiKeyId,
-        rawApiKey: rawToken,
-        env,
-    });
+    // An agent run repeats requests like a key does: its parent key's row is
+    // remembered the same way, so a busy run reaches D1 once per window.
+    const cacheKey = new Request(
+        new URL(
+            `/__valid-agent-parent/${encodeURIComponent(claims.parentApiKeyId)}`,
+            opts.request.url,
+        ),
+    );
+    let row = opts.rememberValid ? await recallValidRow(cacheKey) : undefined;
+    let parent = row && toActiveAuthResult(row, rawToken, env);
+    if (!parent) {
+        row = await selectApiKeyRow(
+            env,
+            eq(schema.apikey.id, claims.parentApiKeyId),
+        );
+        parent = toActiveAuthResult(row, rawToken, env);
+        if (parent && row && opts.rememberValid)
+            rememberValidRow(cacheKey, row, opts.ctx);
+    }
     if (!parent) return null;
 
     // Agent-run tokens leave our control. Keep the parent's generation limits,
@@ -401,7 +587,25 @@ export async function loadActiveApiKeyAuthResult(opts: {
 
 type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
+/**
+ * After a brief stall, D1 keeps refusing part of its queue for a few seconds
+ * while answering the rest normally. One late retry of this read, at a
+ * random point 1–3 s later, can land in that recovery. d1_call_event
+ * records the retried call under its SQL marked "-- retry".
+ */
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
+    try {
+        return await queryApiKeyRow(env, where);
+    } catch (error) {
+        if (!isD1Queued(error)) throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, 1000 + Math.random() * 2000),
+        );
+        return asD1Retry(() => queryApiKeyRow(env, where));
+    }
+}
+
+async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");

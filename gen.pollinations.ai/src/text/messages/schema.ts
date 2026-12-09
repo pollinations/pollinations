@@ -167,7 +167,7 @@ export const CreateMessageRequestSchema = z
             .int()
             .min(1)
             .describe(
-                "Maximum generated tokens, including reasoning for reasoning models. Non-streaming requests that exhaust the limit without an answer return 400 invalid_request_error; reported usage, including reasoning tokens, is billed. Increase the limit or reduce thinking effort. Partial answers retain stop_reason max_tokens.",
+                "Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. Non-streaming requests that exhaust the limit without an answer return 400 invalid_request_error; reported usage, including reasoning tokens, is billed. Increase the limit or reduce thinking effort. Partial answers retain stop_reason max_tokens.",
             ),
         messages: z.array(MessageSchema).min(1),
         system: z.union([z.string(), z.array(TextBlockSchema)]).optional(),
@@ -199,13 +199,36 @@ export const CreateMessageRequestSchema = z
             .optional(),
         thinking: z
             .object({
+                // Anthropic adds thinking types over time (for example
+                // "between_tools" on Claude Sonnet 5.5); a fixed list would
+                // turn those requests into 400s until we catch up.
                 type: z.string(),
-                budget_tokens: z.number().int().optional(),
+                budget_tokens: z.number().int().min(1024).optional(),
             })
             .passthrough()
+            .superRefine((thinking, ctx) => {
+                // Anthropic requires a budget whenever thinking is enabled;
+                // without one the translator silently falls back to "low".
+                if (
+                    thinking.type === "enabled" &&
+                    thinking.budget_tokens === undefined
+                ) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["budget_tokens"],
+                        message:
+                            "budget_tokens is required when thinking.type is enabled",
+                    });
+                }
+            })
             .optional(),
         output_config: z
-            .object({ effort: z.string().optional() })
+            .object({
+                // Kept as a plain string for the same reason as thinking.type:
+                // Anthropic adds effort levels over time and unknown values
+                // fall through gracefully instead of failing the request.
+                effort: z.string().optional(),
+            })
             .passthrough()
             .optional(),
     })

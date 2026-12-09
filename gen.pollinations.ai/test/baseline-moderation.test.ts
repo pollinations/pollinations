@@ -96,7 +96,7 @@ function visionResponse(nsfwScore: number) {
     });
 }
 
-function createBaselineApp(provider: string) {
+function createBaselineApp(provider: string, fallbackProviders: string[] = []) {
     const app = new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
@@ -110,6 +110,11 @@ function createBaselineApp(provider: string) {
                 definition: {
                     provider,
                 } as ModelVariables["model"]["definition"],
+                fallbackEntries: fallbackProviders.map((fallbackProvider) => ({
+                    definition: {
+                        provider: fallbackProvider,
+                    } as ModelVariables["model"]["definition"],
+                })) as ModelVariables["model"]["fallbackEntries"],
             });
             await next();
         })
@@ -659,6 +664,78 @@ describe("baseline-moderation", () => {
             expect(res.headers.get(BASELINE_MODERATION_ACTION_HEADER)).toBe(
                 "blocked",
             );
+        });
+
+        it.each([
+            {
+                fallbackProviders: ["vast"],
+                expectedStatus: 422,
+                expectedDecisionCalls: 1,
+            },
+            {
+                fallbackProviders: ["openrouter"],
+                expectedStatus: 200,
+                expectedDecisionCalls: 0,
+            },
+        ])(
+            "covers fallback chain providers on pre-check (fallbacks=$fallbackProviders)",
+            async ({
+                fallbackProviders,
+                expectedStatus,
+                expectedDecisionCalls,
+            }) => {
+                fetchSpy.mockResolvedValueOnce(
+                    decisionResponse({
+                        csam: 0.9,
+                        choice: "explicit_pornography",
+                        probabilities: { explicit_pornography: 0.95 },
+                    }),
+                );
+                const app = createBaselineApp("community", fallbackProviders);
+                const res = await postJson(
+                    app,
+                    "/image",
+                    { prompt: "blocked fallback prompt" },
+                    {
+                        BASELINE_MODERATION_MODE: "enforce",
+                        BASELINE_MODERATION_SCOPE: "self_hosted",
+                        BASELINE_MODERATION_FAIL_MODE: "closed",
+                        BASELINE_MODERATION_DECISION_URL:
+                            "https://decision.test/v1/systemone",
+                    },
+                );
+                expect(res.status).toBe(expectedStatus);
+                expect(fetchSpy).toHaveBeenCalledTimes(expectedDecisionCalls);
+            },
+        );
+
+        it("clamps oversized prompts on image pre-check to the 32k scan window", async () => {
+            fetchSpy.mockResolvedValueOnce(
+                decisionResponse({
+                    choice: "explicit_pornography",
+                    probabilities: { explicit_pornography: 0.95 },
+                }),
+            );
+            const app = createBaselineApp("vast");
+            const oversizedPrompt = `${"a".repeat(80_000)}TAIL_MARKER`;
+            const res = await postJson(
+                app,
+                "/image",
+                { prompt: oversizedPrompt },
+                {
+                    BASELINE_MODERATION_MODE: "enforce",
+                    BASELINE_MODERATION_SCOPE: "self_hosted",
+                    BASELINE_MODERATION_FAIL_MODE: "closed",
+                    BASELINE_MODERATION_DECISION_URL:
+                        "https://decision.test/v1/systemone",
+                },
+            );
+            expect(res.status).toBe(422);
+            const sentBody = JSON.parse(
+                String(fetchSpy.mock.calls[0]?.[1]?.body),
+            ) as { state: string };
+            expect(sentBody.state.length).toBe(32_000);
+            expect(sentBody.state.endsWith("TAIL_MARKER")).toBe(true);
         });
     });
 });

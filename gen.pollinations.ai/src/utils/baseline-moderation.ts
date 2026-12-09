@@ -277,6 +277,26 @@ export function shouldRunBaselineModeration(
     return provider === "vast";
 }
 
+export function shouldRunBaselineModerationForModel(
+    config: BaselineModerationConfig | null,
+    model:
+        | {
+              definition: { provider?: string };
+              fallbackEntries?: Array<{ definition: { provider?: string } }>;
+          }
+        | undefined,
+): boolean {
+    if (!config || config.mode === "off") return false;
+    const providers = [
+        model?.definition.provider,
+        ...(model?.fallbackEntries?.map((entry) => entry.definition.provider) ??
+            []),
+    ];
+    return providers.some((provider) =>
+        shouldRunBaselineModeration(config, provider),
+    );
+}
+
 export async function classifyVisionL1(
     imageBuffer: Buffer,
     mimeType: string,

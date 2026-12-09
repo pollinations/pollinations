@@ -20,6 +20,7 @@ import {
     moderatePromptBaseline,
     resolveBaselineModerationConfig,
     shouldRunBaselineModeration,
+    shouldRunBaselineModerationForModel,
 } from "@/utils/baseline-moderation.ts";
 
 const MAX_TEXT_SCAN_CHARS = 32_000;
@@ -128,10 +129,10 @@ function resolveActiveConfig(
     extraProviders: Array<string | undefined> = [],
 ): BaselineModerationConfig | null {
     const config = resolveBaselineModerationConfig(c.env);
-    const providers = [c.var.model?.definition.provider, ...extraProviders];
-    return providers.some((provider) =>
-        shouldRunBaselineModeration(config, provider),
-    )
+    return shouldRunBaselineModerationForModel(config, c.var.model) ||
+        extraProviders.some((provider) =>
+            shouldRunBaselineModeration(config, provider),
+        )
         ? config
         : null;
 }
@@ -144,9 +145,14 @@ export async function enforceImageBaselinePreCheck(
     const config = resolveActiveConfig(c);
     if (!config) return {};
 
+    const scanPrompt =
+        prompt.length > MAX_TEXT_SCAN_CHARS
+            ? prompt.slice(-MAX_TEXT_SCAN_CHARS)
+            : prompt;
+
     let promptVerdict: BaselineModerationVerdict;
     try {
-        promptVerdict = await moderatePromptBaseline(prompt, {
+        promptVerdict = await moderatePromptBaseline(scanPrompt, {
             hasEditImages: referenceImages.length > 0,
             config,
         });
@@ -170,7 +176,7 @@ export async function enforceImageBaselinePreCheck(
                 referenceImages.map((image) =>
                     moderateImageBaseline(image.buffer, image.mimeType, {
                         stage: "pre_image",
-                        prompt,
+                        prompt: scanPrompt,
                         promptBucket: promptVerdict.bucket,
                         config,
                     }),

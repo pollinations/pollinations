@@ -31,7 +31,10 @@ done
 polli sandbox timeout "$SANDBOX" 0 >/dev/null
 
 release="$REMOTE_DIR/releases/$SHA"
-tar -C "$APP" -cf - bot.js context.js package.json package-lock.json run-bot.sh |
+# Every runtime module (tests stay behind), plus the manifest and the runner.
+modules=$(cd "$APP" && ls ./*.js ./*.cjs | grep -v '.test.js$' | sed 's|^./||')
+# shellcheck disable=SC2086
+tar -C "$APP" -cf - $modules package.json package-lock.json run-bot.sh |
   ssh "$host" "mkdir -p '$release' && tar -C '$release' -xf -"
 printf '%s\n' "$env" | ssh "$host" "umask 077 && cat > '$release/.env'"
 unset env
@@ -39,6 +42,10 @@ unset env
 ssh "$host" "SHA='$SHA' DIR='$REMOTE_DIR' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$DIR"
+# The code tools run git, ripgrep and the pinned CodeGraph under node.
+for bin in git node rg; do
+  command -v "$bin" >/dev/null || { echo "polli deployment: the sandbox has no $bin" >&2; exit 1; }
+done
 release="releases/$SHA"
 (cd "$release" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null)
 previous=$(readlink current 2>/dev/null || true)

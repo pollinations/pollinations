@@ -11,8 +11,15 @@ export const MAX_RESULT_CHARS = 1200;
 const clip = (text, limit) =>
     text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 const serialize = (value) =>
-    typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-const toolName = (name) => String(name || "tool").split(":").at(-1);
+    typeof value === "string"
+        ? value
+        : (JSON.stringify(value) ?? String(value));
+// Hosted tools arrive as mcp__<server>__<tool>; evidence keeps the bare
+// name, so a replayed call is plain text history, not an MCP result.
+const toolName = (name) =>
+    String(name || "tool")
+        .split(/:|__/)
+        .at(-1);
 
 // Accepts chat tool calls ({id, function:{name, arguments}}) and Responses
 // items ({call_id, name, arguments}).
@@ -42,8 +49,7 @@ function argumentsOf(value) {
 
 /** Failed lookups are not evidence; `_side` channels are not text evidence. */
 function resultOf(result) {
-    const object =
-        typeof result === "string" ? parseObject(result) : result;
+    const object = typeof result === "string" ? parseObject(result) : result;
     if (object && typeof object === "object" && !Array.isArray(object)) {
         if (object.error) return null;
         return Object.fromEntries(
@@ -100,8 +106,7 @@ export function createEvidenceStore({
             const items = [
                 {
                     role: "assistant",
-                    content:
-                        "My earlier lookups in this thread for this user:",
+                    content: "My earlier lookups in this thread for this user:",
                 },
             ];
             bucket.forEach((entry, index) => {
@@ -215,7 +220,7 @@ export function loopGuard() {
             const tools = names.join(", ");
             const queries = recentQueries(all, names);
             if (count >= 10)
-                return `[STOP AND RE-PLAN — you have called ${tools} ${count} times in a row.\nWhat you have already tried:\n${queries}\nRepeating this is not working. Something about the approach is wrong, not just the query. Think about which of these is true, then act on it:\n  1. The information exists but you are looking in the wrong place — switch tool, or search for a different term entirely: a filename, an error string, a symbol.\n  2. The information is not available to you — say so plainly and answer with what you do know, naming the gap.\n  3. You already have the answer and are over-verifying — write the answer now.\nYou decide which. Do not repeat a search you have already run.]`;
+                return `[STOP AND RE-PLAN — you have called ${tools} ${count} times in a row.\nWhat you have already tried:\n${queries}\nRepeating this is not working. Something about the approach is wrong, not just the query. Think about which of these is true, then act on it:\n  1. The information exists but you are looking in the wrong place — switch tool (code_search grep vs search_code vs the code graph vs web search vs github_*), or search for a different term entirely: a filename, an error string, a symbol.\n  2. The information is not available to you — say so plainly and answer with what you do know, naming the gap.\n  3. You already have the answer and are over-verifying — write the answer now.\nYou decide which. Do not repeat a search you have already run.]`;
             if (count >= 6)
                 return `[You have called ${tools} ${count} times consecutively without resolving the question.\nAlready tried:\n${queries}\nChange something material: a different tool, a different search term, or a broader/narrower scope. If further lookups are unlikely to help, answer with what you have and state what you could not determine.]`;
             return `[${tools} called ${count} times in a row. Check whether you already have enough to answer; if not, vary the tool or the query rather than repeating a similar search.]`;

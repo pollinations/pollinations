@@ -166,7 +166,9 @@ export function inlineHistory(
     for (const msg of fetched) {
         if (msg.id === triggerId) continue;
         let content = msg.content;
-        const files = [...(msg.attachments?.values?.() ?? msg.attachments ?? [])];
+        const files = [
+            ...(msg.attachments?.values?.() ?? msg.attachments ?? []),
+        ];
         if (!content && files.length) {
             const names = files.map((a) =>
                 a.name?.startsWith("table_")

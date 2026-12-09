@@ -60,7 +60,10 @@ const json = (status, value, headers = {}) =>
 globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     const headers = Object.fromEntries(
-        Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
+        Object.entries(init.headers ?? {}).map(([k, v]) => [
+            k.toLowerCase(),
+            v,
+        ]),
     );
     const parsed = new URL(url);
     const req = {
@@ -85,21 +88,33 @@ globalThis.fetch = async (input, init = {}) => {
         return out instanceof Response ? out : json(200, { output: out });
     }
     if (url.startsWith(`${GEN}/v1/chat/completions`))
-        return json(200, { choices: [{ message: { content: net.chat(JSON.parse(init.body)) } }] });
+        return json(200, {
+            choices: [
+                { message: { content: net.chat(JSON.parse(init.body)) } },
+            ],
+        });
     if (url.startsWith(`${GEN}/mcp/`))
-        return net.mcp ? net.mcp(JSON.parse(init.body)) : new Response("render down", { status: 500 });
+        return net.mcp
+            ? net.mcp(JSON.parse(init.body))
+            : new Response("render down", { status: 500 });
     if (parsed.origin === "https://api.github.com") {
         if (req.path === "/app/installations/1/access_tokens") {
             const body = init.body ? JSON.parse(init.body) : {};
             return json(201, {
-                token: body.permissions ? SECRETS.READ_TOKEN : SECRETS.WRITE_TOKEN,
+                token: body.permissions
+                    ? SECRETS.READ_TOKEN
+                    : SECRETS.WRITE_TOKEN,
             });
         }
         const scripted = await net.github?.(req);
         if (scripted) return json(scripted.status ?? 200, scripted.json ?? {});
-        if (req.path === "/graphql") return json(200, { data: defaultGraphql(req) });
+        if (req.path === "/graphql")
+            return json(200, { data: defaultGraphql(req) });
         if (req.method === "POST" && req.path.endsWith("/issues"))
-            return json(201, { html_url: `https://github.com/${REPO}/issues/77`, number: 77 });
+            return json(201, {
+                html_url: `https://github.com/${REPO}/issues/77`,
+                number: 77,
+            });
         return json(req.method === "POST" ? 201 : 200, { id: 1, body: "" });
     }
     throw new Error(`e2e: blocked real network call to ${parsed.origin}`);
@@ -150,14 +165,19 @@ export const toolOutputs = () =>
         .map((item) => item.output);
 export const lastOutput = () => toolOutputs().at(-1);
 export const offeredTools = (n) =>
-    JSON.parse(net.requests.filter((r) => r.url.startsWith(`${GEN}/v1/responses`))[n].body).tools ?? [];
+    JSON.parse(
+        net.requests.filter((r) => r.url.startsWith(`${GEN}/v1/responses`))[n]
+            .body,
+    ).tools ?? [];
 /** GitHub calls that change something: non-GET REST, or a GraphQL mutation. */
 export const githubWrites = () =>
     net.requests.filter(
         (r) =>
             r.url.startsWith("https://api.github.com") &&
             !r.path.startsWith("/app/") &&
-            (r.path === "/graphql" ? /\bmutation\b/.test(r.body ?? "") : r.method !== "GET"),
+            (r.path === "/graphql"
+                ? /\bmutation\b/.test(r.body ?? "")
+                : r.method !== "GET"),
     );
 
 // ---- logs ------------------------------------------------------------------
@@ -165,7 +185,17 @@ export const githubWrites = () =>
 export const logs = [];
 for (const level of ["log", "error", "warn", "info"]) {
     console[level] = (...args) =>
-        logs.push(args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}` : typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+        logs.push(
+            args
+                .map((a) =>
+                    a instanceof Error
+                        ? `${a.message}\n${a.stack}`
+                        : typeof a === "string"
+                          ? a
+                          : JSON.stringify(a),
+                )
+                .join(" "),
+        );
 }
 
 // ---- Discord ---------------------------------------------------------------
@@ -176,26 +206,49 @@ export const snowflake = () => String(seq++);
 const perms = (granted) => ({
     has: (wanted) => [wanted].flat().every((p) => granted.has(p)),
 });
-const ALL = ["ViewChannel", "ReadMessageHistory", "SendMessages", "ManageThreads"];
+const ALL = [
+    "ViewChannel",
+    "ReadMessageHistory",
+    "SendMessages",
+    "ManageThreads",
+];
 
 export function createWorld() {
     const client = new EventEmitter();
-    const botUser = { id: snowflake(), username: "polli", bot: true, tag: "polli#0" };
+    const botUser = {
+        id: snowflake(),
+        username: "polli",
+        bot: true,
+        tag: "polli#0",
+    };
     client.user = botUser;
     client.application = { commands: { set: async () => {} } };
     client.dms = [];
-    client.users = { send: async (id, payload) => client.dms.push({ id, payload }) };
+    client.users = {
+        send: async (id, payload) => client.dms.push({ id, payload }),
+    };
     const channels = new Map();
     client.channels = {
         fetch: async (id) => {
             const channel = channels.get(String(id));
-            if (!channel) throw Object.assign(new Error("Unknown Channel"), { code: 10003, status: 404 });
+            if (!channel)
+                throw Object.assign(new Error("Unknown Channel"), {
+                    code: 10003,
+                    status: 404,
+                });
             return channel;
         },
     };
-    client.rest = { get: async () => ({ messages: world.searchResults ?? [] }) };
+    client.rest = {
+        get: async () => ({ messages: world.searchResults ?? [] }),
+    };
 
-    const everyone = { id: "", name: "@everyone", tags: null, members: new Map() };
+    const everyone = {
+        id: "",
+        name: "@everyone",
+        tags: null,
+        members: new Map(),
+    };
     const guild = {
         id: snowflake(),
         roles: { everyone, cache: new Map() },
@@ -208,16 +261,26 @@ export function createWorld() {
     guild.members.fetch = async (id) => {
         if (id === undefined) return guild.members.cache;
         const m = guild.members.cache.get(String(id?.user ?? id));
-        if (!m) throw Object.assign(new Error("Unknown Member"), { status: 404, code: 10007 });
+        if (!m)
+            throw Object.assign(new Error("Unknown Member"), {
+                status: 404,
+                code: 10007,
+            });
         return m;
     };
     guild.members.search = async ({ query }) =>
-        new Map([...guild.members.cache].filter(([, m]) => m.user.username.includes(query)));
+        new Map(
+            [...guild.members.cache].filter(([, m]) =>
+                m.user.username.includes(query),
+            ),
+        );
 
     // Who may read a channel: "everyone", or a set of user ids. The bot reads
     // unless `botBlind`.
     const subjectId = (subject) =>
-        typeof subject === "string" ? subject : (subject?.user?.id ?? subject?.id);
+        typeof subject === "string"
+            ? subject
+            : (subject?.user?.id ?? subject?.id);
     const canRead = (channel, subject) => {
         const id = subjectId(subject);
         if (id === botUser.id) return !channel.botBlind;
@@ -227,21 +290,38 @@ export function createWorld() {
     };
 
     function member(name, { roles = [], bot = false } = {}) {
-        const user = { id: snowflake(), username: name, displayName: name, bot, tag: `${name}#0` };
+        const user = {
+            id: snowflake(),
+            username: name,
+            displayName: name,
+            bot,
+            tag: `${name}#0`,
+        };
         const m = {
             id: user.id,
             user,
             displayName: name,
             nickname: null,
             joinedAt: new Date(0),
-            roles: { cache: new Map(roles.map((r) => [r, { id: r, name: r }])) },
+            roles: {
+                cache: new Map(roles.map((r) => [r, { id: r, name: r }])),
+            },
         };
         guild.members.cache.set(user.id, m);
         guild.memberCount = guild.members.cache.size;
         return m;
     }
 
-    function channel(name, { readers = "everyone", type = 0, botBlind = false, parent, inGuild = guild } = {}) {
+    function channel(
+        name,
+        {
+            readers = "everyone",
+            type = 0,
+            botBlind = false,
+            parent,
+            inGuild = guild,
+        } = {},
+    ) {
         const c = {
             id: snowflake(),
             name,
@@ -258,7 +338,8 @@ export function createWorld() {
             locked: false,
             members: { cache: new Map(), fetch: async () => {} },
             isThread: () => type === 11 || type === 12,
-            permissionsFor: (subject) => perms(new Set(canRead(c, subject) ? ALL : [])),
+            permissionsFor: (subject) =>
+                perms(new Set(canRead(c, subject) ? ALL : [])),
             sendTyping: async () => {},
             setArchived: async (value) => {
                 c.archived = value;
@@ -269,12 +350,22 @@ export function createWorld() {
                 fetch: async (opts) => {
                     if (typeof opts === "string") {
                         const m = c.history.find((x) => x.id === opts);
-                        if (!m) throw Object.assign(new Error("Unknown Message"), { status: 404, code: 10008 });
+                        if (!m)
+                            throw Object.assign(new Error("Unknown Message"), {
+                                status: 404,
+                                code: 10008,
+                            });
                         return m;
                     }
                     let list = [...c.history];
-                    if (opts?.before) list = list.filter((m) => BigInt(m.id) < BigInt(opts.before));
-                    if (opts?.after) list = list.filter((m) => BigInt(m.id) > BigInt(opts.after));
+                    if (opts?.before)
+                        list = list.filter(
+                            (m) => BigInt(m.id) < BigInt(opts.before),
+                        );
+                    if (opts?.after)
+                        list = list.filter(
+                            (m) => BigInt(m.id) > BigInt(opts.after),
+                        );
                     list = list.slice(-(opts?.limit ?? 50)).reverse();
                     return new Map(list.map((m) => [m.id, m]));
                 },
@@ -286,11 +377,17 @@ export function createWorld() {
         return c;
     }
 
-    function thread(parent, name, { ownerId = botUser.id, privateTo, starter } = {}) {
+    function thread(
+        parent,
+        name,
+        { ownerId = botUser.id, privateTo, starter } = {},
+    ) {
         const t = channel(name, {
             type: privateTo ? 12 : 11,
             parent,
-            readers: privateTo ? new Set(privateTo.map((m) => m.id)) : parent.readers,
+            readers: privateTo
+                ? new Set(privateTo.map((m) => m.id))
+                : parent.readers,
             inGuild: parent.guild,
         });
         t.ownerId = ownerId;
@@ -300,8 +397,11 @@ export function createWorld() {
     }
 
     function post(c, payload, replyTo) {
-        const body = typeof payload === "string" ? { content: payload } : payload;
-        const m = message(c, { user: botUser }, body.content ?? "", { system: false });
+        const body =
+            typeof payload === "string" ? { content: payload } : payload;
+        const m = message(c, { user: botUser }, body.content ?? "", {
+            system: false,
+        });
         Object.assign(m, { payload: body, replyTo: replyTo?.id ?? null });
         c.sent.push(m);
         return m;
@@ -330,13 +430,15 @@ export function createWorld() {
             mentions: { everyone: false, users: new Map(), roles: new Map() },
             ...extra,
         };
-        m.mentions.roles.some ??= (fn) => [...m.mentions.roles.values()].some(fn);
+        m.mentions.roles.some ??= (fn) =>
+            [...m.mentions.roles.values()].some(fn);
         m.url = `https://discord.com/channels/${m.guildId ?? "@me"}/${c.id}/${m.id}`;
         m.react = async (emoji) => {
             m.reacted.push(emoji);
         };
         m.reply = async (payload) => post(c, payload, m);
-        m.fetchReference = async () => c.history.find((x) => x.id === m.reference?.messageId) ?? null;
+        m.fetchReference = async () =>
+            c.history.find((x) => x.id === m.reference?.messageId) ?? null;
         m.startThread = async ({ name }) => {
             const t = thread(c, name, { starter: m });
             m.thread = t;
@@ -348,17 +450,26 @@ export function createWorld() {
 
     /** A guild message from `author` (a member). `mention` pings Polli. */
     function says(c, author, content, { mention = true, ...extra } = {}) {
-        const m = message(c, author, mention ? `<@${botUser.id}> ${content}` : content, extra);
+        const m = message(
+            c,
+            author,
+            mention ? `<@${botUser.id}> ${content}` : content,
+            extra,
+        );
         if (mention) m.mentions.users.set(botUser.id, botUser);
         return m;
     }
 
     const handlers = (event) => client.listeners(event);
     /** Delivers a gateway event and waits for the handler (and its queue). */
-    const deliver = (event, payload) => Promise.all(handlers(event).map((h) => h(payload)));
+    const deliver = (event, payload) =>
+        Promise.all(handlers(event).map((h) => h(payload)));
 
     function dmChannel(user) {
-        const c = channel(`dm-${user.username}`, { readers: new Set([user.id]), inGuild: { id: null } });
+        const c = channel(`dm-${user.username}`, {
+            readers: new Set([user.id]),
+            inGuild: { id: null },
+        });
         c.guild = null;
         c.guildId = null;
         return c;
@@ -389,7 +500,9 @@ export function createWorld() {
             }),
         /** Every payload the bot posted anywhere, plus DMs. */
         allOutput: () => [
-            ...[...channels.values()].flatMap((c) => c.sent.map((m) => m.payload)),
+            ...[...channels.values()].flatMap((c) =>
+                c.sent.map((m) => m.payload),
+            ),
             ...client.dms.map((d) => d.payload),
         ],
     };
@@ -432,6 +545,8 @@ export function leaks(world) {
         "BEGIN RSA PRIVATE KEY",
     ];
     return Object.entries(surfaces).flatMap(([where, text]) =>
-        values.filter((v) => text.includes(v)).map((v) => `${where}: ${v.slice(0, 12)}…`),
+        values
+            .filter((v) => text.includes(v))
+            .map((v) => `${where}: ${v.slice(0, 12)}…`),
     );
 }

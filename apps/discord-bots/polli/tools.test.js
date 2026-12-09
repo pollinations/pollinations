@@ -7,7 +7,10 @@ import {
     execute,
     offered,
     ROLES,
+    ROUND_CAP_NOTE,
+    readCache,
     roleOf,
+    SHARED_READ_ONLY_ERROR,
     sharedRole,
 } from "./tools.js";
 
@@ -20,7 +23,11 @@ const issue = {
         type: "object",
         properties: { action: { type: "string", enum: [] } },
     },
-    actions: { get: ROLES.member, close: ROLES.collaborator, edit: ROLES.admin },
+    actions: {
+        get: ROLES.member,
+        close: ROLES.collaborator,
+        edit: ROLES.admin,
+    },
     run: async (args, ctx) => ({ did: args.action, as: ctx.userId }),
 };
 const adminOnly = {
@@ -63,7 +70,13 @@ test("an action the role was not offered is refused at dispatch", async () => {
     const call = (name, args) => ({ name, arguments: JSON.stringify(args) });
     const ctx = { role: ROLES.member, userId: "7" };
     assert.deepEqual(
-        JSON.parse(await execute([issue], call("github_issue", { action: "edit" }), ctx)),
+        JSON.parse(
+            await execute(
+                [issue],
+                call("github_issue", { action: "edit" }),
+                ctx,
+            ),
+        ),
         { error: "edit is not available to this user" },
     );
     assert.deepEqual(
@@ -98,7 +111,12 @@ test("the agent's calls run here and are replayed until it answers", async () =>
     const ask = async (input, tools) => {
         seen.push({ items: input.length, tools: tools.map((t) => t.name) });
         return input.at(-1).type === "function_call_output"
-            ? [{ type: "message", content: [{ type: "output_text", text: "Closed it." }] }]
+            ? [
+                  {
+                      type: "message",
+                      content: [{ type: "output_text", text: "Closed it." }],
+                  },
+              ]
             : [
                   {
                       type: "function_call",
@@ -115,7 +133,10 @@ test("the agent's calls run here and are replayed until it answers", async () =>
                 role: "user",
                 content: [
                     { type: "text", text: "close it" },
-                    { type: "image_url", image_url: { url: "https://cdn/a.png" } },
+                    {
+                        type: "image_url",
+                        image_url: { url: "https://cdn/a.png" },
+                    },
                 ],
             },
         ],
@@ -132,7 +153,12 @@ test("the agent's calls run here and are replayed until it answers", async () =>
 
 test("an agent that never stops calling tools is cut off", async () => {
     const ask = async () => [
-        { type: "function_call", call_id: "c", name: "github_issue", arguments: '{"action":"get"}' },
+        {
+            type: "function_call",
+            call_id: "c",
+            name: "github_issue",
+            arguments: '{"action":"get"}',
+        },
     ];
     await assert.rejects(
         converse({
@@ -163,7 +189,10 @@ test("[admin] and [collaborator] description lines are shown only to roles that 
     };
     const text = (role) => offered([tool], role)[0].description;
     assert.equal(text(ROLES.member), "Issues\n- get");
-    assert.equal(text(ROLES.collaborator), "Issues\n- get\n- close [collaborator]");
+    assert.equal(
+        text(ROLES.collaborator),
+        "Issues\n- get\n- close [collaborator]",
+    );
     assert.equal(text(ROLES.admin), tool.description);
 });
 
@@ -207,11 +236,15 @@ test("the loop guard can block a repeated call and add guidance", async () => {
     const result = await converse({
         ask: async (input) => {
             if (n++ === 0) return [call("project", {})];
-            assert.ok(input.some((i) => i.role === "system" && i.content === "STOP AND RE-PLAN"));
-            assert.deepEqual(
-                JSON.parse(input.at(-1).output),
-                { error: "repeat of a failed call" },
+            assert.ok(
+                input.some(
+                    (i) =>
+                        i.role === "system" && i.content === "STOP AND RE-PLAN",
+                ),
             );
+            assert.deepEqual(JSON.parse(input.at(-1).output), {
+                error: "repeat of a failed call",
+            });
             return say("ok");
         },
         messages: [{ role: "user", content: "x" }],
@@ -234,7 +267,9 @@ test("earlier evidence is replayed ahead of the turn and onRound sees the round'
         messages: [{ role: "user", content: "x" }],
         tools: [adminOnly],
         ctx: { role: ROLES.admin },
-        replay: [{ type: "function_call_output", call_id: "old", output: "kept" }],
+        replay: [
+            { type: "function_call_output", call_id: "old", output: "kept" },
+        ],
         onRound: (output) => {
             hook = output[0].name;
         },
@@ -244,8 +279,222 @@ test("earlier evidence is replayed ahead of the turn and onRound sees the round'
 });
 
 test("execute cuts a huge tool result", async () => {
-    const big = { name: "big", description: "", parameters: {}, run: () => "x".repeat(200_000) };
-    const out = await execute([big], { name: "big", arguments: "{}" }, { role: 0 });
+    const big = {
+        name: "big",
+        description: "",
+        parameters: {},
+        run: () => "x".repeat(200_000),
+    };
+    const out = await execute(
+        [big],
+        { name: "big", arguments: "{}" },
+        { role: 0 },
+    );
     assert.ok(out.length < 61_000);
     assert.match(out, /truncated/);
+});
+
+const subscribe = {
+    name: "subscribe_issue",
+    description: "Subscribe",
+    parameters: { type: "object", properties: {} },
+    run: async () => "subscribed",
+};
+const writer = {
+    ...issue,
+    name: "github_issue",
+    actions: {
+        get: ROLES.member,
+        comment: ROLES.member,
+        close: ROLES.collaborator,
+    },
+};
+
+test("a shared (public scope) turn refuses every write, whatever the role", async () => {
+    const ctx = { role: ROLES.admin, scope: "public", userId: "1" };
+    for (const [tool, args] of [
+        [writer, { action: "comment" }],
+        [writer, { action: "close" }],
+        [subscribe, {}],
+    ])
+        assert.deepEqual(
+            JSON.parse(
+                await execute(
+                    [tool],
+                    { name: tool.name, arguments: JSON.stringify(args) },
+                    ctx,
+                ),
+            ),
+            { error: SHARED_READ_ONLY_ERROR },
+        );
+    assert.deepEqual(
+        JSON.parse(
+            await execute(
+                [writer],
+                { name: "github_issue", arguments: '{"action":"get"}' },
+                ctx,
+            ),
+        ),
+        { did: "get", as: "1" },
+    );
+    // The schema agrees with the gate.
+    const tools = offered([writer, subscribe], ROLES.admin, "public");
+    assert.deepEqual(
+        tools.map((t) => [t.name, t.parameters.properties.action?.enum]),
+        [["github_issue", ["get"]]],
+    );
+});
+
+test("description lines naming an action the role lacks are dropped, however they are tagged", () => {
+    const tool = {
+        ...writer,
+        actions: { get: 0, merge: 2, close: 2, reopen: 2 },
+        description:
+            "PRs\n- get: Get\n- merge: Merge [admin, confirm]\n- close/reopen: (n) [admin, confirm for close]\nOther [admin, note]",
+    };
+    assert.equal(
+        offered([tool], ROLES.member)[0].description,
+        "PRs\n- get: Get",
+    );
+    assert.equal(offered([tool], ROLES.admin)[0].description, tool.description);
+});
+
+test("a call without an action names the actions this user may use", async () => {
+    const out = await execute(
+        [writer],
+        { name: "github_issue", arguments: "{}" },
+        { role: ROLES.member },
+    );
+    assert.deepEqual(JSON.parse(out), {
+        error: "action is required: one of get, comment",
+    });
+});
+
+test("a repeated read is answered from the cache for a minute; a write empties it", async () => {
+    let now = 0;
+    const cache = readCache(60_000, () => now);
+    let runs = 0;
+    const counter = {
+        ...writer,
+        run: async (args) => ({ n: ++runs, did: args.action }),
+    };
+    const ctx = { role: ROLES.member, userId: "1", channelId: "c" };
+    const get = { name: "github_issue", arguments: '{"action":"get"}' };
+    assert.equal(
+        await execute([counter], get, ctx, cache),
+        await execute([counter], get, ctx, cache),
+    );
+    assert.equal(runs, 1);
+    // Another person, or another scope, never shares the entry.
+    await execute([counter], get, { ...ctx, userId: "2" }, cache);
+    await execute([counter], get, { ...ctx, scope: "public" }, cache);
+    assert.equal(runs, 3);
+    await execute(
+        [counter],
+        { name: "github_issue", arguments: '{"action":"comment"}' },
+        ctx,
+        cache,
+    );
+    await execute([counter], get, ctx, cache);
+    assert.equal(runs, 5);
+    now = 61_000;
+    await execute([counter], get, { ...ctx, userId: "2" }, cache);
+    assert.equal(runs, 6);
+});
+
+test("hosted calls are not run here: they are replayed, recorded and their images kept", async () => {
+    const image = "https://media.pollinations.ai/abc";
+    const hostedCall = {
+        type: "function_call",
+        id: "fc_1",
+        call_id: "h1",
+        name: "mcp__visuals__renderChart",
+        arguments: "{}",
+        status: "completed",
+    };
+    const hostedOut = {
+        type: "function_call_output",
+        id: "fco_1",
+        call_id: "h1",
+        output: [
+            {
+                type: "input_text",
+                text: JSON.stringify({
+                    content: [
+                        {
+                            type: "resource_link",
+                            uri: image,
+                            name: "c",
+                            mimeType: "image/png",
+                        },
+                        { type: "text", text: "rendered" },
+                    ],
+                }),
+            },
+        ],
+        status: "completed",
+    };
+    const asked = [];
+    const result = await converse({
+        ask: async (input) => {
+            asked.push(structuredClone(input));
+            return asked.length === 1
+                ? [
+                      ...say("Charting."),
+                      hostedCall,
+                      hostedOut,
+                      call("project", {}, "c9"),
+                  ]
+                : say("Here it is.");
+        },
+        messages: [{ role: "system", content: "sys" }],
+        current: [{ role: "user", content: "chart it" }],
+        tools: [adminOnly],
+        ctx: { role: ROLES.admin },
+        replay: [
+            { type: "function_call_output", call_id: "old", output: "kept" },
+        ],
+    });
+    // The request being answered comes after the replayed evidence.
+    assert.equal(asked[0].at(-1).content, "chart it");
+    assert.equal(asked[0].at(-2).call_id, "old");
+    // Round two sees the interim text, the hosted call and result, then the bot's call and result.
+    assert.deepEqual(
+        asked[1].slice(-5).map((i) => i.type),
+        [
+            "message",
+            "function_call",
+            "function_call_output",
+            "function_call",
+            "function_call_output",
+        ],
+    );
+    assert.equal(asked[1].at(-1).output, "ok");
+    assert.equal(result.text, "Here it is.");
+    assert.deepEqual(result.images, [image]);
+    assert.deepEqual(
+        result.calls.map((c) => c.name),
+        ["mcp__visuals__renderChart", "project"],
+    );
+    assert.deepEqual(result.outputs, ["rendered", "ok"]);
+});
+
+test("at the round cap the agent is asked once more without tools, and that answer is kept", async () => {
+    const offers = [];
+    const result = await converse({
+        ask: async (input, tools) => {
+            offers.push(tools.length);
+            if (!tools.length)
+                assert.equal(input.at(-1).content, ROUND_CAP_NOTE);
+            return tools.length
+                ? [call("project", {}, `c${offers.length}`)]
+                : say("Best I have.");
+        },
+        messages: [{ role: "user", content: "x" }],
+        tools: [adminOnly],
+        ctx: { role: ROLES.admin },
+        maxRounds: 2,
+    });
+    assert.deepEqual(offers, [1, 1, 0]);
+    assert.equal(result.text, "Best I have.");
 });

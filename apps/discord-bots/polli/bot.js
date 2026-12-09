@@ -26,8 +26,8 @@ import {
     Partials,
 } from "discord.js";
 import {
-    describePending,
     createBatcher,
+    describePending,
     INLINE_HISTORY_LIMIT,
     INLINE_SYSTEM_PROMPT,
     inlineHistory,
@@ -39,22 +39,22 @@ import {
     emptyText,
     extractMedia,
     HISTORY_LIMIT,
+    historyMarkers,
     hourlyLimit,
     identity,
     splitImages,
     statusPicker,
     threadName,
     userMessage,
-    withoutToolCalls,
     withReplyContext,
 } from "./context.js";
-import { discordSearchTool } from "./discord-search.js";
+import { discordSearchTool, rejectSearchRateLimit } from "./discord-search.js";
 import { createEvidenceStore, loopGuard } from "./evidence.js";
 import { githubAuth, githubTools } from "./github.js";
 import { graphqlClient, prTools } from "./github-pr.js";
 import { projectTools } from "./github-projects.js";
-import { deliver, renderVisuals } from "./media.js";
 import { mcpServer, visualRenderers } from "./mcp-client.js";
+import { deliver, renderVisuals } from "./media.js";
 import { modeChange, systemMessages } from "./prompts.js";
 import {
     answerOrRetry,
@@ -73,12 +73,15 @@ import {
     answerText,
     converse,
     ROLES,
+    readCache,
     roleOf,
     sharedRole,
-    toInput,
 } from "./tools.js";
 
 const MODEL = "community/pollinations-ai/polli";
+// The plain model for the notifier's wording, as the PR review tool uses.
+const NOTIFIER_MODEL = "openai/gpt-6-luna";
+const MEDIA_HOST = "https://media.pollinations.ai/";
 const GITHUB_REPO_URL = "https://github.com/pollinations/pollinations.git";
 // Each member answer costs a model run plus tool calls; cap how many one
 // member gets. Collaborators and admins are not limited.
@@ -90,44 +93,68 @@ const PR_MERGE_WEBHOOK_ID = "1433141915397652532";
 const NO_PINGS = { parse: [] };
 
 const env = process.env;
-const BASE_URL = (env.POLLINATIONS_BASE_URL || "https://gen.pollinations.ai").replace(
-    /\/+$/,
-    "",
-);
+const BASE_URL = (
+    env.POLLINATIONS_BASE_URL || "https://gen.pollinations.ai"
+).replace(/\/+$/, "");
 const DATA_DIR = env.POLLI_DATA_DIR || join(process.cwd(), "data");
 
+const REQUEST_TIMEOUT_MS = 240_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A POST to gen. Network errors, 429 and 5xx are retried (3 attempts, 5 s
 // apart, as the old Polli did); any other failure, 402 included, is final.
-async function post(path, body) {
+// An agent run with tools can take minutes, so a timeout is final too:
+// retrying would run and bill the whole turn again. Only the status leaves here: an error body can echo
+// request text.
+async function post(path, body, signal) {
     let failure;
     for (let attempt = 0; attempt < 3; attempt++) {
         if (attempt) await sleep(5000);
+        let response;
         try {
-            const response = await fetch(`${BASE_URL}${path}`, {
+            response = await fetch(`${BASE_URL}${path}`, {
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${env.POLLINATIONS_API_KEY}`,
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(body),
-                // Tool calls (code and web search) can take a while.
-                signal: AbortSignal.timeout(180_000),
+                signal: signal
+                    ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+                    : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             });
-            if (response.ok) return await response.json();
-            failure = new Error(
-                `HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
-            );
-            if (response.status < 500 && response.status !== 429) throw failure;
         } catch (error) {
+            if (signal?.aborted || error?.name === "TimeoutError") throw error;
             failure = error;
-            if (error === failure && /^HTTP [1-4]/.test(error.message) && !/^HTTP 429/.test(error.message))
-                throw error;
+            continue;
         }
+        if (response.ok) return await response.json();
+        await response.body?.cancel();
+        failure = Object.assign(new Error(`HTTP ${response.status}`), {
+            name: "HttpError",
+            status: response.status,
+        });
+        if (response.status < 500 && response.status !== 429) throw failure;
     }
     throw failure;
 }
+
+// What a log line says about an error: its class, HTTP status and code only.
+// Messages, bodies and stacks can carry user text, upstream bodies or tokens.
+export const describe = (error) =>
+    [
+        error?.name ?? typeof error,
+        error?.status === undefined ? null : `(HTTP ${error.status})`,
+        error?.code === undefined ? null : `code ${error.code}`,
+    ]
+        .filter(Boolean)
+        .join(" ");
+
+// Log lines carry a timestamp and level, as the old Polli's did.
+export const stamp =
+    (write, level) =>
+    (...args) =>
+        write(new Date().toISOString(), level, ...args);
 
 // One agent run: the conversation so far plus the tools the asker may use.
 // Calls the agent makes come back as `function_call` items for converse().
@@ -141,13 +168,17 @@ async function askAgent(input, tools) {
 }
 
 // A plain model call for the PR review tool and the notifier's wording.
-async function chat(model, messages, { temperature, max_tokens } = {}) {
-    const body = await post("/v1/chat/completions", {
-        model,
-        messages,
-        ...(temperature === undefined ? {} : { temperature }),
-        ...(max_tokens === undefined ? {} : { max_tokens }),
-    });
+async function chat(model, messages, { temperature, max_tokens, signal } = {}) {
+    const body = await post(
+        "/v1/chat/completions",
+        {
+            model,
+            messages,
+            ...(temperature === undefined ? {} : { temperature }),
+            ...(max_tokens === undefined ? {} : { max_tokens }),
+        },
+        signal,
+    );
     return body.choices?.[0]?.message?.content ?? "";
 }
 
@@ -161,7 +192,11 @@ const run = (cmd, args, { cwd, timeout } = {}) =>
             (error, stdout, stderr) => {
                 if (error?.killed || error?.code === "ETIMEDOUT")
                     return reject(Object.assign(error, { timedOut: true }));
-                if (error && typeof error.code !== "number" && error.code !== undefined)
+                if (
+                    error &&
+                    typeof error.code !== "number" &&
+                    error.code !== undefined
+                )
                     return reject(error);
                 resolve({ code: error?.code ?? 0, stdout, stderr });
             },
@@ -171,14 +206,21 @@ const run = (cmd, args, { cwd, timeout } = {}) =>
 function buildTools({ store }) {
     const auth = githubAuth({ env });
     const graphql = graphqlClient({ auth, fetch });
-    const github = auth.hasAuth()
-        ? [
-              ...githubTools({ auth, fetch }),
-              ...prTools({ auth, fetch, ask: chat }),
-              ...projectTools({ auth, fetch }),
-              ...subscriptionTools({ store, graphql: (q, v) => graphql(q, v).then(unwrap) }),
-          ]
-        : [];
+    // Without GitHub credentials the tools still exist and say why they
+    // cannot work, so the agent does not answer as if they were never offered.
+    const github = [
+        ...githubTools({ auth, fetch }),
+        ...prTools({ auth, fetch, ask: chat }),
+        ...projectTools({ auth, fetch }),
+        ...subscriptionTools({
+            store,
+            graphql: (q, v) => graphql(q, v).then(unwrap),
+        }),
+    ].map((tool) =>
+        auth.hasAuth()
+            ? tool
+            : { ...tool, run: async () => ({ error: GITHUB_MISSING }) },
+    );
     return {
         tools: [
             ...github,
@@ -189,6 +231,8 @@ function buildTools({ store }) {
         graphql: (q, v) => graphql(q, v).then(unwrap),
     };
 }
+
+const GITHUB_MISSING = "GitHub token not configured";
 
 // graphqlClient resolves {data} or {error}; the subscription code wants data
 // or a thrown error.
@@ -211,7 +255,9 @@ const parseJson = (text) => {
 // person who clicked it) gets the lower of the two roles, so neither borrows
 // the other's rights.
 const roleFor = ({ member, assistant }) =>
-    assistant ? Math.min(roleOf(member), roleOf(assistant.member)) : roleOf(member);
+    assistant
+        ? Math.min(roleOf(member), roleOf(assistant.member))
+        : roleOf(member);
 
 // `injected` lets tests drive the whole bot with a fake Discord client.
 export function start({ client: injected } = {}) {
@@ -222,24 +268,29 @@ export function start({ client: injected } = {}) {
     const client =
         injected ??
         new Client({
-        intents: [
-            GatewayIntentBits.Guilds,
-            GatewayIntentBits.GuildMembers,
-            GatewayIntentBits.GuildMessages,
-            GatewayIntentBits.GuildMessageReactions,
-            GatewayIntentBits.DirectMessages,
-            GatewayIntentBits.MessageContent,
-        ],
-        partials: [Partials.Channel],
-        allowedMentions: { parse: [] },
-    });
+            intents: [
+                GatewayIntentBits.Guilds,
+                GatewayIntentBits.GuildMembers,
+                GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.GuildMessageReactions,
+                GatewayIntentBits.DirectMessages,
+                GatewayIntentBits.MessageContent,
+            ],
+            partials: [Partials.Channel],
+            allowedMentions: { parse: [] },
+            // Long message-search limits fail fast instead of blocking a turn.
+            rest: { rejectOnRateLimit: rejectSearchRateLimit },
+        });
 
     const store = openSubscriptions(join(DATA_DIR, "subscriptions.db"));
     const { tools, auth, graphql } = buildTools({ store });
     const evidence = createEvidenceStore();
     const memberLimit = hourlyLimit(MEMBER_ANSWERS_PER_HOUR);
+    const cache = readCache();
     const visuals = visualRenderers(
-        mcpServer({ baseUrl: BASE_URL, apiKey: env.POLLINATIONS_API_KEY })("visuals"),
+        mcpServer({ baseUrl: BASE_URL, apiKey: env.POLLINATIONS_API_KEY })(
+            "visuals",
+        ),
     );
 
     // The shared code clone: on start and whenever a merge is announced.
@@ -251,26 +302,33 @@ export function start({ client: injected } = {}) {
             url: GITHUB_REPO_URL,
             branch: "main",
         })
-            .catch((error) => console.error("polli repo sync failed:", error.message))
+            .catch((error) =>
+                console.error("polli repo sync failed:", describe(error)),
+            )
             .finally(() => {
                 syncing = null;
             }));
 
     // Answers a batch of requests (usually one) in a thread or channel.
     // Returns the requests the agent deferred to a later turn.
-    async function respond(request, turn, { base, inline = false }) {
+    async function respond(request, turn, { base, trigger, inline = false }) {
         const { channel } = request;
         // One role per distinct person (the lowest any of their requests
         // carries); several people share member rights.
         const roles = new Map();
         const note = (r) =>
-            roles.set(r.user.id, Math.min(roles.get(r.user.id) ?? ROLES.admin, roleFor(r)));
+            roles.set(
+                r.user.id,
+                Math.min(roles.get(r.user.id) ?? ROLES.admin, roleFor(r)),
+            );
         const rolesOf = () => sharedRole([...roles.values()]);
         for (const r of turn.batch) note(r);
         const assisted = () => turn.batch.some((r) => r.assistant);
         const first = request.sourceMessage;
         // An Assist by someone else never sees the author's earlier evidence.
-        const replay = request.assistant ? [] : evidence.replay(channel.id, request.user.id);
+        const replay = request.assistant
+            ? []
+            : evidence.replay(channel.id, request.user.id);
         const ctx = {
             role: rolesOf(),
             scope: assisted() ? "public" : "caller",
@@ -301,14 +359,19 @@ export function start({ client: injected } = {}) {
         const react = (message, emoji) => message.react(emoji);
         const guard = loopGuard();
 
-        const typing = setInterval(() => channel.sendTyping().catch(() => {}), 8000);
+        const typing = setInterval(
+            () => channel.sendTyping().catch(() => {}),
+            8000,
+        );
         channel.sendTyping().catch(() => {});
         let result;
         try {
             result = await converse({
                 ask: askAgent,
                 messages: [...system, ...base],
+                current: [trigger],
                 tools,
+                cache,
                 ctx,
                 replay,
                 guard,
@@ -319,7 +382,12 @@ export function start({ client: injected } = {}) {
                         send: async () => {},
                         react,
                         warn: console.error,
-                    }).catch((error) => console.error("polli reaction failed:", error.message)),
+                    }).catch((error) =>
+                        console.error(
+                            "polli reaction failed:",
+                            describe(error),
+                        ),
+                    ),
                 ingest: async ({ hadCalls }) => {
                     const pending = turn.takePending({
                         allowMixed: !hadCalls,
@@ -333,19 +401,30 @@ export function start({ client: injected } = {}) {
                     const added = describePending(pending);
                     return ctx.role === before
                         ? added
-                        : [{ role: "system", content: modeChange(ctx.role) }, ...added];
+                        : [
+                              { role: "system", content: modeChange(ctx.role) },
+                              ...added,
+                          ];
                 },
             });
         } finally {
             clearInterval(typing);
         }
-        evidence.record(channel.id, request.user.id, result.calls, result.outputs);
+        evidence.record(
+            channel.id,
+            request.user.id,
+            result.calls,
+            result.outputs,
+        );
 
         let text = await answerOrRetry(result.text, {
             hasFiles: false,
             retry: async (prompt) =>
                 answerText(
-                    await askAgent([...result.input, { role: "user", content: prompt }], []),
+                    await askAgent(
+                        [...result.input, { role: "user", content: prompt }],
+                        [],
+                    ),
                 ),
         });
 
@@ -357,33 +436,48 @@ export function start({ client: injected } = {}) {
             .map((output, index) => {
                 const call = result.calls[index];
                 return call?.name === "github_issue" &&
-                    ["create", "create_sub_issue"].includes(parseJson(call.arguments)?.action)
+                    ["create", "create_sub_issue"].includes(
+                        parseJson(call.arguments)?.action,
+                    )
                     ? parseJson(output)
                     : null;
             })
             .find((output) => output?.success && output?.issue_url);
+        let issueLink;
         if (created) {
             const link = created.issue_number
                 ? `[Issue #${created.issue_number}](<${created.issue_url}>)`
                 : `[Issue](<${created.issue_url}>)`;
-            if (!text.includes(created.issue_url))
-                text = text.trimStart().startsWith("<polli_reply>")
-                    ? text
-                    : `${text}\n\n${link}`;
+            if (!text.includes(created.issue_url)) {
+                // A reply plan is JSON: the link goes out as its own message.
+                if (text.trimStart().startsWith("<polli_reply>"))
+                    issueLink = link;
+                else text = `${text}\n\n${link}`;
+            }
             evidence.clear(channel.id);
         }
 
         // Reply planning decides which messages get replies and reactions;
         // each body is rendered (tables, diagrams, math) and delivered.
         const authors = [...new Set(batchMessages().map((m) => m.author.id))];
-        const send = async (body, { replyTo, files = [], mentionAuthor = true }) => {
-            const { text: bare, images: hosted } = splitImages(body);
-            const rendered = await renderVisuals(bare, visuals);
+        // Images the agent's render tools made go out with the first message.
+        const rendered = result.images.filter((url) =>
+            url.startsWith(MEDIA_HOST),
+        );
+        const send = async (
+            body,
+            { replyTo, files = [], mentionAuthor = true },
+        ) => {
+            const split = splitImages(body);
+            const hosted = [
+                ...new Set([...split.images, ...rendered.splice(0)]),
+            ];
+            const visual = await renderVisuals(split.text, visuals);
             await deliver(
                 channel,
                 {
-                    text: rendered.text,
-                    images: rendered.images,
+                    text: visual.text,
+                    images: visual.images,
                     files: [
                         ...files,
                         ...hosted.map((url, index) => ({
@@ -394,7 +488,11 @@ export function start({ client: injected } = {}) {
                 },
                 {
                     replyTo,
-                    allowedMentions: { parse: [], users: authors, repliedUser: mentionAuthor },
+                    allowedMentions: {
+                        parse: [],
+                        users: authors,
+                        repliedUser: mentionAuthor,
+                    },
                 },
             );
         };
@@ -410,73 +508,134 @@ export function start({ client: injected } = {}) {
             });
         } catch (error) {
             if (!(error instanceof ReplyPlanError)) throw error;
-            await channel.send({ content: FORMAT_FAILED_TEXT, allowedMentions: NO_PINGS });
+            await channel.send({
+                content: FORMAT_FAILED_TEXT,
+                allowedMentions: NO_PINGS,
+                // A reply to the request when it is in this channel.
+                ...(first.channelId === channel.id
+                    ? {
+                          reply: {
+                              messageReference: first.id,
+                              failIfNotExists: false,
+                          },
+                      }
+                    : {}),
+            });
             return turn.batch.slice(1);
         }
-        if (created && !inline && turn.batch.length <= 1 && !turn.waiting?.() && channel.isThread?.())
-            await channel.setArchived(true).catch((error) =>
-                console.error("polli archive failed:", error.message),
-            );
-        return turn.batch.filter((r) => deferred.includes(String(r.sourceMessage.id)));
+        if (issueLink)
+            await channel.send({
+                content: issueLink,
+                allowedMentions: NO_PINGS,
+            });
+        if (
+            created &&
+            !inline &&
+            turn.batch.length <= 1 &&
+            !turn.waiting?.() &&
+            channel.isThread?.()
+        )
+            await channel
+                .setArchived(true)
+                .catch((error) =>
+                    console.error("polli archive failed:", describe(error)),
+                );
+        return turn.batch.filter((r) =>
+            deferred.includes(String(r.sourceMessage.id)),
+        );
     }
 
-    // A thread's context: its title, the message it started from, then its
-    // history up to this message. `content` replaces the trigger's own text
-    // (reply context, or a placeholder when it has no words).
+    // A thread's context: its title, the message it started from, its
+    // history between the old Polli's markers, and the trigger on its own,
+    // to go last. `content` replaces the trigger's own text (reply context,
+    // or a placeholder when it has no words).
     async function threadContext(thread, request) {
         const trigger = request.sourceMessage;
-        const asTrigger = (m) =>
-            m.id === trigger.id
-                ? {
-                      id: m.id,
-                      system: m.system,
-                      author: m.author,
-                      content: request.text,
-                      attachments: m.attachments,
-                      embeds: m.embeds,
-                  }
-                : m;
+        const asTrigger = {
+            id: trigger.id,
+            system: trigger.system,
+            author: trigger.author,
+            content: request.text,
+            attachments: trigger.attachments,
+            embeds: trigger.embeds,
+        };
         const [starter, history] = await Promise.all([
             thread.fetchStarterMessage().catch(() => null),
             thread.messages.fetch({ limit: HISTORY_LIMIT }),
         ]);
+        const startedHere = starter?.id === trigger.id;
         // People's messages after the trigger are left out, so each reply
         // answers its own message; the bot's own replies are all kept.
-        const upToTrigger = (m) =>
-            m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
-        return chatMessages({
+        const beforeTrigger = (m) =>
+            m.author.id === client.user.id || BigInt(m.id) < BigInt(trigger.id);
+        const [title, ...rest] = chatMessages({
             threadName: thread.name,
-            starter: starter ? asTrigger(starter) : undefined,
+            starter: starter && !startedHere ? starter : undefined,
             history: [...history.values()]
-                .filter((m) => !m.system && upToTrigger(m))
-                .map(asTrigger)
+                .filter(
+                    (m) => !m.system && m.id !== trigger.id && beforeTrigger(m),
+                )
                 .reverse(),
             botId: client.user.id,
         });
+        const opening = starter && !startedHere ? rest.slice(0, 1) : [];
+        const past = rest.slice(opening.length);
+        const markers = historyMarkers(past);
+        return {
+            base: [
+                title,
+                ...opening,
+                ...(markers ? [markers.open, ...past, markers.close] : past),
+            ],
+            trigger: userMessage(
+                asTrigger,
+                client.user.id,
+                startedHere ? " (THREAD STARTER MESSAGE)" : "",
+            ),
+        };
     }
 
     const batcher = createBatcher({
         run: async (request, turn) =>
-            respond(request, turn, {
-                base: await threadContext(request.channel, request),
-            }),
+            respond(
+                request,
+                turn,
+                await threadContext(request.channel, request),
+            ),
         canRead: (channel, user) =>
             channel
                 .permissionsFor?.(user.id)
                 ?.has(["ViewChannel", "ReadMessageHistory"]) ?? false,
         refreshHistory: async () => {},
-        log: (error) => console.error("polli turn failed:", error?.message ?? error),
+        log: (error) => console.error("polli turn failed:", describe(error)),
     });
 
     // The words Polli answers: the message without its mentions of Polli,
     // with the message it replies to in front, or a placeholder when empty.
     async function triggerText(message) {
-        const mention = new RegExp(`<@!?${client.user.id}>`, "g");
+        const roles = [...message.mentions.roles.values()]
+            .filter((role) => role.tags?.botId === client.user.id)
+            .map((role) => role.id);
+        const mention = new RegExp(
+            `<@!?${client.user.id}>|<@&(?:${roles.join("|") || "-"})>`,
+            "g",
+        );
         const text = message.content.replaceAll(mention, "").trim();
-        const replied = message.reference?.messageId
+        const inThread = Boolean(message.channel.isThread?.());
+        const fetched = message.reference?.messageId
             ? await message.fetchReference().catch(() => null)
             : null;
-        return withReplyContext(text, replied, message.author) || emptyText(extractMedia(message));
+        // Polli's own answer in this thread is already in the history.
+        const replied =
+            inThread &&
+            fetched?.author.id === client.user.id &&
+            fetched.channelId === message.channelId
+                ? null
+                : fetched;
+        return (
+            withReplyContext(text, replied, message.author) ||
+            emptyText(extractMedia(message), inThread)
+        );
     }
 
     const requestFor = async (message, channel, assistant) => {
@@ -497,7 +656,10 @@ export function start({ client: injected } = {}) {
     // The person who asked (the Assist clicker, if any) pays the member limit.
     const limited = async (message, assistant) => {
         const user = assistant?.user ?? message.author;
-        if (roleFor({ member: message.member, assistant }) > ROLES.member || memberLimit(user.id))
+        if (
+            roleFor({ member: message.member, assistant }) > ROLES.member ||
+            memberLimit(user.id)
+        )
             return false;
         await message.reply({
             content: `You've reached Polli's limit of ${MEMBER_ANSWERS_PER_HOUR} answers an hour. Try again a bit later.`,
@@ -507,20 +669,24 @@ export function start({ client: injected } = {}) {
     };
 
     // Answers `message`: in its thread, or in a new one opened from it.
-    async function open(message, assistant) {
-        if (await limited(message, assistant)) return;
+    // Only mentions, replies and Assist count against the member limit; a
+    // message that merely joins a busy thread's turn does not.
+    async function open(message, assistant, { counted = true } = {}) {
+        if (counted && (await limited(message, assistant))) return;
         if (message.channel.isThread()) {
-            await batcher.submit(await requestFor(message, message.channel, assistant));
+            await batcher.submit(
+                await requestFor(message, message.channel, assistant),
+            );
             return;
         }
         let thread;
         try {
             thread = await message.startThread({
-                name: threadName(message.cleanContent),
+                name: threadName(message.content),
                 autoArchiveDuration: 60,
             });
         } catch (error) {
-            console.error("polli thread failed:", error.message);
+            console.error("polli thread failed:", describe(error));
             await message.reply({
                 content:
                     error.code === 50013
@@ -537,7 +703,12 @@ export function start({ client: injected } = {}) {
     // with the channel's recent messages for context and no ping.
     async function inlineAnswer(message) {
         const media = extractMedia(message);
-        const text = inlineText(message.content, Boolean(media.images.length + media.videos.length + media.files.length));
+        const text = inlineText(
+            message.content,
+            Boolean(
+                media.images.length + media.videos.length + media.files.length,
+            ),
+        );
         const fetched = await message.channel.messages
             .fetch({ limit: INLINE_HISTORY_LIMIT })
             .catch(() => new Map());
@@ -549,7 +720,13 @@ export function start({ client: injected } = {}) {
             text,
         };
         const trigger = userMessage(
-            { ...message, author: message.author, content: text, attachments: message.attachments, embeds: message.embeds },
+            {
+                ...message,
+                author: message.author,
+                content: text,
+                attachments: message.attachments,
+                embeds: message.embeds,
+            },
             client.user.id,
         );
         const turn = {
@@ -563,14 +740,19 @@ export function start({ client: injected } = {}) {
                 inline: true,
                 base: [
                     { role: "system", content: INLINE_SYSTEM_PROMPT },
-                    ...inlineHistory([...fetched.values()], message.id, identity),
-                    trigger,
+                    ...inlineHistory(
+                        [...fetched.values()],
+                        message.id,
+                        identity,
+                    ),
                 ],
+                trigger,
             });
         } catch (error) {
-            console.error("polli inline failed:", error.message);
+            console.error("polli inline failed:", describe(error));
             await message.reply({
-                content: "Sorry, I encountered an error processing your request.",
+                content:
+                    "Sorry, I encountered an error processing your request.",
                 allowedMentions: NO_PINGS,
             });
         }
@@ -597,8 +779,19 @@ export function start({ client: injected } = {}) {
             // Direct messages: subscriptions and privacy help only.
             if (!message.guild) {
                 await message.channel.sendTyping().catch(() => {});
+                const subscribing =
+                    /\bsubscribe\s+(?:to\s+)?#?\d+/i.test(message.content) &&
+                    !/unsubscribe/i.test(message.content);
                 await message.reply({
-                    content: await handleDm(message.content, message.author.id, message.channel.id, { store, graphql }),
+                    content:
+                        subscribing && !auth.hasAuth()
+                            ? `Issue subscriptions are unavailable right now: ${GITHUB_MISSING}.`
+                            : await handleDm(
+                                  message.content,
+                                  message.author.id,
+                                  message.channel.id,
+                                  { store, graphql },
+                              ),
                     allowedMentions: NO_PINGS,
                 });
                 return;
@@ -608,7 +801,9 @@ export function start({ client: injected } = {}) {
             const mentioned =
                 !message.mentions.everyone &&
                 (message.mentions.users.has(client.user.id) ||
-                    message.mentions.roles.some((role) => role.tags?.botId === client.user.id));
+                    message.mentions.roles.some(
+                        (role) => role.tags?.botId === client.user.id,
+                    ));
             const channel = message.channel;
             if (!channel.isThread()) {
                 if (mentioned) await open(message);
@@ -626,9 +821,10 @@ export function start({ client: injected } = {}) {
                 if (!(await limited(message))) await inlineAnswer(message);
                 return;
             }
-            if (reply || batcher.isBusy(channel.id)) await open(message);
+            if (reply || batcher.isBusy(channel.id))
+                await open(message, undefined, { counted: reply });
         } catch (error) {
-            console.error("polli message failed:", error);
+            console.error("polli message failed:", describe(error));
         }
     });
 
@@ -637,10 +833,16 @@ export function start({ client: injected } = {}) {
         if (!interaction.isMessageContextMenuCommand()) return;
         if (interaction.commandName !== "Assist") return;
         try {
+            const target = interaction.targetMessage;
+            if (!target.guild) {
+                await interaction.reply({
+                    content: "Assist works on server messages only.",
+                    ephemeral: true,
+                });
+                return;
+            }
             await interaction.deferReply({ ephemeral: true });
             await interaction.deleteReply();
-            const target = interaction.targetMessage;
-            if (!target.guild) return;
             await open(
                 target,
                 interaction.user.id === target.author.id
@@ -648,15 +850,20 @@ export function start({ client: injected } = {}) {
                     : { user: interaction.user, member: interaction.member },
             );
         } catch (error) {
-            console.error("polli assist failed:", error.message);
+            console.error("polli assist failed:", describe(error));
         }
     });
 
+    let stopNotifier = () => {};
     const nextStatus = statusPicker();
     const rotateStatus = (user) =>
         user.setPresence({
             activities: [
-                { name: "Custom Status", type: ActivityType.Custom, state: nextStatus() },
+                {
+                    name: "Custom Status",
+                    type: ActivityType.Custom,
+                    state: nextStatus(),
+                },
             ],
         });
 
@@ -667,28 +874,66 @@ export function start({ client: injected } = {}) {
         );
         await ready.application.commands
             .set([{ name: "Assist", type: ApplicationCommandType.Message }])
-            .catch((error) => console.error("polli command sync failed:", error.message));
+            .catch((error) =>
+                console.error("polli command sync failed:", describe(error)),
+            );
         rotateStatus(ready.user);
         setInterval(() => rotateStatus(ready.user), 60_000).unref();
         sync();
         if (auth.hasAuth())
-            startNotifier({
+            stopNotifier = startNotifier({
                 store,
                 graphql,
-                ask: (prompt) => chat("gpt-6-luna", [{ role: "user", content: prompt }]),
+                ask: (messages, { signal } = {}) =>
+                    chat(NOTIFIER_MODEL, messages, { signal }),
                 discord: {
                     sendDm: (userId, text) =>
-                        client.users.send(userId, { content: text, allowedMentions: NO_PINGS }),
+                        client.users.send(userId, {
+                            content: text,
+                            allowedMentions: NO_PINGS,
+                        }),
                     // Only the subscriber is pinged; issue text may name anyone.
                     sendChannel: async (channelId, text, userId) =>
                         (await client.channels.fetch(channelId)).send({
                             content: text,
-                            allowedMentions: { parse: [], users: userId ? [userId] : [] },
+                            allowedMentions: {
+                                parse: [],
+                                users: userId ? [userId] : [],
+                            },
                         }),
                 },
             });
     });
-    return injected ? client : client.login(env.DISCORD_TOKEN);
+
+    // A gateway error must not end the process.
+    client.on(Events.Error, (error) =>
+        console.error("polli client error:", describe(error)),
+    );
+
+    // Stops the notifier, closes the subscription store and leaves Discord.
+    const stop = async () => {
+        stopNotifier();
+        store.close();
+        await client.destroy();
+    };
+    if (injected) return Object.assign(client, { stop });
+    for (const signal of ["SIGTERM", "SIGINT"])
+        process.once(signal, () =>
+            stop()
+                .catch((error) =>
+                    console.error("polli shutdown failed:", describe(error)),
+                )
+                .finally(() => process.exit(0)),
+        );
+    process.on("unhandledRejection", (error) =>
+        console.error("polli unhandled rejection:", describe(error)),
+    );
+    return client.login(env.DISCORD_TOKEN);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await start();
+if (import.meta.url === `file://${process.argv[1]}`) {
+    console.log = stamp(console.log, "INFO");
+    console.warn = stamp(console.warn, "WARN");
+    console.error = stamp(console.error, "ERROR");
+    await start();
+}

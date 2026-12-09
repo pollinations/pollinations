@@ -149,3 +149,27 @@ test("an identical failed call is blocked regardless of key order", () => {
     guard.finish([call("ok")], ["fine"]);
     assert.equal(guard.blocked(call("ok")), null);
 });
+
+test("a hosted lookup is recorded under its bare name, so its replay is plain history", () => {
+    const store = createEvidenceStore();
+    store.record(
+        1,
+        1,
+        [{ call_id: "h1", name: "mcp__repo__search_code", arguments: "{}" }],
+        ["gen.pollinations.ai/src/x.ts#L1-L4"],
+    );
+    const [, fc, out] = store.replay(1, 1);
+    assert.equal(fc.name, "search_code");
+    assert.match(out.output, /x\.ts#L1-L4/);
+});
+
+test("the re-plan nudge names the tools to switch between", () => {
+    const guard = loopGuard();
+    const round = [call("code_search")];
+    let note;
+    for (let i = 0; i < 10; i++) note = guard.nudge(round);
+    assert.match(
+        note,
+        /code_search grep vs search_code vs the code graph vs web search vs github_\*/,
+    );
+});

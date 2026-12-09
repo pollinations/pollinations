@@ -13,7 +13,7 @@ import {
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import {
     resolveBaselineModerationConfig,
-    shouldRunBaselineModeration,
+    shouldRunBaselineModerationForModel,
 } from "@/utils/baseline-moderation.ts";
 import {
     type FallbackCandidate,
@@ -518,7 +518,7 @@ export async function generateImageOrVideoResponse(
     try {
         const baselineConfig = resolveBaselineModerationConfig(c.env);
         let promptBucket: string | undefined;
-        if (shouldRunBaselineModeration(baselineConfig, definition.provider)) {
+        if (shouldRunBaselineModerationForModel(baselineConfig, c.var.model)) {
             const referenceImages = await downloadReferenceImagesOnce(
                 safeParams.image,
                 downloadedImages,

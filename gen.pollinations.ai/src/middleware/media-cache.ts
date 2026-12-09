@@ -6,7 +6,7 @@ import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import {
     resolveBaselineModerationConfig,
-    shouldRunBaselineModeration,
+    shouldRunBaselineModerationForModel,
 } from "@/utils/baseline-moderation.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { recordMediaDelivery } from "../media/library-receipts.ts";
@@ -86,9 +86,9 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const baselineSafetyVersion =
                 config.mediaTypes.includes("image/") &&
                 baselineConfig?.mode === "enforce" &&
-                shouldRunBaselineModeration(
+                shouldRunBaselineModerationForModel(
                     baselineConfig,
-                    variables.model?.definition.provider,
+                    variables.model,
                 )
                     ? BASELINE_SAFETY_CACHE_VERSION
                     : undefined;

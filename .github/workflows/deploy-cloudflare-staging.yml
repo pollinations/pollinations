@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [pollinations, code-mode, calculators, network, packages, news, research, repo, visuals]
+        app: [pollinations, code-mode, calculators, network, packages, news, research, repo, visuals, scrape]
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:

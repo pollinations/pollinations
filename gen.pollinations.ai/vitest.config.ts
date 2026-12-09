@@ -327,6 +327,33 @@ export default defineConfig(async ({ mode }) => {
                                 },
                             );
                         },
+                        // Reports browser time as the Scrape Worker does.
+                        SCRAPE_MCP: async (request: Request) => {
+                            const payload = (await request.json()) as {
+                                id?: string | number;
+                            };
+                            return Response.json(
+                                {
+                                    jsonrpc: "2.0",
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: "scrape proxied",
+                                            },
+                                        ],
+                                    },
+                                },
+                                {
+                                    headers: {
+                                        "x-pollinations-mcp-cost": "0",
+                                        "x-pollinations-mcp-tool": "scrape",
+                                        "x-pollinations-mcp-status": "200",
+                                    },
+                                },
+                            );
+                        },
                         REPO_MCP: async (request: Request) => {
                             const url = new URL(request.url);
                             if (

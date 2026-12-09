@@ -452,6 +452,56 @@ test("grep refuses nested quantifiers, and list_files defaults to 50 paths", asy
     assert.equal(listed.files.length, 50);
 });
 
+test("grep refuses alternations inside repeated groups, which backtrack exponentially without a nested quantifier", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    // (\w|\w\w) and (a|ab) have overlapping branches: each extra character
+    // doubles the backtracking work, so a 60-char word run outlives any
+    // request budget. Nested alternations propagate to the quantified outer
+    // group. None of these contain the nested quantifier the first guard
+    // catches.
+    for (const pattern of ["(\\w|\\w\\w)+!zz", "(a|ab)+c", "(x(?:y|yz))+z"]) {
+        const bad = await c.callTool({ name: "grep", arguments: { pattern } });
+        assert.equal(bad.isError, true, pattern);
+        assert.match(bad.content[0].text, /alternation|repeated group/);
+    }
+    // Unquantified alternations still search normally, and literal mode
+    // escapes the guard entirely.
+    assert.equal(
+        value(
+            await c.callTool({
+                name: "grep",
+                arguments: { pattern: "(needle|pin)", path: "apps/a" },
+            }),
+        ).matches.length,
+        3,
+    );
+    assert.equal(
+        value(
+            await c.callTool({
+                name: "grep",
+                arguments: {
+                    pattern: "(\\w|\\w\\w)+!zz",
+                    literal: true,
+                    path: "apps/a",
+                },
+            }),
+        ).matches.length,
+        0,
+    );
+    // An alternation inside a character class is a literal pipe, not a
+    // branch point: [n|] stays linear and stays allowed.
+    assert.equal(
+        value(
+            await c.callTool({
+                name: "grep",
+                arguments: { pattern: "[n|]eedle", path: "apps/a" },
+            }),
+        ).matches.length,
+        3,
+    );
+});
+
 test("the new tools return no usage receipt and refuse a folder that escapes the repository", async (t) => {
     mockGithub();
     const c = await client(t, {});

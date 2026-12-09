@@ -25,8 +25,39 @@ const MAX_GREP_FILES = 200;
 const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const GREP_CONCURRENCY = 10;
 // A JS RegExp is not linear-time like ripgrep: refuse a quantified group that
-// itself holds a quantifier, or a backreference, and test only a line's start.
+// itself holds a quantifier, a backreference, or an alternation anywhere
+// inside a quantified group, and test only a line's start.
 const REDOS = /\([^)]*[+*{][^)]*\)[+*{]|\\[1-9]/;
+// Overlapping alternation branches such as (\w|\w\w) or (a|ab) double the
+// backtracking work per character when the group repeats: no nested
+// quantifier is needed for an exponential scan. Whether branches overlap
+// cannot be told from the pattern's shape, so a `|` anywhere inside a
+// quantified group is refused the same way the nested-quantifier rule is.
+const hasQuantifiedAlternation = (source) => {
+    const groups = []; // one entry per open group: alternation seen in it or below
+    let classStart = -1; // inside a [...] class a `|` is a literal
+    for (let i = 0; i < source.length; i += 1) {
+        const ch = source[i];
+        if (ch === "\\") {
+            i += 1;
+        } else if (classStart >= 0) {
+            if (ch === "]") classStart = -1;
+        } else if (ch === "[") {
+            classStart = i;
+        } else if (ch === "(") {
+            groups.push(false);
+        } else if (ch === ")") {
+            const alternates = groups.pop() ?? false;
+            if (!alternates) continue;
+            const next = source[i + 1];
+            if (next === "+" || next === "*" || next === "{") return true;
+            if (groups.length) groups[groups.length - 1] = true;
+        } else if (ch === "|" && groups.length) {
+            groups[groups.length - 1] = true;
+        }
+    }
+    return false;
+};
 const MAX_LINE_SCAN_CHARS = 2000;
 const GITHUB_API = `https://api.github.com/repos/${REPO}`;
 
@@ -353,9 +384,9 @@ async function grep({
     contextLines,
     maxResults,
 }) {
-    if (!literal && REDOS.test(pattern))
+    if (!literal && (REDOS.test(pattern) || hasQuantifiedAlternation(pattern)))
         throw new Error(
-            "Pattern has a repeated group or a backreference, which can run for a very long time. Rewrite it without nesting quantifiers, or set literal.",
+            "Pattern has a repeated group, an alternation inside a repeated group, or a backreference, which can run for a very long time. Rewrite it without nesting quantifiers or repeating alternations, or set literal.",
         );
     const source = literal
         ? pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")

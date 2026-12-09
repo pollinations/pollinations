@@ -7,7 +7,14 @@
   "compatibility_date": "2026-08-20",
   "compatibility_flags": ["nodejs_compat"],
   "browser": { "binding": "BROWSER" },
-  "rules": [{ "type": "Text", "globs": ["**/*.min.js"], "fallthrough": true }],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.min.js", "**/katex.min.css", "**/@tailwindcss/browser/dist/index.global.js"],
+      "fallthrough": true
+    },
+    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true }
+  ],
   "services": [
     { "binding": "MEDIA", "service": "pollinations-media-prod", "entrypoint": "MediaUpload" }
   ],

@@ -19,11 +19,17 @@ function createHarness({
     box = { width: 600, height: 400 },
     launchError,
     uploadError,
+    content = { width: 1440, height: 900 },
+    tileBytes = () => PNG.byteLength,
 } = {}) {
     const calls = {
         launches: 0,
         closed: 0,
         scripts: [],
+        styles: [],
+        viewports: [],
+        inputs: [],
+        clips: [],
         requests: [],
         uploads: [],
         responses: [],
@@ -43,14 +49,25 @@ function createHarness({
                 });
             }
         },
-        async setViewport() {},
+        async setViewport(viewport) {
+            calls.viewports.push(viewport);
+        },
         async setContent() {},
         async addScriptTag({ content }) {
             calls.scripts.push(content);
         },
-        async evaluate() {
+        async addStyleTag({ content }) {
+            calls.styles.push(content);
+        },
+        async evaluate(draw, input) {
             if (disconnect) throw new Error("Protocol error: Target closed");
+            if (draw.name === "measureContent") return content;
+            calls.inputs.push(input);
             return evaluateError;
+        },
+        async screenshot({ clip }) {
+            calls.clips.push(clip);
+            return new Uint8Array(tileBytes(clip));
         },
         async $(selector) {
             assert.equal(selector, "#out");
@@ -85,7 +102,18 @@ function createHarness({
                 },
             };
         },
-        libraries: { vega: "VEGA", vegaLite: "VEGA_LITE", mermaid: "MERMAID" },
+        libraries: {
+            vega: "VEGA",
+            vegaLite: "VEGA_LITE",
+            mermaid: "MERMAID",
+            katex: "KATEX",
+            katexCss: "KATEX_CSS",
+            react: "REACT",
+            reactDom: "REACT_DOM",
+            babel: "BABEL",
+            lucide: "LUCIDE",
+            tailwind: "TAILWIND",
+        },
     });
     return { calls, env, worker };
 }
@@ -283,4 +311,269 @@ test("a browser lost while drawing is a renderer failure and costs nothing", asy
         seconds: 0,
     });
     assert.equal(harness.calls.closed, 1);
+});
+
+const textOf = (result) => JSON.parse(result.content.at(-1).text);
+
+test("renderMath loads KaTeX and its fonts, passes the formula whole, and defaults to display mode", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const latex = "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}";
+    const result = await client.callTool({
+        name: "renderMath",
+        arguments: { latex },
+    });
+
+    assert.deepEqual(harness.calls.scripts, ["KATEX"]);
+    assert.deepEqual(harness.calls.styles, ["KATEX_CSS"]);
+    assert.deepEqual(harness.calls.inputs, [{ latex, displayMode: true }]);
+    assert.match(textOf(result).url, /^https:\/\/media\.pollinations\.ai\//);
+    assert.equal(result.content[0].type, "resource_link");
+    const inline = await client.callTool({
+        name: "renderMath",
+        arguments: { latex: "x^2", displayMode: false },
+    });
+    assert.equal(harness.calls.inputs.at(-1).displayMode, false);
+    assert.equal(inline.isError, undefined);
+});
+
+test("renderMath returns a KaTeX parse error as 422 and bills the drawing", async () => {
+    const harness = createHarness({
+        evaluateError: "KaTeX parse error: Undefined control sequence: \\foo",
+    });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderMath",
+        arguments: { latex: "\\foo" },
+    });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Undefined control sequence/);
+    assert.equal(harness.calls.uploads.length, 0);
+    assert.equal(charge(harness.calls).status, "422");
+});
+
+test("renderMath refuses math delimiters and code fences before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    for (const latex of ["$x$", "$$x$$", "\\[x\\]", "```latex\nx\n```"]) {
+        const result = await client.callTool({
+            name: "renderMath",
+            arguments: { latex },
+        });
+        assert.equal(result.isError, true, latex);
+        assert.match(result.content[0].text, /delimiters/);
+    }
+    assert.equal(harness.calls.launches, 0);
+});
+
+test("a table keeps per-column alignment and parses inline markup into styled spans", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    await client.callTool({
+        name: "renderTable",
+        arguments: {
+            title: "Models",
+            headers: ["**Name**", "Cost"],
+            rows: [["`flux` and *fast* ***both*** __u__", "$1"]],
+            align: ["left", "right"],
+        },
+    });
+
+    const [input] = harness.calls.inputs;
+    assert.deepEqual(input.aligns, ["left", "right"]);
+    assert.deepEqual(input.headers[0], [{ text: "Name", bold: true }]);
+    assert.deepEqual(input.rows[0][0], [
+        { text: "flux", code: true },
+        { text: " and " },
+        { text: "fast", italic: true },
+        { text: " " },
+        { text: "both", bold: true, italic: true },
+        { text: " " },
+        { text: "u", underline: true },
+    ]);
+});
+
+test("a table turns links into numbered references and returns them", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderTable",
+        arguments: {
+            headers: ["Site"],
+            rows: [
+                ["[docs](https://www.example.com/a)"],
+                ["https://www.example.com/a and https://b.org/x"],
+            ],
+        },
+    });
+
+    const [input] = harness.calls.inputs;
+    assert.equal(input.rows[0][0][0].text, "[1] (example.com)");
+    assert.equal(
+        input.rows[1][0][0].text,
+        "[1] (example.com) and [2] (b.org)",
+    );
+    assert.deepEqual(textOf(result).links, [
+        "https://www.example.com/a",
+        "https://b.org/x",
+    ]);
+});
+
+test("a long table is paginated 50 rows a page in one browser and returns every page in order", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const rows = Array.from({ length: 120 }, (_, i) => [String(i)]);
+    const result = await client.callTool({
+        name: "renderTable",
+        arguments: { title: "Big", headers: ["n"], rows },
+    });
+
+    assert.deepEqual(
+        harness.calls.inputs.map((input) => [input.title, input.rows.length]),
+        [
+            ["Big · 1/3", 50],
+            ["Big · 2/3", 50],
+            ["Big · 3/3", 20],
+        ],
+    );
+    assert.equal(harness.calls.launches, 1);
+    assert.equal(harness.calls.closed, 1);
+    assert.equal(
+        result.content.filter((c) => c.type === "resource_link").length,
+        3,
+    );
+    assert.equal(textOf(result).urls.length, 3);
+    assert.equal(textOf(result).url, textOf(result).urls[0]);
+});
+
+test("a table accepts the old renderer's 500 rows but not more, and 30 columns", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const ok = await client.callTool({
+        name: "renderTable",
+        arguments: {
+            headers: Array.from({ length: 30 }, (_, i) => `h${i}`),
+            rows: Array.from({ length: 500 }, () => ["x"]),
+        },
+    });
+    assert.equal(ok.isError, undefined);
+    assert.equal(textOf(ok).urls.length, 10);
+    const tooMany = await client.callTool({
+        name: "renderTable",
+        arguments: {
+            headers: ["n"],
+            rows: Array.from({ length: 501 }, () => ["x"]),
+        },
+    });
+    assert.equal(tooMany.isError, true);
+});
+
+const STUDIO = "function Visual() { return <div className='p-4'>hi</div>; }";
+
+test("renderStudio loads React, Babel, icons and Tailwind and captures at the requested viewport", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderStudio",
+        arguments: { source: STUDIO, width: 800 },
+    });
+
+    assert.deepEqual(harness.calls.scripts, [
+        "REACT",
+        "REACT_DOM",
+        "BABEL",
+        "LUCIDE",
+        "TAILWIND",
+    ]);
+    assert.deepEqual(harness.calls.viewports[0], {
+        width: 800,
+        height: 900,
+        deviceScaleFactor: 1,
+    });
+    assert.deepEqual(harness.calls.requests, [
+        ["continue", "about:blank"],
+        ["abort", "https://example.com/data"],
+    ]);
+    assert.deepEqual(harness.calls.inputs[0], { source: STUDIO });
+    assert.deepEqual(harness.calls.clips, [
+        { x: 0, y: 0, width: 1440, height: 900 },
+    ]);
+    assert.equal(textOf(result).capture.images.length, 1);
+});
+
+test("renderStudio strips a code fence and refuses disallowed capabilities or a missing Visual", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    await client.callTool({
+        name: "renderStudio",
+        arguments: { source: `\`\`\`jsx\n${STUDIO}\n\`\`\`` },
+    });
+    assert.equal(harness.calls.inputs[0].source, STUDIO);
+
+    for (const source of [
+        `${STUDIO} fetch("x")`,
+        `import x from "y"; ${STUDIO}`,
+        `${STUDIO} <script>`,
+        "const a = 1;",
+    ]) {
+        const result = await client.callTool({
+            name: "renderStudio",
+            arguments: { source },
+        });
+        assert.equal(result.isError, true, source);
+    }
+    assert.equal(harness.calls.launches, 1);
+});
+
+test("renderStudio halves a tile over the 20 MiB limit and returns the tiles in order", async () => {
+    const big = 21 * 1024 * 1024;
+    const harness = createHarness({
+        content: { width: 1000, height: 4000 },
+        tileBytes: ({ height }) => (height > 1000 ? big : 1000),
+    });
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderStudio",
+        arguments: { source: STUDIO },
+    });
+
+    assert.deepEqual(
+        harness.calls.clips.map(({ y, height }) => [y, height]),
+        [
+            [0, 4000],
+            [0, 2000],
+            [0, 1000],
+            [1000, 1000],
+            [2000, 2000],
+            [2000, 1000],
+            [3000, 1000],
+        ],
+    );
+    const { capture: meta, urls } = textOf(result);
+    assert.equal(urls.length, 4);
+    assert.deepEqual(
+        meta.images.map(({ y }) => y),
+        [0, 1000, 2000, 3000],
+    );
+});
+
+test("renderStudio refuses content past the axis limit and a page that errors", async () => {
+    const tall = createHarness({ content: { width: 1440, height: 20000 } });
+    const result = await (await connect(tall)).callTool({
+        name: "renderStudio",
+        arguments: { source: STUDIO },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /each axis is limited to 16384px/);
+    assert.equal(tall.calls.uploads.length, 0);
+    assert.equal(charge(tall.calls).status, "422");
+
+    const broken = createHarness({ evaluateError: "Visual is not defined" });
+    const failed = await (await connect(broken)).callTool({
+        name: "renderStudio",
+        arguments: { source: STUDIO },
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text, /Visual is not defined/);
 });

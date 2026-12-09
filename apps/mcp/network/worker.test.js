@@ -149,6 +149,10 @@ test("public URL validation handles normalized IPs, credentials, protocols and p
         "http://metadata.internal",
         "http://singlehost",
         "http://example.local/",
+        "http://foo.example",
+        "http://foo.onion",
+        "http://router.home.arpa",
+        "http://1.0.0.127.in-addr.arpa",
     ])
         assert.throws(() => publicUrl(url), url);
     assert.equal(

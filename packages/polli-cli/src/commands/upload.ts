@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, openAsBlob, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { Command } from "commander";
@@ -48,23 +48,42 @@ export const uploadCommand = new Command("upload")
 
         const size = requireFile(file);
         const mime = mimeTypeFor(file);
-        const body = statSync(file).isFile()
-            ? createReadStream(file)
-            : await readFile(file);
-
-        const uploadRequest: RequestInit & { duplex: "half" } = {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": mime,
-                "Content-Length": String(
-                    Buffer.isBuffer(body) ? body.byteLength : size,
-                ),
-                ...fileNameHeaders(basename(file)),
-            },
-            body: body as unknown as BodyInit,
-            duplex: "half",
-        };
+        // media.pollinations.ai reads a raw application/json body as its
+        // base64 upload request, not as a file. Send JSON files as a
+        // multipart part so the bytes are stored and keep their type.
+        const asMultipart = mime === "application/json";
+        let uploadRequest: RequestInit & { duplex?: "half" };
+        if (asMultipart) {
+            const content = statSync(file).isFile()
+                ? await openAsBlob(file, { type: mime })
+                : new Blob([new Uint8Array(await readFile(file))], {
+                      type: mime,
+                  });
+            const form = new FormData();
+            form.append("file", content, basename(file));
+            uploadRequest = {
+                method: "POST",
+                headers: { Authorization: `Bearer ${key}` },
+                body: form,
+            };
+        } else {
+            const body = statSync(file).isFile()
+                ? createReadStream(file)
+                : await readFile(file);
+            uploadRequest = {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": mime,
+                    "Content-Length": String(
+                        Buffer.isBuffer(body) ? body.byteLength : size,
+                    ),
+                    ...fileNameHeaders(basename(file)),
+                },
+                body: body as unknown as BodyInit,
+                duplex: "half",
+            };
+        }
         const res = await fetch(`${MEDIA_URL}/upload`, uploadRequest);
 
         if (!res.ok) {

@@ -274,8 +274,30 @@ async function browserPage(ctx, url, { waitFor, jsCode }) {
         if (waitFor) {
             await page.waitForSelector(waitFor, { timeout: ctx.timeoutMs });
         }
-        if (jsCode) await page.evaluate(jsCode);
-        const html = await page.content();
+        // A caller script (or a wedged page) cannot hold the browser session
+        // past the tool's own budget: page.evaluate/page.content have no
+        // per-call timeout, so the CDP protocol default (~180 s) would be
+        // the only bound. The deadline rejects, the finally below closes the
+        // page, and the run wrapper bills the seconds actually held.
+        let timer;
+        const html = await Promise.race([
+            (async () => {
+                if (jsCode) await page.evaluate(jsCode);
+                return page.content();
+            })(),
+            new Promise((_, reject) => {
+                timer = setTimeout(
+                    () =>
+                        reject(
+                            new ToolFailure(
+                                504,
+                                `Timeout after ${ctx.timeoutMs / 1000}s - the page script or content never finished`,
+                            ),
+                        ),
+                    ctx.timeoutMs,
+                );
+            }),
+        ]).finally(() => clearTimeout(timer));
         return { html, fetcher: "browser" };
     } catch (error) {
         if (error instanceof ToolFailure) throw error;

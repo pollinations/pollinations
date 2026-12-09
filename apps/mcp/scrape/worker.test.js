@@ -268,6 +268,57 @@ test("waitFor and jsCode force the browser and run in the page", async () => {
     assert.deepEqual(h.state.evaluated, ["window.scrollTo(0, 1e6)"]);
 });
 
+test("a jsCode script that never settles is cut off at the tool timeout and billed, not pinned to the CDP default", async () => {
+    mockFetch({});
+    let closedPages = 0;
+    const worker = createWorker({
+        launch: async () => ({
+            newPage: async () => ({
+                setUserAgent: async () => {},
+                goto: async () => {},
+                waitForSelector: async () => {},
+                // page.evaluate has no per-call timeout: an infinite loop in
+                // the caller's script would otherwise hold the session until
+                // the CDP protocol default (~180 s).
+                evaluate: () => new Promise(() => {}),
+                content: async () => "<html><body>never reached</body></html>",
+                close: async () => {
+                    closedPages += 1;
+                },
+            }),
+            close: async () => {},
+        }),
+    });
+    const c = await connect({ worker });
+    const started = Date.now();
+    // Without the deadline this call never settles; the outer race turns
+    // that into a clean failure instead of a wedged test runner.
+    const result = await Promise.race([
+        call(c.client, "scrape", {
+            url: "https://site.test/a",
+            jsCode: "while (true) {}",
+            timeoutSeconds: 1,
+        }),
+        new Promise((_, reject) =>
+            setTimeout(
+                () =>
+                    reject(
+                        new Error(
+                            "scrape never settled - the jsCode pinned the browser session past the tool budget",
+                        ),
+                    ),
+                8_000,
+            ),
+        ),
+    ]);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 5_000, `settled in ${elapsed}ms (expected ~1s)`);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Timeout after 1s/);
+    assert.equal(closedPages, 1);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "504");
+});
+
 test("a browser that cannot start is reported as unavailable", async () => {
     mockFetch({ "https://site.test": () => new Response("", { status: 503 }) });
     const worker = createWorker({

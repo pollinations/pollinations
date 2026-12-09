@@ -24,28 +24,23 @@ export function SafetyFeatureSelector({
     const unitPrice = pricePublisherScan(value, 1000).price;
     return (
         <div className="space-y-3">
-            <div className="space-y-1">
-                <p className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
-                    Platform rules
-                </p>
-                <p className="font-body text-sm text-theme-text-muted">
-                    Every request must follow our{" "}
+            <div className="flex items-center gap-1">
+                <h3 className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
+                    Prompt safety
+                </h3>
+                <InfoTip
+                    label="About prompt safety"
+                    text="Our Terms of Service apply to every request. Choose any extra checks to run on incoming text."
+                    tapEnabled
+                />
+                <span className="ml-auto text-xs text-theme-text-muted">
                     <InlineLink
                         href="https://pollinations.ai/terms"
                         showIcon={false}
                     >
                         Terms of Service
                     </InlineLink>
-                    .
-                </p>
-            </div>
-            <div className="space-y-1">
-                <p className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
-                    Additional prompt filters
-                </p>
-                <p className="font-body text-sm text-theme-text-muted">
-                    Selected checks run on incoming text for every caller.
-                </p>
+                </span>
             </div>
             <ul
                 aria-label="Additional prompt filters"

@@ -60,8 +60,8 @@ it.each(["code_agent", "prompt_agent", undefined] as const)(
         const configurationLabel =
             type === "code_agent" ? "GitHub repository" : "System prompt";
         expect(html).toContain(configurationLabel);
-        expect(html).toContain("Additional prompt filters");
-        expect(html.indexOf("Additional prompt filters")).toBeGreaterThan(
+        expect(html).toContain("Prompt safety");
+        expect(html.indexOf("Prompt safety")).toBeGreaterThan(
             html.indexOf(configurationLabel),
         );
         if (type === "code_agent") {

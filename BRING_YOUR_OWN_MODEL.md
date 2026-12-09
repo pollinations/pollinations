@@ -83,9 +83,9 @@ Owners receive 75% of generation charges. Scan fees are excluded from publisher 
 
 <p align="left"><img src="https://media.pollinations.ai/9fca3b83-ecce-406f-867d-7883ec988e9f" alt="Create model dialog for a Chat Completions endpoint" width="560"></p>
 
-### Additional prompt filters
+### Prompt safety
 
-In **My listings**, edit your model and open **Additional prompt filters**. Choose the checks you want on incoming text. The form shows their combined rate, and the model catalog shows it under **Prompt safety**. Platform rules apply to every listing and have no separate fee.
+In **My listings**, edit your model and open **Prompt safety**. Choose the checks you want on incoming text. The form shows their combined rate, and the model catalog shows it under **Prompt safety**. Platform rules apply to every listing and have no separate fee.
 
 | Filter | What it does |
 | --- | --- |

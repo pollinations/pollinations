@@ -807,8 +807,12 @@ describe("docs routes", () => {
         expect(app).toContain("<h2>MCP Servers</h2>");
         expect(app).toContain("black-forest-labs/flux.1-schnell");
         expect(app).toContain("<table>");
-        // Raw HTML in the Markdown stays escaped.
+        // Raw HTML in the Markdown stays escaped; screenshots stay images.
         expect(app).not.toContain("<video");
+        expect(app).not.toContain("&lt;p align=");
+        expect(app).toContain(
+            '<img src="https://media.pollinations.ai/80a72314-b119-4017-a98d-17cd177802aa"',
+        );
         // Scalar renders every guide open; the text leaves only once it has.
         expect(html).toContain('"defaultOpenAllTags": true');
         expect(html).toContain('[id$="tag/pollinations-pay"]');

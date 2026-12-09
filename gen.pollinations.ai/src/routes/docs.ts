@@ -453,10 +453,15 @@ export const LLMS_FULL_TEXT = [
 // Rendered on first use to keep Worker startup cheap.
 let docsTextHtml: string | undefined;
 const getDocsTextHtml = () => {
-    docsTextHtml ??= micromark(LLM_DOC_TEXT, {
-        extensions: [gfm()],
-        htmlExtensions: [gfmHtml()],
-    });
+    // Guides embed screenshots as <p><img></p> for GitHub; keep them as
+    // images while every other raw HTML tag stays escaped.
+    docsTextHtml ??= micromark(
+        LLM_DOC_TEXT.replace(
+            /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
+            "![$2]($1)",
+        ),
+        { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
+    );
     return docsTextHtml;
 };
 

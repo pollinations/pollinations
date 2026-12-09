@@ -6,7 +6,7 @@ A cloud Linux computer you open with SSH or VS Code, run on E2B or Azure (alpha)
 
 Create a sandbox in the [dashboard](https://enter.pollinations.ai/sandboxes), or use [polli](#tag/cli) with Node.js 20+.
 
-![Sandboxes page on the dashboard](https://media.pollinations.ai/7452f81b-4065-4af5-a65b-662c811e7ea2)
+<p align="left"><img src="https://media.pollinations.ai/7452f81b-4065-4af5-a65b-662c811e7ea2" alt="Sandboxes page on the dashboard" width="560"></p>
 
 ```bash
 npm install -g @pollinations/cli

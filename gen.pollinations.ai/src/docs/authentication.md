@@ -6,7 +6,7 @@ The connection stays in the current browser tab. Copied examples contain `YOUR_A
 
 Use a secret key from [enter.pollinations.ai](https://enter.pollinations.ai/keys) for generation requests. Model listing endpoints work without authentication.
 
-![Create secret key dialog with budget, expiry and permissions](https://media.pollinations.ai/dab7992b-9bf7-471d-8660-c30ab844f45e)
+<p align="left"><img src="https://media.pollinations.ai/dab7992b-9bf7-471d-8660-c30ab844f45e" alt="Create secret key dialog with budget, expiry and permissions" width="560"></p>
 
 | Type | Prefix | Use case | Rate limits | Description |
 |------|--------|----------|-------------|-------------|

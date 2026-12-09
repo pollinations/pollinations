@@ -280,6 +280,9 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
             return receipt.eventType === "safety.scan" ? [receipt] : [];
         });
         expect(receipts).toHaveLength(2);
+        for (const receipt of receipts) {
+            expect(receipt.devPrice).toBe(receipt.totalPrice);
+        }
         expect(receipts[0]).toMatchObject({
             userId: payer,
             responseStatus: 400,

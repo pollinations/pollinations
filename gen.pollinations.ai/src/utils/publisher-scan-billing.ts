@@ -94,6 +94,7 @@ export async function finishPublisherScan(
                 adjustmentCosts: receipt.costs,
                 totalCost: receipt.cost,
                 totalPrice: receipt.price,
+                devPrice: receipt.price,
             },
             c.env.TINYBIRD_INGEST_URL,
             c.env.TINYBIRD_INGEST_TOKEN,

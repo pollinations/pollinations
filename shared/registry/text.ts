@@ -2990,7 +2990,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-07-18").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
         // Global Standard rates, including explicit 30-minute cache writes (2026-10-30).
         // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html
@@ -3826,7 +3826,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-19").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
         // Fireworks standard serverless rates (2026-08-29).
         cost: {
@@ -3851,7 +3851,7 @@ const TEXT_BASE_SERVICES = {
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-27").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
         // Fireworks standard serverless rates (2026-10-12).
         cost: {

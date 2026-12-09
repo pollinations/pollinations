@@ -521,7 +521,7 @@ describe("static provider fallbacks", () => {
             provider: "deepinfra",
             hidden: true,
             fallbackOnly: true,
-            paidOnly: true,
+            paidOnly: false,
             aliases: [],
         });
         expect(findModelByName(route)?.config()).toMatchObject({

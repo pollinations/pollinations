@@ -7,8 +7,8 @@ import {
 } from "@shared/schemas/openai.ts";
 import { SafeSchema, type SafeValue } from "@shared/schemas/safety.ts";
 import type { Context } from "hono";
-import { createMiddleware } from "hono/factory";
 import { bodyLimit } from "hono/body-limit";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { generateCommunityEmbeddings } from "@/embeddings/communityEndpoint.ts";
@@ -63,6 +63,28 @@ export const textBodyLimit = bodyLimit({
     },
 });
 
+const JSON_BODY_LIMIT_BYTES = 32 * 1024 * 1024;
+/** Matches multipartBodyLimit: audio file inputs are documented up to 50 MB. */
+const MULTIPART_LIMIT_BYTES = 52 * 1024 * 1024;
+
+const jsonBodySizeLimit = bodyLimit({
+    maxSize: JSON_BODY_LIMIT_BYTES,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Request body exceeds the 32 MiB limit",
+        });
+    },
+});
+
+const multipartSizeLimit = bodyLimit({
+    maxSize: MULTIPART_LIMIT_BYTES,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Multipart request body exceeds the 52 MiB limit",
+        });
+    },
+});
+
 /**
  * Multipart uploads are fully buffered by `c.req.formData()` (resolveModel)
  * before any handler-level size validation runs, so the raw body needs a
@@ -70,68 +92,50 @@ export const textBodyLimit = bodyLimit({
  * and base64-re-encoded (4x-class amplification) before the first cap fires —
  * the same parse-before-check class the media service fixed for JSON uploads.
  *
- * The gate is declared-size only (content-length): it must never wrap or
- * replace the request body, because a re-wrapped stream makes workerd's
- * `formData()` fail outright (chunked multipart uploads from streaming
- * clients would break). Chunked bodies therefore rely on the platform's
- * request-body ceiling plus the post-parse handler caps (file count, per-file
- * 20 MiB, aggregate budget) that bound every downstream copy. Audio file
- * inputs are documented up to 50 MB and image-edit sources are capped at
- * 20 MiB each, so 52 MiB covers every legitimate request.
+ * Enforced through hono's bodyLimit: the declared content-length is checked
+ * when present, and an undeclared body (fetch() with a FormData body, chunked
+ * HTTP/1.1) is wrapped in a counting stream and rejected at the cap.
+ * workerd's `formData()` reads the wrapped stream fine — pinned by a real
+ * FormData parse through the gate in json-body-limit.test.ts and the
+ * sonilo/assemblyai multipart fixtures. Audio file inputs are documented up
+ * to 50 MB and image-edit sources are capped at 20 MiB each, so 52 MiB
+ * covers every legitimate request.
  */
-export const MULTIPART_BODY_LIMIT_BYTES = 52 * 1024 * 1024;
+export const MULTIPART_BODY_LIMIT_BYTES = MULTIPART_LIMIT_BYTES;
 
 export const multipartBodyLimit = createMiddleware(async (c, next) => {
     const contentType = c.req.header("content-type") || "";
-    if (!contentType.includes("multipart/form-data")) {
+    if (!/multipart/i.test(contentType)) {
         return next();
     }
-    const contentLengthHeader = c.req.raw.headers.get("content-length");
-    if (contentLengthHeader) {
-        const contentLength = Number.parseInt(contentLengthHeader, 10);
-        if (
-            !Number.isNaN(contentLength) &&
-            contentLength > MULTIPART_BODY_LIMIT_BYTES
-        ) {
-            throw new HTTPException(413, {
-                message: "Multipart request body exceeds the 52 MiB limit",
-            });
-        }
-    }
-    return next();
+    return multipartSizeLimit(c, next);
 });
 
-const JSON_BODY_LIMIT_BYTES = 32 * 1024 * 1024;
-
 /**
- * Pre-parse ceiling for JSON request bodies on the media generation routes
- * (audio/image/3D/E2B), the JSON-side sibling of multipartBodyLimit: without
- * it a large `application/json` body is fully buffered several times over
- * (model extraction in resolveModel, the generation cache's
- * prepareGenerationRequest, validator("json"), coordinator persistence)
- * before any handler or schema cap runs, deterministically killing the
- * isolate. The text routes already enforce the same 32 MiB ceiling via
- * textBodyLimit; non-JSON content types pass through untouched so multipart
- * uploads keep their own limits.
+ * Pre-parse ceiling for request bodies on the media generation routes
+ * (audio/image/3D/E2B) and the pre-auth /register parse, the JSON-side
+ * sibling of multipartBodyLimit: without it a large body is fully buffered
+ * several times over (model extraction in resolveModel, the generation
+ * cache's prepareGenerationRequest, validator("json"), coordinator
+ * persistence, formData()) before any handler or schema cap runs,
+ * deterministically killing the isolate. The text routes already enforce
+ * the same 32 MiB ceiling via textBodyLimit.
+ *
+ * The parse sites read the body with json()/text()/formData(), which ignore
+ * the declared content type — so the gate must not key on it either: a body
+ * declared text/plain, or sent without a content-length declaration (fetch()
+ * with a FormData body, chunked HTTP/1.1), reaches the same buffers and
+ * would pass a declared-JSON-only gate untouched. Every body is therefore
+ * enforced through hono's bodyLimit, which checks the declared length when
+ * present and counts the streamed bytes when it is not; multipart bodies
+ * take the larger 52 MiB ceiling so documented 50 MB audio uploads pass.
  */
 export const jsonBodyLimit = createMiddleware<Env>(async (c, next) => {
     const contentType = c.req.header("content-type") || "";
-    if (!/\bjson\b/i.test(contentType)) {
-        return next();
-    }
-    const contentLengthHeader = c.req.raw.headers.get("content-length");
-    if (contentLengthHeader) {
-        const contentLength = Number.parseInt(contentLengthHeader, 10);
-        if (
-            !Number.isNaN(contentLength) &&
-            contentLength > JSON_BODY_LIMIT_BYTES
-        ) {
-            throw new HTTPException(413, {
-                message: "JSON request body exceeds the 32 MiB limit",
-            });
-        }
-    }
-    return next();
+    const gate = /multipart/i.test(contentType)
+        ? multipartSizeLimit
+        : jsonBodySizeLimit;
+    return gate(c, next);
 });
 
 export const simpleAudioQuerySchema = z.object({

@@ -68,7 +68,7 @@ The key stays in `sessionStorage`, so it lasts until the tab closes.
 
 ## Developer Earnings
 
-Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance.
+Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance. Publisher-selected prompt scan fees are billed separately to the request payer and earn no app markup.
 
 ```text
 Base request cost: $1.00

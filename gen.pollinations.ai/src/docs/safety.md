@@ -1,6 +1,6 @@
 ## Safety
 
-Optional safety checking runs on text input before generation. Omitted, `false`, or `0` means off.
+Optional safety checking runs on text input before generation. Omitting `safe` or setting it to `false` or `0` adds no caller-selected checks. Publisher-required checks still run.
 
 Checks read the request's text only. Generated images, video, and audio are not inspected: `X-Safety-Applied` means the checks ran on the input, not that the output was reviewed. A prompt can pass `sexual` and still produce nudity, for example when nudity is asked for in an artistic framing. If your app must exclude all nudity, moderate the generated output before showing it.
 

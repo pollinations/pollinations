@@ -6,11 +6,6 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
-    },
-    "21720": {
-      "merge_sha": "c01cc2f383296fb0c19cc0b0df7e3a823c82e51c",
-      "merged_at": "2026-12-09T22:19:59Z",
-      "required": []
     }
   },
   "production": "8b772db6dc655c4995059da83a9e78edbfa5e0f5",

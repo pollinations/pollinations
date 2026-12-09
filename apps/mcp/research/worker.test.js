@@ -1334,3 +1334,62 @@ test("abstract cutting counts characters and preserves surrogate pairs", () => {
     const emojiOnly = "😀".repeat(5000);
     assert.equal(abstractToText(emojiOnly), emojiOnly);
 });
+
+test("hostile unclosed-markup metadata strips in bounded time, not quadratically", async (t) => {
+    const hostile = "<a".repeat(128000); // 256 KiB of unclosed markers
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        if (url.hostname === "api.crossref.org") {
+            return Response.json({
+                message: {
+                    DOI: "10.1000/hostile",
+                    title: ["Hostile"],
+                    abstract: hostile,
+                },
+            });
+        }
+        if (url.hostname === "api.datacite.org") {
+            return Response.json({
+                data: {
+                    id: "10.5281/zenodo.hostile",
+                    type: "dataset",
+                    attributes: {
+                        doi: "10.5281/zenodo.hostile",
+                        titles: [{ title: "Hostile" }],
+                        descriptions: [
+                            {
+                                description: hostile,
+                                descriptionType: "Abstract",
+                            },
+                        ],
+                        publisher: "Zenodo",
+                        publicationYear: 2026,
+                        creators: [],
+                    },
+                },
+            });
+        }
+        return new Response("Not found", { status: 404 });
+    });
+
+    const c = await client(t);
+    let t0 = process.hrtime.bigint();
+    const cross = value(await call(c, "crossref_work", { doi: "10.1000/hostile" }));
+    let t1 = process.hrtime.bigint();
+    const crossMs = Number(t1 - t0) / 1e6;
+    assert.equal(cross.work.doi, "10.1000/hostile");
+
+    t0 = process.hrtime.bigint();
+    const data = value(
+        await call(c, "datacite_doi", { doi: "10.5281/zenodo.hostile" }),
+    );
+    t1 = process.hrtime.bigint();
+    const dataMs = Number(t1 - t0) / 1e6;
+    assert.equal(data.doi, "10.5281/zenodo.hostile");
+
+    // The quadratic <[^>]+> strip burns >10 s of CPU on a 256 KiB
+    // unclosed-marker body (the fetch cap allows 512 KiB); the linear
+    // strip finishes in milliseconds.
+    assert.ok(crossMs < 2000, `crossref strip took ${crossMs} ms`);
+    assert.ok(dataMs < 2000, `datacite strip took ${dataMs} ms`);
+});

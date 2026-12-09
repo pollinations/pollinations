@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { keyForPath, pathForKey } from "./keys.js";
-import { indexable } from "./sync-index.js";
+import { describeConfig, indexable } from "./sync-index.js";
 
 // Built from pieces so this file is not itself mistaken for a SOPS document.
 const ENC = ["ENC", "[AES256_GCM,"].join("");
@@ -80,4 +80,28 @@ test("stores code types AI Search rejects as text and maps them back", () => {
     assert.equal(pathForKey("a/run.mjs.repo.txt"), "a/run.mjs");
     assert.equal(keyForPath("x/usage.pipe"), "x/usage.pipe.repo.txt");
     assert.equal(pathForKey("notes.txt"), "notes.txt");
+});
+
+test("describes retrieval settings without credentials or unrelated fields", () => {
+    const line = describeConfig(
+        {
+            id: "pollinations-repo",
+            account_id: "secret-account",
+            embedding_model: "@cf/baai/bge-m3",
+            chunk_size: 512,
+            chunk_overlap: 10,
+            reranking_model: "@cf/baai/bge-reranker-base",
+            fusion_method: "rrf",
+        },
+        42,
+    );
+    assert.deepEqual(JSON.parse(line), {
+        embedding_model: "@cf/baai/bge-m3",
+        chunk_size: 512,
+        chunk_overlap: 10,
+        reranking_model: "@cf/baai/bge-reranker-base",
+        fusion_method: "rrf",
+        items: 42,
+    });
+    assert.ok(!line.includes("secret-account"));
 });

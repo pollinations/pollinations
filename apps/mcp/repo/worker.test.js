@@ -239,3 +239,193 @@ test("search_code rejects a folder longer than AI Search can filter", async (t) 
         assert.equal(result.isError === true, !ok, path);
     }
 });
+
+const TREE = {
+    truncated: false,
+    tree: [
+        { type: "tree", path: "apps" },
+        { type: "blob", path: "README.md", size: 10 },
+        { type: "blob", path: "apps/a/x.ts", size: 40 },
+        { type: "blob", path: "apps/a/deep/y.ts", size: 40 },
+        { type: "blob", path: "apps/b/z.md", size: 40 },
+        { type: "blob", path: "apps/big.ts", size: 5 * 1024 * 1024 },
+    ],
+};
+const FILES = {
+    "apps/a/x.ts": "one\nNeedle here\nthree\nfour needle",
+    "apps/a/deep/y.ts": "nothing\nneedle again",
+    "apps/b/z.md": "needle in markdown",
+};
+
+// GitHub's tree and commit API plus raw file reads, recording every raw path.
+function mockGithub(reads = []) {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url.endsWith("/git/trees/main?recursive=1"))
+            return Response.json(TREE);
+        if (url.endsWith("/commits/main"))
+            return Response.json({
+                sha: "0123456789abcdef",
+                commit: {
+                    committer: { date: "2026-12-01T00:00:00Z" },
+                    message: "feat: subject\n\nbody",
+                },
+            });
+        const path = decodeURIComponent(url.split("/main/")[1]);
+        reads.push(path);
+        return path in FILES
+            ? new Response(FILES[path])
+            : new Response("", { status: 404 });
+    });
+    return reads;
+}
+
+test("grep finds case-insensitive regex matches with file, line and context, in tree order", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    const result = value(
+        await c.callTool({
+            name: "grep",
+            arguments: { pattern: "needle", path: "apps/a", contextLines: 1 },
+        }),
+    );
+    assert.deepEqual(
+        result.matches.map(({ file, line }) => [file, line]),
+        [
+            ["apps/a/x.ts", 2],
+            ["apps/a/x.ts", 4],
+            ["apps/a/deep/y.ts", 2],
+        ],
+    );
+    assert.deepEqual(result.matches[0], {
+        file: "apps/a/x.ts",
+        line: 2,
+        text: "Needle here",
+        before: ["one"],
+        after: ["three"],
+    });
+    assert.equal(result.truncated, false);
+});
+
+test("grep honours caseSensitive, literal, glob and maxResults, and skips files over 1 MiB", async (t) => {
+    const reads = mockGithub([]);
+    const c = await client(t, {});
+    const grep = async (args) =>
+        value(
+            await c.callTool({
+                name: "grep",
+                arguments: { pattern: "needle", ...args },
+            }),
+        );
+    assert.equal((await grep({ caseSensitive: true })).matchCount, 3);
+    assert.equal((await grep({ glob: "*.md" })).matchCount, 1);
+    assert.equal((await grep({ maxResults: 2 })).truncated, true);
+    assert.equal(
+        (await grep({ pattern: "n.edle", literal: true })).matchCount,
+        0,
+    );
+    assert.equal((await grep({ pattern: "n.edle" })).matchCount, 4);
+    assert.ok(!reads.includes("apps/big.ts"));
+});
+
+test("grep reports an invalid pattern and tells the caller when it left files unscanned", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    const bad = await c.callTool({
+        name: "grep",
+        arguments: { pattern: "(" },
+    });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /Invalid pattern/);
+
+    mock.restoreAll();
+    const many = Array.from({ length: 201 }, (_, i) => ({
+        type: "blob",
+        path: `f${i}.txt`,
+        size: 1,
+    }));
+    mock.method(globalThis, "fetch", async (input) =>
+        String(input).endsWith("recursive=1")
+            ? Response.json({ tree: many })
+            : new Response("hit"),
+    );
+    const limited = value(
+        await c.callTool({ name: "grep", arguments: { pattern: "hit" } }),
+    );
+    assert.equal(limited.filesScanned, 200);
+    assert.equal(limited.scanLimited, true);
+    assert.match(limited.hint, /Narrow with path or glob/);
+});
+
+test("list_files filters by folder and glob and reports truncation", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    const list = async (args) =>
+        value(await c.callTool({ name: "list_files", arguments: args }));
+    assert.deepEqual((await list({ path: "apps/a" })).files, [
+        "apps/a/x.ts",
+        "apps/a/deep/y.ts",
+    ]);
+    assert.deepEqual((await list({ glob: "*.md" })).files, [
+        "README.md",
+        "apps/b/z.md",
+    ]);
+    assert.deepEqual((await list({ glob: "apps/a/*.ts" })).files, [
+        "apps/a/x.ts",
+    ]);
+    assert.deepEqual((await list({ glob: "apps/**/*.ts" })).files, [
+        "apps/a/x.ts",
+        "apps/a/deep/y.ts",
+    ]);
+    const capped = await list({ limit: 2 });
+    assert.equal(capped.files.length, 2);
+    assert.equal(capped.fileCount, 5);
+    assert.equal(capped.truncated, true);
+});
+
+test("tree maps folders to the requested depth, relative to the path", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    const tree = async (args) =>
+        value(await c.callTool({ name: "tree", arguments: args }));
+    assert.deepEqual((await tree({ depth: 1 })).entries, [
+        "README.md",
+        "apps/",
+    ]);
+    assert.deepEqual((await tree({ path: "apps/", depth: 2 })).entries, [
+        "a/",
+        "a/deep/",
+        "a/x.ts",
+        "b/",
+        "b/z.md",
+        "big.ts",
+    ]);
+});
+
+test("status reports the commit on main and the tracked file count", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    assert.deepEqual(
+        value(await c.callTool({ name: "status", arguments: {} })),
+        {
+            commit: "0123456789abcdef",
+            shortCommit: "01234567",
+            committedAt: "2026-12-01T00:00:00Z",
+            subject: "feat: subject",
+            fileCount: 5,
+            truncated: false,
+        },
+    );
+});
+
+test("the new tools return no usage receipt and refuse a folder that escapes the repository", async (t) => {
+    mockGithub();
+    const c = await client(t, {});
+    const escaped = await c.callTool({
+        name: "list_files",
+        arguments: { path: "../etc" },
+    });
+    assert.equal(escaped.isError, true);
+    const listed = await callTool("list_files", {}, {});
+    assert.equal(listed.headers.get("x-pollinations-mcp-cost"), null);
+});

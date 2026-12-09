@@ -113,11 +113,23 @@ const check = (result, action) => {
     return result.result;
 };
 
+// The retrieval-relevant settings of the live instance (embedding model, chunking,
+// reranker, fusion), without credentials or account identifiers.
+export const describeConfig = (config, items) =>
+    JSON.stringify({
+        ...Object.fromEntries(
+            Object.entries(config ?? {}).filter(([key]) =>
+                /embedding|chunk|rerank|fusion|index_method|tokenizer/.test(key),
+            ),
+        ),
+        items,
+    });
+
 async function ensureInstance() {
     const found = await api(`/${INSTANCE.id}`);
-    if (found.success) return;
+    if (found.success) return found.result;
     if (found.status !== 404) check(found, "Reading the instance");
-    check(
+    return check(
         await api("", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -197,8 +209,9 @@ async function inParallel(tasks) {
 async function main() {
     const commit = git("rev-parse", "HEAD").trim();
     const blobs = headBlobs();
-    await ensureInstance();
+    const config = await ensureInstance();
     const indexed = await indexedItems();
+    console.log(`Instance config: ${describeConfig(config, indexed.size)}`);
     const wanted = new Map();
     for (const [path, blob] of blobs) {
         const text = readText(path);

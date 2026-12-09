@@ -11,6 +11,20 @@ const REPO = "pollinations/pollinations";
 const MAX_LINES = 400;
 // The same 10 MiB as sync-index.js, so any file search_code finds can be read.
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// Limits of the old local-clone tools (ripgrep over a shallow clone), kept as
+// they were: 100 matches of 300 characters, 300 listed paths, tree depth 4.
+const MAX_MATCHES = 100;
+const MAX_LINE_CHARS = 300;
+const MAX_LIST_ENTRIES = 300;
+const MAX_TREE_DEPTH = 4;
+const MAX_CONTEXT_LINES = 10;
+// The Worker has no clone, so grep reads files over HTTP: bounded in count,
+// size and parallelism. ponytail: a clone-backed grep scans everything; add
+// a Container or an indexed trigram scan if narrowing by path stops sufficing.
+const MAX_GREP_FILES = 200;
+const MAX_GREP_FILE_BYTES = 1024 * 1024;
+const GREP_CONCURRENCY = 10;
+const GITHUB_API = `https://api.github.com/repos/${REPO}`;
 
 const json = (value) => ({
     content: [{ type: "text", text: JSON.stringify(value) }],
@@ -66,7 +80,7 @@ async function searchCode({ query, limit, path }, env) {
     };
 }
 
-async function readFile({ path, startLine, endLine }) {
+async function fetchText(path, maxBytes = MAX_FILE_BYTES) {
     const response = await fetch(
         `https://raw.githubusercontent.com/${REPO}/main/${encodePath(path)}`,
     );
@@ -76,16 +90,19 @@ async function readFile({ path, startLine, endLine }) {
         throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
     // Cap the bytes actually read, not the decoded string length: one emoji is
     // four bytes but two UTF-16 units, and the whole body must not be buffered.
-    let text;
     try {
-        text = await readResponseText(
+        return await readResponseText(
             response,
-            MAX_FILE_BYTES,
-            () => new Error(`${path} is larger than 10 MiB.`),
+            maxBytes,
+            () => new Error(`${path} is larger than ${maxBytes / 1024 / 1024} MiB.`),
         );
     } finally {
         await response.body?.cancel();
     }
+}
+
+async function readFile({ path, startLine, endLine }) {
+    const text = await fetchText(path);
     const lines = text.split("\n");
     if (startLine > lines.length)
         throw new Error(
@@ -108,6 +125,186 @@ async function readFile({ path, startLine, endLine }) {
     };
 }
 
+// A GitHub API read of main. Edge-cached for five minutes so the Worker stays
+// well inside the unauthenticated API limits.
+async function github(path) {
+    const response = await fetch(`${GITHUB_API}${path}`, {
+        headers: {
+            Accept: "application/vnd.github+json",
+            "User-Agent": "pollinations-repo-mcp",
+        },
+        cf: { cacheTtl: 300, cacheEverything: true },
+    });
+    if (!response.ok)
+        throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
+    return response.json();
+}
+
+// Every file tracked on main, the equivalent of `git ls-files`.
+async function trackedFiles() {
+    const { tree, truncated } = await github(
+        "/git/trees/main?recursive=1",
+    );
+    return {
+        files: tree.filter(({ type }) => type === "blob"),
+        truncated,
+    };
+}
+
+// ls-files-style glob: `*` stays inside a path segment, `**` crosses them, and
+// a glob with no slash matches the file name at any depth.
+function globMatcher(glob) {
+    const source = glob
+        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*\*/g, "\0")
+        .replace(/\*/g, "[^/]*")
+        .replace(/\0/g, ".*")
+        .replace(/\?/g, "[^/]");
+    const regex = new RegExp(`^${source}$`);
+    return glob.includes("/")
+        ? (path) => regex.test(path)
+        : (path) => regex.test(path.slice(path.lastIndexOf("/") + 1));
+}
+
+function selectFiles(files, { path, glob }) {
+    const folder = path && toFolder(path);
+    const matchesGlob = glob && globMatcher(glob);
+    return files.filter(
+        ({ path: file }) =>
+            (!folder || file === folder || file.startsWith(`${folder}/`)) &&
+            (!matchesGlob || matchesGlob(file)),
+    );
+}
+
+async function listFiles({ path, glob, limit }) {
+    const { files, truncated } = await trackedFiles();
+    const matched = selectFiles(files, { path, glob });
+    return {
+        path: path ? toFolder(path) : "(repo root)",
+        fileCount: matched.length,
+        files: matched.slice(0, limit).map((file) => file.path),
+        truncated: matched.length > limit || truncated,
+    };
+}
+
+async function tree({ path, depth }) {
+    const { files, truncated } = await trackedFiles();
+    const folder = path ? toFolder(path) : "";
+    const entries = new Set();
+    for (const { path: file } of files) {
+        if (folder && !file.startsWith(`${folder}/`)) continue;
+        const parts = (folder ? file.slice(folder.length + 1) : file).split(
+            "/",
+        );
+        for (let level = 0; level < Math.min(depth, parts.length); level++) {
+            entries.add(
+                parts.slice(0, level + 1).join("/") +
+                    (level + 1 < parts.length ? "/" : ""),
+            );
+        }
+    }
+    const sorted = [...entries].sort();
+    return {
+        path: folder || "(repo root)",
+        depth,
+        entries: sorted.slice(0, MAX_LIST_ENTRIES),
+        truncated: sorted.length > MAX_LIST_ENTRIES || truncated,
+    };
+}
+
+async function status() {
+    const [commit, { files, truncated }] = await Promise.all([
+        github("/commits/main"),
+        trackedFiles(),
+    ]);
+    return {
+        commit: commit.sha,
+        shortCommit: commit.sha.slice(0, 8),
+        committedAt: commit.commit.committer.date,
+        subject: commit.commit.message.split("\n")[0],
+        fileCount: files.length,
+        truncated,
+    };
+}
+
+async function grep({
+    pattern,
+    path,
+    glob,
+    caseSensitive,
+    literal,
+    contextLines,
+    maxResults,
+}) {
+    const source = literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : pattern;
+    let regex;
+    try {
+        regex = new RegExp(source, caseSensitive ? "" : "i");
+    } catch (error) {
+        throw new Error(`Invalid pattern: ${error.message}`);
+    }
+    const { files } = await trackedFiles();
+    const candidates = selectFiles(files, { path, glob }).filter(
+        ({ size }) => size <= MAX_GREP_FILE_BYTES,
+    );
+    const scan = candidates.slice(0, MAX_GREP_FILES);
+    const matches = [];
+    let skipped = 0;
+    let next = 0;
+    // Workers share the scan; each takes the next file until the matches are
+    // full. Matches are ordered by file, so a full list stops later files.
+    const results = new Array(scan.length);
+    const worker = async () => {
+        while (next < scan.length) {
+            const index = next++;
+            try {
+                results[index] = (await fetchText(
+                    scan[index].path,
+                    MAX_GREP_FILE_BYTES,
+                )).split("\n");
+            } catch {
+                skipped++;
+            }
+        }
+    };
+    await Promise.all(
+        Array.from({ length: GREP_CONCURRENCY }, () => worker()),
+    );
+    for (const [index, lines] of results.entries()) {
+        if (!lines) continue;
+        for (const [number, line] of lines.entries()) {
+            if (matches.length >= maxResults) break;
+            if (!regex.test(line)) continue;
+            matches.push({
+                file: scan[index].path,
+                line: number + 1,
+                text: line.slice(0, MAX_LINE_CHARS),
+                ...(contextLines && {
+                    before: lines
+                        .slice(Math.max(0, number - contextLines), number)
+                        .map((text) => text.slice(0, MAX_LINE_CHARS)),
+                    after: lines
+                        .slice(number + 1, number + 1 + contextLines)
+                        .map((text) => text.slice(0, MAX_LINE_CHARS)),
+                }),
+            });
+        }
+    }
+    return {
+        pattern,
+        matchCount: matches.length,
+        matches,
+        truncated: matches.length >= maxResults,
+        filesScanned: scan.length - skipped,
+        filesSkipped: skipped,
+        // Over the file cap, later files were not read.
+        scanLimited: candidates.length > MAX_GREP_FILES,
+        ...(candidates.length > MAX_GREP_FILES && {
+            hint: `Matched ${candidates.length} files but scanned the first ${MAX_GREP_FILES}. Narrow with path or glob.`,
+        }),
+    };
+}
+
 // A repository path: no leading slash, no empty, "." or ".." segments.
 const repoPath = z
     .string()
@@ -119,6 +316,17 @@ const repoPath = z
                 .split("/")
                 .every((part) => part && part !== "." && part !== ".."),
         "Use a path relative to the repository root, such as gen.pollinations.ai/src/index.ts.",
+    );
+
+const repoFolder = z
+    .string()
+    .max(300)
+    .refine(
+        (path) =>
+            toFolder(path)
+                .split("/")
+                .every((part) => part !== "." && part !== ".."),
+        "Use a folder relative to the repository root, such as enter.pollinations.ai/src.",
     );
 
 function buildServer(env, reportUsage) {
@@ -183,8 +391,74 @@ function buildServer(env, reportUsage) {
         },
         async (args) => json(await readFile(args)),
     );
+    server.registerTool(
+        "grep",
+        {
+            description: `Exact or regex search (case-insensitive by default) over the file contents of pollinations/pollinations on main, line by line. Use it for exact names and strings that search_code ranks poorly. It reads at most ${MAX_GREP_FILES} files of up to 1 MiB, so set path and/or glob (a glob without a slash matches file names, such as *.ts) to the area; the result says when files were left unscanned. Up to ${MAX_MATCHES} matches.`,
+            inputSchema: z.object({
+                pattern: z.string().min(1).max(500),
+                path: repoFolder.optional(),
+                glob: z.string().min(1).max(200).optional(),
+                caseSensitive: z.boolean().default(false),
+                literal: z
+                    .boolean()
+                    .default(false)
+                    .describe("Treat pattern as plain text, not a regex."),
+                contextLines: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(MAX_CONTEXT_LINES)
+                    .default(0),
+                maxResults: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(MAX_MATCHES)
+                    .default(50),
+            }),
+            annotations,
+        },
+        async (args) => json(await grep(args)),
+    );
+    server.registerTool(
+        "list_files",
+        {
+            description: `List files tracked on main in pollinations/pollinations, optionally under a folder and matching a glob (a glob without a slash matches file names at any depth). At most ${MAX_LIST_ENTRIES} paths.`,
+            inputSchema: z.object({
+                path: repoFolder.optional(),
+                glob: z.string().min(1).max(200).optional(),
+                limit: z.number().int().min(1).max(MAX_LIST_ENTRIES).default(200),
+            }),
+            annotations,
+        },
+        async (args) => json(await listFiles(args)),
+    );
+    server.registerTool(
+        "tree",
+        {
+            description: `Folder layout of pollinations/pollinations on main under a path, to \`depth\` levels (1 to ${MAX_TREE_DEPTH}): a map before drilling in. Folders end in a slash.`,
+            inputSchema: z.object({
+                path: repoFolder.optional(),
+                depth: z.number().int().min(1).max(MAX_TREE_DEPTH).default(2),
+            }),
+            annotations,
+        },
+        async (args) => json(await tree(args)),
+    );
+    server.registerTool(
+        "status",
+        {
+            description:
+                "The current commit of main in pollinations/pollinations (hash, date, subject) and the number of tracked files: how fresh these results are.",
+            inputSchema: z.object({}),
+            annotations,
+        },
+        async () => json(await status()),
+    );
     return server;
 }
+
 
 // Private service binding only. Gen owns caller auth and rate limits, and
 // debits the caller from the usage receipt headers.

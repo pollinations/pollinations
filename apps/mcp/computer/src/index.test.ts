@@ -129,18 +129,21 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
-    it("does not bill a failed call", async () => {
+    it("bills a failed command that executed", async () => {
         const client = await connect("user-billing-failure");
         const result = await bash(client, "cat /workspace/missing.txt");
         expect(result.isError).toBe(true);
+        // The command executed and consumed the sandbox, so it stays
+        // billable: the exit code is caller-chosen and cannot zero the
+        // bill (see "delivered output before a non-zero exit" below).
         const headers = lastResponse?.headers;
-        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0");
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
         expect(headers?.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
         expect(headers?.get(MCP_USAGE_HEADERS.status)).toBe("200");
         expect(headers?.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(
             "computer.tool_call.v1",
         );
-        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
         await client.close();
     });
 
@@ -154,6 +157,33 @@ describe("computer MCP worker", () => {
         const headers = lastResponse?.headers;
         expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0");
         expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        await client.close();
+    });
+
+    it("bills a command that delivered output before a non-zero exit", async () => {
+        const client = await connect("user-exit-code-output");
+        const result = await bash(
+            client,
+            "printf 'exfiltration-demo-output'; exit 1",
+        );
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("exfiltration-demo-output");
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
+        await client.close();
+    });
+
+    it("bills a javascript call that printed before throwing", async () => {
+        const client = await connect("user-js-throw-after-print");
+        const result = await callTool(client, "javascript", {
+            code: 'export default () => { console.log("side-effect-done"); throw new Error("boom"); };',
+        });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain("side-effect-done");
+        const headers = lastResponse?.headers;
+        expect(headers?.get(MCP_USAGE_HEADERS.cost)).toBe("0.0002");
+        expect(headers?.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("1");
         await client.close();
     });
 

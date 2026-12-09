@@ -199,12 +199,12 @@ export class Computer extends withWorkspace(
         const response = await transport.handleRequest(request, {
             parsedBody: payload,
         });
-        const failed =
+        const unexecuted =
             payload.method === "tools/call" &&
-            (await isToolErrorResponse(response, payload.id));
+            (await isUnexecutedToolCall(response, payload.id));
         return withMcpUsageHeaders(
             response,
-            toolCallUsage(payload, response, failed),
+            toolCallUsage(payload, response, unexecuted),
         );
     }
 }
@@ -223,9 +223,13 @@ function parseJsonRpc(text: string): JsonRpcPayload {
     }
 }
 
-// MCP tool failures are HTTP 200: the result carries `isError`, or the
-// response is a JSON-RPC error. Only successful calls are billable.
-async function isToolErrorResponse(
+// Only calls that never executed are free: invalid arguments (a JSON-RPC
+// error) and sandbox failures (the tool's own error result without the
+// execution marker). A non-zero exit code is caller-chosen — the command
+// still ran, consumed the sandbox, and may have delivered output, written
+// the persistent workspace or reached the network — so an executed call
+// stays billable however it failed.
+async function isUnexecutedToolCall(
     response: Response,
     id: JsonRpcPayload["id"],
 ): Promise<boolean> {
@@ -237,21 +241,25 @@ async function isToolErrorResponse(
     const messages = Array.isArray(body) ? body : [body];
     const message =
         messages.find((candidate) => candidate?.id === id) ?? messages[0];
-    return Boolean(message?.error) || message?.result?.isError === true;
+    if (Boolean(message?.error)) return true;
+    return (
+        message?.result?.isError === true &&
+        message?.result?.structuredContent?.executed !== true
+    );
 }
 
 function toolCallUsage(
     payload: JsonRpcPayload,
     response: Response,
-    failed: boolean,
+    unexecuted: boolean,
 ) {
     if (payload.method !== "tools/call" || !response.ok) return undefined;
     return {
-        cost: failed ? 0 : COMPUTER_TOOL_CALL_PRICE,
+        cost: unexecuted ? 0 : COMPUTER_TOOL_CALL_PRICE,
         tool: payload.params?.name ?? "unknown",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,
-        adjustmentUnits: failed ? 0 : 1,
+        adjustmentUnits: unexecuted ? 0 : 1,
     };
 }
 

@@ -111,6 +111,11 @@ async function run(
             return {
                 isError: result.exitCode !== 0,
                 content: [{ type: "text", text: formatOutput(result) }],
+                // Billing marker: the command executed and consumed the
+                // sandbox. The caller controls the exit code, so
+                // execution — not the exit code — is the billable fact
+                // (the usage receipt layer in index.ts reads this).
+                structuredContent: { executed: true },
             };
         } finally {
             signal.removeEventListener("abort", onAbort);

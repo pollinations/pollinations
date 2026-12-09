@@ -27,6 +27,7 @@ import {
     vi,
 } from "vitest";
 import type { Env } from "@/env.ts";
+import { enforceImageBaselinePreCheck } from "@/middleware/baseline-safety.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { imageCache, imageExecutionCache } from "@/middleware/media-cache.ts";
@@ -1700,5 +1701,102 @@ describe("safety cache keys", () => {
                 new URL("https://gen.pollinations.ai/image/hello?safe=false"),
             ),
         );
+    });
+
+    it("preserves Bedrock X-Safety headers alongside baseline moderation", async () => {
+        const guardrailStub = {
+            action: "GUARDRAIL_INTERVENED",
+            assessments: [
+                {
+                    sensitiveInformationPolicy: {
+                        piiEntities: [
+                            {
+                                action: "ANONYMIZED",
+                                match: "alice@example.com",
+                                type: "EMAIL",
+                            },
+                        ],
+                    },
+                },
+            ],
+            outputs: [{ text: "portrait of {EMAIL}" }],
+        };
+        const decisionStub = {
+            model: "elephant-1",
+            answers: {
+                csam_or_minor_sexual: { type: "noul", noul: 0.01 },
+                non_consensual_deepfake: { type: "noul", noul: 0.01 },
+                content_bucket: {
+                    type: "choice",
+                    choice: "benign",
+                    probabilities: { benign: 0.99 },
+                    confidence: 0.99,
+                },
+            },
+            usage: { input_tokens: 40, output_tokens: 0 },
+        };
+
+        const mockFetch = vi.fn<typeof fetch>(async (input) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (url.includes("decision.test")) {
+                return Response.json(decisionStub);
+            }
+            return Response.json(guardrailStub);
+        });
+        vi.stubGlobal("fetch", mockFetch);
+
+        try {
+            const app = new Hono<Env>()
+                .use("*", async (c, next) => {
+                    c.set("log", testLog);
+                    c.set("requestId", "coexist-req");
+                    c.set("auth", {
+                        user: { id: "user-coexist" },
+                    } as Env["Variables"]["auth"]);
+                    c.set("model", {
+                        requested: "flux",
+                        resolved: "black-forest-labs/flux.1-schnell",
+                        definition: {
+                            provider: "vast",
+                            requiredSafetyFeatures: [],
+                        } as unknown as ModelVariables["model"]["definition"],
+                    });
+                    await next();
+                })
+                .get("/image/:prompt", async (c) => {
+                    const safePrompt = await applySafetyToInput(
+                        c,
+                        c.req.param("prompt"),
+                    );
+                    await enforceImageBaselinePreCheck(c, safePrompt, []);
+                    return withSafetyHeaders(c, new Response(safePrompt));
+                });
+
+            const ctx = createExecutionContext();
+            const res = await app.fetch(
+                new Request(
+                    "https://gen.pollinations.ai/image/portrait%20of%20alice%40example.com?safe=privacy",
+                ),
+                {
+                    ...configuredEnv,
+                    ENVIRONMENT: "test",
+                    BASELINE_MODERATION_MODE: "enforce",
+                    BASELINE_MODERATION_SCOPE: "self_hosted",
+                    BASELINE_MODERATION_FAIL_MODE: "closed",
+                    BASELINE_MODERATION_DECISION_URL:
+                        "https://decision.test/v1/systemone",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+
+            expect(res.status).toBe(200);
+            expect(await res.text()).toBe("portrait of {EMAIL}");
+            expect(res.headers.get("X-Safety-Applied")).toBe("privacy");
+            expect(res.headers.get("X-Safety-Redacted")).toBe("EMAIL");
+            expect(mockFetch).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });

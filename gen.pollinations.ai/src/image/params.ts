@@ -150,6 +150,7 @@ export const ImageParamsSchema = z
                 "9:16",
                 "21:9",
                 "9:21",
+                "2:1",
                 "adaptive",
             ])
             .optional(),
@@ -321,6 +322,27 @@ export const ImageParamsSchema = z
                 path: ["image"],
                 message:
                     "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+            });
+        }
+        if (
+            data.aspectRatio === "2:1" &&
+            data.model !== "black-forest-labs/flux-3.1-video"
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["aspectRatio"],
+                message: `${data.model} does not support aspectRatio 2:1.`,
+            });
+        }
+        if (
+            data.model === "black-forest-labs/flux-3.1-video" &&
+            references.reduce((sum, { values }) => sum + values.length, 0) > 8
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["reference_images"],
+                message:
+                    "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
             });
         }
         if (
@@ -501,6 +523,11 @@ export function pricingInputFromParams(
         quality: params.quality,
         hasImage: (params.image?.length ?? 0) > 0,
         hasReferenceVideo: (params.reference_videos?.length ?? 0) > 0,
+        hasReferences: [
+            params.reference_images,
+            params.reference_videos,
+            params.reference_audios,
+        ].some((list) => (list?.length ?? 0) > 0),
         maxImageDimension: Math.max(params.width, params.height),
         megapixels: (params.width * params.height) / 1_000_000,
     };

@@ -2692,21 +2692,37 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         // fal launch rates per output second (2026-12-09, end date not
-        // announced): $0.06 per unit, 1080p is 1.83 units per second. List is
-        // $0.12/s at 720p and $0.22/s at 1080p. Charges use fal's reported
-        // units at its live unit price ($0.065 with references), so update
-        // these quotes when fal's price changes.
+        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
+        // units per second. List is double. Charges use fal's reported units
+        // at its live unit price, so update these quotes when fal's changes.
         cost: { completionVideoSeconds: 0.06 },
         ...defineCostVariants(
             {
                 "1080p": { completionVideoSeconds: 0.11 },
+                reference: { completionVideoSeconds: 0.065 },
+                "1080p_reference": { completionVideoSeconds: 0.1192 },
             },
-            matchResolution("1080p"),
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferences)
+                    return hd ? "1080p_reference" : "reference";
+                return hd ? "1080p" : undefined;
+            },
             {
                 "1080p": {
                     label: "1080p",
                     description:
                         "Applies when the requested video resolution is 1080p.",
+                },
+                reference: {
+                    label: "720p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 720p.",
+                },
+                "1080p_reference": {
+                    label: "1080p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 1080p.",
                 },
             },
             "720p",
@@ -2714,7 +2730,22 @@ const IMAGE_BASE_SERVICES = {
                 {
                     key: "resolution",
                     label: "Resolution",
-                    values: { "": "720p", "1080p": "1080p" },
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        reference: "720p",
+                        "1080p_reference": "1080p",
+                    },
+                },
+                {
+                    key: "references",
+                    label: "References",
+                    values: {
+                        "": "None",
+                        "1080p": "None",
+                        reference: "Included",
+                        "1080p_reference": "Included",
+                    },
                 },
             ],
         ),

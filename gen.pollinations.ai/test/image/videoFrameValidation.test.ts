@@ -92,6 +92,28 @@ describe("video frame capabilities", () => {
         );
     });
 
+    it("accepts 2:1 only for FLUX 3.1 Video", () => {
+        const parse = (model: string) =>
+            ImageParamsSchema.safeParse({ model, aspectRatio: "2:1" });
+        expect(parse("black-forest-labs/flux-3.1-video").success).toBe(true);
+        expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
+    });
+
+    it("caps FLUX 3.1 Video at eight references in total", () => {
+        const urls = (n: number) =>
+            Array.from({ length: n }, (_, i) => `https://example.com/${i}`);
+        const parse = (audios: number) =>
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux-3.1-video",
+                reference_images: urls(5),
+                reference_audios: urls(audios),
+            });
+        expect(parse(3).success).toBe(true);
+        expect(parse(4).error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+        );
+    });
+
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(
             VIDEO_FRAME_LIMITS.map(([model]) => model).sort(),

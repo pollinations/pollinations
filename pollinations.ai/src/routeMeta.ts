@@ -4,7 +4,7 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     "/": {
         title: "Pollinations.ai – AI API for Images, Text, Video & Audio",
         description:
-            "One OpenAI-compatible API for image, text, video and audio models. Open source, pay as you go, with free credits from Quests.",
+            "One OpenAI-compatible API for image, text, video and audio models. Open source. Pay as you go, or earn credits by completing Quests.",
     },
     "/play": {
         title: "Play | pollinations.ai",

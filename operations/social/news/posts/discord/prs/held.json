@@ -6,8 +6,19 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "21704": {
+      "merge_sha": "0d171a842bcd0b67ab1c8e92f0987c09884552fc",
+      "merged_at": "2026-12-09T14:29:23Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
     }
   },
-  "production": "465f64cf28bbc4ed56a12d1ebc5bbcd44a0d0e4e",
+  "production": "f88873cabbfbf8024dfe02bccdbd5e12822f1a56",
   "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
 }

@@ -1,0 +1,33 @@
+name: Repo MCP / Retrieval eval
+
+# Weekly and on demand: scores search_code retrieval against
+# apps/mcp/repo/eval/questions.jsonl (including the known-bug slice, whose gold
+# issues must exist and be indexed) and fails below the floors in eval/run.js.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: repo-mcp-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Eval
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_AI_SEARCH_TOKEN: ${{ secrets.CLOUDFLARE_AI_SEARCH_TOKEN }}
+        run: node apps/mcp/repo/eval/run.js

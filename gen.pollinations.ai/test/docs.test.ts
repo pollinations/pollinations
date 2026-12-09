@@ -13,6 +13,7 @@ import {
 import { requestExampleErrors } from "../scripts/validate-request-examples.ts";
 import { authenticateDocsRequest } from "../src/docs-client/request-auth.ts";
 import worker from "../src/index.ts";
+import { DOC_GUIDES } from "../src/routes/docs.ts";
 import { E2B_PATH, e2bRoutes } from "../src/routes/e2b.ts";
 
 function envWithEnterSchema(schema: unknown): CloudflareBindings {
@@ -1066,6 +1067,49 @@ describe("docs routes", () => {
         );
         await waitOnExecutionContext(ctx);
         expect(missing.status).toBe(404);
+    });
+
+    it("links guide pages only to guides that exist or to /docs", async () => {
+        const ctx = createExecutionContext();
+        for (const slug of Object.keys(DOC_GUIDES)) {
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai/docs/${slug}`),
+                envWithEnterSchema({}),
+                ctx,
+            );
+            const html = await response.text();
+            // Repo Markdown must not inject raw HTML into the page.
+            expect(html, slug).not.toContain("<p align=");
+            for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+                // Scalar's #tag anchors exist only on /docs itself.
+                expect(href.startsWith("#"), `${slug} links to ${href}`).toBe(
+                    false,
+                );
+                const url = new URL(href, "https://gen.pollinations.ai/");
+                if (url.origin !== "https://gen.pollinations.ai") continue;
+                const guide = url.pathname.match(/^\/docs\/(.+)$/)?.[1];
+                if (!guide) continue;
+                expect(
+                    Object.hasOwn(DOC_GUIDES, guide) && !url.hash,
+                    `${slug} links to ${href}`,
+                ).toBe(true);
+            }
+        }
+        await waitOnExecutionContext(ctx);
+    });
+
+    it("sends guide requests on the mirror host to gen.pollinations.ai", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.myceli.ai/docs/embeddings"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(301);
+        expect(response.headers.get("Location")).toBe(
+            "https://gen.pollinations.ai/docs/embeddings",
+        );
     });
 
     it("filters /docs/llm.txt by section", async () => {

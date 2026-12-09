@@ -38,4 +38,6 @@ curl https://gen.pollinations.ai/v1/embeddings \
   -d '{"model":"openai/text-embedding-3-small","input":"Hello world","dimensions":512}'
 ```
 
+See the [Embeddings guide](https://gen.pollinations.ai/docs/embeddings) for parameters and models.
+
 See `GET /v1/models` for every text, image, audio, video, and embedding model available.

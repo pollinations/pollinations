@@ -9,6 +9,8 @@ export const SEO_DESCRIPTION =
 export const SEO_THEME_COLOR = "#fef8eb";
 export const SEO_BACKGROUND_COLOR = "#110518";
 export const SEO_PATH = "/docs";
+/** Guide pages always name the production host canonical, also on mirrors. */
+export const CANONICAL_ORIGIN = "https://gen.pollinations.ai";
 
 const WEB_APP_MANIFEST = {
     name: SEO_TITLE,
@@ -154,12 +156,13 @@ type GuidePage = {
 };
 
 /** A server-rendered docs guide at /docs/<slug>, readable without JavaScript. */
-export function guidePageHtml(c: Context<Env>, page: GuidePage): string {
-    const origin = getPublicOrigin(c);
+export function guidePageHtml(page: GuidePage): string {
     const heading = escapeAttribute(page.title);
     const title = escapeAttribute(`${page.title} – Pollinations.ai`);
     const description = escapeAttribute(page.description);
-    const canonical = escapeAttribute(`${origin}${SEO_PATH}/${page.slug}`);
+    const canonical = escapeAttribute(
+        `${CANONICAL_ORIGIN}${SEO_PATH}/${page.slug}`,
+    );
     const nav = page.guides
         .map(
             (guide) =>
@@ -178,7 +181,7 @@ export function guidePageHtml(c: Context<Env>, page: GuidePage): string {
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
     <meta property="og:url" content="${canonical}" />
-    <meta property="og:image" content="${origin}/og-image.png" />
+    <meta property="og:image" content="${CANONICAL_ORIGIN}/og-image.png" />
     <meta property="og:site_name" content="pollinations.ai" />
     <meta property="og:type" content="article" />
     <meta name="twitter:card" content="summary_large_image" />

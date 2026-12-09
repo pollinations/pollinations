@@ -35,7 +35,12 @@ import {
     API_REFERENCE_CUSTOM_CSS,
     POLLINATIONS_DOCS_CSS,
 } from "./docs-styles.ts";
-import { guidePageHtml, injectDocsSocialHead, SEO_TITLE } from "./seo.ts";
+import {
+    CANONICAL_ORIGIN,
+    guidePageHtml,
+    injectDocsSocialHead,
+    SEO_TITLE,
+} from "./seo.ts";
 
 // Same amber favicon as gen.pollinations.ai/public/favicon-32x32.png. Scalar
 // needs this as a data URI, while conventional browser/favicon URLs are served
@@ -387,7 +392,7 @@ export const DOC_GUIDES: Record<string, DocGuide> = {
     "quick-start": {
         title: "AI API Quick Start",
         description:
-            "Generate text, images and audio in a few lines of Python, JavaScript or curl with the Pollinations API.",
+            "Generate text, images, audio, 3D models and embeddings in a few lines of Python or curl with the Pollinations API.",
         markdown: QUICK_START_DOCS,
     },
     authentication: {
@@ -510,8 +515,6 @@ type DocGuide = { title: string; description: string; markdown: string };
 
 const renderMarkdown = (md: string): string =>
     micromark(md, {
-        // First-party docs only: they embed a few <img> tags.
-        allowDangerousHtml: true,
         extensions: [gfm()],
         htmlExtensions: [gfmHtml()],
     });
@@ -1402,9 +1405,12 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
         const slug = c.req.param("slug");
         const guide = Object.hasOwn(DOC_GUIDES, slug) && DOC_GUIDES[slug];
         if (!guide) return c.text("Guide not found", 404);
+        if (getPublicUrl(c).hostname === "gen.myceli.ai") {
+            return c.redirect(`${CANONICAL_ORIGIN}/docs/${slug}`, 301);
+        }
         c.header("Cache-Control", "public, max-age=3600");
         return c.html(
-            guidePageHtml(c, {
+            guidePageHtml({
                 slug,
                 ...guide,
                 html: renderMarkdown(stripLeadingHeading(guide.markdown)),

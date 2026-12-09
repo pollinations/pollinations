@@ -4,9 +4,9 @@ A cloud Linux computer you open with SSH or VS Code, run on E2B or Azure (alpha)
 
 ### Create and connect
 
-Create a sandbox in the [dashboard](https://enter.pollinations.ai/sandboxes), or use [polli](#tag/cli) with Node.js 20+.
+Create a sandbox in the [dashboard](https://enter.pollinations.ai/sandboxes), or use [polli](https://gen.pollinations.ai/docs#tag/cli) with Node.js 20+.
 
-<p align="left"><img src="https://media.pollinations.ai/7452f81b-4065-4af5-a65b-662c811e7ea2" alt="Sandboxes page on the dashboard" width="560"></p>
+![Sandboxes page on the dashboard](https://media.pollinations.ai/7452f81b-4065-4af5-a65b-662c811e7ea2)
 
 ```bash
 npm install -g @pollinations/cli
@@ -36,7 +36,7 @@ The template sets where a sandbox runs: `pollinations` and `pollinations-large` 
 
 ### Use E2B SDKs or the API
 
-E2B's SDKs, CLI and REST API work with a Pollinations key: see [Sandboxes API](#tag/sandboxes-api) for the setup, supported endpoints and differences.
+E2B's SDKs, CLI and REST API work with a Pollinations key: see [Sandboxes API](https://gen.pollinations.ai/docs/sandboxes-api) for the setup, supported endpoints and differences.
 
 ### Credits and runtime
 

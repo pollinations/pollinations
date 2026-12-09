@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.45] - 2026-12-10
+
+### Fixed
+
+- `deleteSite()` and `revokeKey()` cancel the successful response body they
+  ignore, so the fetch connection is released instead of staying pinned until
+  garbage collection.
+
 ## [5.1.0-alpha.44] - 2026-12-07
 
 ### Fixed

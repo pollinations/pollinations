@@ -1,4 +1,4 @@
-import { InfoTip, InlineLink } from "@pollinations/ui";
+import { Dropdown, InfoTip, InlineLink } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
 import { pricePublisherScan } from "@shared/registry/safety-pricing.ts";
 import { SAFETY_FEATURES, type SafetyFeature } from "@shared/schemas/safety.ts";
@@ -28,19 +28,29 @@ export function SafetyFeatureSelector({
                 <h3 className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
                     Prompt safety
                 </h3>
-                <InfoTip
-                    label="About prompt safety"
-                    text="Our Terms of Service apply to every request. Choose any extra checks to run on incoming text."
-                    tapEnabled
-                />
-                <span className="ml-auto text-xs text-theme-text-muted">
+                <Dropdown
+                    portalled={false}
+                    className="max-w-64 px-3 py-2 text-xs text-theme-text-base"
+                    trigger={() => (
+                        <button
+                            type="button"
+                            aria-label="About prompt safety"
+                            className="polli-control ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-surface-menu text-[10px] font-bold text-theme-text-muted"
+                        >
+                            i
+                        </button>
+                    )}
+                >
+                    Our{" "}
                     <InlineLink
                         href="https://pollinations.ai/terms"
                         showIcon={false}
                     >
                         Terms of Service
-                    </InlineLink>
-                </span>
+                    </InlineLink>{" "}
+                    apply to every request. Choose any extra checks to run on
+                    incoming text.
+                </Dropdown>
             </div>
             <ul
                 aria-label="Additional prompt filters"

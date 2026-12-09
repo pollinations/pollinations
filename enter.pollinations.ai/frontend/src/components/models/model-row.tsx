@@ -296,9 +296,19 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             title={
                 <div className="flex min-w-0 flex-col gap-0.5">
                     <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium leading-tight">
-                        <span className="min-w-0 truncate text-theme-text-strong">
-                            {title}
-                        </span>
+                        {/* Official models have a public page on the site. */}
+                        {model.community || model.agent ? (
+                            <span className="min-w-0 truncate text-theme-text-strong">
+                                {title}
+                            </span>
+                        ) : (
+                            <a
+                                href={`${PUBLIC_URLS.root}/models/${model.name}`}
+                                className="min-w-0 truncate text-theme-text-strong hover:underline"
+                            >
+                                {title}
+                            </a>
+                        )}
                         <ModelStatusChips
                             showNew={showNew}
                             showAlpha={showAlpha}

@@ -370,3 +370,82 @@ describe("markdown for agents", () => {
         expect(response.headers.get("content-type")).toContain("text/html");
     });
 });
+
+describe("model pages", () => {
+    const catalog = [
+        {
+            name: "openai/gpt-5.4-nano",
+            title: "GPT-5.4 Nano",
+            description: "Quick, low-cost answers.",
+            category: "text",
+            publisher: "OpenAI",
+            community: false,
+            input_modalities: ["text"],
+            output_modalities: ["text"],
+            supported_endpoints: ["/v1/chat/completions"],
+            capabilities: [],
+            pricing: { currency: "pollen", promptTextTokens: "0.00000015" },
+        },
+        {
+            name: "community/someone/model",
+            title: "Community Model",
+            category: "image",
+            publisher: "someone",
+            community: true,
+            input_modalities: ["text"],
+            output_modalities: ["image"],
+            supported_endpoints: ["/image/{prompt}"],
+            capabilities: [],
+            pricing: { currency: "pollen" },
+        },
+    ];
+    const serve = async (path: string) => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => Response.json(catalog)),
+        );
+        try {
+            return await worker.fetch(
+                new Request(`https://pollinations.ai${path}`),
+                { ASSETS: { fetch: vi.fn() } },
+            );
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    };
+
+    test("renders an official model page", async () => {
+        const response = await serve("/models/openai/gpt-5.4-nano");
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toContain(
+            "<title>GPT-5.4 Nano API – Pollinations.ai</title>",
+        );
+        expect(html).toContain(
+            '<link rel="canonical" href="https://pollinations.ai/models/openai/gpt-5.4-nano">',
+        );
+        expect(html).toContain("$0.15 per 1M tokens");
+        expect(html).toContain("/play?model=openai%2Fgpt-5.4-nano");
+    });
+
+    test.each(["/models/no-such-model", "/models/community/someone/model"])(
+        "returns 404 for %s",
+        async (path) => {
+            const response = await serve(path);
+            expect(response.status).toBe(404);
+            expect(await response.text()).toContain('content="noindex"');
+        },
+    );
+
+    test("lists official models in the sitemap", async () => {
+        const response = await serve("/sitemap.xml");
+        const xml = await response.text();
+        expect(response.headers.get("content-type")).toBe("application/xml");
+        expect(xml).toContain("<loc>https://pollinations.ai/play</loc>");
+        expect(xml).toContain("<loc>https://pollinations.ai/models</loc>");
+        expect(xml).toContain(
+            "<loc>https://pollinations.ai/models/openai/gpt-5.4-nano</loc>",
+        );
+        expect(xml).not.toContain("models/community");
+    });
+});

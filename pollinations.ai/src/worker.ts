@@ -6,6 +6,7 @@
  * the key a user approves through BYOP sign-in with the app key in src/config.ts.
  */
 
+import { modelPagesResponse } from "./modelPages";
 import { getJsonLd, knownPage, ROUTE_META } from "./routeMeta";
 
 /**
@@ -90,6 +91,11 @@ export default {
                 `https://image.pollinations.ai/prompt/${legacyImage[1]}${url.search}`,
                 301,
             );
+        }
+
+        if (request.method === "GET" || request.method === "HEAD") {
+            const modelPage = await modelPagesResponse(request, url.pathname);
+            if (modelPage) return modelPage;
         }
 
         const page = knownPage(url.pathname);

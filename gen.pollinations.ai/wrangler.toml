@@ -77,6 +77,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[durable_objects.bindings]]
@@ -110,6 +115,11 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -318,6 +328,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.production.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.production.durable_objects.bindings]]
@@ -351,6 +366,11 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.production.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.production.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
 
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -547,6 +567,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.staging.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.staging.durable_objects.bindings]]
@@ -590,6 +615,11 @@ deleted_classes = ["GenerationAuthAdmission"]
 [[env.staging.migrations]]
 tag = "v9"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.staging.migrations]]
+tag = "v10"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
 
 [[env.staging.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -726,6 +756,11 @@ class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.test.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.test.durable_objects.bindings]]
@@ -759,6 +794,11 @@ new_sqlite_classes = ["SandboxCapacity"]
 [[env.test.migrations]]
 tag = "v7"
 new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.test.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

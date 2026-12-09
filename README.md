@@ -39,6 +39,7 @@
 
 <!-- Updated daily by .github/workflows/repo-update-readme.yml from the news index. -->
 <!-- news:start -->
+- [<img src="https://img.shields.io/badge/Model-8b5cf6?style=flat-square" alt="Model" align="top"> **Nano Banana 3 arrives**](https://enter.pollinations.ai/models?q=google/gemini-nano-banana-3) <sub>Dec 8</sub><br>Generate and edit images with `google/gemini-nano-banana-3` using text and image inputs, at up to 4K. This model is paid-only.
 - <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Search your media library** <sub>Dec 7</sub><br>Browse Generated and Uploaded files in separate tabs. Search uploads by name or tag, search generated files by model ID, and filter by media type, including Other for uploads.
 - [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Filter media through the API**](https://gen.pollinations.ai/docs) <sub>Dec 7</sub><br>`GET /media/mine` now accepts `q`, `source`, and `type` filters and returns file names and model IDs. Filtered pages can be short or empty while more results remain, so follow `nextCursor` when `hasMore` is true.
 - <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Remove generated files from view** <sub>Dec 7</sub><br>Remove generated files from your media library without deleting the shared file or its link. Requesting a removed file again restores it to the relevant list.
@@ -48,7 +49,6 @@
 - <img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Claim rewards for standings** <sub>Dec 6</sub><br>Quest boards now count rewards when you claim them. The monthly race counts credit claimed this month, including app-growth and model or agent usage rewards. New players may take up to four hours to appear.
 - [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Transcribe larger audio files**](https://gen.pollinations.ai/docs) <sub>Dec 6</sub><br>Send audio files up to 50 MB to `/v1/audio/transcriptions`.
 - [<img src="https://img.shields.io/badge/API-0ea5e9?style=flat-square" alt="API" align="top"> **Build bigger FFmpeg slideshows**](https://gen.pollinations.ai/docs#tag/mcp-servers) <sub>Dec 6</sub><br>The FFmpeg MCP `runFfmpeg` tool now accepts up to 128 source URLs and 512 argument entries per run, up from 16 and 64.
-- [<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top"> **Your private Media library**](https://enter.pollinations.ai/keys) <sub>Dec 5</sub><br>Find uploads and generated files in one searchable Media page. Download them or extend eligible files during their final 15 days; anyone with a file link can still access it.
 <!-- news:end -->
 
 [More news on enter.pollinations.ai →](https://enter.pollinations.ai/news)

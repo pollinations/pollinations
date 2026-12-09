@@ -74,7 +74,10 @@ import {
 import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
-import { callVertexAIGeminiImageAPI } from "./models/vertexAIGeminiImageModel.ts";
+import {
+    callNanoBanana3ImageAPI,
+    callVertexAIGeminiImageAPI,
+} from "./models/vertexAIGeminiImageModel.ts";
 import { callWanImageAPI } from "./models/wanImageModel.ts";
 import { callXaiImageAPI } from "./models/xaiModel.ts";
 import { callZImageFalAPI } from "./models/zImageFalModel.ts";
@@ -1005,6 +1008,7 @@ const generateImage = async (
             }
         }
 
+        case "google/gemini-nano-banana-3":
         case "google/gemini-nano-banana-2.1":
         case "google/gemini-nano-banana-2.1:vercel":
         case "google/gemini-2.5-flash-image":
@@ -1019,6 +1023,10 @@ const generateImage = async (
             try {
                 if (safeParams.safe) {
                     await requireSafePrompt(prompt, safeParams, userInfo);
+                }
+
+                if (safeParams.model === "google/gemini-nano-banana-3") {
+                    return callNanoBanana3ImageAPI(prompt, safeParams);
                 }
 
                 return safeParams.model ===

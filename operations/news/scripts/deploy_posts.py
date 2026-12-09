@@ -133,7 +133,9 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         filters = {job: config["on"]["push"]["paths"]} if job else {}
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
-            filters = {f"deploy-{service}": patterns for service, patterns in
+            # A filter key such as infra_watch names the deploy-infra-watch job;
+            # the workflow's job ids use hyphens throughout.
+            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
                        yaml.safe_load(step["with"]["filters"]).items()}
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):
@@ -198,7 +200,13 @@ def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
 
 def waiting_for(held: dict) -> dict[str, list[str]]:
     """Find successful deployment jobs containing each held PR, without an age cutoff."""
-    waiting = {number: set(pr["required"]) for number, pr in held.items()}
+    # Older held entries saved the paths-filter key instead of the Actions job ID.
+    old_target = "deploy-cloudflare-production.yml:deploy-infra_watch"
+    job_target = "deploy-cloudflare-production.yml:deploy-infra-watch"
+    waiting = {
+        number: {job_target if target == old_target else target for target in pr["required"]}
+        for number, pr in held.items()
+    }
     for workflow in [*WORKFLOWS, LEGACY]:
         pending = {number for number, targets in waiting.items()
                    if any(target.startswith(workflow + ":") for target in targets)}

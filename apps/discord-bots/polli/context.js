@@ -251,6 +251,16 @@ export function statusPicker(random = Math.random) {
     };
 }
 
+// Gen adds a <details type="tool_calls"> block per tool call for chat UIs that
+// fold them away (gen.pollinations.ai/src/text/agents/mcp.ts); Discord would
+// show them raw. Only Gen's exact wrapper, with the blank lines around it, is
+// removed: its attributes and output are HTML-escaped, so markup the answer
+// quotes never matches. Media links Gen adds after a block stay.
+const TOOL_CALL =
+    /\n\n<details type="tool_calls" done="true" id="[^"]*" name="[^"]*" arguments="[^"]*">\n<summary>Tool (?:Executed|Failed)<\/summary>\n[^<]*\n<\/details>\n\n/g;
+export const withoutToolCalls = (text) =>
+    text.replace(TOOL_CALL, "\n\n").trim();
+
 // Gen writes each image a tool returns as ![label](<url>), which Discord
 // shows as text. Images hosted on media.pollinations.ai are taken out of the
 // text to be attached instead; the bot never downloads other hosts' URLs.

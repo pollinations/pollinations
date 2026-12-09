@@ -11,6 +11,7 @@ import {
     statusPicker,
     threadName,
     userMessage,
+    withoutToolCalls,
     withReplyContext,
 } from "./context.js";
 
@@ -292,4 +293,27 @@ test("the full status list is kept", () => {
     assert.equal(STATUSES.length, 60);
     assert.ok(STATUSES.includes("🚨 Definitely not looping"));
     assert.ok(STATUSES.includes("🤖 Asking the fallback model"));
+});
+
+test("tool-call traces are dropped from a reply; the answer and media links stay", () => {
+    const trace = (name) =>
+        `\n\n<details type="tool_calls" done="true" id="c" name="${name}" arguments="{}">\n<summary>Tool Executed</summary>\n{&quot;results&quot;:[]}\n</details>\n\n`;
+    assert.equal(
+        withoutToolCalls(
+            `${trace("search_code")}${trace("read_file")}![Generated image](<https://x/y.png>)\n\nThe limit is 30 per minute.`,
+        ),
+        "![Generated image](<https://x/y.png>)\n\nThe limit is 30 per minute.",
+    );
+});
+
+test("markup and spacing the answer quotes are kept", () => {
+    const quoted =
+        'Gen wraps each call like `<details type="tool_calls" done="true">…</details>`.\n\n\n```\na\n\n\n\nb\n```';
+    assert.equal(
+        withoutToolCalls(
+            `\n\n<details type="tool_calls" done="true" id="c" name="read_file" arguments="{&quot;path&quot;:&quot;x&quot;}">\n<summary>Tool Failed</summary>\nnot found\n</details>\n\n${quoted}`,
+        ),
+        quoted,
+    );
+    assert.equal(withoutToolCalls(quoted), quoted);
 });

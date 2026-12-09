@@ -247,6 +247,7 @@ const bodyLimitedMcpServers = new Set([
     "ffmpeg",
     "pollinations",
     "pollinations-code",
+    "scrape",
     "visuals",
 ]);
 const limitMcpBody = bodyLimit({ maxSize: MCP_MAX_BODY_BYTES });

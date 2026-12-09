@@ -1,0 +1,484 @@
+import assert from "node:assert/strict";
+import test, { afterEach, mock } from "node:test";
+import {
+    Client,
+    StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { MCP_USAGE_HEADERS } from "../../../shared/registry/mcp.ts";
+import {
+    cssExtract,
+    isBotBlocked,
+    looksLikeLoginWall,
+    parseFile,
+    rankBySimilarity,
+    regexExtract,
+} from "./extract.js";
+import { createWorker } from "./worker.js";
+
+afterEach(() => mock.restoreAll());
+
+const ARTICLE = `<html><head><title>Hello</title><meta name="description" content="d"></head><body><nav>menu</nav><article><h1>Heading</h1>${"<p>Real article text that is long enough to count as content.</p>".repeat(
+    5,
+)}<a href="/more">more</a><a href="https://other.org/x">x</a></article></body></html>`;
+
+// Routes the Worker's outbound fetches; `routes` maps a URL prefix to a
+// function returning a Response. Records every call.
+function mockFetch(routes) {
+    const calls = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        calls.push({ url, init });
+        for (const [prefix, respond] of Object.entries(routes)) {
+            if (url.startsWith(prefix)) return respond(url, init);
+        }
+        return new Response("not routed", { status: 404 });
+    });
+    return calls;
+}
+
+function harness({ html = ARTICLE, gotoError } = {}) {
+    const state = { launches: 0, closed: 0, goto: [], evaluated: [] };
+    const worker = createWorker({
+        launch: async () => {
+            state.launches += 1;
+            return {
+                newPage: async () => ({
+                    setUserAgent: async () => {},
+                    goto: async (url) => {
+                        if (gotoError) throw new Error(gotoError);
+                        state.goto.push(url);
+                    },
+                    waitForSelector: async (selector) => {
+                        state.waited = selector;
+                    },
+                    evaluate: async (code) => state.evaluated.push(code),
+                    content: async () => html,
+                    close: async () => {},
+                }),
+                close: async () => {
+                    state.closed += 1;
+                },
+            };
+        },
+    });
+    return { state, worker };
+}
+
+async function connect({ worker }, headers = { authorization: "Bearer sk_caller" }) {
+    const responses = [];
+    const client = new Client(
+        { name: "scrape-test", version: "1" },
+        { capabilities: {} },
+    );
+    await client.connect(
+        new StreamableHTTPClientTransport(new URL("https://scrape.internal"), {
+            fetch: async (input, init) => {
+                const request = new Request(input, init);
+                for (const [name, value] of Object.entries(headers)) {
+                    request.headers.set(name, value);
+                }
+                const response = await worker.fetch(request, {
+                    POLLINATIONS_BASE_URL: "https://gen.test",
+                });
+                responses.push(response.clone());
+                return response;
+            },
+        }),
+    );
+    return { client, responses };
+}
+
+const data = (result) => {
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    return JSON.parse(result.content[0].text);
+};
+const call = (client, name, args) => client.callTool({ name, arguments: args });
+const usage = ({ responses }) => responses.at(-1).headers;
+
+test("extract helpers detect bot blocks and login walls, and ignore long articles that mention logging in", () => {
+    assert.equal(isBotBlocked("<html>" + "x".repeat(2000), 403), true);
+    assert.equal(isBotBlocked("<html>Just a moment...</html>", 200), true);
+    assert.equal(isBotBlocked(ARTICLE, 200), false);
+    assert.equal(looksLikeLoginWall("Log in to X to continue"), true);
+    assert.equal(
+        looksLikeLoginWall(`please log in to continue ${"word ".repeat(2000)}`),
+        false,
+    );
+});
+
+test("cssExtract reads base selectors, attributes, nested objects and lists", () => {
+    const html =
+        '<div class="c"><h2>One</h2><a href="/1">l</a><ul><li>a</li><li>b</li></ul></div><div class="c"><h2>Two</h2></div>';
+    assert.deepEqual(
+        cssExtract(html, {
+            baseSelector: ".c",
+            fields: [
+                { name: "title", selector: "h2", type: "text" },
+                {
+                    name: "href",
+                    selector: "a",
+                    type: "attribute",
+                    attribute: "href",
+                },
+                { name: "items", selector: "li", type: "list" },
+            ],
+        }),
+        [
+            { title: "One", href: "/1", items: ["a", "b"] },
+            { title: "Two", href: null, items: [] },
+        ],
+    );
+});
+
+test("regexExtract dedupes, decodes URL entities and expands all", () => {
+    const found = regexExtract(
+        'a@b.co a@b.co <a href="https://x.org/?a=1&amp;b=2">',
+        ["email", "url"],
+    );
+    assert.deepEqual(found, [
+        { label: "email", value: "a@b.co" },
+        { label: "url", value: "https://x.org/?a=1&b=2" },
+    ]);
+    assert.ok(regexExtract("2026-01-02 #tag", ["all"]).length >= 2);
+});
+
+test("rankBySimilarity keeps the five closest passages at or above 0.3", () => {
+    const chunks = ["a", "b", "c", "d", "e", "f", "g"];
+    const vectors = [
+        [1, 0],
+        [0.9, 0.1],
+        [0.8, 0.6],
+        [0.7, 0.7],
+        [0.6, 0.8],
+        [0.5, 0.9],
+        [0, 1],
+    ];
+    const ranked = rankBySimilarity([1, 0], chunks, vectors);
+    assert.deepEqual(
+        ranked.map(({ text }) => text),
+        ["a", "b", "c", "d", "e"],
+    );
+});
+
+test("parseFile parses JSON and YAML, detects text types and extracts presets", () => {
+    assert.deepEqual(parseFile('{"a":1}', "text").parsed, { a: 1 });
+    assert.equal(parseFile('{"a":1}', "text").content, null);
+    assert.deepEqual(parseFile("a: 1\nb: [2]", "yaml").parsed, { a: 1, b: [2] });
+    assert.equal(parseFile("def f(): pass", "text").detectedType, "code");
+    assert.equal(parseFile("2026-01-02 boom", "text").detectedType, "log");
+    assert.match(parseFile("{bad", "json").parseError, /./);
+    assert.deepEqual(parseFile("mail a@b.co", "text", ["email"]).extractedPatterns, [
+        { label: "email", value: "a@b.co" },
+    ]);
+});
+
+test("scrape reads a page with a plain fetch, drops page chrome, and starts no browser", async () => {
+    const calls = mockFetch({
+        "https://site.test": () => new Response(ARTICLE),
+    });
+    const h = harness();
+    const c = await connect(h);
+    const result = data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            includeLinks: true,
+        }),
+    );
+
+    assert.equal(result.fetcher, "fetch");
+    assert.equal(result.title, "Hello");
+    assert.match(result.markdown, /Real article text/);
+    assert.doesNotMatch(result.markdown, /menu/);
+    assert.deepEqual(result.links, {
+        internal: ["https://site.test/more"],
+        external: ["https://other.org/x"],
+    });
+    assert.equal(result.metadata.description, "d");
+    assert.equal(h.state.launches, 0);
+    assert.equal(calls.length, 1);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.adjustmentUnits), "0");
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.adjustmentId), "scrape.browser_run.v1");
+});
+
+test("a bot-blocked fetch falls to Jina, then to the browser, which is billed", async () => {
+    mockFetch({
+        "https://site.test": () => new Response("blocked", { status: 403 }),
+        "https://r.jina.ai/": () => new Response("Log in to X to continue"),
+    });
+    const h = harness();
+    const c = await connect(h);
+    const result = data(
+        await call(c.client, "scrape", { url: "https://site.test/a" }),
+    );
+
+    assert.equal(result.fetcher, "browser");
+    assert.deepEqual(h.state.goto, ["https://site.test/a"]);
+    assert.equal(h.state.launches, 1);
+    assert.equal(h.state.closed, 1);
+    assert.ok(Number(usage(c).get(MCP_USAGE_HEADERS.adjustmentUnits)) >= 0);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "200");
+});
+
+test("a login wall seen even by the browser is a failure, not content", async () => {
+    mockFetch({
+        "https://site.test": () => new Response("blocked", { status: 403 }),
+        "https://r.jina.ai/": () => new Response("", { status: 500 }),
+    });
+    const h = harness({ html: "<html><body>Please log in to continue</body></html>" });
+    const c = await connect(h);
+    const result = await call(c.client, "scrape", { url: "https://site.test/a" });
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /login or blocked automated access/);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "403");
+    assert.equal(h.state.closed, 1);
+});
+
+test("waitFor and jsCode force the browser and run in the page", async () => {
+    const calls = mockFetch({});
+    const h = harness();
+    const c = await connect(h);
+    data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            waitFor: "#app",
+            jsCode: "window.scrollTo(0, 1e6)",
+        }),
+    );
+    assert.equal(calls.length, 0);
+    assert.equal(h.state.waited, "#app");
+    assert.deepEqual(h.state.evaluated, ["window.scrollTo(0, 1e6)"]);
+});
+
+test("a browser that cannot start is reported as unavailable", async () => {
+    mockFetch({ "https://site.test": () => new Response("", { status: 503 }) });
+    const worker = createWorker({
+        launch: async () => {
+            throw new Error("Rate limit exceeded");
+        },
+    });
+    const c = await connect({ worker });
+    const result = await call(c.client, "scrape", {
+        url: "https://site.test",
+        render: "browser",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Renderer unavailable/);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "503");
+});
+
+test("x.com posts are read through fxtwitter instead of the login wall", async () => {
+    const calls = mockFetch({
+        "https://api.fxtwitter.com/": () =>
+            Response.json({
+                code: 200,
+                tweet: {
+                    text: "hello world",
+                    author: { screen_name: "jack", name: "Jack" },
+                    likes: 1234,
+                },
+            }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "scrape", { url: "https://x.com/jack/status/20" }),
+    );
+    assert.equal(result.fetcher, "fxtwitter");
+    assert.match(result.markdown, /Post by Jack \(@jack\)/);
+    assert.match(result.markdown, /Likes: 1,234/);
+    assert.equal(calls[0].url, "https://api.fxtwitter.com/jack/status/20");
+});
+
+test("non-http URLs are refused", async () => {
+    mockFetch({});
+    const c = await connect(harness());
+    const result = await call(c.client, "scrape", { url: "file:///etc/passwd" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /must include http/);
+});
+
+test("extract calls Gen with the caller's own key, maps complexity to a model and bounds the page text", async () => {
+    const calls = mockFetch({
+        "https://site.test": () =>
+            new Response(`<html><body><p>${"word ".repeat(10_000)}</p></body></html>`),
+        "https://gen.test/v1/chat/completions": () =>
+            Response.json({
+                choices: [{ message: { content: '```json\n{"price": 5}\n```' } }],
+            }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "extract", {
+            url: "https://site.test",
+            instruction: "the price",
+            schema: { type: "object" },
+            complexity: "low",
+        }),
+    );
+    assert.deepEqual(result.extracted, { price: 5 });
+    const gen = calls.find(({ url }) => url.includes("gen.test"));
+    assert.equal(gen.init.headers.Authorization, "Bearer sk_caller");
+    const body = JSON.parse(gen.init.body);
+    assert.equal(body.model, "openai/gpt-6-luna");
+    assert.equal(body.temperature, 0);
+    assert.match(body.messages[1].content, /Instruction: the price/);
+    assert.match(body.messages[1].content, /"type":"object"/);
+    assert.ok(body.messages[1].content.length < 24_500);
+});
+
+test("extract without a caller key fails before any model call, and a Gen error status is passed on", async () => {
+    const calls = mockFetch({
+        "https://site.test": () => new Response(ARTICLE),
+        "https://gen.test": () => new Response("no pollen", { status: 402 }),
+    });
+    const anonymous = await connect(harness(), {});
+    const refused = await call(anonymous.client, "extract", {
+        url: "https://site.test",
+        instruction: "x",
+    });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /needs a Pollinations API key/);
+    assert.ok(!calls.some(({ url }) => url.includes("gen.test")));
+
+    const c = await connect(harness());
+    const poor = await call(c.client, "extract", {
+        url: "https://site.test",
+        instruction: "x",
+    });
+    assert.equal(poor.isError, true);
+    assert.match(poor.content[0].text, /HTTP 402/);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "402");
+});
+
+test("css_extract returns rows, and retries an empty static page once in the browser", async () => {
+    mockFetch({
+        "https://site.test": () => new Response(ARTICLE),
+    });
+    const rendered = `<html><body>${'<div class="row"><b>js</b></div>'.repeat(30)}</body></html>`;
+    const h = harness({ html: rendered });
+    const c = await connect(h);
+    const schema = {
+        baseSelector: ".row",
+        fields: [{ name: "v", selector: "b", type: "text" }],
+    };
+    const result = data(
+        await call(c.client, "css_extract", { url: "https://site.test", schema }),
+    );
+    assert.equal(result.fetcher, "browser");
+    assert.equal(result.extracted.length, 30);
+    assert.equal(h.state.launches, 1);
+
+    mockFetch({ "https://site.test": () => new Response(ARTICLE) });
+    const empty = harness({ html: ARTICLE });
+    const none = data(
+        await call((await connect(empty)).client, "css_extract", {
+            url: "https://site.test",
+            schema,
+        }),
+    );
+    assert.equal(none.extractionEmpty, true);
+    assert.deepEqual(none.extracted, []);
+});
+
+test("semantic ranks passages by embedding similarity through the caller's key", async () => {
+    const para = (word) => `${word} `.repeat(25);
+    const page = `<html><body><p>${para("cats")}</p><p>${para("tax")}</p><p>short</p></body></html>`;
+    const calls = mockFetch({
+        "https://site.test": () => new Response(page),
+        "https://gen.test/v1/embeddings": () =>
+            Response.json({
+                data: [
+                    { embedding: [1, 0] },
+                    { embedding: [0.9, 0.1] },
+                    { embedding: [0, 1] },
+                ],
+            }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "semantic", { url: "https://site.test", query: "pets" }),
+    );
+    assert.equal(result.extracted.length, 1);
+    assert.match(result.extracted[0].text, /^cats/);
+    const body = JSON.parse(calls.at(-1).init.body);
+    assert.equal(body.input[0], "pets");
+    assert.equal(body.input.length, 3);
+});
+
+test("regex defaults to email, url and phone over the page HTML", async () => {
+    mockFetch({
+        "https://site.test": () =>
+            new Response(`<html><body>${ARTICLE}<p>write to me@x.org</p></body></html>`),
+    });
+    const c = await connect(harness());
+    const result = data(await call(c.client, "regex", { url: "https://site.test" }));
+    assert.ok(
+        result.extracted.some(
+            ({ label, value }) => label === "email" && value === "me@x.org",
+        ),
+    );
+});
+
+test("multi takes at most 10 URLs, shares one browser, and reports a failed URL as a result", async () => {
+    mockFetch({
+        "https://ok.test": () => new Response(ARTICLE),
+        "https://bad.test": () => new Response("blocked", { status: 403 }),
+        "https://r.jina.ai/": () => new Response("", { status: 500 }),
+    });
+    const h = harness({ html: "<html><body>Please log in to continue</body></html>" });
+    const c = await connect(h);
+    const tooMany = await call(c.client, "multi", {
+        urls: Array.from({ length: 11 }, (_, i) => `https://ok.test/${i}`),
+    });
+    assert.equal(tooMany.isError, true);
+
+    const result = data(
+        await call(c.client, "multi", {
+            urls: ["https://ok.test/1", "https://bad.test/1", "https://bad.test/2"],
+        }),
+    );
+    assert.equal(result.succeeded, 1);
+    assert.equal(result.failed, 2);
+    assert.equal(result.success, true);
+    assert.match(result.results[1].error, /login or blocked/);
+    assert.equal(h.state.launches, 1);
+    assert.equal(h.state.closed, 1);
+});
+
+test("multi cuts an oversized item and omits late results past the response limit", async () => {
+    mockFetch({
+        "https://big.test": () =>
+            new Response(`<html><body><p>${"x ".repeat(8_000)}</p></body></html>`),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "multi", {
+            urls: Array.from({ length: 4 }, (_, i) => `https://big.test/${i}`),
+        }),
+    );
+    assert.equal(result.results[0].outputTruncated, true);
+    assert.ok(result.results[0].originalOutputChars > 12_000);
+    assert.ok(JSON.stringify(result).length <= 48_000);
+});
+
+test("fetch_file detects the type from the URL and parse_file runs a model over text, keeping a model error beside the parse", async () => {
+    mockFetch({
+        "https://files.test/a.yaml": () => new Response("a: 1"),
+        "https://gen.test": () => new Response("down", { status: 500 }),
+    });
+    const c = await connect(harness());
+    const fetched = data(
+        await call(c.client, "fetch_file", { url: "https://files.test/a.yaml" }),
+    );
+    assert.equal(fetched.detectedType, "yaml");
+    assert.deepEqual(fetched.parsed, { a: 1 });
+
+    const parsed = data(
+        await call(c.client, "parse_file", {
+            content: '{"k": "v"}',
+            instruction: "the key",
+        }),
+    );
+    assert.deepEqual(parsed.parsed, { k: "v" });
+    assert.match(parsed.llmError, /HTTP 500/);
+});

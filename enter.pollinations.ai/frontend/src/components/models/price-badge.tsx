@@ -11,7 +11,6 @@ import {
     Dropdown,
     DropdownItem,
     ExpandIcon,
-    formatCount,
     ImageIcon,
     McpIcon,
     MicIcon,
@@ -23,15 +22,18 @@ import {
     VideoIcon,
     WalletIcon,
 } from "@pollinations/ui";
+import {
+    formatAdjustmentPrice,
+    formatDisplayPrice,
+    PRICE_LINE_LABELS,
+} from "@shared/model-price-lines.ts";
 import { type FC, type ReactNode, useState } from "react";
-import { formatDisplayPrice } from "./formatters.ts";
 import { ContextIcon, PRICE_ICON } from "./model-icons.tsx";
 import { getFixedResolution } from "./model-info.ts";
 import type {
     ModelPrice,
     ModelPriceAdjustment,
     ModelPriceLine,
-    PriceDirection,
     PriceKind,
 } from "./types.ts";
 
@@ -45,59 +47,6 @@ const TOKEN_TYPE_LABELS: Record<PriceKind, string> = {
     video: "video",
     audioIn: "audio",
     audioOut: "audio",
-};
-
-const PRICE_LINE_LABELS: Record<PriceKind, Record<PriceDirection, string>> = {
-    text: { input: "Text in", output: "Text out" },
-    image: { input: "Image in", output: "Image out" },
-    "3d": { input: "3D in", output: "3D out" },
-    cached: { input: "Cached input", output: "Cached out" },
-    cacheWrite: { input: "Cache write", output: "Cache write" },
-    reasoning: { input: "Reasoning in", output: "Reasoning out" },
-    video: { input: "Video in", output: "Video out" },
-    audioIn: { input: "Audio in", output: "Audio in" },
-    audioOut: { input: "Audio out", output: "Audio out" },
-};
-
-/** One price line as plain text, e.g. { label: "Text in", value: "$0.15/M" }. */
-export const formatPriceLine = ({
-    direction,
-    kind,
-    price,
-    unit,
-}: ModelPriceLine): { label: string; value: string } => {
-    const { value, suffix } = formatDisplayPrice(
-        price,
-        unit,
-        kind === "audioIn" || kind === "audioOut",
-    );
-    return {
-        label: PRICE_LINE_LABELS[kind][direction],
-        value: `$${value}${suffix}`,
-    };
-};
-
-const formatAdjustmentUnit = ({
-    kind,
-    quantity,
-    unit,
-}: Pick<ModelPriceAdjustment, "kind" | "quantity" | "unit">): string => {
-    const quantityLabel = formatCount(quantity).replace(/^1(?=[A-Z])/, "");
-    if (kind === "search_request") {
-        return quantity === 1 ? "req" : `${quantityLabel} req`;
-    }
-    if (kind === "search_query") return `${quantityLabel} queries`;
-    if (kind === "grounded_prompt") return `${quantityLabel} prompts`;
-    if (kind === "cache_storage") {
-        return `${quantityLabel} tokens`;
-    }
-    if (quantity === 1) {
-        if (unit === "second") return "sec";
-        if (unit === "page") return "page";
-        if (unit === "generation") return "gen";
-        if (unit === "call") return "call";
-    }
-    return `${quantityLabel} ${unit}`;
 };
 
 export type PriceBadgeConfig = Omit<ModelPriceLine, "direction"> & {
@@ -460,18 +409,7 @@ export const UsagePriceRows: FC<{
                     : adjustment.kind in PRICE_ICON
                       ? PRICE_ICON[adjustment.kind as PriceKind]
                       : undefined;
-        // A sub-cent rate per second reads better per hour, as on the
-        // Models list's audio rates.
-        const perHour =
-            adjustment.unit === "second" &&
-            adjustment.quantity === 1 &&
-            Number(adjustment.price) < 0.01;
-        const free = Number(adjustment.price) === 0;
-        const unit = free
-            ? ""
-            : perHour
-              ? "/hr"
-              : `/${formatAdjustmentUnit(adjustment)}`;
+        const { value, unit } = formatAdjustmentPrice(adjustment);
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -497,19 +435,7 @@ export const UsagePriceRows: FC<{
                         adjustment.label
                     }
                 />
-                <LedgerPriceValue
-                    value={
-                        free
-                            ? "Free"
-                            : `$${
-                                  formatDisplayPrice(
-                                      adjustment.price,
-                                      perHour ? "second" : undefined,
-                                      perHour,
-                                  ).value
-                              }`
-                    }
-                />
+                <LedgerPriceValue value={value} />
                 {adjustment.suffix ? (
                     <Tooltip
                         triggerAs="span"

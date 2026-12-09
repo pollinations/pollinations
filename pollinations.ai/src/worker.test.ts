@@ -387,6 +387,30 @@ describe("model pages", () => {
             pricing: { currency: "pollen", promptTextTokens: "0.00000015" },
         },
         {
+            // Billed only through a usage-based price, like Hotshot-XL.
+            name: "hotshotco/hotshot-xl",
+            title: "Hotshot-XL",
+            category: "image",
+            publisher: "Hotshot",
+            community: false,
+            input_modalities: ["text"],
+            output_modalities: ["image"],
+            supported_endpoints: ["/image/{prompt}"],
+            capabilities: [],
+            pricing: { currency: "pollen" },
+            pricing_adjustments: [
+                {
+                    name: "replicate.hotshot_xl.gpu_seconds.v1",
+                    kind: "image",
+                    price: "0.000975",
+                    currency: "pollen",
+                    label: "GPU processing time",
+                    quantity: 1,
+                    unit: "GPU second",
+                },
+            ],
+        },
+        {
             name: "community/someone/model",
             title: "Community Model",
             category: "image",
@@ -399,10 +423,13 @@ describe("model pages", () => {
             pricing: { currency: "pollen" },
         },
     ];
-    const serve = async (path: string) => {
+    const serve = async (
+        path: string,
+        upstream = () => Response.json(catalog),
+    ) => {
         vi.stubGlobal(
             "fetch",
-            vi.fn(async () => Response.json(catalog)),
+            vi.fn(async () => upstream()),
         );
         try {
             return await worker.fetch(
@@ -424,8 +451,15 @@ describe("model pages", () => {
         expect(html).toContain(
             '<link rel="canonical" href="https://pollinations.ai/models/openai/gpt-5.4-nano">',
         );
-        expect(html).toContain("$0.15 per 1M tokens");
+        expect(html).toContain("$0.15/M tokens");
         expect(html).toContain("/play?model=openai%2Fgpt-5.4-nano");
+    });
+
+    test("shows usage-based prices instead of calling a paid model free", async () => {
+        const html = await (await serve("/models/hotshotco/hotshot-xl")).text();
+        expect(html).toContain("GPU processing time");
+        expect(html).toContain("$0.000975/1 GPU second");
+        expect(html).not.toContain("Free to use");
     });
 
     test.each(["/models/no-such-model", "/models/community/someone/model"])(
@@ -447,5 +481,14 @@ describe("model pages", () => {
             "<loc>https://pollinations.ai/models/openai/gpt-5.4-nano</loc>",
         );
         expect(xml).not.toContain("models/community");
+    });
+
+    test("does not cache a sitemap without models when gen fails", async () => {
+        const response = await serve(
+            "/sitemap.xml",
+            () => new Response("down", { status: 502 }),
+        );
+        expect(response.status).toBe(503);
+        expect(response.headers.get("cache-control")).toBe("no-store");
     });
 });

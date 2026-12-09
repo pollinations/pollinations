@@ -3,6 +3,12 @@ import {
     getCommunityModelIcon,
     getModelBrandLogoPath,
 } from "@pollinations/ui/gen";
+import {
+    formatDisplayPrice,
+    formatPriceFlat,
+    formatPriceLine,
+    formatPricePer1M,
+} from "@shared/model-price-lines.ts";
 import { AUDIO_SERVICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
@@ -31,11 +37,6 @@ import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { type ComponentProps, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, expect, test } from "vitest";
-import {
-    formatDisplayPrice,
-    formatPriceFlat,
-    formatPricePer1M,
-} from "../frontend/src/components/models/formatters.ts";
 import { getModelPricesFromCatalog } from "../frontend/src/components/models/model-catalog.ts";
 import {
     getFixedResolution,
@@ -46,7 +47,6 @@ import {
 import { ModelRow } from "../frontend/src/components/models/model-row.tsx";
 import { ModelHealthIndicator } from "../frontend/src/components/models/model-status-chips.tsx";
 import {
-    formatPriceLine,
     getPricingVariantControls,
     ModelPricingLedger,
     PriceBadge,

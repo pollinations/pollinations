@@ -1,11 +1,11 @@
 import { formatCount } from "@pollinations/ui";
+import { formatPriceLine } from "@shared/model-price-lines.ts";
 import { useEffect, useState } from "react";
 import {
     type ApiModelInfo,
     getModelPricesFromCatalog,
 } from "../models/model-catalog.ts";
 import type { BalanceAccess } from "../models/model-status-chips.tsx";
-import { formatPriceLine } from "../models/price-badge.tsx";
 
 const NEWS_INDEX_URL =
     "https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json";

@@ -6,31 +6,44 @@
  * models get pages; community models and agents stay on enter's model list.
  */
 
+import { hasFreePricing } from "../../shared/model-price-display";
+import {
+    formatAdjustmentPrice,
+    formatPriceLine,
+    modelPriceLines,
+} from "../../shared/model-price-lines";
+import type { ModelInfo } from "../../shared/registry/model-info";
 import { ROUTE_META } from "./routeMeta";
 
 const SITE = "https://pollinations.ai";
 const GEN = "https://gen.pollinations.ai";
 const CATALOG_URL = `${GEN}/models?source=official`;
 const CACHE_SECONDS = 3600;
+const CATALOG_TIMEOUT_MS = 10_000;
 
-type Model = {
-    name: string;
-    title: string;
-    description?: string;
-    category: string;
-    publisher: string;
-    community: boolean;
-    agent?: boolean;
-    paid_only?: boolean;
-    flat_rate?: boolean;
+type Model = Pick<
+    ModelInfo,
+    | "name"
+    | "title"
+    | "description"
+    | "category"
+    | "publisher"
+    | "community"
+    | "agent"
+    | "paid_only"
+    | "flat_rate"
+    | "capabilities"
+    | "context_length"
+    | "pricing"
+    | "pricing_units"
+    | "pricing_variants"
+    | "pricing_adjustments"
+    | "pricing_default_label"
+    | "video_capabilities"
+> & {
     input_modalities: string[];
     output_modalities: string[];
     supported_endpoints: string[];
-    capabilities: string[];
-    context_length?: number;
-    pricing: Record<string, string>;
-    pricing_units?: Record<string, { unit: string; quantity?: number }>;
-    pricing_default_label?: string;
 };
 
 const CATEGORIES: Record<string, { label: string; guide?: string }> = {
@@ -39,7 +52,7 @@ const CATEGORIES: Record<string, { label: string; guide?: string }> = {
     video: { label: "Video", guide: "video-generation" },
     audio: { label: "Audio", guide: "audio-generation" },
     "3d": { label: "3D", guide: "3d-generation" },
-    embedding: { label: "Embeddings" },
+    embedding: { label: "Embeddings", guide: "embeddings" },
     realtime: { label: "Realtime" },
     decision: { label: "Decision" },
 };
@@ -47,6 +60,7 @@ const CATEGORIES: Record<string, { label: string; guide?: string }> = {
 async function loadModels(): Promise<Model[]> {
     const response = await fetch(CATALOG_URL, {
         cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
+        signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
     } as RequestInit);
     if (!response.ok) throw new Error(`catalog ${response.status}`);
     const models = (await response.json()) as Model[];
@@ -66,76 +80,34 @@ const escapeHtml = (text: string) =>
             })[c] as string,
     );
 
-const modelUrl = (m: Model) => `${SITE}/models/${m.name}`;
+// IDs contain "/", so encode each segment and keep the slashes.
+const modelPath = (m: Model) =>
+    `/models/${m.name.split("/").map(encodeURIComponent).join("/")}`;
+const modelUrl = (m: Model) => `${SITE}${modelPath(m)}`;
 
 // --- Prices -----------------------------------------------------------------
 
-const PRICE_LABELS: Record<string, string> = {
-    promptTextTokens: "Text input",
-    promptCachedTokens: "Cached input",
-    promptCacheWriteTokens: "Cache write",
-    promptAudioTokens: "Audio input",
-    promptAudioSeconds: "Audio input",
-    promptImageTokens: "Image input",
-    promptVideoTokens: "Video input",
-    promptVideoSeconds: "Video input",
-    completionTextTokens: "Text output",
-    completionReasoningTokens: "Reasoning output",
-    completionAudioTokens: "Audio output",
-    completionAudioSeconds: "Audio output",
-    completionImageTokens: "Image output",
-    completionVideoTokens: "Video output",
-    completionVideoSeconds: "Video output",
-};
-
-// Unit label and the factor that turns gen's per-unit rate into that unit.
-const UNITS: Record<string, [string, number]> = {
-    token: ["1M tokens", 1_000_000],
-    second: ["second", 1],
-    request: ["generation", 1],
-    image: ["image", 1],
-    megapixel: ["megapixel", 1],
-    character: ["1K characters", 1000],
-    byte: ["1K bytes", 1000],
-};
-
-// Same unit rules as enter's model list (model-catalog.ts).
-function priceUnit(m: Model, field: string): string {
-    const declared = m.pricing_units?.[field]?.unit;
-    if (declared) return declared;
-    if (field.endsWith("Seconds")) return "second";
-    const imageIsFlat = m.flat_rate ?? !Number(m.pricing.promptTextTokens);
-    if (
-        field.endsWith("ImageTokens") &&
-        ((m.category === "image" && imageIsFlat) ||
-            m.category === "3d" ||
-            (m.category === "video" &&
-                !Number(m.pricing.completionVideoTokens)))
-    ) {
-        return field.startsWith("prompt") ? "image" : "request";
-    }
-    if (m.category === "audio" && field.endsWith("AudioTokens")) {
-        if (m.flat_rate) return "request";
-        if (field === "completionAudioTokens") return "character";
-    }
-    return "token";
-}
-
-const dollars = new Intl.NumberFormat("en", { maximumSignificantDigits: 8 });
-
+// Enter's model list formatting, so both show the same price for a model.
 export function priceRows(m: Model): [string, string][] {
-    return Object.entries(PRICE_LABELS).flatMap(([field, label]) => {
-        const rate = Number(m.pricing[field]);
-        if (!(rate > 0)) return [];
-        const unit = priceUnit(m, field);
-        const [unitLabel, factor] = UNITS[unit] ?? [unit, 1];
-        const price = rate * factor * (m.pricing_units?.[field]?.quantity ?? 1);
-        // Small audio per-second rates read better per hour, as on enter.
-        if (unit === "second" && field.includes("Audio") && price < 0.01) {
-            return [[label, `$${dollars.format(price * 3600)} per hour`]];
-        }
-        return [[label, `$${dollars.format(price)} per ${unitLabel}`]];
+    const rates = modelPriceLines(m, m.category).map((line) => {
+        const { label, value } = formatPriceLine(line);
+        return [label, line.unit === "token" ? `${value} tokens` : value] as [
+            string,
+            string,
+        ];
     });
+    // Usage-based prices; option-specific ones show their default option.
+    const adjustments = (m.pricing_adjustments ?? [])
+        .filter(({ option }) => !option || option.default)
+        .map((adjustment) => {
+            const { value, unit } = formatAdjustmentPrice(adjustment);
+            const suffix = adjustment.suffix ? ` · ${adjustment.suffix}` : "";
+            return [
+                escapeHtml(adjustment.label),
+                escapeHtml(`${value}${unit}${suffix}`),
+            ] as [string, string];
+        });
+    return [...rates, ...adjustments];
 }
 
 // --- Code examples ----------------------------------------------------------
@@ -194,7 +166,29 @@ const EXAMPLES: [string, (id: string) => string][] = [
     ],
 ];
 
+// Models that gen rejects without a media input (an image to edit, a video to
+// add sound to, a photo and voice to animate). A prompt-only example would
+// fail, and a placeholder URL would too, so they get no example.
+const NEEDS_MEDIA = new Set([
+    "heygen/heygen-avatar-6",
+    "heygen/heygen-avatar-6-turbo",
+    "prunaai/p-image-edit",
+    "sonilo/sonilo-1.1-sfx",
+]);
+
+function needsMedia(m: Model): boolean {
+    if (NEEDS_MEDIA.has(m.name)) return true;
+    // Transcription examples upload a file; every other example sends text.
+    if (m.supported_endpoints.includes("/v1/audio/transcriptions"))
+        return false;
+    if (!m.input_modalities.includes("text")) return true;
+    // Video-to-video models (upscale, replace, sound effects) need a source.
+    const video = m.video_capabilities ?? [];
+    return video.includes("reference_videos") && !video.includes("start_frame");
+}
+
 export function codeExample(m: Model): string | undefined {
+    if (needsMedia(m)) return undefined;
     return EXAMPLES.find(([endpoint]) =>
         m.supported_endpoints.includes(endpoint),
     )?.[1](m.name);
@@ -305,7 +299,7 @@ function modelPage(m: Model): string {
 <p>${escapeHtml(description)}</p>
 ${rows(facts)}
 <h2>Pricing</h2>
-${prices.length ? rows(prices) : "<p>Free to use.</p>"}
+${prices.length ? rows(prices) : hasFreePricing(m) ? "<p>Free to use.</p>" : '<p>See current prices on the <a href="https://enter.pollinations.ai/models">full model list</a>.</p>'}
 ${m.pricing_default_label ? `<p class="muted">Prices shown for ${escapeHtml(m.pricing_default_label)}. Other options are priced on the <a href="https://enter.pollinations.ai/models">full model list</a>.</p>` : ""}
 <p class="muted">Billed in US dollars from your Pollinations balance. Get an API key at <a href="https://enter.pollinations.ai/keys">enter.pollinations.ai</a>.</p>
 ${example ? `<h2>Example</h2>\n<pre><code>${escapeHtml(example)}</code></pre>` : ""}
@@ -326,7 +320,7 @@ function indexPage(models: Model[]): string {
 <ul class="models">${list
                 .map(
                     (m) =>
-                        `<li><a href="/models/${m.name}"><strong>${escapeHtml(m.title)}</strong></a> <span class="muted">${escapeHtml(m.publisher)} · <code>${escapeHtml(m.name)}</code></span>${m.description ? `<br>${escapeHtml(m.description)}` : ""}</li>`,
+                        `<li><a href="${modelPath(m)}"><strong>${escapeHtml(m.title)}</strong></a> <span class="muted">${escapeHtml(m.publisher)} · <code>${escapeHtml(m.name)}</code></span>${m.description ? `<br>${escapeHtml(m.description)}` : ""}</li>`,
                 )
                 .join("")}</ul>`;
         })
@@ -352,7 +346,7 @@ function sitemap(models: Model[]): string {
     const paths = [
         ...Object.keys(ROUTE_META),
         "/models",
-        ...models.map((m) => `/models/${m.name}`),
+        ...models.map(modelPath),
     ];
     return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -385,27 +379,26 @@ export async function modelPagesResponse(
         pathname.length > 1 && pathname.endsWith("/")
             ? pathname.slice(0, -1)
             : pathname;
-    if (path === "/sitemap.xml") {
-        // A catalog outage still leaves the site's own pages in the sitemap.
-        const models = await loadModels().catch(() => []);
-        return respond(request, sitemap(models), 200, "application/xml");
+    const isSitemap = path === "/sitemap.xml";
+    if (!isSitemap && path !== "/models" && !path.startsWith("/models/")) {
+        return undefined;
     }
-    if (path !== "/models" && !path.startsWith("/models/")) return undefined;
 
     let models: Model[];
     try {
         models = await loadModels();
     } catch {
+        // Uncached, so neither a page nor a sitemap missing the models sticks.
         return new Response("Model catalog unavailable", {
             status: 503,
-            headers: { "Retry-After": "60" },
+            headers: { "Retry-After": "60", "Cache-Control": "no-store" },
         });
     }
+    if (isSitemap) {
+        return respond(request, sitemap(models), 200, "application/xml");
+    }
     if (path === "/models") return respond(request, indexPage(models));
-    const id = path.slice("/models/".length);
-    const model = models.find(
-        (m) => m.name === id || encodeURIComponent(m.name) === id,
-    );
+    const model = models.find((m) => modelPath(m) === path);
     return model
         ? respond(request, modelPage(model))
         : respond(request, NOT_FOUND, 404);

@@ -5,7 +5,8 @@
  * median). Returns "—" when no data is available—no theoretical estimates.
  */
 
-import { formatCount } from "@pollinations/ui";
+// The source file, not the package barrel, which would pull React into workers.
+import { formatCount } from "../packages/ui/src/lib/format-count.ts";
 import type { ModelInfo } from "./registry/model-info.ts";
 
 /** Agents can spend on downstream calls even when their wrapper has no price. */

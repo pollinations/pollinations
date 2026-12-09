@@ -1,9 +1,13 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { hasFreePricing } from "@shared/model-price-display.ts";
+import {
+    modelPriceLines,
+    type PriceField,
+    priceNumber,
+} from "@shared/model-price-lines.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { trackedFetch } from "../../lib/outage.ts";
-import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
-import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
+import type { ModelCategory, ModelPrice } from "./types.ts";
 import type { ModelStats } from "./use-model-stats.ts";
 
 type ApiPricing = ModelInfo["pricing"];
@@ -11,23 +15,6 @@ type ApiPricing = ModelInfo["pricing"];
 export type ApiModelInfo = Partial<ModelInfo> & {
     id?: string;
 };
-
-type PriceField =
-    | "promptTextTokens"
-    | "promptCachedTokens"
-    | "promptCacheWriteTokens"
-    | "promptAudioTokens"
-    | "promptAudioSeconds"
-    | "promptImageTokens"
-    | "promptVideoTokens"
-    | "promptVideoSeconds"
-    | "completionTextTokens"
-    | "completionReasoningTokens"
-    | "completionAudioTokens"
-    | "completionAudioSeconds"
-    | "completionImageTokens"
-    | "completionVideoSeconds"
-    | "completionVideoTokens";
 
 const INPUT_PRICE_FIELDS: PriceField[] = [
     "promptTextTokens",
@@ -124,11 +111,6 @@ export const getCatalogDescriptionWithoutName = (
     return description;
 };
 
-function priceNumber(pricing: ApiPricing | undefined, field: PriceField) {
-    const value = Number(pricing?.[field]);
-    return Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
 function priceSum(pricing: ApiPricing | undefined, fields: PriceField[]) {
     const total = fields.reduce(
         (sum, field) => sum + (priceNumber(pricing, field) ?? 0),
@@ -136,28 +118,6 @@ function priceSum(pricing: ApiPricing | undefined, fields: PriceField[]) {
     );
     return total > 0 ? total : undefined;
 }
-
-// Every billable field gets its own row, including mixed-modality models.
-const PRICE_FIELDS: Record<
-    PriceField,
-    [ModelPriceLine["direction"], ModelPriceLine["kind"]]
-> = {
-    promptTextTokens: ["input", "text"],
-    promptCachedTokens: ["input", "cached"],
-    promptCacheWriteTokens: ["input", "cacheWrite"],
-    promptAudioTokens: ["input", "audioIn"],
-    promptAudioSeconds: ["input", "audioIn"],
-    promptImageTokens: ["input", "image"],
-    promptVideoTokens: ["input", "video"],
-    promptVideoSeconds: ["input", "video"],
-    completionTextTokens: ["output", "text"],
-    completionReasoningTokens: ["output", "reasoning"],
-    completionAudioTokens: ["output", "audioOut"],
-    completionAudioSeconds: ["output", "audioOut"],
-    completionImageTokens: ["output", "image"],
-    completionVideoTokens: ["output", "video"],
-    completionVideoSeconds: ["output", "video"],
-};
 
 export function getCatalogCategory(model: ApiModelInfo): ModelCategory {
     if (model.category) return model.category;
@@ -216,61 +176,7 @@ function modelPriceFromPricing(model: ApiModelInfo): ModelPrice | null {
     const price = baseModelPrice(model);
     if (!price) return null;
 
-    const pricing = model.pricing;
-    if (!pricing) return price;
-
-    const imageIsFlat =
-        model.flat_rate ?? !priceNumber(pricing, "promptTextTokens");
-    price.prices = (
-        Object.entries(PRICE_FIELDS) as [
-            PriceField,
-            [ModelPriceLine["direction"], ModelPriceLine["kind"]],
-        ][]
-    ).flatMap(([field, [direction, kind]]) => {
-        const rate = priceNumber(pricing, field);
-        if (rate === undefined) return [];
-        let unit: ModelPriceLine["unit"] = "token";
-        let quantity = 1;
-        if (field.endsWith("Seconds")) {
-            unit = "second";
-        } else if (
-            field.endsWith("ImageTokens") &&
-            ((price.type === "image" && imageIsFlat) ||
-                price.type === "3d" ||
-                (price.type === "video" &&
-                    !priceNumber(pricing, "completionVideoTokens")))
-        ) {
-            unit = direction === "input" ? "image" : "request";
-        } else if (price.type === "audio" && field.endsWith("AudioTokens")) {
-            // TTS output is billed per input character; audio input stays in
-            // tokens (e.g. transcription).
-            unit = model.flat_rate
-                ? "request"
-                : field === "completionAudioTokens"
-                  ? "character"
-                  : "token";
-        }
-        const declared = model.pricing_units?.[field];
-        if (declared) {
-            unit = declared.unit;
-            quantity = declared.quantity ?? 1;
-        }
-        const scaledRate = rate * quantity;
-        const value =
-            unit === "token"
-                ? formatPricePer1M(scaledRate)
-                : unit === "character" || unit === "byte"
-                  ? formatPriceFlat(scaledRate * 1000)
-                  : formatPriceFlat(scaledRate);
-        return [
-            {
-                direction,
-                kind: price.type === "3d" && kind === "image" ? "3d" : kind,
-                price: value,
-                unit,
-            },
-        ];
-    });
+    price.prices = modelPriceLines(model, price.type);
     return price;
 }
 

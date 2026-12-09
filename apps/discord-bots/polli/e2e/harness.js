@@ -498,6 +498,35 @@ export function createWorld() {
                 deferReply: async () => {},
                 deleteReply: async () => {},
             }),
+        /**
+         * `user` clicks `customId` on a message the bot sent (`payload`), in
+         * the DM of `recipientId` unless `guildId`. Resolves to what the bot
+         * answered: { update } (message edit) or { reply }.
+         */
+        press: async (
+            user,
+            payload,
+            customId,
+            { recipientId = user.id, guildId = null } = {},
+        ) => {
+            const answer = {};
+            await deliver("interactionCreate", {
+                isButton: () => true,
+                isMessageContextMenuCommand: () => false,
+                customId,
+                user,
+                guildId,
+                channel: guildId ? { guildId } : { recipientId },
+                message: { components: payload.components ?? [] },
+                update: async (p) => {
+                    answer.update = p;
+                },
+                reply: async (p) => {
+                    answer.reply = p;
+                },
+            });
+            return answer;
+        },
         /** Every payload the bot posted anywhere, plus DMs. */
         allOutput: () => [
             ...[...channels.values()].flatMap((c) =>

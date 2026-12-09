@@ -1,10 +1,12 @@
-// Issue subscriptions: storage, the five DM commands, the agent's tools and
-// the notifier that polls GitHub and tells subscribers what changed.
-// GitHub (`graphql`), the model (`ask`) and Discord (`discord`) are injected.
+// Issue subscriptions: storage, the DM commands, the agent's tools, automatic
+// subscriptions with their DM buttons, and the notifier that polls GitHub and
+// tells subscribers what changed. GitHub (`graphql`), the model (`ask`) and
+// Discord (`discord`) are injected.
 
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ButtonStyle, ComponentType, MessageFlags } from "discord.js";
 
 const OWNER = "pollinations";
 const REPO = "pollinations";
@@ -13,7 +15,12 @@ const DISCORD_UNKNOWN_CHANNEL = 10003;
 
 // Discord snowflakes exceed 2^53, so ids go in as BigInt and come out as text.
 const big = (id) => (id == null ? null : BigInt(id));
+// Unsubscribed issues remembered per user, so auto-subscribe leaves them alone.
+const DISMISSED_KEPT = 200;
 const ISSUE_FIELDS = `number title state url comments { totalCount } labels(first: 50) { nodes { name } }`;
+// Issues and pull requests share numbers; both are followed the same way.
+const issueOrPr = (number, fields) =>
+    `issueOrPullRequest(number: ${number}) { ... on Issue { ${fields} } ... on PullRequest { ${fields} } }`;
 
 const toIssue = (node) => ({
     number: node.number,
@@ -50,29 +57,94 @@ export function openSubscriptions(path) {
         lastLabels: JSON.parse(row.lastLabels ?? "[]"),
     });
     return {
-        /** Returns false when the user already follows the issue; tracked state is kept. */
+        /**
+         * Returns false when the user already follows the issue; tracked state
+         * is kept. `source` is "manual" or "auto"; a manual subscribe to an
+         * automatic row makes it manual, so clearing automatic ones keeps it.
+         */
         subscribe(
             userId,
             issueNumber,
             channelId,
             guildId = null,
             initial = {},
+            source = "manual",
         ) {
             const { changes } = q(
                 `INSERT OR IGNORE INTO subscriptions
-                 (user_id, issue_number, channel_id, guild_id, last_state, last_comment_count, last_labels)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                 (user_id, issue_number, channel_id, guild_id, last_state, last_comment_count, last_labels, source)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             ).run(
                 big(userId),
                 issueNumber,
                 big(channelId),
                 big(guildId),
-                initial.state ?? "open",
+                // null: an automatic row whose baseline the next poll records.
+                initial.state === undefined ? "open" : initial.state,
                 initial.commentsCount ?? 0,
                 JSON.stringify(initial.labels ?? []),
+                source,
             );
+            if (!changes && source === "manual")
+                q(
+                    "UPDATE subscriptions SET source = 'manual' WHERE user_id = ? AND issue_number = ?",
+                ).run(big(userId), issueNumber);
             protect(path);
             return changes > 0;
+        },
+        /** Removes the user's automatic subscriptions only; returns how many. */
+        unsubscribeAuto: (userId) =>
+            Number(
+                q(
+                    "DELETE FROM subscriptions WHERE user_id = ? AND source = 'auto'",
+                ).run(big(userId)).changes,
+            ),
+        /** { optOut, introduced } for automatic subscriptions. */
+        prefs(userId) {
+            const row = q(
+                "SELECT auto_opt_out AS optOut, auto_introduced AS introduced FROM prefs WHERE user_id = ?",
+            ).get(big(userId));
+            return {
+                optOut: Boolean(row?.optOut),
+                introduced: Boolean(row?.introduced),
+            };
+        },
+        setOptOut(userId, optOut) {
+            q(
+                `INSERT INTO prefs (user_id, auto_opt_out) VALUES (?, ?)
+                 ON CONFLICT(user_id) DO UPDATE SET auto_opt_out = excluded.auto_opt_out`,
+            ).run(big(userId), optOut ? 1 : 0);
+            protect(path);
+        },
+        /** Auto-subscribe skips an issue the user unsubscribed from; newest DISMISSED_KEPT kept. */
+        dismiss(userId, issueNumber) {
+            // Re-inserting makes a repeat the newest entry.
+            q(
+                "DELETE FROM dismissed WHERE user_id = ? AND issue_number = ?",
+            ).run(big(userId), issueNumber);
+            q(
+                "INSERT INTO dismissed (user_id, issue_number) VALUES (?, ?)",
+            ).run(big(userId), issueNumber);
+            q(
+                `DELETE FROM dismissed WHERE user_id = ? AND id NOT IN
+                 (SELECT id FROM dismissed WHERE user_id = ? ORDER BY id DESC LIMIT ?)`,
+            ).run(big(userId), big(userId), DISMISSED_KEPT);
+            protect(path);
+        },
+        undismiss: (userId, issueNumber) =>
+            q(
+                "DELETE FROM dismissed WHERE user_id = ? AND issue_number = ?",
+            ).run(big(userId), issueNumber),
+        isDismissed: (userId, issueNumber) =>
+            q(
+                "SELECT 1 AS x FROM dismissed WHERE user_id = ? AND issue_number = ?",
+            ).get(big(userId), issueNumber) !== undefined,
+        markIntroduced(userId) {
+            q(
+                `INSERT INTO prefs (user_id, auto_introduced) VALUES (?, 1)
+                 ON CONFLICT(user_id) DO UPDATE SET auto_introduced = 1`,
+            ).run(big(userId));
+            protect(path);
         },
         unsubscribe: (userId, issueNumber) =>
             q(
@@ -87,7 +159,7 @@ export function openSubscriptions(path) {
             ),
         forUser: (userId) =>
             q(
-                `SELECT issue_number AS issueNumber, ${ids}, created_at AS createdAt, last_state AS lastState
+                `SELECT issue_number AS issueNumber, ${ids}, created_at AS createdAt, last_state AS lastState, source
                  FROM subscriptions WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
             ).all(big(userId)),
         issues: () =>
@@ -143,11 +215,34 @@ function init(db, path) {
             last_state TEXT,
             last_comment_count INTEGER DEFAULT 0,
             last_labels TEXT,
+            source TEXT NOT NULL DEFAULT 'manual',
             UNIQUE(user_id, issue_number)
         );
         CREATE INDEX IF NOT EXISTS idx_issue_number ON subscriptions(issue_number);
         CREATE INDEX IF NOT EXISTS idx_user_id ON subscriptions(user_id);
+        CREATE TABLE IF NOT EXISTS dismissed (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            issue_number INTEGER NOT NULL,
+            UNIQUE(user_id, issue_number)
+        );
+        CREATE TABLE IF NOT EXISTS prefs (
+            user_id INTEGER PRIMARY KEY,
+            auto_opt_out INTEGER NOT NULL DEFAULT 0,
+            auto_introduced INTEGER NOT NULL DEFAULT 0
+        );
     `);
+    // Databases from before automatic subscriptions: every row was manual.
+    if (
+        !db
+            .prepare(
+                "SELECT 1 FROM pragma_table_info('subscriptions') WHERE name = 'source'",
+            )
+            .get()
+    )
+        db.exec(
+            "ALTER TABLE subscriptions ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'",
+        );
     protect(path);
 }
 
@@ -160,7 +255,7 @@ async function fetchIssue(graphql, number, comments = 0) {
     try {
         data = await graphql(
             `query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) { issue(number: $number) { ${ISSUE_FIELDS} ${commentField} } }
+                repository(owner: $owner, name: $repo) { issue: ${issueOrPr("$number", `${ISSUE_FIELDS} ${commentField}`)} }
             }`,
             { owner: OWNER, repo: REPO, number },
         );
@@ -204,6 +299,8 @@ const actions = ({ store, graphql }) => ({
                 success: false,
                 message: `Issue #${issueNumber} does not exist.`,
             };
+        // An explicit subscribe lets auto-subscribe follow the issue again.
+        store.undismiss(userId, issueNumber);
         // A repeat subscribe keeps the tracked state, so pending updates still arrive.
         if (!store.subscribe(userId, issueNumber, channelId, guildId, issue))
             return {
@@ -217,7 +314,9 @@ const actions = ({ store, graphql }) => ({
         };
     },
     unsubscribe(issueNumber, userId) {
-        return store.unsubscribe(userId, issueNumber)
+        const removed = store.unsubscribe(userId, issueNumber);
+        if (removed) store.dismiss(userId, issueNumber);
+        return removed
             ? {
                   success: true,
                   message: `✅ Unsubscribed from **#${issueNumber}**`,
@@ -244,7 +343,7 @@ const actions = ({ store, graphql }) => ({
         const listed = {
             subscriptions: subs.map((sub) => ({
                 issue_number: sub.issueNumber,
-                state: sub.lastState,
+                state: sub.lastState ?? "open",
             })),
             count: subs.length,
         };
@@ -259,7 +358,7 @@ const actions = ({ store, graphql }) => ({
         for (const sub of subs) {
             const state = sub.lastState ?? "open";
             lines.push(
-                `${state === "open" ? "🟢" : "🔴"} **#${sub.issueNumber}** (${state})`,
+                `${state === "open" ? "🟢" : "🔴"} **#${sub.issueNumber}** (${state})${sub.source === "auto" ? " · auto" : ""}`,
             );
         }
         lines.push(`\n*${subs.length} subscription(s) total*`);
@@ -322,6 +421,7 @@ const PRIVACY = [
     "Privacy policy: https://pollinations.ai/privacy",
     "For deletion or correction of your data, email hello@pollinations.ai with your Discord user ID and the relevant message or issue links. Do not send passwords or API keys.",
     "To remove all issue-notification subscriptions now, DM `unsubscribe all`. That command removes subscriptions only; it does not erase Discord messages, GitHub content, operational logs or provider-held data.",
+    "**Automatic subscriptions:** when you ask Polli in a server about a specific pollinations/pollinations issue or pull request, Polli subscribes you to it and DMs you when it is closed, reopened, merged, commented on or relabeled. Polli stores your Discord user ID, the issue or PR number, the channel and server you asked in, the last state it told you about, whether you turned automatic subscriptions off, and the numbers of up to 200 issues you unsubscribed from, so it does not subscribe you to them again (an explicit `subscribe #123` clears that). Every DM has buttons to unsubscribe from that issue or to stop automatic subscriptions; you can also DM `stop auto subscribe` (and `start auto subscribe` to turn them back on).",
 ].join("\n");
 
 const HELP = [
@@ -330,10 +430,20 @@ const HELP = [
     "• `unsubscribe #123` - Unsubscribe from an issue",
     "• `unsubscribe all` - Unsubscribe from all issues",
     "• `list subscriptions` - See your subscriptions",
+    "• `stop auto subscribe` - Stop automatic subscriptions",
+    "• `start auto subscribe` - Turn automatic subscriptions back on",
     "• `privacy` - Privacy policy and deletion/correction contact",
     "",
+    "When you ask me about an issue or PR in a server, I subscribe you to it automatically and DM you its updates.",
     "For other requests, please @mention me in a server channel!",
 ].join("\n");
+
+const AUTO_OFF_TEXT =
+    "🔕 Automatic subscriptions are off: asking me about an issue or PR no longer subscribes you. Subscriptions you already have stay; DM `list subscriptions` to see them or `unsubscribe all` to remove them. DM `start auto subscribe` to turn this back on.";
+const AUTO_ON_TEXT =
+    "🔔 Automatic subscriptions are on: when you ask me about an issue or PR in a server, I'll DM you its updates. DM `stop auto subscribe` to turn this off.";
+const AUTO_COMMAND =
+    /^(stop|start)\s+auto(?:matic)?[\s-]?subscri(?:be|ptions?)$/;
 
 /** Reply text for a DM; DMs have no guild, so subscriptions store none. */
 export async function handleDm(text, userId, channelId, { store, graphql }) {
@@ -344,6 +454,11 @@ export async function handleDm(text, userId, channelId, { store, graphql }) {
         )
     )
         return PRIVACY;
+    const auto = AUTO_COMMAND.exec(t);
+    if (auto) {
+        store.setOptOut(userId, auto[1] === "stop");
+        return auto[1] === "stop" ? AUTO_OFF_TEXT : AUTO_ON_TEXT;
+    }
     const act = actions({ store, graphql });
 
     const sub = t.match(/subscribe\s+(?:to\s+)?#?(\d+)/);
@@ -363,11 +478,287 @@ export async function handleDm(text, userId, channelId, { store, graphql }) {
     return HELP;
 }
 
+// ---- automatic subscriptions ------------------------------------------------
+
+/** Automatic subscriptions stop at this many subscriptions per user. */
+export const AUTO_CAP = 50;
+// Discord allows 40 components a message: each listed issue takes three.
+const AUTO_LISTED = 10;
+// Fixed ids for the parts a button click replaces.
+const STATUS_ID = 900;
+const CLEAR_ROW_ID = 901;
+
+const AUTO_INTRO = [
+    "### 🔔 You're subscribed automatically",
+    "You asked me about an issue or pull request in pollinations/pollinations, so I'll DM you here when it is closed, reopened, merged, commented on or relabeled.",
+    "I store your Discord user ID, the issue or PR number, the channel you asked in and the last state I told you about.",
+    "Use the buttons to unsubscribe from one, or to stop automatic subscriptions. DM `help` for commands or `privacy` for data requests.",
+].join("\n");
+const AUTO_MORE = "🔔 **Subscribed automatically** to:";
+
+const ENGAGING = { github_issue: "issue_number", github_pr: "pr_number" };
+const parseJson = (text) => {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return null;
+    }
+};
+const issueNumber = (value) => {
+    const n =
+        typeof value === "string" && /^\d+$/.test(value)
+            ? Number(value)
+            : value;
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+
+/**
+ * The issues and PRs ({number, title}) a turn's own github_issue/github_pr
+ * calls engaged with and that succeeded (a cut-off result counts; an error
+ * does not). `calls` and `outputs` are converse()'s parallel arrays.
+ */
+export function engagedIssues(calls, outputs) {
+    const found = new Map();
+    calls.forEach((call, index) => {
+        const key = ENGAGING[call.name];
+        const text = String(outputs[index] ?? "");
+        const out = parseJson(text);
+        if (
+            !key ||
+            text.startsWith('{"error"') ||
+            out?.error ||
+            out?.success === false ||
+            (out?.repository && out.repository !== REPO_NAME)
+        )
+            return;
+        const args = parseJson(call.arguments) ?? {};
+        const numbers = [
+            args[key],
+            call.name === "github_issue" ? out?.issue_number : null,
+        ]
+            .map(issueNumber)
+            .filter(Boolean);
+        const title = typeof out?.title === "string" ? out.title : "";
+        for (const number of numbers)
+            if (!found.get(number)?.title)
+                found.set(number, {
+                    number,
+                    title: numbers.length === 1 ? title : "",
+                });
+    });
+    return [...found.values()];
+}
+
+const button = (customId, label, style = ButtonStyle.Secondary) => ({
+    type: ComponentType.Button,
+    custom_id: customId,
+    label,
+    style,
+});
+const text = (content, id) => ({
+    type: ComponentType.TextDisplay,
+    content,
+    ...(id ? { id } : {}),
+});
+const optOutRow = (...extra) => ({
+    type: ComponentType.ActionRow,
+    components: [
+        ...extra,
+        button(
+            "sub:optout",
+            "Stop automatic subscriptions",
+            ButtonStyle.Danger,
+        ),
+    ],
+});
+const v2 = (components, fallback) => ({
+    message: {
+        components,
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+    },
+    fallback,
+});
+// GitHub redirects /issues/N to /pull/N for a pull request.
+const titled = (issue) =>
+    `**[#${issue.number}](<https://github.com/${REPO_NAME}/issues/${issue.number}>)** ${String(issue.title ?? "").slice(0, 100)}`;
+
+/** The DM after automatic subscriptions: one unsubscribe button per issue. */
+export function autoMessage(issues, first) {
+    const shown = issues.slice(0, AUTO_LISTED);
+    const more = issues.length - shown.length;
+    const lines = [
+        first ? AUTO_INTRO : AUTO_MORE,
+        ...shown.map(titled),
+        "To stop: DM `unsubscribe #123` or `stop auto subscribe`.",
+    ];
+    return v2(
+        [
+            {
+                type: ComponentType.Container,
+                components: [
+                    text(first ? AUTO_INTRO : AUTO_MORE),
+                    ...shown.map((issue) => ({
+                        type: ComponentType.Section,
+                        components: [text(titled(issue))],
+                        accessory: button(
+                            `sub:off:${issue.number}`,
+                            "Unsubscribe",
+                        ),
+                    })),
+                    ...(more
+                        ? [
+                              text(
+                                  `…and ${more} more. DM \`list subscriptions\` to see them all.`,
+                              ),
+                          ]
+                        : []),
+                    optOutRow(),
+                ],
+            },
+        ],
+        lines.join("\n"),
+    );
+}
+
+/** A change notification DM with the same two buttons. */
+export const notificationMessage = (message, number) =>
+    v2(
+        [
+            {
+                type: ComponentType.Container,
+                components: [
+                    text(message),
+                    optOutRow(
+                        button(
+                            `sub:off:${number}`,
+                            `Unsubscribe from #${number}`,
+                        ),
+                    ),
+                ],
+            },
+        ],
+        `${message}\n\nTo stop: DM \`unsubscribe #${number}\` or \`stop auto subscribe\`.`,
+    );
+
+/**
+ * Subscribes the person whose turn it is to the issues they engaged with
+ * (engagedIssues), unless they opted out, already follow one, or reached
+ * AUTO_CAP, then DMs them once about the new ones. Returns the issues added.
+ * The row has no baseline yet: the next poll records the state without
+ * notifying, so the turn costs no extra GitHub call. The caller decides that
+ * the turn was theirs alone; a failed DM throws after the rows are kept.
+ */
+export async function autoSubscribe(
+    { store, sendDm },
+    { userId, channelId, guildId = null },
+    issues,
+) {
+    if (!userId || !channelId || !issues.length) return [];
+    const prefs = store.prefs(userId);
+    if (prefs.optOut) return [];
+    const added = [];
+    for (const issue of issues) {
+        if (
+            store.isSubscribed(userId, issue.number) ||
+            store.isDismissed(userId, issue.number)
+        )
+            continue;
+        if (store.forUser(userId).length >= AUTO_CAP) break;
+        if (
+            store.subscribe(
+                userId,
+                issue.number,
+                channelId,
+                guildId,
+                { state: null },
+                "auto",
+            )
+        )
+            added.push(issue);
+    }
+    if (!added.length) return added;
+    await sendDm(userId, autoMessage(added, !prefs.introduced));
+    store.markIntroduced(userId);
+    return added;
+}
+
+/** What a DM button does, for the person who clicked it: { line, offerClear }. */
+export function pressButton(customId, userId, store) {
+    const off = /^sub:off:(\d{1,15})$/.exec(customId);
+    if (off) {
+        const n = Number(off[1]);
+        store.dismiss(userId, n);
+        return {
+            line: store.unsubscribe(userId, n)
+                ? `✅ Unsubscribed from #${n}.`
+                : `You're not subscribed to #${n}.`,
+        };
+    }
+    if (customId === "sub:optout") {
+        store.setOptOut(userId, true);
+        const autos = store
+            .forUser(userId)
+            .filter((sub) => sub.source === "auto").length;
+        return {
+            line: autos
+                ? `${AUTO_OFF_TEXT}\nYou still follow ${autos} issue(s) I subscribed you to automatically.`
+                : AUTO_OFF_TEXT,
+            offerClear: autos > 0,
+        };
+    }
+    if (customId === "sub:clear-auto") {
+        const removed = store.unsubscribeAuto(userId);
+        return {
+            line: removed
+                ? `✅ Removed ${removed} automatic subscription(s). Ones you subscribed to yourself are kept.`
+                : "You have no automatic subscriptions left.",
+        };
+    }
+    return { line: "This button has expired." };
+}
+
+/**
+ * The clicked message's components (API JSON) after a click: the clicked
+ * button disabled, one status line, and the clear-automatic button after an
+ * opt-out.
+ */
+export function afterClick(components, customId, { line, offerClear }) {
+    const walk = (c) => ({
+        ...c,
+        ...(c.type === ComponentType.Button && c.custom_id === customId
+            ? { disabled: true }
+            : {}),
+        ...(c.components ? { components: c.components.map(walk) } : {}),
+        ...(c.accessory ? { accessory: walk(c.accessory) } : {}),
+    });
+    const kept = components.filter((c) => c.id !== STATUS_ID).map(walk);
+    const clear =
+        kept.find((c) => c.id === CLEAR_ROW_ID) ??
+        (offerClear
+            ? {
+                  type: ComponentType.ActionRow,
+                  id: CLEAR_ROW_ID,
+                  components: [
+                      button(
+                          "sub:clear-auto",
+                          "Also remove automatic subscriptions",
+                      ),
+                  ],
+              }
+            : null);
+    return [
+        ...kept.filter((c) => c.id !== CLEAR_ROW_ID),
+        text(line, STATUS_ID),
+        ...(clear ? [clear] : []),
+    ];
+}
+
 // ---- notifier ---------------------------------------------------------------
 
 async function fetchBatch(graphql, numbers) {
     const fields = numbers
-        .map((n) => `i${n}: issue(number: ${n}) { ${ISSUE_FIELDS} }`)
+        .map((n) => `i${n}: ${issueOrPr(n, ISSUE_FIELDS)}`)
         .join("\n");
     const data = await graphql(
         `query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { ${fields} } }`,
@@ -382,7 +773,7 @@ function diff(sub, issue, newComments) {
     const changes = [];
     if (sub.lastState !== issue.state)
         changes.push({
-            type: issue.state === "closed" ? "closed" : "reopened",
+            type: issue.state === "open" ? "reopened" : issue.state,
             data: {},
         });
     if (issue.commentsCount > sub.lastCommentCount) {
@@ -424,6 +815,7 @@ const MAX_NOTIFICATION_CHARS = 1900;
 
 const EMOJI = {
     closed: "🔒",
+    merged: "🟣",
     reopened: "🔓",
     comment: "💬",
     labels_added: "🏷️",
@@ -432,6 +824,7 @@ const EMOJI = {
 const codes = (labels) => labels.map((label) => `\`${label}\``).join(", ");
 const LINE = {
     closed: () => "Issue closed!",
+    merged: () => "Pull request merged!",
     reopened: () => "Issue reopened!",
     comment: (d) =>
         `**${d.author ?? "someone"}** commented:\n> ${d.body ?? ""}`,
@@ -503,7 +896,7 @@ async function notify({ store, ask, discord }, sub, issue, changes) {
             fallbackNotification(issue, changes, url),
     );
     try {
-        await discord.sendDm(sub.userId, message);
+        await discord.sendDm(sub.userId, message, issue.number);
         return true;
     } catch {
         // DMs closed or failed: fall back to the channel it was subscribed in.
@@ -529,7 +922,9 @@ async function checkIssue(deps, issue) {
     if (!subs.length) return;
     const behind = Math.max(
         0,
-        ...subs.map((s) => issue.commentsCount - s.lastCommentCount),
+        ...subs
+            .filter((s) => s.lastState != null)
+            .map((s) => issue.commentsCount - s.lastCommentCount),
     );
     let comments = [];
     if (behind > 0)
@@ -542,7 +937,7 @@ async function checkIssue(deps, issue) {
                 )
             )?.comments ?? [];
     for (const sub of subs) {
-        const changes = diff(sub, issue, comments);
+        const changes = sub.lastState == null ? [] : diff(sub, issue, comments);
         // An undelivered update keeps the old state, so the next poll retries it.
         if (changes.length && !(await notify(deps, sub, issue, changes)))
             continue;

@@ -23,6 +23,7 @@ import {
     Client,
     Events,
     GatewayIntentBits,
+    MessageFlags,
     Partials,
 } from "discord.js";
 import {
@@ -64,8 +65,13 @@ import {
     workingReactions,
 } from "./replies.js";
 import {
+    afterClick,
+    autoSubscribe,
+    engagedIssues,
     handleDm,
+    notificationMessage,
     openSubscriptions,
+    pressButton,
     startNotifier,
     subscriptionTools,
 } from "./subscriptions.js";
@@ -91,6 +97,8 @@ const PR_MERGE_CHANNEL_ID = "1433858964658852081";
 const PR_MERGE_WEBHOOK_ID = "1433141915397652532";
 // Never ping anyone beyond the people being answered.
 const NO_PINGS = { parse: [] };
+// Discord's "Cannot send messages to this user": DMs are closed.
+const DMS_CLOSED = 50007;
 
 const env = process.env;
 const BASE_URL = (
@@ -120,7 +128,10 @@ async function post(path, body, signal) {
                 },
                 body: JSON.stringify(body),
                 signal: signal
-                    ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+                    ? AbortSignal.any([
+                          signal,
+                          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                      ])
                     : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             });
         } catch (error) {
@@ -293,6 +304,63 @@ export function start({ client: injected } = {}) {
         ),
     );
 
+    // A Components V2 DM ({message, fallback}); plain text when V2 fails for
+    // any reason but closed DMs.
+    const sendDmV2 = async (userId, { message, fallback }) => {
+        try {
+            return await client.users.send(userId, message);
+        } catch (error) {
+            if (error?.code === DMS_CLOSED) throw error;
+            console.error("polli components DM failed:", describe(error));
+            return client.users.send(userId, {
+                content: fallback,
+                allowedMentions: NO_PINGS,
+            });
+        }
+    };
+
+    // DM buttons on subscription messages: they act only for the person who
+    // clicked, never for an id carried in the button.
+    async function subscriptionButton(interaction) {
+        const recipient = interaction.channel?.recipientId;
+        if (
+            interaction.guildId ||
+            (recipient && recipient !== interaction.user.id)
+        ) {
+            await interaction.reply({
+                content:
+                    "These buttons only work for the person they were sent to.",
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+        const result = pressButton(
+            interaction.customId,
+            interaction.user.id,
+            store,
+        );
+        const components = (interaction.message?.components ?? []).map(
+            (c) => c.toJSON?.() ?? c,
+        );
+        try {
+            if (!components.length) throw new Error("no components");
+            await interaction.update({
+                components: afterClick(
+                    components,
+                    interaction.customId,
+                    result,
+                ),
+                flags: MessageFlags.IsComponentsV2,
+                allowedMentions: NO_PINGS,
+            });
+        } catch {
+            await interaction.reply({
+                content: result.line,
+                flags: MessageFlags.Ephemeral,
+            });
+        }
+    }
+
     // The shared code clone: on start and whenever a merge is announced.
     let syncing = null;
     const sync = () =>
@@ -416,6 +484,21 @@ export function start({ client: injected } = {}) {
             result.calls,
             result.outputs,
         );
+        // The asker follows the issues and PRs their own turn engaged with.
+        // A shared turn (several people, or Assist by someone else) never
+        // subscribes anyone.
+        if (ctx.scope === "caller" && !request.assistant && !request.user.bot)
+            await autoSubscribe(
+                { store, sendDm: sendDmV2 },
+                {
+                    userId: ctx.userId,
+                    channelId: channel.id,
+                    guildId: channel.guildId ?? null,
+                },
+                engagedIssues(result.calls, result.outputs),
+            ).catch((error) =>
+                console.error("polli auto-subscribe failed:", describe(error)),
+            );
 
         let text = await answerOrRetry(result.text, {
             hasFiles: false,
@@ -830,6 +913,15 @@ export function start({ client: injected } = {}) {
 
     // Apps → Assist: treat any message as if its author had mentioned Polli.
     client.on(Events.InteractionCreate, async (interaction) => {
+        if (
+            interaction.isButton?.() &&
+            interaction.customId.startsWith("sub:")
+        ) {
+            await subscriptionButton(interaction).catch((error) =>
+                console.error("polli button failed:", describe(error)),
+            );
+            return;
+        }
         if (!interaction.isMessageContextMenuCommand()) return;
         if (interaction.commandName !== "Assist") return;
         try {
@@ -887,11 +979,8 @@ export function start({ client: injected } = {}) {
                 ask: (messages, { signal } = {}) =>
                     chat(NOTIFIER_MODEL, messages, { signal }),
                 discord: {
-                    sendDm: (userId, text) =>
-                        client.users.send(userId, {
-                            content: text,
-                            allowedMentions: NO_PINGS,
-                        }),
+                    sendDm: (userId, text, number) =>
+                        sendDmV2(userId, notificationMessage(text, number)),
                     // Only the subscriber is pinged; issue text may name anyone.
                     sendChannel: async (channelId, text, userId) =>
                         (await client.channels.fetch(channelId)).send({

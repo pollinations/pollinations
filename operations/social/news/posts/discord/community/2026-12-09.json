@@ -1,0 +1,48 @@
+{
+  "platform": "discord",
+  "scope": "community_weekly",
+  "date": "2026-12-09",
+  "previous_date": "2026-12-01",
+  "generated_at": "2026-12-09T14:04:22.465852+00:00",
+  "messages": [
+    {
+      "content": "## Community model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 Catniti · 87.5% success**\n- **Gemma 4 31B Turbo** · text · reasoning, tool calling · 💳 Paid\n\n**👤 chigwell · 98.2% success**\n- **gemini-4-carbon** · text · reasoning, tool calling · 💳 Paid\n- **gemini-4-hydrogen** · text · reasoning, tool calling · 💳 Paid\n- **gemini-4-neon** · text · reasoning, tool calling · 💳 Paid\n\n**👤 CloudCompile · 100.0% success**\n- **Fusion \\(Expirimental\\)** · text · 🌱 Quest\n\n**👤 MarcosFRG · 95.5% success**\n- **DeepSeek V3.2** · text · reasoning, tool calling · 🌱 Quest\n\n**👤 scriptsnsenses-sys · 71.1% success**\n- **Converse 1.3 \\(FREE\\)** · text · tool calling · 🌱 Quest\n- **Converse 1.4 \\(FREE\\)** · text · 🌱 Quest\n\n**👤 tomdacatto · 92.2% success**\n- **Kimi k3.1 pro** · text · reasoning, tool calling · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 chigwell · 98.2% success**\n- **gpt-6-astra** 🔴 Text input 66.7% more expensive\n\n**👤 MarcosFRG · 95.5% success**\n- **Qwen3.8 27B \\(Paid\\)** 🔵 Safety required: none → sexual, violence\n- **Qwen3.8 Flash \\(Paid\\)** 🔵 Safety required: none → sexual, violence\n\n**👤 scriptsnsenses-sys · 71.1% success**\n- **Deepseek V4.1 Flash** 🔵 Reasoning price added",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 MarcosFRG · 95.5% success**\nGemma 4 26B A4B \\(Paid\\), GLM 4.6V Flash\n\n**👤 morriszdweck · No recent samples**\nGLM 5.3 Flash \\(free, stable!\\)\n\n**👤 scriptsnsenses-sys · 71.1% success**\nFlux 2 Dev \\(FREE ; CONTRIBUTOR\\), Lucid Origin \\(FREE ; CONTRIBUTOR\\), Phoenix 1.0 \\(FREE ; CONTRIBUTOR\\), SXDL Lightning \\(FREE ; CONTRIBUTOR\\)\n\n[Explore community models](https://enter.pollinations.ai/models?q=source%3Acommunity)",
+          "color": 14981968,
+          "footer": {
+            "text": "Publisher success over the last 7 days"
+          }
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

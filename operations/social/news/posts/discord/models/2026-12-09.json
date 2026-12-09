@@ -1,0 +1,45 @@
+{
+  "platform": "discord",
+  "scope": "models_weekly",
+  "date": "2026-12-09",
+  "previous_date": "2026-12-01",
+  "generated_at": "2026-12-09T14:04:17.329813+00:00",
+  "messages": [
+    {
+      "content": "## Official model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Amazon - Ergo** · text → text · reasoning, tool calling · 💳 Paid\n- **inclusionAI - Ling 3.2 Air** · text, image → text · reasoning, tool calling · 💳 Paid\n- **MiniMax - MiniMax M4** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Qwen - Qwen 4 35B A3B** · text, image → text · reasoning, tool calling · 💳 Paid\n- **StepFun - Step 5** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Subquadratic - SubQ Savant 1.4** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Thinking Machines - Inkling 2 Small** · text, image → text · reasoning, tool calling · 💳 Paid\n- **Upstage - Solar Mini 4.5** · text → text · reasoning, tool calling · 💳 Paid\n- **Z.ai - GLM-5.4** · text, image → text · reasoning, tool calling · 💳 Paid\n\n**🧭 Decision**\n- **Baseten - Groundhog 1** · text, image → text · 💳 Paid\n- **Liquid AI - Liquid d1.3 Ultra** · text, image → text · 💳 Paid\n- **Subquadratic - SubQ Snap 1.2** · text, image → text · 💳 Paid\n\n**🎨 Image**\n- **Black Forest Labs - FLUX.3.1 Image** · text, image → image · 💳 Paid\n- **Google - Nano Banana 3** · text, image → image · 💳 Paid\n\n**🎬 Video**\n- **Pruna - P-Video Upscale Turbo** · video → video, audio · 💳 Paid\n- **Pruna - P-Video-2-Pro-Lipsync** · video, audio → video, audio · 💳 Paid\n- **Pruna - P-Video-2-Pro-Replace** · text, image, video → video · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Google - Gemini 2.5 Flash Lite Search** 🔵 Input added: audio; Parameters removed: tool\\_choice, tools\n- **inclusionAI - Ling 3.0 Flash VL** 🟢 5.2% cheaper · 🔵 Parameters added: logprobs, max\\_completion\\_tokens, n, reasoning\\_effort, top\\_logprobs; Parameters removed: include\\_reasoning, logit\\_bias, min\\_p, reasoning, repetition\\_penalty, structured\\_outputs\n- **Meta - Llama 3.3 70B** 🔵 Parameters added: tool\\_choice, tools\n- **Meta - Llama 4 Maverick** 🔵 Parameters added: tool\\_choice, tools\n- **Mistral - Mistral Large 3** 🔵 Parameters added: tool\\_choice, tools\n- **Moonshot AI - Kimi K2.7 Code** 🔴 Cache writes 5% more expensive · 🟢 Cached input 6.2% cheaper · 🔴 Image input 5% more expensive; Text input 5% more expensive\n- **OpenAI - GPT-OSS 20B** 🔵 Parameters removed: logprobs, top\\_logprobs\n- **Qwen - Qwen3.8 27B** 🟢 Cached input 12.8% cheaper; Image input 12.8% cheaper; Text input 12.8% cheaper; promptVideoTokens 12.8% cheaper\n- **Qwen - Qwen3Guard 8B** 🔵 Parameters removed: top\\_logprobs\n\n**🧭 Decision**\n- **Liquid AI - d1.2** 🔵 Cached input price added; Aliases: d1.2 → d1.2, liquid/d1\n\n**🎬 Video**\n- **Black Forest Labs - FLUX 3 Max** 🔴 300% more expensive",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**🧠 Text**\n- **Stealth - Glyph Cluster \\(Stealth\\)**\n- **Thinking Machines - Inkling**\n\n**🎙️ Realtime**\n- **Microsoft - MAI Transcribe 2 Streaming**\n\n[Browse models](https://enter.pollinations.ai/models) · [API docs](https://gen.pollinations.ai/docs)",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

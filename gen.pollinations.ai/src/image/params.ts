@@ -312,6 +312,18 @@ export const ImageParamsSchema = z
             },
         ];
         if (
+            data.model === "black-forest-labs/flux-3.1-video" &&
+            data.image?.length &&
+            references.some(({ values }) => values.length > 0)
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["image"],
+                message:
+                    "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+            });
+        }
+        if (
             data.model === "bytedance/seedance-2.5-flash" &&
             data.image?.length &&
             references.some(({ values }) => values.length > 0)

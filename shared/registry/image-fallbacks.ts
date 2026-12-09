@@ -27,6 +27,17 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "black-forest-labs/flux-3.1-video": {
+        // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
+        // list is $0.12/s at 720p and $0.22/s at 1080p.
+        "black-forest-labs/flux-3.1-video:openrouter": {
+            provider: "openrouter",
+            cost: { completionVideoSeconds: 0.06 * 1.055 },
+            costVariants: {
+                "1080p": { completionVideoSeconds: 0.11 * 1.055 },
+            },
+        },
+    },
     "minimax/minimax-h3-image": {
         "minimax/minimax-h3-image:openrouter": {
             provider: "openrouter",

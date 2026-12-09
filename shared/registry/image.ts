@@ -2683,6 +2683,59 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 20,
         defaultDuration: 5,
     },
+    "black-forest-labs/flux-3.1-video": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Black Forest Labs",
+        category: "video",
+        addedDate: new Date("2026-12-09").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal launch rates per output second (2026-12-09, end date not
+        // announced): $0.06 per unit, 1080p is 1.83 units per second. List is
+        // $0.12/s at 720p and $0.22/s at 1080p. Charges use fal's reported
+        // units at its live unit price ($0.065 with references), so update
+        // these quotes when fal's price changes.
+        cost: { completionVideoSeconds: 0.06 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.11 },
+            },
+            matchResolution("1080p"),
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "720p", "1080p": "1080p" },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "FLUX 3.1 Video",
+        description:
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 1, // Opening frame only.
+        minDuration: 5,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
     "heygen/heygen-avatar-6": heygenAvatar6("HeyGen Avatar 6", 0.1, 0.145),
     "heygen/heygen-avatar-6-turbo": heygenAvatar6(
         "HeyGen Avatar 6 Turbo",

@@ -45,6 +45,11 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         "soundToggleDefault": true
     },
+    "black-forest-labs/flux-3.1-video": {
+        "reason": "Match the video adapter’s aspect ratios.",
+        "source": "gen.pollinations.ai/src/image/models/fluxMaxVideoModel.ts",
+        "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"]
+    },
     "bytedance/seedance-1-pro-fast": {
         "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",

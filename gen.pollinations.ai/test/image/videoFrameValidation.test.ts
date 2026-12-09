@@ -44,6 +44,8 @@ const VIDEO_FRAME_LIMITS = [
     ["lightricks/ltx-2.5-pro", 2],
     ["lightricks/ltx-2.5-pro:azure", 2],
     ["black-forest-labs/flux-3-max", 2],
+    ["black-forest-labs/flux-3.1-video", 1],
+    ["black-forest-labs/flux-3.1-video:openrouter", 1],
     ["heygen/heygen-avatar-6", 1],
     ["heygen/heygen-avatar-6:openrouter", 1],
     ["heygen/heygen-avatar-6-turbo", 1],
@@ -78,6 +80,17 @@ describe("video frame capabilities", () => {
             );
         },
     );
+
+    it("rejects a FLUX 3.1 Video start frame combined with references", () => {
+        const result = ImageParamsSchema.safeParse({
+            model: "black-forest-labs/flux-3.1-video",
+            image: ["https://example.com/frame.png"],
+            reference_videos: ["https://example.com/reference.mp4"],
+        });
+        expect(result.error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+        );
+    });
 
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(

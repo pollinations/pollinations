@@ -623,3 +623,20 @@ test("a browser gets the page of gen's failure in place of its JSON", async () =
     expect(text).toContain("Get unlimited images, free to start");
     expect(text).not.toContain("{{");
 });
+
+test("search engines get robots.txt and browsers on / get the website", async () => {
+    const gen = recordingGen();
+    const robots = await call("/robots.txt", { testEnv: gen.testEnv });
+    expect(robots.response.status).toBe(200);
+    expect(robots.text).toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
+
+    const page = await call("/", {
+        headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+        testEnv: gen.testEnv,
+    });
+    expect(page.response.status).toBe(301);
+    expect(page.response.headers.get("location")).toBe(
+        "https://pollinations.ai/",
+    );
+    expect(gen.requests).toHaveLength(0);
+});

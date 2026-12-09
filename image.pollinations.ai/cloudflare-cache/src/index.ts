@@ -44,6 +44,17 @@ app.all("*", async (c) => {
     const url = new URL(c.req.url);
     const pathname = url.pathname;
 
+    // A person (or search engine) opening the bare host gets the website,
+    // not an image of an empty prompt. <img> and scripts don't accept HTML.
+    if (
+        pathname === "/" &&
+        ["GET", "HEAD"].includes(c.req.method) &&
+        (c.req.header("accept") ?? "").includes("text/html")
+    ) {
+        c.header("Vary", "Accept");
+        return c.redirect("https://pollinations.ai/", 301);
+    }
+
     // Known utility paths keep their path. The public feed is gone: /feed
     // keeps its path for the 404 instead of generating "feed". So does the
     // /favicon.ico browsers ask for, which took the visitor's free image.
@@ -53,6 +64,7 @@ app.all("*", async (c) => {
         "/register",
         "/feed",
         "/favicon.ico",
+        "/robots.txt",
         "/crossdomain.xml",
         "/.well-known",
     ];

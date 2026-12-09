@@ -139,6 +139,12 @@ function notFound(pathname: string) {
  * Other paths the cache Worker passes unchanged get preMiddleware's 404.
  */
 export function utility(method: string, pathname: string) {
+    if (pathname === "/robots.txt") {
+        // API host, not a website: only the root redirect may be crawled
+        return new Response("User-agent: *\nAllow: /$\nDisallow: /\n", {
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+    }
     if (pathname === "/crossdomain.xml") {
         return vmResponse(CROSSDOMAIN, 200, {
             "Content-Type": "application/xml",

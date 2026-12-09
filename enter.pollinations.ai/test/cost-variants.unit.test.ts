@@ -1131,3 +1131,65 @@ describe("registry-wide variant invariants", () => {
         }
     });
 });
+
+describe("vision input token billing — Azure Kimi K3", () => {
+    // Azure Foundry Kimi deployments report image input as its own usage
+    // dimension (prompt_tokens_details.image_tokens). openaiUsageToUsage
+    // carves that dimension out of promptTextTokens onto promptImageTokens,
+    // and convertUsage zero-bills any line the cost sheet has no rate for.
+    // kimi-k3 shipped without a promptImageTokens row on both of its routes,
+    // so image-bearing requests billed their image tokens at $0 — unlike
+    // both Azure Kimi siblings (kimi-k3.1-pro 2.3, kimi-k2.6 0.95, "both
+    // bill at the input rate") and the other multimodal models of the same
+    // commit (grok-4.7 and glm-5.3-flash price the line on every route).
+    const imageUsage = {
+        promptTextTokens: 600,
+        promptImageTokens: 400,
+        promptCachedTokens: 0,
+        promptCacheWriteTokens: 0,
+        promptAudioTokens: 0,
+        promptVideoTokens: 0,
+        completionTextTokens: 100,
+        completionAudioTokens: 0,
+        completionImageTokens: 0,
+        completionReasoningTokens: 0,
+    } satisfies BillingArgs["usage"];
+
+    it("bills Azure-reported image input tokens on kimi-k3", () => {
+        const billing = bill("moonshotai/kimi-k3", imageUsage);
+        expect(billing.cost.promptImageTokens).toBeGreaterThan(0);
+        // Image input bills at the input rate ($3/M), the Azure Kimi
+        // convention documented by both priced siblings.
+        expect(billing.cost.promptImageTokens).toBeCloseTo(
+            (400 * 3) / 1_000_000,
+            10,
+        );
+        expect(billing.cost.totalCost).toBeCloseTo(0.0045, 10);
+        // The customer charge prices the same line (75% of list price).
+        expect(billing.price.totalPrice).toBeCloseTo(0.0045 * 0.75, 10);
+    });
+
+    it("bills the image line on the Fireworks-on-Azure fallback too", () => {
+        const fallback = fallbackBill(
+            "moonshotai/kimi-k3",
+            "moonshotai/kimi-k3:azure:fireworks",
+            imageUsage,
+        );
+        // The fallback keeps the primary's cost sheet, so it inherits the
+        // priced image line as well.
+        expect(fallback.cost.promptImageTokens).toBeCloseTo(
+            (400 * 3) / 1_000_000,
+            10,
+        );
+        expect(fallback.price).toEqual(bill("moonshotai/kimi-k3", imageUsage).price);
+    });
+
+    it("Azure Kimi sibling control prices the line", () => {
+        const sibling = bill("moonshotai/kimi-k3.1-pro", imageUsage);
+        expect(sibling.cost.promptImageTokens).toBeGreaterThan(0);
+        expect(sibling.cost.promptImageTokens).toBeCloseTo(
+            (400 * 2.3) / 1_000_000,
+            10,
+        );
+    });
+});

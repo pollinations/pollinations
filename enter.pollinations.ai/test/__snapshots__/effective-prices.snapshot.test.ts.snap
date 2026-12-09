@@ -3504,11 +3504,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.000015,
       "promptCachedTokens": 0.0000003,
+      "promptImageTokens": 0.000003,
       "promptTextTokens": 0.000003,
     },
     "price": {
       "completionTextTokens": 0.00001125,
       "promptCachedTokens": 0.000000225,
+      "promptImageTokens": 0.00000225,
       "promptTextTokens": 0.00000225,
     },
   },
@@ -3560,11 +3562,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.000015,
       "promptCachedTokens": 0.0000003,
+      "promptImageTokens": 0.000003,
       "promptTextTokens": 0.000003,
     },
     "price": {
       "completionTextTokens": 0.00001125,
       "promptCachedTokens": 0.000000225,
+      "promptImageTokens": 0.00000225,
       "promptTextTokens": 0.00000225,
     },
   },

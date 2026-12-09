@@ -2971,9 +2971,13 @@ const TEXT_BASE_SERVICES = {
         // Azure startup credits pay this route; users pay 75% of list price.
         priceMultiplier: 0.75,
         // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
+        // Azure reports image input as its own usage dimension, so the sheet
+        // needs an image rate: it bills at the input rate, the convention
+        // both Azure Kimi siblings document (kimi-k3.1-pro, kimi-k2.6).
         cost: {
             promptTextTokens: perMillion(3),
             promptCachedTokens: perMillion(0.3),
+            promptImageTokens: perMillion(3),
             completionTextTokens: perMillion(15),
         },
         title: "Kimi K3",

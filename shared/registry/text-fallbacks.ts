@@ -481,6 +481,37 @@ export const TEXT_FALLBACKS = {
         },
     },
     "x-ai/grok-4.7": {
+        // Azure US DataZone: 10% above Global, paid by Azure credits (2026-12-09).
+        "x-ai/grok-4.7:azure:datazone": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2.2),
+                promptCachedTokens: perMillion(0.55),
+                promptImageTokens: perMillion(2.2),
+                completionTextTokens: perMillion(6.6),
+            },
+            ...defineCostVariants(
+                {
+                    long_context: {
+                        promptTextTokens: perMillion(4.4),
+                        promptCachedTokens: perMillion(1.1),
+                        promptImageTokens: perMillion(4.4),
+                        completionTextTokens: perMillion(13.2),
+                    },
+                },
+                longContextAtLeast(200_000),
+                {
+                    long_context: {
+                        label: "Long context (≥200K)",
+                        description:
+                            "Azure doubles text, cached, and output rates for the whole request.",
+                    },
+                },
+                "<200K context",
+            ),
+        },
+        // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
             addedDate: new Date("2026-10-12").getTime(),

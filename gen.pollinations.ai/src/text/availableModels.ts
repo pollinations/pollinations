@@ -872,6 +872,11 @@ const models: ModelDefinition[] = [
         transform: grok46Effort,
     },
     {
+        name: "x-ai/grok-4.7:azure:datazone",
+        config: portkeyConfig["grok-4.7-datazone"],
+        transform: grok46Effort,
+    },
+    {
         name: "x-ai/grok-4.7:xai",
         config: portkeyConfig["grok-4.7-xai"],
         transform: grok46Effort,

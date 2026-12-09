@@ -1,3 +1,4 @@
+import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { describe, expect, it } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { resolveModelConfig } from "../../../src/text/utils/modelResolver.js";
@@ -841,6 +842,22 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toEqual({
             only: ["z-ai/fp8"],
             allow_fallbacks: false,
+        });
+    });
+
+    it("tries Grok 4.7's Azure DataZone route before cash-paid xAI", () => {
+        expect(TEXT_SERVICES["x-ai/grok-4.7"].fallbacks).toEqual([
+            "x-ai/grok-4.7:azure:datazone",
+            "x-ai/grok-4.7:xai",
+        ]);
+        expect(
+            resolveModelConfig(messages, {
+                model: "x-ai/grok-4.7:azure:datazone",
+            }).options.modelConfig,
+        ).toMatchObject({
+            directEndpoint:
+                "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7-datazone/chat/completions?api-version=2024-12-01-preview",
+            requiresBase64ImageUrls: true,
         });
     });
 

@@ -82,6 +82,21 @@ function createAzurePolandConfig(
     };
 }
 
+function createAzureGrok47Config(deployment: string): Record<string, unknown> {
+    return {
+        provider: "openai",
+        directEndpoint: `https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/${deployment}/chat/completions?api-version=2024-12-01-preview`,
+        directAuthHeader: "api-key",
+        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
+        model: deployment,
+        requiresBase64ImageUrls: true,
+        responsesEndpoint:
+            "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+        responsesAuthHeader: "api-key",
+        responsesStreamUpstream: true,
+    };
+}
+
 /** Creates a direct Vertex AI config for Gemini models. */
 function createVertexGeminiConfig(
     modelId: string,
@@ -640,19 +655,9 @@ export const portkeyConfig: PortkeyConfigMap = {
         responsesAuthHeader: "api-key",
         responsesStreamUpstream: true,
     }),
-    "grok-4.7": () => ({
-        provider: "openai",
-        directEndpoint:
-            "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7/chat/completions?api-version=2024-12-01-preview",
-        directAuthHeader: "api-key",
-        authKey: textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-        model: "grok-4.7",
-        requiresBase64ImageUrls: true,
-        responsesEndpoint:
-            "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
-        responsesAuthHeader: "api-key",
-        responsesStreamUpstream: true,
-    }),
+    "grok-4.7": () => createAzureGrok47Config("grok-4.7"),
+    // US DataZone has its own quota, separate from the full Global pool.
+    "grok-4.7-datazone": () => createAzureGrok47Config("grok-4.7-datazone"),
 
     // -- Grok: AWS global and direct xAI --------------------------------------
     "grok-4.6-bedrock": () => createBedrockChatConfig("global.xai.grok-4.6"),

@@ -6298,6 +6298,28 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000015,
     },
   },
+  "x-ai/grok-4.7:azure:datazone": {
+    "cost": {
+      "completionTextTokens": 0.0000066,
+      "promptCachedTokens": 0.00000055,
+      "promptImageTokens": 0.0000022,
+      "promptTextTokens": 0.0000022,
+    },
+    "costVariants": {
+      "long_context": {
+        "completionTextTokens": 0.0000132,
+        "promptCachedTokens": 0.0000011,
+        "promptImageTokens": 0.0000044,
+        "promptTextTokens": 0.0000044,
+      },
+    },
+    "price": {
+      "completionTextTokens": 0.00000495,
+      "promptCachedTokens": 0.0000004125,
+      "promptImageTokens": 0.00000165,
+      "promptTextTokens": 0.00000165,
+    },
+  },
   "x-ai/grok-4.7:xai": {
     "cost": {
       "completionTextTokens": 0.000006,

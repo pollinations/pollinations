@@ -648,6 +648,39 @@ test("email domain check rejects a null MX mixed with other MX records", async (
     assert.ok(result.findings.some((item) => item.code === "mixed_null_mx"));
 });
 
+test("email domain check rejects more than one null MX", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const name = url.searchParams.get("name");
+        const type = url.searchParams.get("type");
+        if (type === "MX")
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    { type: 15, data: "0 ." },
+                    { type: 15, data: "0 ." },
+                ],
+            });
+        if (name.startsWith("_dmarc."))
+            return Response.json({
+                Status: 0,
+                Answer: [{ type: 16, data: '"v=DMARC1; p=reject"' }],
+            });
+        return Response.json({
+            Status: 0,
+            Answer: [{ type: 16, data: '"v=spf1 -all"' }],
+        });
+    });
+
+    const result = await inspectEmailDomain("example.com");
+    assert.equal(result.mx.null_mx, false);
+    assert.equal(result.mx.records.length, 2);
+    const finding = result.findings.find(
+        (item) => item.code === "multiple_null_mx",
+    );
+    assert.equal(finding?.severity, "error");
+});
+
 test("email domain check preserves DNS lookup failures and rejects URL input", async (t) => {
     const stub = t.mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);

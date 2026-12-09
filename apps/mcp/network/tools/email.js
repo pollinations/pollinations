@@ -164,6 +164,7 @@ export async function inspectEmailDomain(input) {
         (record) => record.priority === 0 && record.exchange === ".",
     );
     const nullMx = mxRecords.length === 1 && nullMxRecords.length === 1;
+    const multipleNullMx = nullMxRecords.length > 1;
     const mixedNullMx =
         nullMxRecords.length > 0 && mxRecords.length > nullMxRecords.length;
 
@@ -187,6 +188,13 @@ export async function inspectEmailDomain(input) {
             "mixed_null_mx",
             "error",
             "The domain publishes a null MX (0 .) alongside other MX records; RFC 7505 allows a null MX only by itself.",
+        );
+    } else if (multipleNullMx) {
+        finding(
+            findings,
+            "multiple_null_mx",
+            "error",
+            "The domain publishes more than one null MX (0 .); RFC 7505 allows a null MX only as a single record.",
         );
     } else if (nullMx) {
         finding(

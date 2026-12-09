@@ -14,6 +14,6 @@ test("system prompt stays under 8000 characters", () => {
 });
 
 test("every server the prompt relies on is attached", () => {
-    for (const server of ["repo", "exa", "visuals", "scrape"])
+    for (const server of ["repo", "exa", "visuals", "scrape", "github"])
         assert.ok(agent.mcpServers.includes(server), server);
 });

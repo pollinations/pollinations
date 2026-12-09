@@ -14,7 +14,6 @@ import {
 } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { TEXT_FALLBACKS } from "@shared/registry/text-fallbacks.ts";
-import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { describe, expect, it } from "vitest";
 import { findModelByName } from "../src/text/availableModels.ts";
 import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.ts";
@@ -318,7 +317,6 @@ const OPENROUTER_ROUTES = [
         "qwen/qwen3-vl-235b-a22b-thinking",
         "novita/bf16",
     ],
-    ["z-ai/glm-5.3:openrouter:friendli", "z-ai/glm-5.3", "friendli"],
     [
         "qwen/qwen3-coder-next:openrouter:streamlake",
         "qwen/qwen3-coder-next",
@@ -425,7 +423,7 @@ describe("static provider fallbacks", () => {
                 "aws-region": "eu-west-1",
             });
             expect(
-                findModelByName("z-ai/glm-5.3:deepinfra")?.config(),
+                findModelByName("xiaomi/mimo-v2.6-flash:deepinfra")?.config(),
             ).toMatchObject({
                 authKey: "not-a-secret-local-deepinfra-binding",
             });
@@ -509,52 +507,50 @@ describe("static provider fallbacks", () => {
         expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
-    it("tries direct DeepInfra before OpenRouter for GLM 5.3 at the primary's user price", () => {
+    it.each([
+        ["z-ai/glm-5.3", "b10-glm-5.3-pilot", "FW-GLM-5.3"],
+        ["z-ai/glm-5.3-flash", "b10-glm-5.3-flash-pilot", "FW-GLM-5.3-Flash"],
+        ["moonshotai/kimi-k3", "b10-kimi-k3-pilot", "FW-Kimi-K3"],
+    ] as const)(
+        "serves %s from Baseten on Azure with a Fireworks-on-Azure fallback",
+        (model, primaryDeployment, fallbackDeployment) => {
+            const route = `${model}:azure:fireworks` as const;
+            expect(TEXT_SERVICES[model]).toMatchObject({
+                provider: "azure",
+                paidOnly: false,
+                priceMultiplier: 0.75,
+                fallbacks: [route],
+            });
+            expect(TEXT_SERVICES[route]).toMatchObject({
+                provider: "azure",
+                hidden: true,
+                fallbackOnly: true,
+                paidOnly: false,
+            });
+            expect(JSON.stringify(findModelByName(model)?.config())).toContain(
+                `"${primaryDeployment}"`,
+            );
+            expect(JSON.stringify(findModelByName(route)?.config())).toContain(
+                `"${fallbackDeployment}"`,
+            );
+            expect(getVisibleTextModels()).not.toContain(route);
+        },
+    );
+
+    it("bills GLM 5.3's Fireworks fallback at its Azure cost and the primary's price", () => {
         const model = "z-ai/glm-5.3";
-        const route = `${model}:deepinfra`;
-        expect(TEXT_SERVICES[model].provider).toBe("fireworks");
-        expect(TEXT_SERVICES[model].fallbacks).toEqual([
-            route,
-            `${model}:openrouter:friendli`,
-        ]);
-        expect(TEXT_SERVICES[route]).toMatchObject({
-            provider: "deepinfra",
-            hidden: true,
-            fallbackOnly: true,
-            paidOnly: false,
-            aliases: [],
-        });
-        expect(findModelByName(route)?.config()).toMatchObject({
-            model: "zai-org/GLM-5.3",
-            directEndpoint:
-                "https://api.deepinfra.com/v1/openai/chat/completions",
-            defaultOptions: { max_tokens: 64000 },
-        });
-        expect(getVisibleTextModels()).not.toContain(route);
-        const usage = {
-            promptTextTokens: 1000,
-            promptCachedTokens: 2000,
-            completionTextTokens: 100,
-        };
         const billing = calculateUsageBilling({
             model,
-            usage,
-            servedBy: TEXT_SERVICES[route],
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 2000,
+                completionTextTokens: 100,
+            },
+            servedBy: TEXT_SERVICES[`${model}:azure:fireworks`],
             quotedBy: TEXT_SERVICES[model],
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.0010625, 10);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00236, 10);
-        const openRouterBilling = calculateUsageBilling({
-            model,
-            usage,
-            servedBy: TEXT_SERVICES[`${model}:openrouter:friendli`],
-            quotedBy: TEXT_SERVICES[model],
-        });
-        expect(openRouterBilling.cost.totalCost).toBeCloseTo(0.00224082, 10);
-        expect(openRouterBilling.price.totalPrice).toBeCloseTo(
-            billing.price.totalPrice,
-            10,
-        );
+        expect(billing.cost.totalCost).toBeCloseTo(0.00295, 10);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00159, 10);
     });
 
     it("records MiMo V2.6 Flash's standard backup cost and keeps the Novita quote", () => {
@@ -571,38 +567,6 @@ describe("static provider fallbacks", () => {
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00016856, 12);
         expect(billed.price.totalPrice).toBe(0.00016856);
-    });
-
-    it("lets OpenRouter recover GLM Flash across independent providers", () => {
-        const model = "z-ai/glm-5.3-flash";
-        const route = `${model}:openrouter`;
-        expect(TEXT_SERVICES[model].provider).toBe("fireworks");
-        expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
-        expect(findModelByName(route)?.config()).toMatchObject({
-            provider: "openrouter",
-            model,
-            defaultOptions: {
-                max_tokens: 64000,
-                provider: {
-                    only: [
-                        "together",
-                        "baseten/fp8",
-                        "modal/nvfp4",
-                        "crusoe/fp4",
-                        "friendli",
-                        "digitalocean",
-                        "parasail/fp4",
-                        "venice",
-                    ],
-                    allow_fallbacks: true,
-                },
-            },
-        });
-        expect(TEXT_SERVICES[route].cost).toMatchObject({
-            promptTextTokens: (0.15 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.03 / 1_000_000) * 1.055,
-            completionTextTokens: (0.5 / 1_000_000) * 1.055,
-        });
     });
 
     it("keeps MiniMax M2.7 on its primary without a same-gateway fallback", () => {
@@ -1803,62 +1767,6 @@ describe("static provider fallbacks", () => {
         expect(billed.cost.totalCost).toBeCloseTo(0.001215, 12);
         expect(billed.price.totalPrice).toBe(0.00091125);
     });
-
-    it("bills Kimi explicit cache writes once at the approved AWS rate", () => {
-        const model = "moonshotai/kimi-k3";
-        const usage = openaiUsageToUsage({
-            prompt_tokens: 2000,
-            prompt_tokens_details: {
-                cached_tokens: 500,
-                cache_write_tokens: 1000,
-            },
-            completion_tokens: 100,
-            completion_tokens_details: { reasoning_tokens: 20 },
-            total_tokens: 2100,
-        });
-        expect(usage).toMatchObject({
-            promptTextTokens: 500,
-            promptCachedTokens: 500,
-            promptCacheWriteTokens: 1000,
-            completionTextTokens: 80,
-            completionReasoningTokens: 20,
-        });
-        const billed = calculateUsageBilling({
-            model,
-            usage,
-            servedBy: TEXT_SERVICES[model],
-            quotedBy: TEXT_SERVICES[model],
-        });
-        expect(billed.cost.totalCost).toBeCloseTo(0.0069, 12);
-        expect(billed.price.totalPrice).toBe(0.0069);
-    });
-
-    it.each([
-        { provider: "fireworks", cost: 0.0063 },
-        { provider: "deepinfra", cost: 0.005985 },
-    ])(
-        "keeps the Kimi K3 quote when $provider serves cached and reasoning tokens",
-        ({ provider, cost }) => {
-            const primary = TEXT_SERVICES["moonshotai/kimi-k3"];
-            const fallback =
-                TEXT_SERVICES[
-                    `moonshotai/kimi-k3:${provider}` as keyof typeof TEXT_SERVICES
-                ];
-            const billing = calculateUsageBilling({
-                model: "moonshotai/kimi-k3",
-                usage: {
-                    promptTextTokens: 1000,
-                    promptCachedTokens: 1000,
-                    completionTextTokens: 100,
-                    completionReasoningTokens: 100,
-                },
-                servedBy: fallback,
-                quotedBy: primary,
-            });
-            expect(billing.cost.totalCost).toBeCloseTo(cost, 12);
-            expect(billing.price.totalPrice).toBeCloseTo(0.0063, 8);
-        },
-    );
 
     it("keeps the Azure gpt-5.6-terra quote when AWS serves it", () => {
         const model = "openai/gpt-5.6-terra";

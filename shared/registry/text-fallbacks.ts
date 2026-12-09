@@ -483,7 +483,6 @@ export const TEXT_FALLBACKS = {
     "x-ai/grok-4.7": {
         "x-ai/grok-4.7:xai": {
             provider: "xai",
-            priceMultiplierVariants: undefined,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {
@@ -753,24 +752,12 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3": {
-        "moonshotai/kimi-k3:fireworks": {
-            supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
-            provider: "fireworks",
-            cost: {
-                promptTextTokens: perMillion(3),
-                promptCachedTokens: perMillion(0.3),
-                completionTextTokens: perMillion(15),
-            },
-        },
-        "moonshotai/kimi-k3:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            // https://deepinfra.com/moonshotai/Kimi-K3 (2026-10-07).
-            cost: {
-                promptTextTokens: perMillion(2.85),
-                promptCachedTokens: perMillion(0.285),
-                completionTextTokens: perMillion(14.25),
-            },
+        // Fireworks on Azure Foundry. Azure publishes only the US DataZone rate
+        // (3.3 / 0.33 / 16.5); minus its 10% DataZone premium that equals the
+        // Baseten Global rate, so the route keeps the primary's cost.
+        "moonshotai/kimi-k3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
         },
     },
     "meta/llama-3.3-70b-instruct": {
@@ -1459,45 +1446,28 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.3": {
-        "z-ai/glm-5.3:deepinfra": {
-            supportedParameters: [
-                ...CHAT_PARAMETERS.deepinfraReasoning.filter(
-                    (parameter) =>
-                        parameter !== "logprobs" &&
-                        parameter !== "top_logprobs",
-                ),
-                "parallel_tool_calls",
-            ],
-            provider: "deepinfra",
+        // Fireworks on Azure Foundry, Global Standard rates checked 2026-12-09.
+        "z-ai/glm-5.3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Current 37.5% promotion; no announced end date or gateway fee.
-                promptTextTokens: perMillion(0.9) * 0.625,
-                promptCachedTokens: perMillion(0.2) * 0.625,
-                completionTextTokens: perMillion(4) * 0.625,
-            },
-        },
-        "z-ai/glm-5.3:openrouter:friendli": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(1.26) * 1.055,
-                promptCachedTokens: perMillion(0.234) * 1.055,
-                completionTextTokens: perMillion(3.96) * 1.055,
+                promptTextTokens: perMillion(1.75),
+                promptCachedTokens: perMillion(0.325),
+                completionTextTokens: perMillion(5.5),
             },
         },
     },
     "z-ai/glm-5.3-flash": {
-        "z-ai/glm-5.3-flash:openrouter": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            contextLength: 1048575,
+        // Fireworks on Azure Foundry. Azure publishes only the US DataZone rate;
+        // Global removes its 10% DataZone premium. Confirm on the first invoice.
+        "z-ai/glm-5.3-flash:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Same-priced OpenRouter routes, including its 5.5% credit fee.
-                promptTextTokens: perMillion(0.15) * 1.055,
-                promptCachedTokens: perMillion(0.03) * 1.055,
-                promptImageTokens: perMillion(0.15) * 1.055,
-                completionTextTokens: perMillion(0.5) * 1.055,
+                promptTextTokens: perMillion(0.225) / 1.1,
+                promptCachedTokens: perMillion(0.045) / 1.1,
+                promptImageTokens: perMillion(0.225) / 1.1,
+                completionTextTokens: perMillion(0.75) / 1.1,
             },
         },
     },

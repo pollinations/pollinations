@@ -1798,15 +1798,14 @@ const TEXT_BASE_SERVICES = {
     "x-ai/grok-4.7": {
         supportedParameters: CHAT_PARAMETERS.grok47,
         aliases: [],
-        provider: "aws",
+        provider: "azure",
         publisher: "xAI",
         category: "text",
         addedDate: new Date("2026-09-21").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Preserve the existing customer tier while AWS's published cost is flat.
-        priceMultiplierVariants: { long_context: 2 },
-        // AWS global Standard card and price catalog, checked 2026-10-30.
+        paidOnly: false,
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.5),
@@ -1815,7 +1814,12 @@ const TEXT_BASE_SERVICES = {
         },
         ...defineCostVariants(
             {
-                long_context: {},
+                long_context: {
+                    promptTextTokens: perMillion(4),
+                    promptCachedTokens: perMillion(1),
+                    promptImageTokens: perMillion(4),
+                    completionTextTokens: perMillion(12),
+                },
             },
             longContextAtLeast(200_000),
             {
@@ -2959,18 +2963,17 @@ const TEXT_BASE_SERVICES = {
     "moonshotai/kimi-k3": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],
-        provider: "aws",
+        provider: "azure",
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-07-18").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Global Standard rates, including explicit 30-minute cache writes (2026-10-30).
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(3),
             promptCachedTokens: perMillion(0.3),
-            promptCacheWriteTokens: perMillion(3.75),
             completionTextTokens: perMillion(15),
         },
         title: "Kimi K3",
@@ -3788,18 +3791,19 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
         aliases: ["glm-5.3"],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-19").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-08-29).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(1.4),
-            promptCachedTokens: perMillion(0.26),
+            promptCachedTokens: perMillion(0.14),
             completionTextTokens: perMillion(4.4),
         },
         title: "GLM-5.3",
@@ -3813,15 +3817,16 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
+        supportedParameters: CHAT_PARAMETERS.azureGlmFlash,
         aliases: [],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-27").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-10-12).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(0.15),
             promptCachedTokens: perMillion(0.03),

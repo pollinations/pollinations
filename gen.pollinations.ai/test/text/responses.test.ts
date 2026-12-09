@@ -261,7 +261,7 @@ describe("direct Responses transport", () => {
 
     it("drops a caller's processing tier on unpinned native Responses routes", () => {
         const input = request({
-            model: "z-ai/glm-5.3-flash",
+            model: "minimax/minimax-m3",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);

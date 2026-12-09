@@ -278,6 +278,20 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("does not split a surrogate pair at the output limit", async () => {
+        const client = await connect("user-output-cut");
+        const result = await callTool(client, "javascript", {
+            code: `export default () => "${"a".repeat(65534)}😀";`,
+        });
+        expect(result.text.endsWith("[output truncated]")).toBe(true);
+        expect(
+            [...result.text].some((character) =>
+                /^[\uD800-\uDFFF]$/.test(character),
+            ),
+        ).toBe(false);
+        await client.close();
+    });
+
     it("runs JavaScript modules against the same files", async () => {
         const client = await connect("user-javascript");
         await bash(

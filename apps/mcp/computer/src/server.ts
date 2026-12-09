@@ -154,5 +154,10 @@ function formatOutput(result: {
 
 function truncate(text: string): string {
     if (text.length <= MAX_OUTPUT_BYTES) return text;
-    return `${text.slice(0, MAX_OUTPUT_BYTES)}\n[output truncated]`;
+    // Do not end between the two code units of a surrogate pair; the slice
+    // would contain a lone surrogate that JSON clients cannot render.
+    let end = MAX_OUTPUT_BYTES;
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+    return `${text.slice(0, end)}\n[output truncated]`;
 }

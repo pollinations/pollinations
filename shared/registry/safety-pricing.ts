@@ -40,7 +40,6 @@ type Listing = {
     communityEndpoint?: {
         requiredSafetyFeatures?: readonly SafetyFeature[] | null;
     };
-    definition?: { requiredSafetyFeatures?: readonly SafetyFeature[] };
 };
 
 export function publisherSafetyFeatures(
@@ -50,21 +49,7 @@ export function publisherSafetyFeatures(
     const selected = listings.flatMap(
         (entry) => entry?.communityEndpoint?.requiredSafetyFeatures ?? [],
     );
-    const included = listings.flatMap((entry) =>
-        entry?.communityEndpoint
-            ? []
-            : (entry?.definition?.requiredSafetyFeatures ?? []),
-    );
-    // A publisher selecting a policy the platform already runs adds no paid work.
-    const includedPolicies = policies.filter((policy) =>
-        policy.features.some((feature) => included.includes(feature)),
-    );
-    return [...new Set(selected)].filter(
-        (feature) =>
-            !includedPolicies.some((policy) =>
-                policy.features.some((value) => value === feature),
-            ),
-    );
+    return [...new Set(selected)];
 }
 
 export function pricePublisherScan(

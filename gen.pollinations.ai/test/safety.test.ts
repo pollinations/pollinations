@@ -10,10 +10,7 @@ import {
     type ProxyCommunityEndpointRuntime,
 } from "@shared/community-endpoints.ts";
 import { handleError } from "@shared/error.ts";
-import {
-    pricePublisherScan,
-    publisherSafetyFeatures,
-} from "@shared/registry/safety-pricing.ts";
+import { pricePublisherScan } from "@shared/registry/safety-pricing.ts";
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import {
     parseSafeFeatures,
@@ -298,16 +295,6 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
     });
 
     it("caps each selected policy at the published price and omits unused policies", () => {
-        expect(
-            publisherSafetyFeatures({
-                communityEndpoint: {
-                    requiredSafetyFeatures: ["sexual", "secrets"],
-                },
-                fallbackEntries: [
-                    { definition: { requiredSafetyFeatures: ["violence"] } },
-                ],
-            }),
-        ).toEqual(["secrets"]);
         const all = [
             "privacy",
             "secrets",

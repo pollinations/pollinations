@@ -558,6 +558,15 @@ function docsFallbackHtml(page: DocsPage): string {
     return html;
 }
 
+// Scalar's styles load with its script, so the fallback carries its own
+// docs-like look for the moment before Scalar renders (or if it fails).
+const DOCS_TEXT_CSS =
+    "body:has(#docs-text){margin:0;background:#0f0f0f}" +
+    "#docs-text{box-sizing:border-box;max-width:780px;margin:0 auto;padding:48px 24px;background:#0f0f0f;color:#e7e5e4;font:16px/1.65 system-ui,-apple-system,sans-serif}" +
+    "#docs-text a{color:#fde68a}#docs-text code,#docs-text pre{font:14px/1.5 ui-monospace,monospace}" +
+    "#docs-text pre{overflow-x:auto;padding:12px;border-radius:8px;background:#1c1c1c}" +
+    "#docs-text img{max-width:min(100%,560px);height:auto}#docs-text table{display:block;overflow-x:auto}";
+
 const removeFallbackOnceRendered = (selector: string) => `(function () {
   var text = document.getElementById('docs-text');
   var app = document.getElementById('app');
@@ -1340,7 +1349,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
             )
             .replace(
                 '<div id="app"></div>',
-                `<div id="docs-text">${docsFallbackHtml(page)}</div><div id="app"></div>`,
+                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page)}</div><div id="app"></div>`,
             )
             .replace(
                 "</body>",

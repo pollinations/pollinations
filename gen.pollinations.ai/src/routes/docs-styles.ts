@@ -131,7 +131,10 @@ ${POLLI_UI_TOKENS_CSS}
         font: 600 14px/1 var(--scalar-font, system-ui, sans-serif);
     }
     .scalar-app .t-doc__header > header > button svg { width: 20px; height: 20px; }
-    .scalar-app .t-doc__header > header > button:hover { filter: brightness(1.06); }
+    /* Scalar's hover turns the icon and label white; keep them dark on amber. */
+    .scalar-app .t-doc__header > header > button:hover {
+        color: oklch(0.2 0.02 80); filter: brightness(1.06);
+    }
     .scalar-app .t-doc__header > header > button:focus-visible {
         outline: 2px solid var(--polli-color-brand-accent); outline-offset: 2px;
     }

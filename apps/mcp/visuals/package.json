@@ -10,9 +10,15 @@
     "deploy:staging": "wrangler deploy --env staging"
   },
   "dependencies": {
+    "@babel/standalone": "^8.1.6",
     "@cloudflare/puppeteer": "^2.0.1",
     "@modelcontextprotocol/server": "^2.0.0",
+    "@tailwindcss/browser": "^4.3.5",
+    "katex": "^0.16.47",
+    "lucide": "^1.89.0",
     "mermaid": "^12.4.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "vega": "^6.4.0",
     "vega-lite": "^6.5.0",
     "zod": "^4.4.3"

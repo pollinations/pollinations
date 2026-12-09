@@ -783,9 +783,8 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3": {
-        // Fireworks on Azure Foundry. Azure publishes only the US DataZone rate
-        // (3.3 / 0.33 / 16.5); minus its 10% DataZone premium that equals the
-        // Baseten Global rate, so the route keeps the primary's cost.
+        // Fireworks on Azure Foundry: its Global meters equal the Baseten
+        // primary's (2026-12-09), so the route keeps the primary's cost.
         "moonshotai/kimi-k3:azure:fireworks": {
             provider: "azure",
             addedDate: new Date("2026-12-09").getTime(),
@@ -1489,16 +1488,15 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.3-flash": {
-        // Fireworks on Azure Foundry. Azure publishes only the US DataZone rate;
-        // Global removes its 10% DataZone premium. Confirm on the first invoice.
+        // Fireworks on Azure Foundry, East US Global meters (2026-12-09).
         "z-ai/glm-5.3-flash:azure:fireworks": {
             provider: "azure",
             addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.225) / 1.1,
-                promptCachedTokens: perMillion(0.045) / 1.1,
-                promptImageTokens: perMillion(0.225) / 1.1,
-                completionTextTokens: perMillion(0.75) / 1.1,
+                promptTextTokens: perMillion(0.188),
+                promptCachedTokens: perMillion(0.038),
+                promptImageTokens: perMillion(0.188),
+                completionTextTokens: perMillion(0.625),
             },
         },
     },

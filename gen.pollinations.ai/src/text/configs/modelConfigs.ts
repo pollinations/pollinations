@@ -1600,7 +1600,8 @@ export const portkeyConfig: PortkeyConfigMap = {
             { requiresBase64ImageUrls: true },
         ),
     // -- Azure Foundry partner models: Baseten primary, Fireworks fallback ----
-    // Azure rejects remote image URLs on these deployments.
+    // Azure rejects remote image URLs on these deployments. Only the Fireworks
+    // deployments serve native Responses; Baseten rejects reasoning.effort there.
     "z-ai/glm-5.3": () =>
         createAzureModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_SWEDEN_API_KEY"),
@@ -1608,7 +1609,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             { defaultOptions: { max_tokens: 64000 } },
         ),
     "z-ai/glm-5.3:azure:fireworks": () =>
-        createAzureModelConfig(
+        createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-GLM-5.3/chat/completions?api-version=2024-12-01-preview",
             { defaultOptions: { max_tokens: 64000 } },
@@ -1619,7 +1620,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: { max_tokens: 64000 },
         }),
     "z-ai/glm-5.3-flash:azure:fireworks": () =>
-        createAzureModelConfig(
+        createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-GLM-5.3-Flash/chat/completions?api-version=2024-12-01-preview",
             {
@@ -1632,7 +1633,7 @@ export const portkeyConfig: PortkeyConfigMap = {
             requiresBase64ImageUrls: true,
         }),
     "moonshotai/kimi-k3:azure:fireworks": () =>
-        createAzureModelConfig(
+        createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/FW-Kimi-K3/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },

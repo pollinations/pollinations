@@ -6624,16 +6624,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "z-ai/glm-5.3-flash:azure:fireworks": {
     "cost": {
-      "completionTextTokens": 0.00000068181818181818,
-      "promptCachedTokens": 0.00000004090909090909,
-      "promptImageTokens": 0.00000020454545454546,
-      "promptTextTokens": 0.00000020454545454546,
+      "completionTextTokens": 0.000000625,
+      "promptCachedTokens": 0.000000038,
+      "promptImageTokens": 0.000000188,
+      "promptTextTokens": 0.000000188,
     },
     "price": {
-      "completionTextTokens": 0.00000051136363636364,
-      "promptCachedTokens": 0.00000003068181818182,
-      "promptImageTokens": 0.00000015340909090909,
-      "promptTextTokens": 0.00000015340909090909,
+      "completionTextTokens": 0.00000046875,
+      "promptCachedTokens": 0.0000000285,
+      "promptImageTokens": 0.000000141,
+      "promptTextTokens": 0.000000141,
     },
   },
   "z-ai/glm-5.3-flashx": {

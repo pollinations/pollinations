@@ -2974,6 +2974,9 @@ const TEXT_BASE_SERVICES = {
         cost: {
             promptTextTokens: perMillion(3),
             promptCachedTokens: perMillion(0.3),
+            // Azure reports image input separately (see kimi-k3.1-pro below);
+            // it bills at the input rate.
+            promptImageTokens: perMillion(3),
             completionTextTokens: perMillion(15),
         },
         title: "Kimi K3",

@@ -173,7 +173,7 @@ export const offeredTools = (n) =>
 export const githubWrites = () =>
     net.requests.filter(
         (r) =>
-            r.url.startsWith("https://api.github.com") &&
+            new URL(r.url).origin === "https://api.github.com" &&
             !r.path.startsWith("/app/") &&
             (r.path === "/graphql"
                 ? /\bmutation\b/.test(r.body ?? "")
@@ -561,7 +561,7 @@ export function leaks(world) {
         toolResults: toolOutputs().join("\n"),
         logs: logs.join("\n"),
         genBodies: net.requests
-            .filter((r) => r.url.startsWith(GEN))
+            .filter((r) => new URL(r.url).origin === new URL(GEN).origin)
             .map((r) => r.body ?? "")
             .join("\n"),
     };

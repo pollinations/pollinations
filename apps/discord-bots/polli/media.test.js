@@ -62,7 +62,7 @@ test("code blocks split between lines and keep their fence", () => {
     }
     assert.equal(
         parts.map((p) => p.slice(6, -3)).join(""),
-        block.slice(6, -3).replace(/\n?$/, "\n").replace(/\n$/, "\n"),
+        block.slice(6, -3).replace(/\n?$/, "\n"),
     );
 });
 

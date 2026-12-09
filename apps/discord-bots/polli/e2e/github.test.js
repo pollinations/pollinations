@@ -25,7 +25,7 @@ const ROLE_IDS = {
 const github = () =>
     net.requests.filter(
         (r) =>
-            r.url.startsWith("https://api.github.com") &&
+            new URL(r.url).origin === "https://api.github.com" &&
             !r.path.startsWith("/app/"),
     );
 const outsideRepo = () =>

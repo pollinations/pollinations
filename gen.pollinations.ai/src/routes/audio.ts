@@ -17,6 +17,7 @@ import {
     durationError,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
+import { publisherSafetyFeatures } from "@shared/registry/safety-pricing.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
@@ -3990,7 +3991,7 @@ async function generateAudioFromSpeechRequest(
               }
             : requestedModel;
 
-    const attempt = async (candidate: FallbackCandidate) => {
+    const prepareAttempt = async (candidate: FallbackCandidate) => {
         // Declared provider routes retain their public model's options; caller
         // alternatives use their own model's defaults and validation.
         const model = candidate.definition?.fallbackOnly
@@ -4046,57 +4047,80 @@ async function generateAudioFromSpeechRequest(
                     text: safeTexts[index],
                 }));
             })();
-            return withSafetyHeaders(
-                c,
-                await generateElevenLabsDialogue({
-                    inputs: await safeDialogueInputs,
-                    responseFormat,
-                    seed,
-                    apiKey: c.env.ELEVENLABS_API_KEY,
-                    log,
-                }),
-            );
+            const inputs = await safeDialogueInputs;
+            return async () =>
+                withSafetyHeaders(
+                    c,
+                    await generateElevenLabsDialogue({
+                        inputs,
+                        responseFormat,
+                        seed,
+                        apiKey: c.env.ELEVENLABS_API_KEY,
+                        log,
+                    }),
+                );
         }
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
-        if (reference_audio) {
-            referenceAudio ??= fetchReferenceAudio(reference_audio);
-        }
-        return dispatchAudioGeneration(c, candidate.id, {
-            text,
-            voice,
-            responseFormat,
-            communityEndpoint: candidate.communityEndpoint,
-            seed,
-            duration,
-            steps,
-            negativePrompt: negative_prompt,
-            instrumental,
-            storeForInpainting: store_for_inpainting,
-            conditioningRef: conditioning_ref,
-            compositionPlan: composition_plan,
-            referenceAudio: await referenceAudio,
-            referenceVideo: reference_video,
-            strength,
-            instructions,
-            speed,
-            loop,
-            promptInfluence: prompt_influence,
-            apiKey: c.env.ELEVENLABS_API_KEY,
-            dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
-            deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
-            xaiApiKey: c.env.XAI_API_KEY,
-            openRouterApiKey: c.env.OPENROUTER_API_KEY,
-            falKey: c.env.FAL_KEY,
-            stabilityApiKey: c.env.STABILITY_API_KEY,
-            log,
-        });
+        return async () => {
+            if (reference_audio) {
+                referenceAudio ??= fetchReferenceAudio(reference_audio);
+            }
+            return dispatchAudioGeneration(c, candidate.id, {
+                text,
+                voice,
+                responseFormat,
+                communityEndpoint: candidate.communityEndpoint,
+                seed,
+                duration,
+                steps,
+                negativePrompt: negative_prompt,
+                instrumental,
+                storeForInpainting: store_for_inpainting,
+                conditioningRef: conditioning_ref,
+                compositionPlan: composition_plan,
+                referenceAudio: await referenceAudio,
+                referenceVideo: reference_video,
+                strength,
+                instructions,
+                speed,
+                loop,
+                promptInfluence: prompt_influence,
+                apiKey: c.env.ELEVENLABS_API_KEY,
+                dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
+                deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
+                xaiApiKey: c.env.XAI_API_KEY,
+                openRouterApiKey: c.env.OPENROUTER_API_KEY,
+                falKey: c.env.FAL_KEY,
+                stabilityApiKey: c.env.STABILITY_API_KEY,
+                log,
+            });
+        };
     };
     c.set("attemptCost", ({ definition }) =>
         audioAttemptCost(definition, request),
     );
-    return withAudioFallback(c, attempt, eligibleModel);
+    // Speech learns which text to scan from the candidate (dialogue has
+    // separate turns). Settle its fee before reserving generation funds:
+    // an unsized generation may set aside the account's entire balance.
+    let prepared: (() => Promise<Response>) | undefined;
+    const paidScan = publisherSafetyFeatures(requestedModel).length > 0;
+    return withModelFallbackResponse(
+        eligibleModel,
+        async (candidate) => (prepared ?? (await prepareAttempt(candidate)))(),
+        c.var.track?.attempts,
+        (candidate) =>
+            requireModelAttemptAccess(
+                c,
+                candidate,
+                paidScan
+                    ? async () => {
+                          prepared = await prepareAttempt(candidate);
+                      }
+                    : undefined,
+            ),
+    );
 }
 
 export const speechAudioCache = every(

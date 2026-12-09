@@ -1,33 +1,9 @@
-import { InfoTip } from "@pollinations/ui";
+import { InfoTip, InlineLink } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
+import { pricePublisherScan } from "@shared/registry/safety-pricing.ts";
 import { SAFETY_FEATURES, type SafetyFeature } from "@shared/schemas/safety.ts";
 
-const SAFETY_OPTIONS: Record<
-    SafetyFeature,
-    { label: string; description: string }
-> = {
-    privacy: {
-        label: "Redact personal data",
-        description: "Redact detected personal information from prompts.",
-    },
-    secrets: {
-        label: "Block secrets",
-        description:
-            "Block prompts containing detected credentials or financial details.",
-    },
-    sexual: {
-        label: "Block sexual content",
-        description: "Block prompts flagged for sexual content.",
-    },
-    violence: {
-        label: "Block violence & hate",
-        description: "Block prompts flagged for violence, hate, or insults.",
-    },
-    shield: {
-        label: "Block prompt attacks",
-        description: "Block prompts flagged for prompt attacks or misconduct.",
-    },
-};
+import { SAFETY_OPTIONS } from "../../lib/safety-options.ts";
 
 export function SafetyFeatureSelector({
     value,
@@ -45,19 +21,35 @@ export function SafetyFeatureSelector({
         onChange(SAFETY_FEATURES.filter((item) => selected.has(item)));
     }
 
+    const unitPrice = pricePublisherScan(value, 1000).price;
     return (
         <div className="space-y-3">
-            <div className="flex items-center">
+            <div className="space-y-1">
                 <p className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
-                    Prompt safety
+                    Platform rules
                 </p>
-                <InfoTip
-                    text="Always apply selected checks before prompts reach this model. Personal data is redacted; other matches are blocked. Callers cannot turn these checks off."
-                    label="Prompt safety information"
-                />
+                <p className="font-body text-sm text-theme-text-muted">
+                    Every request must follow our{" "}
+                    <InlineLink
+                        href="https://pollinations.ai/terms"
+                        showIcon={false}
+                    >
+                        Terms of Service
+                    </InlineLink>
+                    . This includes the bans on pornography, child sexual abuse
+                    material, and nonconsensual deepfakes.
+                </p>
+            </div>
+            <div className="space-y-1">
+                <p className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
+                    Additional prompt filters
+                </p>
+                <p className="font-body text-sm text-theme-text-muted">
+                    Selected checks run on incoming text for every caller.
+                </p>
             </div>
             <ul
-                aria-label="Required prompt safety checks"
+                aria-label="Additional prompt filters"
                 className="grid gap-x-4 gap-y-3"
                 style={{
                     gridTemplateColumns:
@@ -81,6 +73,11 @@ export function SafetyFeatureSelector({
                     </AuthAccessItem>
                 ))}
             </ul>
+            <p className="font-body text-sm text-theme-text-muted">
+                {unitPrice
+                    ? `$${unitPrice} per 1,000 characters checked, rounded up. The request payer covers the scan even if it blocks the prompt. Fully cached checks cost $0.`
+                    : "No extra scan fee for these settings."}
+            </p>
         </div>
     );
 }

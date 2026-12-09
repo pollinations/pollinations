@@ -269,6 +269,8 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 
 ### Pollinations identity
 
+- Show prices and balances with a dollar sign before the amount (for example, `$0.0001`). Use this convention in user-facing copy, documentation, and replies.
+
 - Pollinations.ai is the product brand. Use `hello@pollinations.ai` for public support, privacy, legal, and general customer contact, and `billing@pollinations.ai` for billing contact.
 - Myceli.AI OÜ is the registered legal entity and data controller. Preserve its legal name, copyright and ownership attribution, contributor identities, provider-account identities, infrastructure hostnames, and entity-specific operational contacts.
 - Never replace Myceli entity or infrastructure references merely because they differ from the Pollinations product brand. Change them only as part of an explicitly requested legal-entity or infrastructure migration.

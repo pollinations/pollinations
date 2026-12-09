@@ -29,6 +29,7 @@ export async function generateCacheKey(
     safeHeader?: string | null,
     requiredSafetyFeatures: readonly SafetyFeature[] = [],
     modelCacheVersion?: string,
+    baselineSafetyVersion?: string,
 ): Promise<string> {
     const normalizedUrl = new URL(url);
     const hasQuerySafe = normalizedUrl.searchParams.has("safe");
@@ -58,6 +59,12 @@ export async function generateCacheKey(
     }
     if (modelCacheVersion) {
         normalizedUrl.searchParams.append("__model_cache", modelCacheVersion);
+    }
+    if (baselineSafetyVersion) {
+        normalizedUrl.searchParams.append(
+            "__baseline_safety",
+            baselineSafetyVersion,
+        );
     }
 
     const fullPath = normalizedUrl.pathname + normalizedUrl.search;

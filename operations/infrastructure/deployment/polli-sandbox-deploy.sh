@@ -27,11 +27,20 @@ for name in DISCORD_TOKEN POLLINATIONS_API_KEY; do
   grep -q "^$name=." <<<"$env" || fail "Polli's env has no $name"
 done
 
+# GitHub tools and issue subscriptions need these; without them the bot still
+# starts and its GitHub tools answer that GitHub is not configured.
+if ! grep -qE "^(GITHUB_APP_ID=.|POLLI_PAT=.)" <<<"$env"; then
+  echo "polli deployment: warning: no GitHub credentials in Polli's env; GitHub tools stay off" >&2
+fi
+
 # A Discord gateway bot needs a constant connection: keep the sandbox running.
 polli sandbox timeout "$SANDBOX" 0 >/dev/null
 
 release="$REMOTE_DIR/releases/$SHA"
-tar -C "$APP" -cf - bot.js context.js package.json package-lock.json run-bot.sh |
+# Every runtime module (tests stay behind), plus the manifest and the runner.
+modules=$(cd "$APP" && ls ./*.js ./*.cjs | grep -v '.test.js$' | sed 's|^./||')
+# shellcheck disable=SC2086
+tar -C "$APP" -cf - $modules package.json package-lock.json run-bot.sh |
   ssh "$host" "mkdir -p '$release' && tar -C '$release' -xf -"
 printf '%s\n' "$env" | ssh "$host" "umask 077 && cat > '$release/.env'"
 unset env
@@ -39,9 +48,15 @@ unset env
 ssh "$host" "SHA='$SHA' DIR='$REMOTE_DIR' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$DIR"
+# The code tools run git, ripgrep and the pinned CodeGraph under node.
+for bin in git node rg; do
+  command -v "$bin" >/dev/null || { echo "polli deployment: the sandbox has no $bin" >&2; exit 1; }
+done
 release="releases/$SHA"
 (cd "$release" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null)
 previous=$(readlink current 2>/dev/null || true)
+# One copy of the subscriptions database survives a bad release or a bad write.
+if [[ -f data/subscriptions.db ]]; then cp -f data/subscriptions.db data/subscriptions.db.bak; fi
 install -m 700 "$release/run-bot.sh" run-bot.sh
 entry="* * * * * /bin/sh $DIR/run-bot.sh >/dev/null 2>&1"
 (crontab -l 2>/dev/null | grep -vF "$DIR/run-bot.sh" || true; echo "$entry") | crontab -

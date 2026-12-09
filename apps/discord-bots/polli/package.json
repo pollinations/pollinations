@@ -8,9 +8,10 @@
   },
   "scripts": {
     "start": "node bot.js",
-    "test": "node --test context.test.js"
+    "test": "node --test"
   },
   "dependencies": {
+    "@colbymchenry/codegraph": "1.6.0",
     "discord.js": "^14.22.1"
   }
 }

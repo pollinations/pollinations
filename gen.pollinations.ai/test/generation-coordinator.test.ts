@@ -1101,6 +1101,83 @@ describe("GenerationCoordinator", () => {
         },
     );
 
+    it("frees a coordinator's storage in a later alarm", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const sizes = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const deleteAll = vi.spyOn(state.storage, "deleteAll");
+                const empty = state.storage.sql.databaseSize;
+                const result = coordinator.startAndWait(
+                    testJob(`missing-${crypto.randomUUID()}`),
+                );
+                await waitForAlarm(state);
+                const queued = state.storage.sql.databaseSize;
+                await coordinator.alarm();
+                await result;
+                // deleteAll() would hold the caller's response until it
+                // reaches disk, so the response path only schedules it.
+                const answered = {
+                    deleteAllCalls: deleteAll.mock.calls.length,
+                    reclaimAlarm: (await state.storage.getAlarm()) !== null,
+                };
+                await coordinator.alarm();
+                return {
+                    empty,
+                    queued,
+                    answered,
+                    done: state.storage.sql.databaseSize,
+                    alarm: await state.storage.getAlarm(),
+                };
+            },
+        );
+        expect(sizes.answered).toEqual({
+            deleteAllCalls: 0,
+            reclaimAlarm: true,
+        });
+        // Deleting every key keeps SQLite metadata; deleteAll() frees it.
+        expect(sizes.queued).toBeGreaterThan(sizes.empty);
+        expect(sizes.done).toBe(sizes.empty);
+        expect(sizes.alarm).toBeNull();
+    });
+
+    it("keeps expiring an async record after a sync run replaced its alarm", async () => {
+        const now = Date.now() + 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+        const alarm = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                // Started jobs fail closed without calling a provider.
+                const failStarted = async () => {
+                    while (!(await state.storage.get("job"))) {
+                        await new Promise((resolve) => setTimeout(resolve, 0));
+                    }
+                    await state.storage.put("job", {
+                        ...(await state.storage.get<object>("job")),
+                        started: true,
+                    });
+                    await coordinator.alarm();
+                };
+                await coordinator.submit(job);
+                await failStarted();
+                clock.mockReturnValue(now + 1_000);
+                const result = coordinator.startAndWait(job);
+                await failStarted();
+                await result;
+                const expiresAt = await state.storage.getAlarm();
+                await state.storage.deleteAlarm();
+                return expiresAt;
+            },
+        );
+        expect(alarm).toBe(now + 24 * 60 * 60 * 1_000);
+    });
+
     it("joins concurrent callers for the same cache identity", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
         const stub = env.GENERATION_COORDINATOR.getByName(
@@ -1459,7 +1536,6 @@ describe("GenerationCoordinator", () => {
         const status = await runInDurableObject(
             stub,
             async (coordinator, state) => {
-                await state.storage.put("sentinel", "keep");
                 const result = coordinator.startAndWait(
                     testJob(`large-${crypto.randomUUID()}`, "POST"),
                     new Response("x".repeat(2_100_000)).body ?? undefined,
@@ -1475,18 +1551,11 @@ describe("GenerationCoordinator", () => {
         const remaining = await runInDurableObject(
             stub,
             async (_coordinator, state) => ({
-                sentinel: await state.storage.get("sentinel"),
-                job: await state.storage.get("job"),
-                body: await state.storage.get("body:0"),
+                keys: [...(await state.storage.list()).keys()],
                 alarm: await state.storage.getAlarm(),
             }),
         );
-        expect(remaining).toEqual({
-            sentinel: "keep",
-            job: undefined,
-            body: undefined,
-            alarm: null,
-        });
+        expect(remaining).toEqual({ keys: [], alarm: null });
     });
 
     // Ported from #17353 (tomdacatto).

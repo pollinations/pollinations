@@ -5,7 +5,8 @@ import { type PublicPriceInfo, publicPriceInfo } from "./public-pricing.ts";
 export const SAFETY_MAX_TEXT_CHARS = 50_000;
 const CHARACTERS_PER_UNIT = 1_000;
 
-// Bedrock us-east-1, dollars per paid text unit. Free regex units have no rate.
+// https://aws.amazon.com/bedrock/pricing/ — Guardrails rates per 1,000 text units
+// divided by 1,000. Gen uses us-east-1. MISCONDUCT uses the inline content filter.
 const policies = [
     {
         id: "sensitive",

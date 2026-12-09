@@ -128,7 +128,19 @@ function resolveActiveConfig(
     extraProviders: Array<string | undefined> = [],
 ): BaselineModerationConfig | null {
     const config = resolveBaselineModerationConfig(c.env);
-    const providers = [c.var.model?.definition.provider, ...extraProviders];
+    // Cover every provider the request can be served by, not just the
+    // requested one: a community primary whose declared fallback is a
+    // vast GPU is a vast generation once the primary fails over — the
+    // same served-provider coverage the post-check applies, on the input
+    // leg.
+    const chainProviders = (
+        c.var.model?.fallbackEntries ?? []
+    ).map((entry) => entry.definition.provider);
+    const providers = [
+        c.var.model?.definition.provider,
+        ...chainProviders,
+        ...extraProviders,
+    ];
     return providers.some((provider) =>
         shouldRunBaselineModeration(config, provider),
     )

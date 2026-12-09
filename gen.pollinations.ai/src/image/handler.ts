@@ -517,8 +517,21 @@ export async function generateImageOrVideoResponse(
 
     try {
         const baselineConfig = resolveBaselineModerationConfig(c.env);
+        // The pre-check must cover not just the requested model's provider
+        // but every provider the request can still be served by: a
+        // community primary whose fallback is a vast GPU is a vast
+        // generation once the primary fails over.
+        const fallbackProviders =
+            c.var.model.fallbackEntries?.map(
+                (entry) => entry.definition.provider,
+            ) ?? [];
+        const moderatedInChain =
+            shouldRunBaselineModeration(baselineConfig, definition.provider) ||
+            fallbackProviders.some((provider) =>
+                shouldRunBaselineModeration(baselineConfig, provider),
+            );
         let promptBucket: string | undefined;
-        if (shouldRunBaselineModeration(baselineConfig, definition.provider)) {
+        if (moderatedInChain) {
             const referenceImages = await downloadReferenceImagesOnce(
                 safeParams.image,
                 downloadedImages,

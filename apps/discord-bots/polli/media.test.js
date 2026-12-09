@@ -71,11 +71,18 @@ test("renderVisuals swaps each visual for a marker line", async () => {
     const { text, images } = await renderVisuals(
         `intro\n\`\`\`mermaid\nA-->B\n\`\`\`\n${TABLE}\n$$E=mc^2$$\nπ≈3.14159265358979 $\\pi$`,
         {
-            renderDiagram: async (s) => (
-                calls.push(["d", s]), "https://m/d.png"
-            ),
-            renderTable: async (t) => (calls.push(["t", t]), "https://m/t.png"),
-            renderMath: async (m) => (calls.push(["m", m]), "https://m/m.png"),
+            renderDiagram: async (s) => {
+                calls.push(["d", s]);
+                return "https://m/d.png";
+            },
+            renderTable: async (t) => {
+                calls.push(["t", t]);
+                return "https://m/t.png";
+            },
+            renderMath: async (m) => {
+                calls.push(["m", m]);
+                return "https://m/m.png";
+            },
         },
     );
     assert.deepEqual(
@@ -111,7 +118,12 @@ test("table links are numbered and listed; inline markup is kept for the Worker"
     let seen;
     const { text } = await renderVisuals(
         "| n | l |\n|---|---|\n| **bold** | [site](https://www.example.com/x) |",
-        { renderTable: async (t) => ((seen = t), "https://m/t.png") },
+        {
+            renderTable: async (t) => {
+                seen = t;
+                return "https://m/t.png";
+            },
+        },
     );
     assert.deepEqual(seen.rows, [["**bold**", "[1] (example.com)"]]);
     assert.match(text, /\*\*References:\*\*\n- https:\/\/www\.example\.com\/x/);
@@ -121,9 +133,10 @@ test("tables over 50 rows are paged and wider than 30 columns fall back", async 
     const rows = Array.from({ length: 120 }, (_, i) => `| ${i} |`).join("\n");
     const pages = [];
     const { images } = await renderVisuals(`| n |\n|---|\n${rows}`, {
-        renderTable: async (t) => (
-            pages.push(t), `https://m/${pages.length}.png`
-        ),
+        renderTable: async (t) => {
+            pages.push(t);
+            return `https://m/${pages.length}.png`;
+        },
     });
     assert.deepEqual(
         pages.map((p) => p.rows.length),

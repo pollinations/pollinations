@@ -38,9 +38,9 @@ export function buildScopedSearchQuery(
 ) {
     const found = {};
     for (const [, key, value] of nativeQuery.matchAll(QUALIFIER_RE)) {
-        (found[key.toLowerCase()] ??= []).push(
-            value.replace(/^"+|"+$/g, "").toLowerCase(),
-        );
+        const name = key.toLowerCase();
+        found[name] ??= [];
+        found[name].push(value.replace(/^"+|"+$/g, "").toLowerCase());
     }
     // org:/user:/owner: widen the search beyond the pinned repository.
     if (

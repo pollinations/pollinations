@@ -59,8 +59,8 @@ test("no token, key, PEM or env value reaches Discord, logs, gen bodies or tool 
     );
     assert.deepEqual(leaks(world), []);
     // Gen is the only place the API key goes, and only as a header.
-    for (const r of net.requests.filter((x) =>
-        new URL(x.url).origin === "https://gen.test",
+    for (const r of net.requests.filter(
+        (x) => new URL(x.url).origin === "https://gen.test",
     ))
         assert.equal(
             r.headers.authorization,

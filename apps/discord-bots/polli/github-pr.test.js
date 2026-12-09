@@ -750,7 +750,10 @@ test("review: per-file calls with the complexity model, then one synthesis", asy
 test("review: an all-LGTM review skips synthesis and is not posted unless asked", async () => {
     let calls = 0;
     const { fetch, call } = reviewSetup({
-        ask: async () => (calls++, "LGTM"),
+        ask: async () => {
+            calls++;
+            return "LGTM";
+        },
         diff: fileDiff("a.js"),
     });
     const out = await call({ action: "review", pr_number: 5 });

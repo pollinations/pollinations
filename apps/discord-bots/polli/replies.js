@@ -41,7 +41,7 @@ const own = (object, key, fallback) =>
 const isReaction = (emoji) =>
     typeof emoji === "string" &&
     emoji.length <= 32 &&
-    !/^[\x00-\x7f]*$/.test(emoji) &&
+    ![...emoji].every((char) => char.codePointAt(0) < 128) &&
     [...segmenter.segment(emoji)].length === 1 &&
     /\p{Emoji}/u.test(emoji) &&
     !/[A-Za-z<>\s]/.test(emoji);

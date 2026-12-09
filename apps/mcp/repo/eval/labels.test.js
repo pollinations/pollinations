@@ -5,7 +5,10 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const root = new URL("../../../../", import.meta.url);
-const questions = readFileSync(new URL("questions.jsonl", import.meta.url), "utf8")
+const questions = readFileSync(
+    new URL("questions.jsonl", import.meta.url),
+    "utf8",
+)
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
@@ -13,7 +16,8 @@ const questions = readFileSync(new URL("questions.jsonl", import.meta.url), "utf
 test("every question has an id, slice and query; ids are unique", () => {
     const ids = new Set(questions.map((q) => q.id));
     assert.equal(ids.size, questions.length);
-    for (const q of questions) assert.ok(q.slice && q.q && Array.isArray(q.gold), q.id);
+    for (const q of questions)
+        assert.ok(q.slice && q.q && Array.isArray(q.gold), q.id);
 });
 
 test("every gold path exists and contains its anchor", () => {
@@ -30,10 +34,22 @@ test("every gold path exists and contains its anchor", () => {
 
 test("scoring counts rank, anchor-in-content and citation fields", async () => {
     const { scoreQuestion, summarize } = await import("./run.js");
-    const question = { gold: [{ path: "a.ts", anchor: "needle" }], definition: true };
+    const question = {
+        gold: [{ path: "a.ts", anchor: "needle" }],
+        definition: true,
+    };
     const hit = (path, content) => ({ path, content, revision: "r" });
-    const good = scoreQuestion(question, [hit("b.ts", "x"), hit("a.ts", "a needle")]);
-    assert.deepEqual(good, { recall5: true, passage10: true, rr: 0.5, top3: true, cited: true });
+    const good = scoreQuestion(question, [
+        hit("b.ts", "x"),
+        hit("a.ts", "a needle"),
+    ]);
+    assert.deepEqual(good, {
+        recall5: true,
+        passage10: true,
+        rr: 0.5,
+        top3: true,
+        cited: true,
+    });
     const bad = scoreQuestion(question, [hit("a.ts", "no match")]);
     assert.equal(bad.passage10, false);
     assert.equal(summarize([{ question, flags: good }])["mrr@10"], 0.5);

@@ -12,15 +12,61 @@ export const identity = (author) =>
 const withoutMention = (text, botId) =>
     text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
 
+export const MAX_IMAGES = 10;
+const QUOTE_LIMIT = 500;
+
+// A message's attachments: images go to the model as pictures, anything else
+// is named with its link so the agent can read it with its own tools.
+function attachmentsOf(message) {
+    const all = [...(message.attachments?.values() ?? [])];
+    const isImage = (a) => a.contentType?.startsWith("image/");
+    return {
+        images: all.filter(isImage).map((a) => a.url),
+        files: all.filter((a) => !isImage(a)),
+    };
+}
+
 /**
- * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string }} thread
- * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, repliedTo?: (message: Msg) => Msg | undefined }} thread
+ * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { messageId?: string } | null }} Msg
  */
-export function chatMessages({ threadName, starter, history, botId }) {
-    const fromPerson = (message) => ({
-        role: "user",
-        content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
-    });
+export function chatMessages({
+    threadName,
+    starter,
+    history,
+    botId,
+    repliedTo = () => undefined,
+}) {
+    const fromPerson = (message) => {
+        const text = withoutMention(message.content, botId);
+        const { images, files } = attachmentsOf(message);
+        const replied = message.reference?.messageId
+            ? repliedTo(message)
+            : undefined;
+        const quoted = replied ? attachmentsOf(replied) : { images: [] };
+        const lines = [
+            `${identity(message.author)}: ${text || (images.length || files.length ? "" : "[no text]")}`.trimEnd(),
+            ...files.map((file) => `[attached file: ${file.name} ${file.url}]`),
+        ];
+        if (replied)
+            lines.unshift(
+                `[In reply to ${identity(replied.author)}: ${withoutMention(replied.content, botId).slice(0, QUOTE_LIMIT) || "[no text]"}]`,
+            );
+        const pictures = [...images, ...quoted.images].slice(0, MAX_IMAGES);
+        const content = lines.join("\n");
+        return {
+            role: "user",
+            content: pictures.length
+                ? [
+                      { type: "text", text: content },
+                      ...pictures.map((url) => ({
+                          type: "image_url",
+                          image_url: { url },
+                      })),
+                  ]
+                : content,
+        };
+    };
     return [
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },

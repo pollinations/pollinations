@@ -141,3 +141,50 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     now = 3_600_001;
     assert.equal(allowed("ana"), true);
 });
+
+test("a reply carries the message it answers, and images reach the model as pictures", () => {
+    const ana = { id: "1", username: "ana", displayName: "Ana" };
+    const bo = { id: "2", username: "bo", displayName: "Bo" };
+    const shot = {
+        url: "https://cdn/x.png",
+        name: "x.png",
+        contentType: "image/png",
+    };
+    const log = {
+        url: "https://cdn/a.log",
+        name: "a.log",
+        contentType: "text/plain",
+    };
+    const original = {
+        id: "10",
+        author: bo,
+        content: "it crashes on start",
+        attachments: new Map([["a", shot]]),
+    };
+    const reply = {
+        id: "11",
+        author: ana,
+        content: "<@999> same here",
+        reference: { messageId: "10" },
+        attachments: new Map([["b", log]]),
+    };
+    const [, message] = chatMessages({
+        threadName: "t",
+        history: [reply],
+        botId: "999",
+        repliedTo: () => original,
+    });
+    assert.deepEqual(message.content, [
+        {
+            type: "text",
+            text: "[In reply to Bo (@bo): it crashes on start]\nAna (@ana): same here\n[attached file: a.log https://cdn/a.log]",
+        },
+        { type: "image_url", image_url: { url: "https://cdn/x.png" } },
+    ]);
+    const [, plain] = chatMessages({
+        threadName: "t",
+        history: [{ id: "12", author: ana, content: "hi" }],
+        botId: "999",
+    });
+    assert.equal(plain.content, "Ana (@ana): hi");
+});

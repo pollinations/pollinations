@@ -326,6 +326,56 @@ test("OpenAI-compatible model listings expose required safety checks from primar
     });
 });
 
+test("non-scanning modalities never advertise a publisher scan rate", async () => {
+    const owner = `noscan-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const id = `community/${owner}/emb`;
+    // Seeded past the registration gate the same way a legacy or
+    // hand-written row would be: an embedding endpoint carrying a prompt
+    // safety selection no route can ever run.
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values({
+            id: crypto.randomUUID(),
+            ownerUserId,
+            name: "emb",
+            title: "emb",
+            type: "proxy" as const,
+            baseUrl: "https://provider.example/v1/embeddings",
+            upstreamModel: "test",
+            requiredSafetyFeatures: ["privacy", "secrets"],
+            visibility: "public" as const,
+            payload: JSON.stringify({
+                paidOnly: false,
+                bearerTokenCiphertext:
+                    "test-placeholder-not-used-for-generation",
+                api: null,
+                modality: "embedding",
+                imagePricing: "request",
+                inputModalities: ["text"],
+                perUserRpm: null,
+                fallbacks: [],
+                prices: {},
+            }),
+        });
+    await resetGenerationModelRegistryCache(env);
+
+    const detailResponse = await fetchWorker(
+        `/v1/models/${encodeURIComponent(id)}`,
+    );
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()) as {
+        pricing_adjustments?: { name: string }[];
+    };
+    // The embedding route never scans prompts, so the catalog must not
+    // sell a scan on it.
+    expect(
+        (detail.pricing_adjustments ?? []).some(
+            (adjustment) => adjustment.name === "safety.sensitive.v1",
+        ),
+    ).toBe(false);
+});
+
 test("community reliability is discovery-only and legacy hide metadata no longer filters public models", async () => {
     const owner = `catalog-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });

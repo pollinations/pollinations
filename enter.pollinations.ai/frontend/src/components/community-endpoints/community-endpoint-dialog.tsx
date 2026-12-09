@@ -21,6 +21,7 @@ import {
 import { AuthInfoCard } from "@pollinations/ui/auth";
 import { MAX_FALLBACK_TARGETS } from "@shared/community-endpoints.ts";
 import type { ModelInputModality } from "@shared/registry/registry.ts";
+import { scansPromptSafety } from "@shared/registry/safety-pricing.ts";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
@@ -988,7 +989,7 @@ export function CommunityEndpointDialog({
                             </ModelFormRow>
                         </div>
                     </AuthInfoCard>
-                    {!isEndpointAgent && (
+                    {!isEndpointAgent && scansPromptSafety(form.modality) && (
                         <AuthInfoCard>
                             <SafetyFeatureSelector
                                 value={form.requiredSafetyFeatures}

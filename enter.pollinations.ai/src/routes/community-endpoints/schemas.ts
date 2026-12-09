@@ -18,6 +18,7 @@ import {
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { MODEL_INPUT_MODALITIES } from "@shared/registry/registry.ts";
+import { scansPromptSafety } from "@shared/registry/safety-pricing.ts";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 
@@ -185,7 +186,21 @@ const ProxyCreateSchema = z.union([
         })
         .strict(),
 ]);
-export const CreateEndpointSchema = ProxyCreateSchema;
+export const CreateEndpointSchema = ProxyCreateSchema.superRefine(
+    (input, ctx) => {
+        if (
+            !scansPromptSafety(input.modality) &&
+            input.requiredSafetyFeatures?.length
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["requiredSafetyFeatures"],
+                message:
+                    "Prompt safety checks scan model prompts. The embedding and transcription routes never scan, so the selection would be a silent no-op. Clear it to register this model.",
+            });
+        }
+    },
+);
 export type ProxyCreateInput = z.infer<typeof ProxyCreateSchema>;
 
 const EndpointAgentModalityFields = EndpointAgentListingPayloadSchema.pick({

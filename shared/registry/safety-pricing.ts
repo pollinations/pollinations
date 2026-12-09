@@ -1,9 +1,31 @@
 import { roundPollenLedgerAmount } from "../billing/precision.ts";
+import type { CommunityEndpointModality } from "../community-endpoints.ts";
 import type { SafetyFeature } from "../schemas/safety.ts";
 import { type PublicPriceInfo, publicPriceInfo } from "./public-pricing.ts";
 
 export const SAFETY_MAX_TEXT_CHARS = 50_000;
 const CHARACTERS_PER_UNIT = 1_000;
+
+/**
+ * Modalities whose request routes apply the publisher-selected prompt scan.
+ * Embeddings and transcriptions are the exceptions: the gen routes for those
+ * modalities never scan (the embeddings input flows to the upstream raw and a
+ * transcription's input is audio), so a selection there would be a silent
+ * no-op and the catalog's advertised scan rate could never apply. Registration
+ * rejects the selection instead of storing an unenforced promise.
+ */
+const SCANNABLE_SAFETY_MODALITIES: readonly string[] = [
+    "text",
+    "image",
+    "video",
+    "speech",
+];
+
+export function scansPromptSafety(
+    modality: CommunityEndpointModality,
+): boolean {
+    return SCANNABLE_SAFETY_MODALITIES.includes(modality);
+}
 
 // https://aws.amazon.com/bedrock/pricing/ — Guardrails rates per 1,000 text units
 // divided by 1,000. Gen uses us-east-1. MISCONDUCT uses the inline content filter.

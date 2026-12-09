@@ -23,6 +23,7 @@ import {
     getRegistryModelDefinition,
     resolveModelName,
 } from "@shared/registry/registry.ts";
+import { scansPromptSafety } from "@shared/registry/safety-pricing.ts";
 import { decryptSecret, encryptSecret } from "@shared/secret-encryption.ts";
 import { and, count, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -1124,6 +1125,21 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 update.description = input.description || null;
             }
             if (input.requiredSafetyFeatures !== undefined) {
+                // The same modality gate as CreateEndpointSchema, on the row's
+                // immutable payload modality: embeddings and transcriptions
+                // never scan, so a non-empty selection would be a silent no-op.
+                if (input.requiredSafetyFeatures.length) {
+                    const listing =
+                        endpoint.type === "proxy"
+                            ? parseListingPayload("proxy", endpoint.payload)
+                            : null;
+                    if (listing && !scansPromptSafety(listing.modality)) {
+                        throw new HTTPException(400, {
+                            message:
+                                "Prompt safety checks scan model prompts. The embedding and transcription routes never scan, so the selection would be a silent no-op. Clear it to update this model.",
+                        });
+                    }
+                }
                 update.requiredSafetyFeatures = input.requiredSafetyFeatures;
             }
             await enforcePublishingAccess(

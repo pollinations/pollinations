@@ -21,6 +21,7 @@ import {
 import {
     pricePublisherScan,
     publisherSafetyFeatures,
+    scansPromptSafety,
 } from "@shared/registry/safety-pricing.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
@@ -270,6 +271,15 @@ function buildRegistry(
     for (const entry of entries) {
         const features = publisherSafetyFeatures(entry);
         if (!features.length) continue;
+        // Never advertise a scan the route cannot run: embeddings and
+        // transcriptions never scan prompts, so their catalog price must not
+        // carry the safety adjustments. (Registration rejects the selection;
+        // this guard also covers hand-seeded or legacy rows.)
+        if (
+            entry.communityEndpoint?.type === "proxy" &&
+            !scansPromptSafety(entry.communityEndpoint.modality)
+        )
+            continue;
         entry.info.pricing_adjustments = [
             ...(entry.info.pricing_adjustments ?? []),
             ...pricePublisherScan(features, 0).rates,

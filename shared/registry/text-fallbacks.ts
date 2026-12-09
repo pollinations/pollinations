@@ -521,6 +521,9 @@ export const TEXT_FALLBACKS = {
         // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
+            // Cash list rates: no Azure-credit discount rides along with the
+            // 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {

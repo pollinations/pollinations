@@ -8,17 +8,22 @@ import { describe, expect, it } from "vitest";
 // must not inherit the parent's Azure/promo priceMultiplier: the fallback
 // provider charges list, so servedPrice (and the effective-prices snapshot)
 // under-reports by the inherited discount. Issue 47 pinned the text-family
-// instances; these five post-sweep legs are the same class: the mistral
-// direct leg (mistral-large-4:mistral), the three MAI Vercel legs
-// (transcribe-2, voice-2.1, voice-2.1-flash), and the MAI image OpenRouter
-// leg — all define their own full-rate cost sheets while inheriting the
-// Azure parents' 0.75.
+// instances; issue 156 the five post-sweep legs (the mistral direct leg
+// mistral-large-4:mistral, the three MAI Vercel legs, and the MAI image
+// OpenRouter leg). Issue 164's instance is the regression upstream #21704
+// introduced when it flipped the grok-4.7 parent from AWS (multiplier 1) to
+// Azure startup credits (0.75): the pre-existing direct-xAI last-resort leg
+// keeps its own full cash cost sheet — its own comment says it is "paid in
+// cash, not Azure credits" — yet it now silently inherits the 0.75, so the
+// cost ledger under-reports real cash burn by 25% on exactly the leg that
+// serves when both Azure quotas are exhausted.
 const OWN_COST_LEGS = [
     ["text", "mistralai/mistral-large-4:mistral"],
     ["audio", "microsoft/mai-transcribe-2:vercel"],
     ["audio", "microsoft/mai-voice-2.1:vercel"],
     ["audio", "microsoft/mai-voice-2.1-flash:vercel"],
     ["image", "microsoft/mai-image-2.6-flash:openrouter"],
+    ["text", "x-ai/grok-4.7:xai"],
 ] as const;
 
 const registries = {
@@ -41,7 +46,7 @@ function parentOf(route: string) {
     return route.split(":")[0];
 }
 
-describe("fallback multiplier parity — post-sweep legs (issue 153)", () => {
+describe("fallback multiplier parity — post-sweep legs (issues 153/164)", () => {
     it.each(OWN_COST_LEGS)(
         "serves %s %s at list rates, not the parent's discount",
         (family, route) => {
@@ -86,6 +91,44 @@ describe("fallback multiplier parity — post-sweep legs (issue 153)", () => {
             servedBy: fallback,
             quotedBy: parent,
         });
+        expect(billing.servedPrice).toBeCloseTo(billing.cost.totalCost, 12);
+    });
+
+    it("records servedPrice at cost for a request served by the direct-xAI grok-4.7 leg (issue 164)", () => {
+        const fallback = TEXT_SERVICES["x-ai/grok-4.7:xai"];
+        const parent = TEXT_SERVICES["x-ai/grok-4.7"];
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-4.7",
+            usage: {
+                promptTextTokens: 100_000,
+                completionTextTokens: 50_000,
+            },
+            servedBy: fallback,
+            quotedBy: parent,
+        });
+        // The leg is paid in cash at xAI list rates: servedPrice must not
+        // carry the Azure parent's 0.75 (pre-fix: 0.75 x cost).
+        expect(billing.servedPrice).toBeCloseTo(billing.cost.totalCost, 12);
+    });
+
+    it("records servedPrice at cost on the direct-xAI leg's long-context tier (issue 164)", () => {
+        const fallback = TEXT_SERVICES["x-ai/grok-4.7:xai"];
+        const parent = TEXT_SERVICES["x-ai/grok-4.7"];
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-4.7",
+            usage: {
+                promptTextTokens: 250_000,
+                completionTextTokens: 50_000,
+            },
+            servedBy: fallback,
+            quotedBy: parent,
+        });
+        // xAI doubles all rates at 200K+ prompt tokens; the doubled cash
+        // sheet must serve at cost, not 0.75 x cost (pre-fix).
+        expect(billing.cost.totalCost).toBeCloseTo(
+            (250_000 * 4 + 50_000 * 12) / 1_000_000,
+            12,
+        );
         expect(billing.servedPrice).toBeCloseTo(billing.cost.totalCost, 12);
     });
 });

@@ -10,9 +10,7 @@
     "21656": {
       "merge_sha": "dc2e018d5a080a4d9742184da0f3bd7c6f7585e7",
       "merged_at": "2026-12-09T08:37:32Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "0ad4cbe6634791a47437529644b2a3cadc320e26",

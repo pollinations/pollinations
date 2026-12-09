@@ -20,7 +20,7 @@ import {
     publicEnterPath,
 } from "@shared/utils/public-docs.ts";
 import type { Context } from "hono";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
@@ -35,7 +35,12 @@ import {
     API_REFERENCE_CUSTOM_CSS,
     POLLINATIONS_DOCS_CSS,
 } from "./docs-styles.ts";
-import { injectDocsSocialHead, SEO_TITLE } from "./seo.ts";
+import {
+    injectDocsSocialHead,
+    SEO_DESCRIPTION,
+    SEO_PATH,
+    SEO_TITLE,
+} from "./seo.ts";
 
 // Same amber favicon as gen.pollinations.ai/public/favicon-32x32.png. Scalar
 // needs this as a data URI, while conventional browser/favicon URLs are served
@@ -446,33 +451,119 @@ export const LLMS_FULL_TEXT = [
     `## Polli CLI Tasks\n\n${stripLeadingHeading(CLI_TASKS)}`,
 ].join("\n\n");
 
-// The docs text as HTML in the first response, so crawlers read every guide
-// without running Scalar. It sits beside Scalar's mount point (Scalar would
-// hydrate, and keep, anything inside it). It stays until Scalar has rendered
-// the guides itself, so a failed schema load still leaves them readable.
-// Rendered on first use to keep Worker startup cheap.
-let docsTextHtml: string | undefined;
-const getDocsTextHtml = () => {
-    // Guides embed screenshots as <p><img></p> for GitHub; keep them as
-    // images while every other raw HTML tag stays escaped.
-    docsTextHtml ??= micromark(
-        LLM_DOC_TEXT.replace(
-            /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
-            "![$2]($1)",
-        ),
-        { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
-    );
-    return docsTextHtml;
+// Scalar's path routing gives every section its own URL, e.g.
+// /docs/tag/pollinations-pay, in the same docs screen. Its slugs are the tag
+// names lowercased with dashes.
+const sectionSlug = (name: string) =>
+    name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+type DocsPage = {
+    path: string;
+    title: string;
+    description: string;
+    markdown: string;
+    // Present once Scalar has rendered this page's own content.
+    renderedSelector: string;
 };
 
-// Scalar renders every tag open (defaultOpenAllTags), so once a guide's
-// section exists, all guides are in the rendered page.
-const REMOVE_DOCS_TEXT_ONCE_RENDERED = `(function () {
+let docsPages: Map<string, DocsPage> | undefined;
+let docsHomePage: DocsPage | undefined;
+
+// First sentence-sized paragraph of a guide, as plain text, for search snippets.
+const summarize = (markdown: string): string => {
+    const paragraph =
+        markdown
+            .split(/\n\s*\n/)
+            .map((block) => block.trim())
+            .find((block) => /^[A-Za-z*`[]/.test(block)) ?? "";
+    const text = paragraph
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[`*_]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    return text.length <= 160
+        ? text
+        : `${text.slice(0, 157).replace(/\s+\S*$/, "")}…`;
+};
+
+function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
+    if (!docsPages || !docsHomePage) {
+        const tags = (generationDocumentation().tags ?? []) as {
+            name: string;
+            description?: string;
+        }[];
+        docsPages = new Map(
+            tags.map(({ name, description = "" }) => {
+                const slug = sectionSlug(name);
+                return [
+                    slug,
+                    {
+                        path: `${SEO_PATH}/tag/${slug}`,
+                        title: `${name} – Pollinations API Docs`,
+                        description: summarize(description) || SEO_DESCRIPTION,
+                        markdown: `# ${name}\n\n${description}`,
+                        renderedSelector: `[id="api/tag/${slug}"]`,
+                    },
+                ];
+            }),
+        );
+        // The home page links every section so crawlers find their URLs.
+        const sectionLinks = tags
+            .map(
+                ({ name }) =>
+                    `- [${name}](${SEO_PATH}/tag/${sectionSlug(name)})`,
+            )
+            .join("\n");
+        docsHomePage = {
+            path: SEO_PATH,
+            title: SEO_TITLE,
+            description: SEO_DESCRIPTION,
+            markdown: `# Pollinations API\n\n${INTRODUCTION_DOCS}\n\n## Sections\n\n${sectionLinks}`,
+            renderedSelector: `a[href="${SEO_PATH}/tag/quick-start"]`,
+        };
+    }
+    return { pages: docsPages, home: docsHomePage };
+}
+
+// Operations under a tag (/docs/tag/image/GET/...) share their tag's page;
+// tag groups and the introduction share the home page.
+function docsPageFor(path: string): DocsPage {
+    const { pages, home } = getDocsPages();
+    const slug = path.match(/^\/docs\/tag\/([^/]+)/)?.[1];
+    return (slug && pages.get(slug)) || home;
+}
+
+// The page's text as HTML in the first response, so crawlers read it without
+// running Scalar. It sits beside Scalar's mount point (Scalar would hydrate,
+// and keep, anything inside it) and stays until Scalar has rendered the same
+// section, so a failed schema load still leaves it readable. Guides embed
+// screenshots as <p><img></p> for GitHub: keep those as images while every
+// other raw HTML tag stays escaped.
+const fallbackHtmlCache = new Map<string, string>();
+function docsFallbackHtml(page: DocsPage): string {
+    let html = fallbackHtmlCache.get(page.path);
+    if (html === undefined) {
+        html = micromark(
+            page.markdown.replace(
+                /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
+                "![$2]($1)",
+            ),
+            { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
+        );
+        fallbackHtmlCache.set(page.path, html);
+    }
+    return html;
+}
+
+const removeFallbackOnceRendered = (selector: string) => `(function () {
   var text = document.getElementById('docs-text');
   var app = document.getElementById('app');
   if (!text || !app) return;
   function check() {
-    if (!app.querySelector('[id$="tag/pollinations-pay"]')) return false;
+    if (!app.querySelector(${JSON.stringify(selector)})) return false;
     text.remove();
     return true;
   }
@@ -519,13 +610,18 @@ ${connect}
 ${connectScript}
 <script>
 (function () {
-  function normalizeLegacyHash() {
-    if (window.location.hash === '#tag/byop' || window.location.hash === '#tag/connect-user-wallets') {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#tag/pollinations-pay');
-    }
+  // Sections used to live at /docs#tag/...; they now have their own paths.
+  function legacyHashPath() {
+    var hash = window.location.hash;
+    if (hash === '#tag/byop' || hash === '#tag/connect-user-wallets') hash = '#tag/pollinations-pay';
+    return /^#(tag|tag-group|description)\\//.test(hash) ? '/docs/' + hash.slice(1) + window.location.search : null;
   }
-  normalizeLegacyHash();
-  window.addEventListener('hashchange', normalizeLegacyHash);
+  var initialPath = legacyHashPath();
+  if (initialPath) window.history.replaceState(null, '', initialPath);
+  window.addEventListener('hashchange', function () {
+    var path = legacyHashPath();
+    if (path) window.location.replace(path);
+  });
 
   // Copy for LLM — always copies the full doc (api + integrations).
   var copy = document.querySelector('.ph-fab-copy');
@@ -1182,95 +1278,98 @@ const CONNECT_INTEGRITY =
     "sha384-0AH5BRM416sdgU5dUihJpBjwgIUEqFKvDMZ4KPjtjVIuARqp5FRw6TrucZOqk+bR";
 
 export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
-    const routes = new Hono<Env>()
-        .get("/", async (c, next) => {
-            const publicUrl = getPublicUrl(c);
-            if (publicUrl.hostname === "gen.myceli.ai") {
-                publicUrl.hostname = "gen.pollinations.ai";
-                return c.redirect(publicUrl.href, 302);
-            }
-            c.header("Vary", "Accept", { append: true });
-            if (acceptsMarkdown(c.req.header("accept") ?? "")) {
-                // Cloudflare ignores Vary on cached responses: keep it private.
-                c.header("Cache-Control", "private, max-age=3600");
-                return c.body(LLM_DOC_TEXT, 200, {
-                    "Content-Type": "text/markdown; charset=utf-8",
+    const docsPage: MiddlewareHandler<Env> = async (c, next) => {
+        const publicUrl = getPublicUrl(c);
+        if (publicUrl.hostname === "gen.myceli.ai") {
+            publicUrl.hostname = "gen.pollinations.ai";
+            return c.redirect(publicUrl.href, 302);
+        }
+        c.header("Vary", "Accept", { append: true });
+        if (acceptsMarkdown(c.req.header("accept") ?? "")) {
+            // Cloudflare ignores Vary on cached responses: keep it private.
+            c.header("Cache-Control", "private, max-age=3600");
+            return c.body(LLM_DOC_TEXT, 200, {
+                "Content-Type": "text/markdown; charset=utf-8",
+            });
+        }
+        const page = docsPageFor(publicUrl.pathname);
+        const response = await Scalar<Env>({
+            // Pin the CDN bundle so sidebar changes are verified before upgrading.
+            cdn: SCALAR_CDN,
+            pageTitle: page.title,
+            title: page.title,
+            favicon: FAVICON_DATA_URI,
+            theme: "saturn",
+            darkMode: true,
+            forceDarkModeState: "dark",
+            hideDarkModeToggle: true,
+            showDeveloperTools: "never",
+            customCss: API_REFERENCE_CUSTOM_CSS,
+            hideModels: true,
+            hideClientButton: true,
+            // One URL per section (/docs/tag/...) in the same screen.
+            pathRouting: { basePath: SEO_PATH },
+            persistAuth: false,
+            telemetry: false,
+            onSidebarClick: () => {
+                // Let Scalar finish navigation before closing a guide's drawer.
+                requestAnimationFrame(() => {
+                    const close = document.querySelector<HTMLButtonElement>(
+                        '.references-sidebar-mobile-open .t-doc__header button[aria-label="Close Menu"]',
+                    );
+                    close?.click();
+                    close?.focus({ preventScroll: true });
                 });
-            }
-            const response = await Scalar<Env>({
-                // Pin the CDN bundle so sidebar changes are verified before upgrading.
-                cdn: SCALAR_CDN,
-                pageTitle: SEO_TITLE,
-                title: SEO_TITLE,
-                favicon: FAVICON_DATA_URI,
-                theme: "saturn",
-                darkMode: true,
-                forceDarkModeState: "dark",
-                hideDarkModeToggle: true,
-                showDeveloperTools: "never",
-                customCss: API_REFERENCE_CUSTOM_CSS,
-                hideModels: true,
-                hideClientButton: true,
-                // Render every guide without a click, for readers and crawlers.
-                defaultOpenAllTags: true,
-                persistAuth: false,
-                telemetry: false,
-                onSidebarClick: () => {
-                    // Let Scalar finish navigation before closing a guide's drawer.
-                    requestAnimationFrame(() => {
-                        const close = document.querySelector<HTMLButtonElement>(
-                            '.references-sidebar-mobile-open .t-doc__header button[aria-label="Close Menu"]',
-                        );
-                        close?.click();
-                        close?.focus({ preventScroll: true });
-                    });
-                },
-                sources: [
-                    { url: "/docs/open-api/generate-schema", title: "API" },
-                ],
-                authentication: {
-                    preferredSecurityScheme: "bearerAuth",
-                    securitySchemes: {
-                        bearerAuth: {
-                            token: "",
-                        },
+            },
+            sources: [{ url: "/docs/open-api/generate-schema", title: "API" }],
+            authentication: {
+                preferredSecurityScheme: "bearerAuth",
+                securitySchemes: {
+                    bearerAuth: {
+                        token: "",
                     },
                 },
-            })(c, next);
-            if (!response) return;
-            // Expose the reference and its config so sign-in can rebuild it.
-            const html = (await response.text())
-                .replace(
-                    `<script src="${SCALAR_CDN}">`,
-                    `<script src="${SCALAR_CDN}" integrity="${SCALAR_INTEGRITY}" crossorigin="anonymous">`,
-                )
-                .replace(
-                    '<div id="app"></div>',
-                    `<div id="docs-text">${getDocsTextHtml()}</div><div id="app"></div>`,
-                )
-                .replace(
-                    "</body>",
-                    `<script>${REMOVE_DOCS_TEXT_ONCE_RENDERED}</script></body>`,
-                )
-                .replace(
-                    "Scalar.createApiReference('#app',",
-                    "window.pollinationsDocsReference = Scalar.createApiReference('#app', window.pollinationsDocsConfiguration =",
-                );
-            const htmlWithMeta = withHtmlClass(
-                injectDocsSocialHead(html, c),
-                "dark",
+            },
+        })(c, next);
+        if (!response) return;
+        // Expose the reference and its config so sign-in can rebuild it.
+        const html = (await response.text())
+            .replace(
+                `<script src="${SCALAR_CDN}">`,
+                `<script src="${SCALAR_CDN}" integrity="${SCALAR_INTEGRITY}" crossorigin="anonymous">`,
+            )
+            .replace(
+                '<div id="app"></div>',
+                `<div id="docs-text">${docsFallbackHtml(page)}</div><div id="app"></div>`,
+            )
+            .replace(
+                "</body>",
+                `<script>${removeFallbackOnceRendered(page.renderedSelector)}</script></body>`,
+            )
+            .replace(
+                "Scalar.createApiReference('#app',",
+                "window.pollinationsDocsReference = Scalar.createApiReference('#app', window.pollinationsDocsConfiguration =",
             );
-            const bodyOpenMatch = htmlWithMeta.match(/<body[^>]*>/);
-            if (!bodyOpenMatch || bodyOpenMatch.index === undefined) {
-                return c.html(htmlWithMeta);
-            }
-            const insertAt = bodyOpenMatch.index + bodyOpenMatch[0].length;
-            return c.html(
-                htmlWithMeta.slice(0, insertAt) +
-                    pollinationsDocsHtml(c.env.DOCS_APP_KEY ?? "") +
-                    htmlWithMeta.slice(insertAt),
-            );
-        })
+        const htmlWithMeta = withHtmlClass(
+            injectDocsSocialHead(html, c, page),
+            "dark",
+        );
+        const bodyOpenMatch = htmlWithMeta.match(/<body[^>]*>/);
+        if (!bodyOpenMatch || bodyOpenMatch.index === undefined) {
+            return c.html(htmlWithMeta);
+        }
+        const insertAt = bodyOpenMatch.index + bodyOpenMatch[0].length;
+        return c.html(
+            htmlWithMeta.slice(0, insertAt) +
+                pollinationsDocsHtml(c.env.DOCS_APP_KEY ?? "") +
+                htmlWithMeta.slice(insertAt),
+        );
+    };
+    const routes = new Hono<Env>()
+        .get("/", docsPage)
+        .get("/tag/*", docsPage)
+        .get("/tag-group/*", docsPage)
+        .get("/description/*", docsPage)
         .get("/logo.svg", (c) => {
             c.header("Content-Type", "image/svg+xml");
             c.header("Cache-Control", "public, max-age=86400");
@@ -1300,7 +1399,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
     routes.get("/guides/:id", (c) => {
         const tag = GUIDE_REDIRECT_TAGS[c.req.param("id")];
         if (!tag) return c.text("Guide not found", 404);
-        return c.redirect(`/docs#tag/${tag}`, 301);
+        return c.redirect(`/docs/tag/${tag}`, 301);
     });
     return routes;
 }

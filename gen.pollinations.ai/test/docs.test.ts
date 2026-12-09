@@ -783,40 +783,68 @@ describe("docs routes", () => {
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
         expect(html).toContain(
-            "window.location.hash === '#tag/byop' || window.location.hash === '#tag/connect-user-wallets'",
+            "if (hash === '#tag/byop' || hash === '#tag/connect-user-wallets') hash = '#tag/pollinations-pay';",
         );
-        expect(html).toContain("#tag/pollinations-pay");
     });
 
-    it("puts the guide text in the first response, outside Scalar's mount point", async () => {
+    const docsHtml = async (path: string) => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
-            new Request("https://gen.pollinations.ai/docs"),
+            new Request(`https://gen.pollinations.ai${path}`),
             envWithEnterSchema({}),
             ctx,
         );
         await waitOnExecutionContext(ctx);
-
         const html = await response.text();
-        expect(html).toContain('<div id="app"></div>');
-        const app = html.slice(
+        const fallback = html.slice(
             html.indexOf('<div id="docs-text">'),
-            html.indexOf('<div id="app">'),
+            html.indexOf('<div id="app"></div>'),
         );
-        expect(app).toContain("<h2>Pollinations Pay</h2>");
-        expect(app).toContain("<h2>MCP Servers</h2>");
-        expect(app).toContain("black-forest-labs/flux.1-schnell");
-        expect(app).toContain("<table>");
-        // Raw HTML in the Markdown stays escaped; screenshots stay images.
-        expect(app).not.toContain("<video");
-        expect(app).not.toContain("&lt;p align=");
-        expect(app).toContain(
+        return { response, html, fallback };
+    };
+
+    it("gives each docs section its own URL with its own text in the first response", async () => {
+        const { response, html, fallback } = await docsHtml(
+            "/docs/tag/pollinations-pay",
+        );
+
+        expect(response.status).toBe(200);
+        expect(html).toContain(
+            "<title>Pollinations Pay – Pollinations API Docs</title>",
+        );
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',
+        );
+        expect(html).toContain('"basePath": "/docs"');
+        expect(fallback).toContain("<h1>Pollinations Pay</h1>");
+        expect(fallback).not.toContain("<h1>MCP Servers</h1>");
+        // Screenshots stay images; other raw HTML stays escaped.
+        expect(fallback).not.toContain("&lt;p align=");
+        expect(fallback).toContain(
             '<img src="https://media.pollinations.ai/80a72314-b119-4017-a98d-17cd177802aa"',
         );
-        // Scalar renders every guide open; the text leaves only once it has.
-        expect(html).toContain('"defaultOpenAllTags": true');
-        expect(html).toContain('[id$="tag/pollinations-pay"]');
-        expect(html).not.toContain("if (window.Scalar)");
+        // The text leaves only once Scalar has rendered this section.
+        expect(html).toContain('[id=\\"api/tag/pollinations-pay\\"]');
+    });
+
+    it("serves an operation under its section's page", async () => {
+        const { response, html } = await docsHtml(
+            "/docs/tag/image/GET/image/%7Bprompt%7D",
+        );
+        expect(response.status).toBe(200);
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/image" />',
+        );
+    });
+
+    it("links every section from the docs home text and escapes raw HTML", async () => {
+        const { html, fallback } = await docsHtml("/docs");
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs" />',
+        );
+        expect(fallback).toContain('<a href="/docs/tag/pollinations-pay">');
+        expect(fallback).toContain('<a href="/docs/tag/mcp-servers">');
+        expect(fallback).not.toContain("<video");
     });
 
     it("adds the pinned sign-in button without rendering credentials", async () => {
@@ -1019,7 +1047,7 @@ describe("docs routes", () => {
             ctx,
         );
         expect(mcpRes.status).toBe(301);
-        expect(mcpRes.headers.get("Location")).toBe("/docs#tag/mcp-servers");
+        expect(mcpRes.headers.get("Location")).toBe("/docs/tag/mcp-servers");
 
         const agentsRes = await worker.fetch(
             new Request("https://gen.pollinations.ai/docs/guides/agents", {
@@ -1030,7 +1058,7 @@ describe("docs routes", () => {
         );
         expect(agentsRes.status).toBe(301);
         expect(agentsRes.headers.get("Location")).toBe(
-            "/docs#tag/publish-an-agent",
+            "/docs/tag/publish-an-agent",
         );
 
         const modelsRes = await worker.fetch(
@@ -1042,7 +1070,7 @@ describe("docs routes", () => {
         );
         expect(modelsRes.status).toBe(301);
         expect(modelsRes.headers.get("Location")).toBe(
-            "/docs#tag/publish-a-model",
+            "/docs/tag/publish-a-model",
         );
 
         const walletRes = await worker.fetch(
@@ -1054,7 +1082,7 @@ describe("docs routes", () => {
         );
         expect(walletRes.status).toBe(301);
         expect(walletRes.headers.get("Location")).toBe(
-            "/docs#tag/pollinations-pay",
+            "/docs/tag/pollinations-pay",
         );
 
         const missingRes = await worker.fetch(

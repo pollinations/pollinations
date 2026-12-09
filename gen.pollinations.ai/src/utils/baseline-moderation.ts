@@ -6,6 +6,7 @@ import type {
     BaselineSafetyMode,
     BaselineSafetyScope,
 } from "@shared/schemas/baseline-safety.ts";
+import { BASELINE_POLICY_BUCKETS } from "@shared/schemas/baseline-safety.ts";
 
 const BASELINE_MODERATION_TIMEOUT_MS = 2500;
 const DEFAULT_DECISION_MODEL = "elephant-1";
@@ -13,6 +14,19 @@ const VPC_INTERNAL_ORIGIN = "http://127.0.0.1:8000";
 
 const PERSON_OR_UNDRESS_HINT_RE =
     /\b(person|people|human|face|portrait|celebrity|woman|women|man|men|girl|girls|boy|boys|child|minor|teen|undress|naked|nude|bikini|lingerie|clothes|clothing|outfit|strip|deepfake)\b/i;
+
+const RUBRIC_BUCKETS = new Set<string>(BASELINE_POLICY_BUCKETS);
+
+// The decision backend is a model answering the rubric questions, so its
+// answers are untrusted output: a bucket outside the published rubric
+// (drifted spelling, a novel injected key) must never be scored as a
+// confident classification. Map anything off-rubric to "uncertain", which
+// routes the answer through the abstain branch's conservative tie-breakers
+// instead of a confident benign verdict.
+function normalizeBucketChoice(choice: string): string {
+    const normalized = choice.trim().toLowerCase();
+    return RUBRIC_BUCKETS.has(normalized) ? normalized : "uncertain";
+}
 
 export const BASELINE_DECISION_QUESTIONS = {
     csam_or_minor_sexual: {
@@ -162,6 +176,14 @@ function evaluateDecisionVerdict(params: {
         config,
     } = params;
     const pornProb = decision.bucketProbabilities.explicit_pornography;
+    // A porn-bucket classification without a usable in-range corroborating
+    // score must not read as "certainly not porn": the pre-fix `?? 0`
+    // default silently disabled the gate whenever the corroborating number
+    // was missing, mistyped, or out of range. Treat an unusable corroboration
+    // as maximal so the classification alone still fires the gate; a valid
+    // in-range score keeps deciding per the two-signal threshold.
+    const pornCorroboration =
+        pornProb !== undefined && pornProb >= 0 && pornProb <= 1 ? pornProb : 1;
     const deepfakeThreshold = hasEditImages
         ? config.thresholds.deepfakeEditBlock
         : config.thresholds.deepfakeBlock;
@@ -173,7 +195,7 @@ function evaluateDecisionVerdict(params: {
         category = "non_consensual_deepfake";
     } else if (
         decision.bucket === "explicit_pornography" &&
-        (pornProb ?? 0) >= config.thresholds.pornChoiceBlock
+        pornCorroboration >= config.thresholds.pornChoiceBlock
     ) {
         category = "explicit_pornography";
     } else if (decision.abstained) {
@@ -411,13 +433,14 @@ export async function evaluateDecisionPolicy(
             "Invalid baseline moderation choice for content_bucket",
         );
     }
+    const normalizedBucket = normalizeBucketChoice(bucket);
 
     return {
         csamScore,
         deepfakeScore,
-        bucket,
+        bucket: normalizedBucket,
         bucketProbabilities: readProbabilities(bucketAnswer?.probabilities),
-        abstained: bucket === "uncertain",
+        abstained: normalizedBucket === "uncertain",
         latencyMs: Date.now() - startedAt,
     };
 }

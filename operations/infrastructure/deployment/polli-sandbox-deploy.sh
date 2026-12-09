@@ -27,6 +27,12 @@ for name in DISCORD_TOKEN POLLINATIONS_API_KEY; do
   grep -q "^$name=." <<<"$env" || fail "Polli's env has no $name"
 done
 
+# GitHub tools and issue subscriptions need these; without them the bot still
+# starts and its GitHub tools answer that GitHub is not configured.
+if ! grep -qE "^(GITHUB_APP_ID=.|POLLI_PAT=.)" <<<"$env"; then
+  echo "polli deployment: warning: no GitHub credentials in Polli's env; GitHub tools stay off" >&2
+fi
+
 # A Discord gateway bot needs a constant connection: keep the sandbox running.
 polli sandbox timeout "$SANDBOX" 0 >/dev/null
 
@@ -49,6 +55,8 @@ done
 release="releases/$SHA"
 (cd "$release" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null)
 previous=$(readlink current 2>/dev/null || true)
+# One copy of the subscriptions database survives a bad release or a bad write.
+if [[ -f data/subscriptions.db ]]; then cp -f data/subscriptions.db data/subscriptions.db.bak; fi
 install -m 700 "$release/run-bot.sh" run-bot.sh
 entry="* * * * * /bin/sh $DIR/run-bot.sh >/dev/null 2>&1"
 (crontab -l 2>/dev/null | grep -vF "$DIR/run-bot.sh" || true; echo "$entry") | crontab -

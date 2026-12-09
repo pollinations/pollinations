@@ -218,7 +218,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.readRecord();
+                await this.releaseOrExpire(true);
                 return;
             }
 
@@ -386,9 +386,9 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                         },
                     }),
                 });
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
             }
             this.resolveWaiters(outcome);
+            await this.releaseOrExpire();
         });
     }
 
@@ -401,13 +401,40 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     /** A cache-hit join settles the pending record when the alarm cannot. */
     private async settleCacheHitRecord(): Promise<void> {
         const record = await this.readRecord();
-        if (record?.status !== "pending") return;
-        await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
-            ...record,
-            status: "succeeded",
-            completedAt: Date.now(),
-        });
-        await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+        if (record?.status === "pending") {
+            await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
+                ...record,
+                status: "succeeded",
+                completedAt: Date.now(),
+            });
+        }
+        await this.releaseOrExpire();
+    }
+
+    /**
+     * Runs once the job is gone. A SQLite-backed object keeps about 12 KB of
+     * metadata after its last key is deleted, until deleteAll(), and every
+     * request gets its own object. An async record stays until it expires;
+     * a sync run may have replaced the alarm that expires it.
+     *
+     * deleteAll() always holds outgoing responses until it reaches disk, and
+     * a failed write drops them. Paths that answer callers only schedule an
+     * alarm, which reclaims the storage once it finds no job.
+     */
+    private async releaseOrExpire(reclaimNow = false): Promise<void> {
+        const record = await this.readRecord();
+        if (record) {
+            await this.ctx.storage.setAlarm(
+                (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
+            );
+        } else if (!reclaimNow) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else {
+            // Before the 2026-02-24 compatibility date, deleteAll() keeps
+            // the alarm.
+            await this.ctx.storage.deleteAlarm();
+            await this.ctx.storage.deleteAll();
+        }
     }
 
     private async clear(

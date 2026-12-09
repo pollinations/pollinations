@@ -529,8 +529,6 @@ describe("baseline-moderation", () => {
                     stage: "pre_image",
                     prompt: "change outfit",
                     config: makeConfig({
-                        visionUrl: undefined,
-                        decisionUrl: undefined,
                         visionVpc,
                         decisionVpc,
                     }),

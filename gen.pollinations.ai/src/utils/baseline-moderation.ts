@@ -94,15 +94,16 @@ function buildEndpointUrl(
     vpc: Fetcher | undefined,
     defaultPath: string,
 ): string | undefined {
+    // Prefer the private VPC tunnel over any fallback HTTP URL when both are set.
+    if (vpc) {
+        return `${VPC_INTERNAL_ORIGIN}${defaultPath}`;
+    }
     if (configuredUrl) {
         const url = new URL(configuredUrl);
         if (url.pathname === "/" || url.pathname === "") {
             url.pathname = defaultPath;
         }
         return url.toString();
-    }
-    if (vpc) {
-        return `${VPC_INTERNAL_ORIGIN}${defaultPath}`;
     }
     return undefined;
 }

@@ -251,6 +251,7 @@ const formatAdjustmentUnit = ({
         if (unit === "page") return "page";
         if (unit === "generation") return "gen";
         if (unit === "call") return "call";
+        return unit;
     }
     return `${quantityLabel} ${unit}`;
 };

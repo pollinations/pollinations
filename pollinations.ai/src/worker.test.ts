@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { HOTSHOT_XL_GPU_SECOND_COST } from "../../shared/registry/image";
 import { ROUTE_META } from "./routeMeta";
 import worker from "./worker";
 
@@ -457,8 +458,11 @@ describe("model pages", () => {
 
     test("shows usage-based prices instead of calling a paid model free", async () => {
         const html = await (await serve("/models/hotshotco/hotshot-xl")).text();
-        expect(html).toContain("GPU processing time");
-        expect(html).toContain("$0.000975/1 GPU second");
+        // The registry's rate, per GPU second.
+        expect(HOTSHOT_XL_GPU_SECOND_COST).toBe(0.000975);
+        expect(html).toContain(
+            "<tr><th>GPU processing time</th><td>$0.000975/GPU second</td></tr>",
+        );
         expect(html).not.toContain("Free to use");
     });
 

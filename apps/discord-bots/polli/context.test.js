@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     chatMessages,
+    emptyText,
+    extractMedia,
+    STATUSES,
+    statusPicker,
+    withReplyContext,
     hourlyLimit,
     splitImages,
     splitReply,
@@ -89,7 +94,10 @@ test("a thread becomes the thread name, its starter and its history, as the curr
                 role: "user",
                 content: "Discord thread title: How do keys work?",
             },
-            { role: "user", content: "Ana (@ana): how do keys work?" },
+            {
+                role: "user",
+                content: "Ana (@ana) (THREAD STARTER MESSAGE): how do keys work?",
+            },
             { role: "assistant", content: "Use an sk_ key." },
             { role: "user", content: "Ana (@ana): and pk_?" },
             { role: "user", content: "bo (@bo): [no text]" },
@@ -140,4 +148,67 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     );
     now = 3_600_001;
     assert.equal(allowed("ana"), true);
+});
+
+test("images go to vision; videos, gifs and files are named in text", () => {
+    const message = {
+        author: ana,
+        content: "look",
+        attachments: [
+            { url: "https://cdn/a.png", contentType: "image/png", name: "a.png" },
+            { url: "https://cdn/b.gif", contentType: "image/gif", name: "b.gif" },
+            { url: "https://cdn/c.py", contentType: "text/x-python", name: "c.py" },
+        ],
+        embeds: [
+            { url: "https://youtu.be/x" },
+            { video: { url: "https://t/v.mp4" }, thumbnail: { url: "https://t/v.webp" } },
+        ],
+    };
+    assert.deepEqual(extractMedia(message), {
+        images: ["https://cdn/a.png", "https://t/v.webp"],
+        videos: ["https://cdn/b.gif", "https://youtu.be/x"],
+        files: ["https://cdn/c.py"],
+    });
+    const [, user] = chatMessages({ threadName: "t", starter: message, history: [], botId: BOT });
+    assert.deepEqual(user.content[1], { type: "image_url", image_url: { url: "https://cdn/a.png" } });
+    assert.ok(
+        user.content[0].text.endsWith(
+            "[Video: https://cdn/b.gif]\n[Video: https://youtu.be/x]\n[File: https://cdn/c.py]",
+        ),
+    );
+});
+
+test("history messages with only attachments show a placeholder", () => {
+    const [, bare] = chatMessages({
+        threadName: "t",
+        history: [{ author: polli, content: "", attachments: [{ url: "u", name: "table_1.png" }] }],
+        botId: BOT,
+    });
+    assert.deepEqual(bare, { role: "assistant", content: "[Attached: table image]" });
+});
+
+test("a reply puts the quoted message first and names both authors", () => {
+    const bo = { id: "2", username: "bo" };
+    assert.equal(
+        withReplyContext("why?", { author: bo, content: "it broke" }, ana),
+        "it broke\n\n[Authors: `bo (@bo)`, `Ana (@ana)`]\n\nAdditional context: why?",
+    );
+    assert.equal(
+        withReplyContext("why?", { author: ana, content: "it broke" }, ana),
+        "it broke\n\nAdditional context: why?",
+    );
+    assert.equal(withReplyContext("", { author: ana, content: "it broke" }, ana), "it broke");
+    assert.equal(withReplyContext("hi", null, ana), "hi");
+});
+
+test("empty messages get a placeholder the agent can answer", () => {
+    assert.equal(emptyText({ images: ["x"], videos: [], files: [] }), "[User attached media/files]");
+    assert.match(emptyText({ images: [], videos: [], files: [] }), /greet them/);
+});
+
+test("every status is used before any repeats, and a new bag never opens with the last one", () => {
+    const next = statusPicker(() => 0);
+    const first = Array.from(STATUSES, next);
+    assert.deepEqual([...first].sort(), [...STATUSES].sort());
+    assert.notEqual(next(), first.at(-1));
 });

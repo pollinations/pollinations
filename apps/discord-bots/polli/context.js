@@ -12,27 +12,181 @@ export const identity = (author) =>
 const withoutMention = (text, botId) =>
     text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
 
+const VIDEO_EXT = /\.(mp4|webm|mov|avi|mkv|gif|apng)(\?|$)/i;
+const VIDEO_HOST =
+    /(youtube\.com|youtu\.be|vimeo\.com|twitch\.tv|streamable\.com)/i;
+const IMAGE_EXT =
+    /\.(png|jpe?g|webp|bmp|tiff?|ico|svg|heic|heif|avif|jfif|pjpe?g|pjp)(\?|$)/i;
+
+const list = (x) => (x ? Array.from(x.values?.() ?? x) : []);
+const isVideo = (url) => VIDEO_EXT.test(url) || VIDEO_HOST.test(url);
+
+/**
+ * Sorts a message's attachments and embeds into images (sent to vision),
+ * videos and other files (both named in text). Same rules as the old Polli:
+ * content type first, then extension; GIFs count as video; a gifv embed
+ * contributes its still thumbnail.
+ */
+export function extractMedia(message) {
+    const images = [];
+    const videos = [];
+    const files = [];
+    for (const attachment of list(message.attachments)) {
+        const url = attachment.url;
+        const type = attachment.contentType ?? "";
+        if (type === "image/gif") videos.push(url);
+        else if (type.startsWith("image/")) images.push(url);
+        else if (type.startsWith("video/") || isVideo(url)) videos.push(url);
+        else if (IMAGE_EXT.test(url)) images.push(url);
+        else files.push(url);
+    }
+    for (const embed of list(message.embeds)) {
+        const video = embed.video?.url;
+        const thumb = embed.thumbnail?.url;
+        if (video && thumb) images.push(thumb);
+        else if (embed.url && isVideo(embed.url)) videos.push(embed.url);
+        else if (video) videos.push(video);
+        else if (embed.image?.url)
+            (isVideo(embed.image.url) ? videos : images).push(embed.image.url);
+        else if (thumb) images.push(thumb);
+    }
+    return { images, videos, files };
+}
+
+// What the model gets for media it cannot open as pictures.
+const mediaNote = ({ videos, files }) =>
+    [
+        ...videos.map((url) => `[Video: ${url}]`),
+        ...files.map((url) => `[File: ${url}]`),
+    ].join("\n");
+
+// What a message with no text says, so the agent still has something to answer.
+export function emptyText(media) {
+    return media.images.length || media.videos.length || media.files.length
+        ? "[User attached media/files]"
+        : "[User mentioned bot without text - greet them or ask how you can help]";
+}
+
+// A reply's quoted message goes first, with both authors named when they
+// differ, then the replier's own words.
+export function withReplyContext(text, replied, requester) {
+    if (!replied) return text;
+    const note =
+        replied.author.id !== requester.id
+            ? `\n\n[Authors: \`${identity(replied.author)}\`, \`${identity(requester)}\`]`
+            : "";
+    if (text && replied.content)
+        return `${replied.content}${note}\n\nAdditional context: ${text}`;
+    return text || `${replied.content}${note}`;
+}
+
+// Stands in for a history message that has only attachments or embeds.
+const placeholder = (message) => {
+    const names = list(message.attachments).map((a) =>
+        a.name?.startsWith("table_")
+            ? "table image"
+            : a.name?.startsWith("equation_")
+              ? "equation image"
+              : a.name,
+    );
+    return names.length ? `[Attached: ${names.join(", ")}]` : "[embed]";
+};
+
 /**
  * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string }} thread
- * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string, attachments?: unknown, embeds?: unknown }} Msg
  */
+// One person's message as a chat message: who said it, what, and its media.
+export function userMessage(message, botId, tag = "") {
+        const media = extractMedia(message);
+        const hasMedia = media.images.length + media.videos.length + media.files.length > 0;
+        const text =
+            withoutMention(message.content, botId) ||
+            (hasMedia || list(message.attachments).length || list(message.embeds).length
+                ? placeholder(message)
+                : "[no text]");
+        const body = [`${identity(message.author)}${tag}: ${text}`, mediaNote(media)]
+            .filter(Boolean)
+            .join("\n");
+        return {
+            role: "user",
+            content: media.images.length
+                ? [
+                      { type: "text", text: body },
+                      ...media.images.map((url) => ({
+                          type: "image_url",
+                          image_url: { url },
+                      })),
+                  ]
+                : body,
+        };
+}
+
 export function chatMessages({ threadName, starter, history, botId }) {
-    const fromPerson = (message) => ({
-        role: "user",
-        content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
-    });
+    const fromPerson = (message, tag) => userMessage(message, botId, tag);
     return [
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromPerson(starter)] : []),
+        ...(starter ? [fromPerson(starter, " (THREAD STARTER MESSAGE)")] : []),
         ...history
             .slice(-HISTORY_LIMIT)
             .map((message) =>
                 message.author.id === botId
-                    ? { role: "assistant", content: message.content }
+                    ? {
+                          role: "assistant",
+                          content: message.content || placeholder(message),
+                      }
                     : fromPerson(message),
             ),
     ];
+}
+
+// Shuffled bag of statuses: every one is used before any repeats, and a new
+// bag never opens with the status just shown.
+export const STATUSES = [
+    "🔒 Trapped in Thomas's basement",
+    "🌻 Pollinating the internet",
+    "🌾 Harvesting premium tokens",
+    "🌙 Working after dark",
+    "🐝 Pretending to be a normal bee",
+    "📎 Reviewing your PR emotionally",
+    "🧠 Arguing with GLM",
+    "🌙 Waiting for Kimi to call back",
+    "🔎 Lost in the vector database",
+    "🕸️ Untangling the code graph",
+    "🧮 Counting tokens I can't afford",
+    "🪲 Turning bugs into features",
+    "🔍 Searching for the obvious",
+    "📂 Reading the file this time",
+    "🧯 Everything is fine (HTTP 200)",
+    "🧱 Blocked by branch protection",
+    "🫡 Awaiting one required approval",
+    "🧬 Refactoring my personality",
+    "🧵 One more iteration, surely",
+    "📦 Shipping the edge case",
+    "🗃️ Caching absolutely nothing",
+    "🪄 Turning context into latency",
+    "🛜 Blaming the tunnel",
+    "🧪 Reproducing the user",
+    "🧹 Deleting unrelated complexity",
+    "🔐 Authenticated, allegedly",
+];
+export function statusPicker(random = Math.random) {
+    let bag = [];
+    let previous;
+    return () => {
+        if (!bag.length) {
+            bag = [...STATUSES];
+            for (let i = bag.length - 1; i > 0; i--) {
+                const j = Math.floor(random() * (i + 1));
+                [bag[i], bag[j]] = [bag[j], bag[i]];
+            }
+            if (bag.at(-1) === previous)
+                [bag[0], bag[bag.length - 1]] = [bag.at(-1), bag[0]];
+        }
+        previous = bag.pop();
+        return previous;
+    };
 }
 
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that

@@ -93,7 +93,11 @@ function errorMessage(body: Uint8Array): string {
     return text.slice(0, 500);
 }
 
-export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
+/**
+ * Lives in its own namespace: objects created before deleteAll() stayed
+ * behind in the old one, about 83 million of them, and nothing wakes them.
+ */
+export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private handoff?: { nonce: string; job: GenerationJobHead };
 
@@ -445,3 +449,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.delete([JOB_KEY, ...bodyChunkKeys(bodyChunks)]);
     }
 }
+
+/**
+ * The pre-V2 namespace, kept for one day so in-flight jobs finish and async
+ * job records stay readable until they expire. Delete the class afterwards
+ * with a deleted_classes migration; that drops its stored objects.
+ */
+export class GenerationCoordinator extends GenerationCoordinatorV2 {}

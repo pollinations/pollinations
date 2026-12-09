@@ -164,21 +164,6 @@ async function checkSafetyTexts(
     let reservation: ReturnType<typeof reservePublisherScan> | undefined;
     function beforePaidScan() {
         if (maximum && !reservation) {
-            const cap = c.req.header("Pollinations-Max-Safety-USD");
-            if (cap !== undefined) {
-                if (
-                    !/^\d+(?:\.\d+)?$/.test(cap) ||
-                    !Number.isFinite(Number(cap))
-                ) {
-                    throw new HTTPException(412, {
-                        message: "Invalid Pollinations-Max-Safety-USD amount",
-                    });
-                }
-                if (maximum > Number(cap))
-                    throw new HTTPException(412, {
-                        message: `Publisher checks can cost up to $${maximum}, above the requested scan limit.`,
-                    });
-            }
             reservation = reservePublisherScan(c, maximum);
         }
         return reservation;

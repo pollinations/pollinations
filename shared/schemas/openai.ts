@@ -919,12 +919,7 @@ export const OpenAIModelSchema = z
         description: "OpenAI-compatible model object with capability metadata",
     });
 
-export const GetModelResponseSchema = OpenAIModelSchema.extend({
-    max_safety_price: z.number().nonnegative().optional().meta({
-        description:
-            "Maximum optional scan charge in dollars for the supplied safety_characters.",
-    }),
-});
+export const GetModelResponseSchema = OpenAIModelSchema;
 
 export const GetModelsResponseSchema = z
     .object({

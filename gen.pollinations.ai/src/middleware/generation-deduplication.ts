@@ -174,7 +174,6 @@ function refusalDetails(error: GenerationErrorSnapshot) {
 function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
     return (
         error.httpStatus === 402 ||
-        error.httpStatus === 412 ||
         (error.httpStatus === 429 &&
             refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
     );

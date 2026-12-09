@@ -220,18 +220,13 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 return c.json(await applySafetyToInput(c, texts));
             })
             .onError(handleError);
-        const scan = async (texts: string[], cap?: string) => {
+        const scan = async (texts: string[]) => {
             const ctx = createExecutionContext();
             const r = await app.request(
                 "https://gen.pollinations.ai/scan",
                 {
                     method: "POST",
-                    headers: {
-                        "content-type": "application/json",
-                        ...(cap !== undefined && {
-                            "Pollinations-Max-Safety-USD": cap,
-                        }),
-                    },
+                    headers: { "content-type": "application/json" },
                     body: JSON.stringify(texts),
                 },
                 {
@@ -257,9 +252,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 contentPolicyUnits: 3,
             },
         };
-        expect((await scan(["example credential"], "0")).status).toBe(412);
-        expect(fetchMock).not.toHaveBeenCalled();
-        expect((await scan(["example credential"], "0.0001")).status).toBe(400);
+        expect((await scan(["example credential"])).status).toBe(400);
         expect((await getUserBalance(db, payer)).packBalance).toBe(0.9999);
 
         guardrailResponse = {
@@ -268,7 +261,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         };
         const conversation = ["hello", "world"];
         expect((await scan(conversation)).status).toBe(200);
-        expect((await scan(conversation, "0")).status).toBe(200);
+        expect((await scan(conversation)).status).toBe(200);
         expect((await getUserBalance(db, payer)).packBalance).toBe(0.9998);
         const receipts = fetchMock.mock.calls.flatMap(([input, init]) => {
             if (

@@ -1,7 +1,3 @@
-import {
-    pricePublisherScan,
-    publisherSafetyFeatures,
-} from "@shared/registry/safety-pricing.ts";
 import { type Context, Hono } from "hono";
 import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
@@ -574,20 +570,6 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 404, 500),
             },
         }),
-        validator(
-            "query",
-            z.object({
-                safety_characters: z.coerce
-                    .number()
-                    .int()
-                    .nonnegative()
-                    .optional()
-                    .meta({
-                        description:
-                            "Input text length in UTF-16 code units. Returns the maximum publisher-selected scan charge in dollars, without running a scan.",
-                    }),
-            }),
-        ),
         async (c) => {
             // Unknown, hidden, permission-filtered, and unaffordable models
             // all collapse to the same 404 so the endpoint does not leak
@@ -613,14 +595,7 @@ export const proxyRoutes = new Hono<Env>()
             // Same shared mapper as the list endpoint, so retrieve and list
             // return byte-identical entries for the same model.
             const lookup = await getModelHealthLookup([entry]);
-            const model = toOpenAIModelEntry(attachModelHealth(entry, lookup));
-            const characters = c.req.valid("query").safety_characters;
-            if (characters === undefined) return c.json(model);
-            const quote = pricePublisherScan(
-                publisherSafetyFeatures(entry),
-                characters,
-            );
-            return c.json({ ...model, max_safety_price: quote.price });
+            return c.json(toOpenAIModelEntry(attachModelHealth(entry, lookup)));
         },
     )
     .get(

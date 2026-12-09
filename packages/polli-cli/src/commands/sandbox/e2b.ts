@@ -1,7 +1,17 @@
 import { gen, genText } from "../../lib/api.js";
+import { fail } from "../../lib/output.js";
 
 // Gen serves E2B's API here, so E2B's own CLI and SDKs work against it.
 const E2B_PATH = "/alpha/e2b";
+
+/** E2B's IDs, or Azure's UUIDs: the same shape ssh.ts checks, so an id
+ * cannot carry path segments, queries, or fragments into the gen URLs
+ * every sandbox subcommand calls with the account's key. */
+const sandboxId = (id: string) => {
+    if (!/^[a-z0-9-]+$/.test(id))
+        fail(`Expected a sandbox id, got "${id}"`);
+    return id;
+};
 // Each create or connect keeps the sandbox paid for this long.
 export const LEASE_SECONDS = 600;
 
@@ -46,17 +56,17 @@ export const createSandbox = (templateID: string, timeout = LEASE_SECONDS) =>
 export const listSandboxes = () => gen<Sandbox[]>(`${E2B_PATH}/v2/sandboxes`);
 
 export const getSandbox = (id: string) =>
-    gen<Sandbox>(`${E2B_PATH}/sandboxes/${id}`);
+    gen<Sandbox>(`${E2B_PATH}/sandboxes/${sandboxId(id)}`);
 
 // E2B answers 204 with no body.
 export const killSandbox = (id: string) =>
-    genText(`${E2B_PATH}/sandboxes/${id}`, { method: "DELETE" });
+    genText(`${E2B_PATH}/sandboxes/${sandboxId(id)}`, { method: "DELETE" });
 
 // Resumes a paused sandbox and keeps it running for at least `timeout`
 // seconds, paying in advance for time not yet paid. A refusal reads as Gen's
 // sentence, not its JSON, since ssh shows it on one line.
 export const connectSandbox = (id: string, timeout = LEASE_SECONDS) =>
-    gen<Connection>(`${E2B_PATH}/sandboxes/${id}/connect`, {
+    gen<Connection>(`${E2B_PATH}/sandboxes/${sandboxId(id)}/connect`, {
         method: "POST",
         body: { timeout },
     }).catch((err) => {
@@ -74,8 +84,10 @@ export const connectSandbox = (id: string, timeout = LEASE_SECONDS) =>
 // Paused sandboxes keep their files and memory and cost nothing. A pause ends
 // a timeout over 10 minutes.
 export const pauseSandbox = (id: string) =>
-    genText(`${E2B_PATH}/sandboxes/${id}/pause`, { method: "POST" });
+    genText(`${E2B_PATH}/sandboxes/${sandboxId(id)}/pause`, {
+        method: "POST",
+    });
 
 // E2B's system log: sandbox start, and each process started through it.
 export const sandboxLogs = (id: string) =>
-    gen<{ logEntries: LogEntry[] }>(`${E2B_PATH}/sandboxes/${id}/logs`);
+    gen<{ logEntries: LogEntry[] }>(`${E2B_PATH}/sandboxes/${sandboxId(id)}/logs`);

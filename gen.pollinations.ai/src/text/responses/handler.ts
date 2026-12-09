@@ -11,6 +11,7 @@ import {
     type CreateResponseRequest,
     CreateResponseResponseSchema,
     type ResponseUsage,
+    ResponseUsageSchema,
 } from "@shared/schemas/openai.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
@@ -259,10 +260,22 @@ async function handleDirectResponse(
                 }
                 const parsed = CreateResponseResponseSchema.safeParse(data);
                 if (!parsed.success) {
+                    // The envelope is unusable, but the provider may still
+                    // have billed the tokens it reported: settle them on the
+                    // retryable error, like the Chat pipeline's empty-response
+                    // throw settles result.usage.
+                    const usage = ResponseUsageSchema.safeParse(
+                        (data as { usage?: unknown } | null | undefined)
+                            ?.usage,
+                    );
                     throw new UpstreamError(502, {
                         message:
                             "Responses provider returned an invalid response or omitted usage",
                         requestUrl: result.requestUrl,
+                        responseBody: JSON.stringify(data),
+                        ...(usage.success
+                            ? { billedUsage: responsesUsageToUsage(usage.data) }
+                            : {}),
                     });
                 }
                 if (
@@ -270,10 +283,21 @@ async function handleDirectResponse(
                     parsed.data.status !== "incomplete" &&
                     parsed.data.status !== "failed"
                 ) {
+                    // A cancelled or still-running response can carry usage
+                    // for tokens the provider already processed; the 502 that
+                    // retries on a fallback must settle that spend.
                     throw new UpstreamError(502, {
                         message:
                             "Responses provider returned a non-terminal response",
                         requestUrl: result.requestUrl,
+                        responseBody: JSON.stringify(parsed.data),
+                        ...(parsed.data.usage
+                            ? {
+                                  billedUsage: responsesUsageToUsage(
+                                      parsed.data.usage,
+                                  ),
+                              }
+                            : {}),
                     });
                 }
                 if (buffered) {

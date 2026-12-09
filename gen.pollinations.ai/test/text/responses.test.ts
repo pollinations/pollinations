@@ -1,4 +1,5 @@
 import { env } from "cloudflare:test";
+import { UpstreamError } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import {
@@ -937,3 +938,159 @@ it.each([
         }
     },
 );
+
+it("settles provider-reported usage when a native Responses envelope reports a non-terminal status", async () => {
+    // A terminal SSE event whose response object was cancelled mid-generation:
+    // the provider still reports the tokens it processed, so the 502 that
+    // retries the request on a fallback must carry that usage for settlement,
+    // exactly like the Chat pipeline's empty-response throw.
+    const upstreamResponse = {
+        id: "resp_cancelled",
+        object: "response",
+        model: "FW-GLM-5.3",
+        status: "cancelled",
+        output: [],
+        usage: {
+            input_tokens: 12,
+            output_tokens: 7,
+            total_tokens: 19,
+        },
+    };
+    const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(
+            async () =>
+                new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({
+                        type: "response.completed",
+                        response: upstreamResponse,
+                    })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                ),
+        );
+    try {
+        const resolved = await resolveModelDefinition(
+            "z-ai/glm-5.3",
+            "generate.text",
+            env,
+            undefined,
+            "/v1/responses",
+        );
+        const app = new Hono<Env>();
+        app.use("*", async (c, next) => {
+            c.set("model", resolved);
+            await next();
+        });
+        let captured: unknown;
+        app.onError((error, c) => {
+            captured = error;
+            return c.json({ error: { message: "captured" } }, 502);
+        });
+        app.post(
+            "/v1/responses",
+            validator("json", CreateResponseRequestSchema),
+            generateCreateResponse,
+        );
+        const response = await app.request(
+            "/v1/responses",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    model: "z-ai/glm-5.3",
+                    input: "Hello",
+                    truncation: "auto",
+                }),
+            },
+            env,
+        );
+        expect(response.status).toBe(502);
+        expect(captured).toBeInstanceOf(UpstreamError);
+        const error = captured as UpstreamError;
+        expect(error.message).toContain("non-terminal");
+        expect(error.responseBody).toContain('"cancelled"');
+        expect(error.billedUsage).toMatchObject({
+            promptTextTokens: 12,
+            completionTextTokens: 7,
+            promptCachedTokens: 0,
+        });
+    } finally {
+        fetchSpy.mockRestore();
+    }
+});
+
+it("recovers usage from a Responses envelope that fails schema validation elsewhere", async () => {
+    // The envelope is unusable (no output array), but the provider reported
+    // valid usage: the retryable 502 must still settle those tokens.
+    const upstreamResponse = {
+        id: "resp_schema_fail",
+        object: "response",
+        model: "FW-GLM-5.3",
+        status: "completed",
+        usage: {
+            input_tokens: 30,
+            output_tokens: 4,
+            total_tokens: 34,
+        },
+    };
+    const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(
+            async () =>
+                new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({
+                        type: "response.completed",
+                        response: upstreamResponse,
+                    })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                ),
+        );
+    try {
+        const resolved = await resolveModelDefinition(
+            "z-ai/glm-5.3",
+            "generate.text",
+            env,
+            undefined,
+            "/v1/responses",
+        );
+        const app = new Hono<Env>();
+        app.use("*", async (c, next) => {
+            c.set("model", resolved);
+            await next();
+        });
+        let captured: unknown;
+        app.onError((error, c) => {
+            captured = error;
+            return c.json({ error: { message: "captured" } }, 502);
+        });
+        app.post(
+            "/v1/responses",
+            validator("json", CreateResponseRequestSchema),
+            generateCreateResponse,
+        );
+        const response = await app.request(
+            "/v1/responses",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    model: "z-ai/glm-5.3",
+                    input: "Hello",
+                    truncation: "auto",
+                }),
+            },
+            env,
+        );
+        expect(response.status).toBe(502);
+        expect(captured).toBeInstanceOf(UpstreamError);
+        const error = captured as UpstreamError;
+        expect(error.message).toContain("invalid response");
+        expect(error.billedUsage).toMatchObject({
+            promptTextTokens: 30,
+            completionTextTokens: 4,
+            promptCachedTokens: 0,
+        });
+    } finally {
+        fetchSpy.mockRestore();
+    }
+});

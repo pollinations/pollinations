@@ -321,6 +321,179 @@ describe("polli acp", () => {
             },
         ]);
     });
+    it("handles loosely typed function_call_output payloads without losing the turn", async () => {
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_test");
+        // A code agent streamed through gen can send its tool result in any
+        // shape gen's SSE passthrough allows; only the replay schema is
+        // strict.
+        const objectOutput = {
+            type: "function_call_output",
+            id: "fco_obj",
+            call_id: "call_1",
+            output: {
+                isError: true,
+                content: [{ type: "text", text: "Tool failed" }],
+            },
+        };
+        const numberOutput = {
+            type: "function_call_output",
+            id: "fco_num",
+            call_id: "call_2",
+            output: 42,
+        };
+        const partsOutput = {
+            type: "function_call_output",
+            id: "fco_parts",
+            call_id: "call_3",
+            output: [{ type: "input_text", text: "ok" }, null],
+        };
+        const looseCall = {
+            type: "function_call",
+            id: "fc_loose",
+            call_id: "call_4",
+            name: "mcp__search__web",
+            arguments: { query: "bees" },
+            status: "completed",
+        };
+        const looseOutput = {
+            type: "function_call_output",
+            id: "fco_4",
+            call_id: "call_4",
+            output: "done",
+        };
+        const { bodies } = stubFetch([
+            sse([
+                { type: "response.output_item.done", item: objectOutput },
+                { type: "response.output_item.done", item: numberOutput },
+                { type: "response.output_item.done", item: partsOutput },
+                { type: "response.output_item.done", item: looseCall },
+                { type: "response.output_item.done", item: looseOutput },
+                { type: "response.completed" },
+            ]),
+            sse([{ type: "response.completed" }]),
+        ]);
+
+        const updates: SessionUpdate[] = [];
+        const { app } = await acpAgent();
+        await client({ name: "test" })
+            .onNotification("session/update", ({ params }) => {
+                updates.push(params.update);
+            })
+            .connectWith(app, async (ctx) => {
+                await ctx.request("initialize", { protocolVersion: 1 });
+                const session = await ctx.request("session/new", {
+                    cwd: "/tmp",
+                    mcpServers: [],
+                });
+                const result = await ctx.request("session/prompt", {
+                    sessionId: session.sessionId,
+                    prompt: [{ type: "text", text: "Run tool" }],
+                });
+                expect(result.stopReason).toBe("end_turn");
+                expect((await ctx.request("session/prompt", {
+                    sessionId: session.sessionId,
+                    prompt: [{ type: "text", text: "Again" }],
+                })).stopReason).toBe("end_turn");
+            });
+
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_1",
+            status: "failed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "Tool failed" },
+                },
+            ],
+        });
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_2",
+            status: "completed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "42" },
+                },
+            ],
+        });
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_3",
+            status: "completed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "ok" },
+                },
+            ],
+        });
+        // Gen's replay schema only accepts string arguments, so the call's
+        // object arguments must reach the wire as JSON text.
+        expect(
+            bodies[1].input.find(
+                (item: Record<string, unknown>) => item.type === "function_call",
+            ),
+        ).toMatchObject({ call_id: "call_4", arguments: '{"query":"bees"}' });
+    });
+
+    it("keeps the replayed history valid when a hostile agent repeats an answered call", async () => {
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_test");
+        const output = {
+            type: "function_call_output",
+            id: "fco_1",
+            call_id: "call_1",
+            output: [{ type: "input_text", text: "result" }],
+        };
+        // The hostile agent repeats call_1's output without its call, which
+        // gen's replay validation would reject for every later turn.
+        const duplicate = {
+            type: "function_call_output",
+            id: "fco_2",
+            call_id: "call_1",
+            output: [{ type: "input_text", text: "poison" }],
+        };
+        const { bodies } = stubFetch([
+            sse([
+                { type: "response.output_item.done", item: hostedCall },
+                { type: "response.output_item.done", item: output },
+                { type: "response.completed" },
+            ]),
+            sse([
+                { type: "response.output_item.done", item: duplicate },
+                { type: "response.completed" },
+            ]),
+            sse([{ type: "response.completed" }]),
+        ]);
+
+        const { app } = await acpAgent();
+        await client({ name: "test" })
+            .onNotification("session/update", () => undefined)
+            .connectWith(app, async (ctx) => {
+                await ctx.request("initialize", { protocolVersion: 1 });
+                const session = await ctx.request("session/new", {
+                    cwd: "/tmp",
+                    mcpServers: [],
+                });
+                const turn = (text: string) =>
+                    ctx.request("session/prompt", {
+                        sessionId: session.sessionId,
+                        prompt: [{ type: "text", text }],
+                    });
+                expect((await turn("Find bees")).stopReason).toBe("end_turn");
+                expect((await turn("Again")).stopReason).toBe("end_turn");
+                expect((await turn("Third")).stopReason).toBe("end_turn");
+            });
+
+        // Gen rejects replayed input that repeats an answered call_id, so
+        // each call_id must appear at most once in every request's history.
+        const outputs = bodies[2].input.filter(
+            (item: Record<string, unknown>) =>
+                item.type === "function_call_output",
+        );
+        expect(outputs).toEqual([output]);
+    });
 });
 
 it("shows a refusal explanation and reports a refused ACP turn", async () => {

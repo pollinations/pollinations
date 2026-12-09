@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-08T06:07:38.398464+00:00",
+  "generated_at": "2026-12-09T06:08:39.902193+00:00",
   "models": [
     {
       "id": "2026-11-09:anthropic/claude-fable-5.2",
@@ -4232,6 +4232,137 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-08:black-forest-labs/flux-3-max",
+      "model_id": "black-forest-labs/flux-3-max",
+      "title": "FLUX 3 Max",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-08",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.0425"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.17"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-08:google/gemini-nano-banana-3",
+      "model_id": "google/gemini-nano-banana-3",
+      "title": "Nano Banana 3",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "image",
+      "date": "2026-12-08",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptImageTokens": "0.0000015",
+            "promptCachedTokens": "0.00000015",
+            "completionTextTokens": "0.0000075",
+            "completionImageTokens": "0.00003"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-08:qwen/qwen3.8-27b",
+      "model_id": "qwen/qwen3.8-27b",
+      "title": "Qwen3.8 27B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-08",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000041145",
+            "promptCachedTokens": "0.000000004115",
+            "promptImageTokens": "0.000000041145",
+            "promptVideoTokens": "0.000000041145",
+            "completionTextTokens": "0.00000131875"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000003587",
+            "promptCachedTokens": "0.000000003587",
+            "promptImageTokens": "0.00000003587",
+            "promptVideoTokens": "0.00000003587",
+            "completionTextTokens": "0.00000131875"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-08:liquid/d1.2",
+      "model_id": "liquid/d1.2",
+      "title": "d1.2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-08",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000002"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000002",
+            "promptCachedTokens": "0.00000002"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -4570,6 +4701,16 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-08",
+      "emoji": "🎨",
+      "title": "Nano Banana 3 arrives",
+      "text": "Generate and edit images with `google/gemini-nano-banana-3` using text and image inputs, at up to 4K. This model is paid-only. [View the model](https://enter.pollinations.ai/models?q=google/gemini-nano-banana-3).",
+      "prs": [
+        21662
+      ],
+      "kind": "model"
+    },
     {
       "date": "2026-12-07",
       "emoji": "🎯",

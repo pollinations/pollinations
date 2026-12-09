@@ -162,6 +162,7 @@ function llmsTxt(c: Context<Env>): Response {
 - [Agent Skills index](${origin}/.well-known/agent-skills/index.json): Install the polli skill with any Agent Skills discovery client.
 - [Direct REST API skill](${origin}/.well-known/agent-skills/pollinations-api/SKILL.md): Call the API with curl or fetch when the CLI cannot be installed.
 - [Pollinations SDK skill](${origin}/.well-known/agent-skills/pollinations-sdk/SKILL.md): Use the official npm SDK from code with an API key.
+- [Async media jobs skill](${origin}/.well-known/agent-skills/pollinations-async/SKILL.md): Submit long image, video, 3D and audio generations as jobs and poll them instead of holding a request open.
 - [Pollinations Pay skill](${origin}/.well-known/agent-skills/bring-your-own-pollen/SKILL.md): Let users authorize your app with OAuth PKCE, the fragment flow, or the device flow and spend from their own balance.
 - [API catalog](${origin}/.well-known/api-catalog): RFC 9727 linkset pointing agents at the OpenAPI schema and the plain-text API guide.
 - [API quick start and reference](${origin}/docs/llm.txt): Plain-text API reference and guides.

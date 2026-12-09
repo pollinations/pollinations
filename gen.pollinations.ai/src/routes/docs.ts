@@ -22,6 +22,8 @@ import {
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
+import { micromark } from "micromark";
+import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { stringify as yamlStringify } from "yaml";
 import type { Env } from "@/env.ts";
 import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
@@ -443,6 +445,21 @@ export const LLMS_FULL_TEXT = [
     `## Polli CLI Skill\n\n${stripLeadingHeading(CLI_SKILL.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, ""))}`,
     `## Polli CLI Tasks\n\n${stripLeadingHeading(CLI_TASKS)}`,
 ].join("\n\n");
+
+// The docs text as HTML in the first response, so crawlers read every guide
+// without running Scalar. It sits beside Scalar's mount point (Scalar would
+// hydrate, and keep, anything inside it) and is removed once Scalar loads.
+// Rendered on first use to keep Worker startup cheap. First-party Markdown
+// only: a few guides embed <img> tags.
+let docsTextHtml: string | undefined;
+const getDocsTextHtml = () => {
+    docsTextHtml ??= micromark(LLM_DOC_TEXT, {
+        allowDangerousHtml: true,
+        extensions: [gfm()],
+        htmlExtensions: [gfmHtml()],
+    });
+    return docsTextHtml;
+};
 
 // Scalar tag anchors for the retired /docs/guides/:id pages.
 const GUIDE_REDIRECT_TAGS: Record<string, string> = {
@@ -1204,6 +1221,14 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 .replace(
                     `<script src="${SCALAR_CDN}">`,
                     `<script src="${SCALAR_CDN}" integrity="${SCALAR_INTEGRITY}" crossorigin="anonymous">`,
+                )
+                .replace(
+                    '<div id="app"></div>',
+                    `<div id="docs-text">${getDocsTextHtml()}</div><div id="app"></div>`,
+                )
+                .replace(
+                    "</body>",
+                    "<script>if (window.Scalar) document.getElementById('docs-text').remove();</script></body>",
                 )
                 .replace(
                     "Scalar.createApiReference('#app',",

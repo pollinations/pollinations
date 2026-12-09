@@ -788,6 +788,27 @@ describe("docs routes", () => {
         expect(html).toContain("#tag/pollinations-pay");
     });
 
+    it("puts the guide text in the first response, outside Scalar's mount point", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs"),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        const html = await response.text();
+        expect(html).toContain('<div id="app"></div>');
+        const app = html.slice(
+            html.indexOf('<div id="docs-text">'),
+            html.indexOf('<div id="app">'),
+        );
+        expect(app).toContain("<h2>Pollinations Pay</h2>");
+        expect(app).toContain("<h2>MCP Servers</h2>");
+        expect(app).toContain("black-forest-labs/flux.1-schnell");
+        expect(app).toContain("<table>");
+    });
+
     it("adds the pinned sign-in button without rendering credentials", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -854,7 +875,8 @@ describe("docs routes", () => {
         await waitOnExecutionContext(ctx);
         const html = await response.text();
         expect(html).not.toContain("<polli-connect");
-        expect(html).not.toContain("connect.js");
+        // The guide text mentions connect.js; only the script tag must be absent.
+        expect(html).not.toMatch(/<script[^>]+connect\.js/);
     });
 
     it("keeps support links in the drawer without an app key, but omits Dashboard", async () => {

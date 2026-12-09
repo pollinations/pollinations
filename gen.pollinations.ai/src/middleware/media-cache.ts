@@ -1,10 +1,10 @@
 /** Generation request identity and cache policy; Media owns file storage. */
 
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import { BASELINE_SAFETY_CACHE_VERSION } from "@shared/schemas/baseline-safety.ts";
 import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import {
+    baselinePolicyEpoch,
     resolveBaselineModerationConfig,
     shouldRunBaselineModeration,
 } from "@/utils/baseline-moderation.ts";
@@ -90,7 +90,7 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
                     baselineConfig,
                     variables.model?.definition.provider,
                 )
-                    ? BASELINE_SAFETY_CACHE_VERSION
+                    ? await baselinePolicyEpoch(baselineConfig)
                     : undefined;
             return generateCacheKey(
                 cacheUrl,

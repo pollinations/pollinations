@@ -1,10 +1,11 @@
 import type { Buffer } from "node:buffer";
-import type {
-    BaselineModerationVerdict,
-    BaselinePolicyCategory,
-    BaselineSafetyFailMode,
-    BaselineSafetyMode,
-    BaselineSafetyScope,
+import {
+    BASELINE_SAFETY_CACHE_VERSION,
+    type BaselineModerationVerdict,
+    type BaselinePolicyCategory,
+    type BaselineSafetyFailMode,
+    type BaselineSafetyMode,
+    type BaselineSafetyScope,
 } from "@shared/schemas/baseline-safety.ts";
 
 const BASELINE_MODERATION_TIMEOUT_MS = 2500;
@@ -274,6 +275,37 @@ export function shouldRunBaselineModeration(
     if (!config || config.mode === "off") return false;
     if (config.scope === "all") return true;
     return provider === "vast";
+}
+
+// The enforce-mode cache namespace must rotate with the policy that produced
+// its verdicts: the decision model is env-swappable with no code change, and
+// the thresholds and rubric are code. The media cache is permanent and
+// TTL-refreshed, so a namespace that rotates only when a hand-bumped version
+// string is remembered keeps serving artifacts an older policy allowed.
+// The epoch is `<version>:<decision model>:<fingerprint>` — the readable
+// prefix keeps the operator-facing version bump working, the model and the
+// fingerprint rotate the namespace automatically.
+export async function baselinePolicyEpoch(
+    config: BaselineModerationConfig,
+    policy: {
+        thresholds: BaselineModerationConfig["thresholds"];
+        rubric: typeof BASELINE_DECISION_QUESTIONS;
+    } = {
+        thresholds: config.thresholds,
+        rubric: BASELINE_DECISION_QUESTIONS,
+    },
+): Promise<string> {
+    const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(
+            JSON.stringify([policy.thresholds, policy.rubric]),
+        ),
+    );
+    const fingerprint = [...new Uint8Array(digest)]
+        .slice(0, 6)
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    return `${BASELINE_SAFETY_CACHE_VERSION}:${config.decisionModel}:${fingerprint}`;
 }
 
 export async function classifyVisionL1(

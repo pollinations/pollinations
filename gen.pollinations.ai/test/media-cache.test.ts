@@ -12,6 +12,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import {
+    BASELINE_DECISION_QUESTIONS,
+    baselinePolicyEpoch,
+    resolveBaselineModerationConfig,
+} from "@/utils/baseline-moderation.ts";
 import { audioCache, imageCache } from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
@@ -551,5 +556,101 @@ describe("media cache", () => {
             } as CloudflareBindings),
         );
         expect(googleModel.hits).toBe(1);
+    });
+
+    it("rotates the enforce-mode cache namespace when the moderation policy changes (model, thresholds, rubric)", async () => {
+        const enforceEnv = {
+            BASELINE_MODERATION_MODE: "enforce",
+            BASELINE_MODERATION_SCOPE: "self_hosted",
+        };
+        const config = resolveBaselineModerationConfig({
+            ...enforceEnv,
+            BASELINE_MODERATION_DECISION_MODEL: "elephant-1",
+        } as unknown as CloudflareBindings);
+        expect(config).not.toBeNull();
+
+        // Deterministic for a fixed policy, and readable: the operator-facing
+        // version prefix stays, the model and fingerprint ride along.
+        expect(await baselinePolicyEpoch(config!)).toBe(
+            await baselinePolicyEpoch(config!),
+        );
+        expect(await baselinePolicyEpoch(config!)).toMatch(
+            /^baseline-v1:elephant-1:[0-9a-f]{12}$/,
+        );
+
+        // An env-only decision model swap - no code change, no version bump -
+        // rotates the epoch.
+        const swapped = resolveBaselineModerationConfig({
+            ...enforceEnv,
+            BASELINE_MODERATION_DECISION_MODEL: "elephant-2",
+        } as unknown as CloudflareBindings);
+        expect(await baselinePolicyEpoch(swapped!)).not.toBe(
+            await baselinePolicyEpoch(config!),
+        );
+
+        // Threshold and rubric edits rotate the epoch without anyone
+        // remembering to bump the version string.
+        const tightened = { ...config!.thresholds, csamBlock: 0.2 };
+        expect(
+            await baselinePolicyEpoch(config!, {
+                thresholds: tightened,
+                rubric: BASELINE_DECISION_QUESTIONS,
+            }),
+        ).not.toBe(await baselinePolicyEpoch(config!));
+        const rewordedRubric = JSON.parse(
+            JSON.stringify(BASELINE_DECISION_QUESTIONS),
+        ) as typeof BASELINE_DECISION_QUESTIONS;
+        rewordedRubric.content_bucket.criteria.benign =
+            "Reworded everyday safe content definition.";
+        expect(
+            await baselinePolicyEpoch(config!, {
+                thresholds: config!.thresholds,
+                rubric: rewordedRubric,
+            }),
+        ).not.toBe(await baselinePolicyEpoch(config!));
+    });
+
+    it("re-misses an enforced vast image after an env-only decision model swap instead of serving the old policy's entry", async () => {
+        let hits = 0;
+        const app = new Hono<TestEnv>()
+            .use("*", async (c, next) => {
+                c.set("log", testLog);
+                c.set("requestId", "test-request");
+                c.set("model", {
+                    requested: "test",
+                    resolved: "test",
+                    definition: { provider: "vast" },
+                } as ModelVariables["model"]);
+                await next();
+            })
+            .get("/image/:prompt", imageCache, () => {
+                hits += 1;
+                return new Response(`origin:${hits}`, {
+                    headers: { "Content-Type": "image/jpeg" },
+                });
+            });
+        const baseEnv = createMediaCacheEnv();
+        const run = async (decisionModel: string) => {
+            const result = await dispatch(
+                app,
+                "/image/sunset?seed=1",
+                undefined,
+                {
+                    ...baseEnv,
+                    BASELINE_MODERATION_MODE: "enforce",
+                    BASELINE_MODERATION_SCOPE: "self_hosted",
+                    BASELINE_MODERATION_DECISION_MODEL: decisionModel,
+                } as CloudflareBindings,
+            );
+            const text = await result.response.text();
+            await result.wait();
+            return text;
+        };
+
+        expect(await run("elephant-1")).toBe("origin:1");
+        expect(await run("elephant-1")).toBe("origin:1"); // warm: HIT
+        // Swapping the decision model through env alone rotates the cache
+        // namespace: the entry the previous policy allowed is not served.
+        expect(await run("elephant-2")).toBe("origin:2");
     });
 });

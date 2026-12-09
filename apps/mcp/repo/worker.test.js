@@ -429,3 +429,160 @@ test("the new tools return no usage receipt and refuse a folder that escapes the
     const listed = await callTool("list_files", {}, {});
     assert.equal(listed.headers.get("x-pollinations-mcp-cost"), null);
 });
+
+const SHA = "a".repeat(40);
+const hit = (path, text, score = 0.5) => ({
+    score,
+    text,
+    item: { key: `${path}.repo.txt`, metadata: { commit_sha: SHA } },
+});
+
+test("search_code adds line ranges and permalinks at the indexed revision, omitting them when the chunk is not found", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        urls.push(input);
+        return new Response("one\ntwo\nthree\nfour\nfive");
+    });
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [
+                    hit("a.js", "three\nfour"),
+                    hit("b.js", "not in the file"),
+                ],
+            }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { query: "x", include_tests: true },
+        }),
+    );
+    assert.equal(results[0].startLine, 3);
+    assert.equal(results[0].endLine, 4);
+    assert.equal(
+        results[0].url,
+        `https://github.com/pollinations/pollinations/blob/${SHA}/a.js#L3-L4`,
+    );
+    assert.equal(results[1].startLine, undefined);
+    assert.equal(
+        results[1].url,
+        `https://github.com/pollinations/pollinations/blob/${SHA}/b.js`,
+    );
+    assert.equal(
+        urls[0],
+        `https://raw.githubusercontent.com/pollinations/pollinations/${SHA}/a.js`,
+    );
+});
+
+test("search_code fuses queries by reciprocal rank, de-duplicates chunks and bills each search", async () => {
+    mock.method(globalThis, "fetch", async () => new Response("zzz"));
+    const lists = {
+        q1: [hit("a.js", "A"), hit("b.js", "B")],
+        q2: [hit("b.js", "B", 0.9), hit("c.js", "C")],
+    };
+    const response = await callTool(
+        "search_code",
+        { queries: ["q1", "q2"], include_tests: true },
+        {
+            REPO_SEARCH: {
+                search: async ({ query }) => ({ chunks: lists[query] }),
+            },
+        },
+    );
+    assert.equal(
+        response.headers.get("x-pollinations-mcp-adjustment-units"),
+        "2",
+    );
+});
+
+test("search_code ranks b.js first when two queries both return it", async (t) => {
+    mock.method(globalThis, "fetch", async () => new Response("zzz"));
+    const lists = {
+        q1: [hit("a.js", "A"), hit("b.js", "B")],
+        q2: [hit("b.js", "B", 0.9), hit("c.js", "C")],
+    };
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async ({ query }) => ({ chunks: lists[query] }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { queries: ["q1", "q2"], include_tests: true },
+        }),
+    );
+    assert.deepEqual(
+        results.map((r) => r.path),
+        ["b.js", "a.js", "c.js"],
+    );
+    assert.equal(results[0].score, 0.9);
+});
+
+test("search_code demotes test files unless include_tests is set", async (t) => {
+    mock.method(globalThis, "fetch", async () => new Response("zzz"));
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [hit("src/a.test.ts", "T"), hit("src/a.ts", "S")],
+            }),
+        },
+    });
+    const paths = async (include_tests) =>
+        value(
+            await c.callTool({
+                name: "search_code",
+                arguments: { query: "x", include_tests },
+            }),
+        ).results.map((r) => r.path);
+    assert.deepEqual(await paths(false), ["src/a.ts", "src/a.test.ts"]);
+    assert.deepEqual(await paths(true), ["src/a.test.ts", "src/a.ts"]);
+});
+
+test("search_code runs one search per query and folder", async (t) => {
+    let runs = 0;
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => {
+                runs++;
+                return { chunks: [] };
+            },
+        },
+    });
+    value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { queries: ["a", "b"], paths: ["x", "y"] },
+        }),
+    );
+    assert.equal(runs, 4);
+});
+
+test("read_file reads at a validated ref and links to it", async (t) => {
+    const urls = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        urls.push(input);
+        return new Response("one\ntwo");
+    });
+    const c = await client(t, {});
+    const read = value(
+        await c.callTool({
+            name: "read_file",
+            arguments: { path: "a.js", ref: SHA },
+        }),
+    );
+    assert.equal(
+        read.url,
+        `https://github.com/pollinations/pollinations/blob/${SHA}/a.js#L1-L2`,
+    );
+    assert.match(urls[0], new RegExp(`/${SHA}/a.js$`));
+    for (const ref of ["dev", "abc", "main/../x"]) {
+        const bad = await c.callTool({
+            name: "read_file",
+            arguments: { path: "a.js", ref },
+        });
+        assert.equal(bad.isError, true, ref);
+    }
+});

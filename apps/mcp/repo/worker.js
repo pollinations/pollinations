@@ -46,8 +46,44 @@ const inFolder = (folder) => ({
 const fitsFilter = (path) =>
     new TextEncoder().encode(`${toFolder(path)}/`).length <= 64;
 
-async function searchCode({ query, limit, path }, env) {
-    const folder = path && toFolder(path);
+const SHA = /^[0-9a-f]{40}$/;
+const RRF_K = 60;
+const TEST_PATH =
+    /(^|\/)(tests?|__tests__|e2e|specs?)\/|\.(test|spec)\.[a-z]+$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/;
+
+// Reciprocal rank fusion of ranked chunk lists, de-duplicated by path + chunk.
+// A fused chunk keeps its best original score.
+export function fuse(lists) {
+    const fused = new Map();
+    for (const list of lists)
+        for (const [rank, hit] of list.entries()) {
+            const key = `${hit.path}|${hit.content}`;
+            const seen = fused.get(key);
+            const rrf = 1 / (RRF_K + rank + 1);
+            if (seen) {
+                seen.rrf += rrf;
+                seen.score = Math.max(seen.score, hit.score);
+            } else fused.set(key, { ...hit, rrf });
+        }
+    return [...fused.values()].sort((a, b) => b.rrf - a.rrf);
+}
+
+// Moves test files below the other hits, keeping each group's order.
+export const demoteTests = (hits) => [
+    ...hits.filter((hit) => !TEST_PATH.test(hit.path)),
+    ...hits.filter((hit) => TEST_PATH.test(hit.path)),
+];
+
+// 1-based line range of `chunk` inside `raw`, or null when it is not found.
+export function locateChunk(raw, chunk) {
+    const text = chunk.trim();
+    const index = text ? raw.indexOf(text) : -1;
+    if (index < 0) return null;
+    const startLine = raw.slice(0, index).split("\n").length;
+    return { startLine, endLine: startLine + text.split("\n").length - 1 };
+}
+
+async function searchOnce(query, folder, limit, env) {
     const { chunks } = await env.REPO_SEARCH.search({
         query,
         ai_search_options: {
@@ -64,28 +100,71 @@ async function searchCode({ query, limit, path }, env) {
             reranking: { enabled: true, match_threshold: 0 },
         },
     });
-    return {
-        results: chunks.map(({ score, text, item }) => ({
-            path: pathForKey(item.key),
-            score: Math.round(score * 1000) / 1000,
-            // The commit the file was indexed from, so the link shows this exact
-            // text even after the file changed or was deleted on main.
-            revision: item.metadata?.commit_sha,
-            url: fileUrl(
-                pathForKey(item.key),
-                item.metadata?.commit_sha ?? "main",
-            ),
-            content: text,
-        })),
-    };
+    return chunks.map(({ score, text, item }) => ({
+        path: pathForKey(item.key),
+        score: Math.round(score * 1000) / 1000,
+        // The commit the file was indexed from, so the link shows this exact
+        // text even after the file changed or was deleted on main.
+        revision: item.metadata?.commit_sha,
+        content: text,
+    }));
 }
 
-async function fetchText(path, maxBytes = MAX_FILE_BYTES) {
+// One search per query and folder; every search run is billed.
+async function searchCode(
+    { query, queries, limit, path, paths, includeTests },
+    env,
+) {
+    const folders = [
+        ...new Set([path, ...(paths ?? [])].filter(Boolean).map(toFolder)),
+    ];
+    const runs = [...new Set(queries ?? [query])].flatMap((q) =>
+        (folders.length ? folders : [undefined]).map((folder) => [q, folder]),
+    );
+    const lists = await Promise.all(
+        runs.map(([q, folder]) => searchOnce(q, folder, limit, env)),
+    );
+    const fused = fuse(lists);
+    const hits = (includeTests ? fused : demoteTests(fused)).slice(0, limit);
+    const raws = new Map();
+    const results = await Promise.all(
+        hits.map(async ({ rrf, ...hit }) => {
+            const sha = SHA.test(hit.revision ?? "") ? hit.revision : undefined;
+            let lines;
+            if (sha) {
+                const key = `${sha}|${hit.path}`;
+                if (!raws.has(key))
+                    raws.set(
+                        key,
+                        fetchText(hit.path, MAX_FILE_BYTES, sha).catch(
+                            () => null,
+                        ),
+                    );
+                const raw = await raws.get(key);
+                lines = raw === null ? null : locateChunk(raw, hit.content);
+            }
+            const anchor = lines
+                ? `#L${lines.startLine}-L${lines.endLine}`
+                : "";
+            return {
+                path: hit.path,
+                score: hit.score,
+                revision: hit.revision,
+                ...(lines ?? {}),
+                url: fileUrl(hit.path, hit.revision ?? "main") + anchor,
+                content: hit.content,
+            };
+        }),
+    );
+    return { results, searches: runs.length };
+}
+
+async function fetchText(path, maxBytes = MAX_FILE_BYTES, ref = "main") {
     const response = await fetch(
-        `https://raw.githubusercontent.com/${REPO}/main/${encodePath(path)}`,
+        `https://raw.githubusercontent.com/${REPO}/${ref}/${encodePath(path)}`,
     );
     if (response.status === 404)
-        throw new Error(`${path} does not exist on main.`);
+        throw new Error(`${path} does not exist at ${ref}.`);
     if (!response.ok)
         throw new Error(`GitHub returned HTTP ${response.status} for ${path}.`);
     // Cap the bytes actually read, not the decoded string length: one emoji is
@@ -94,15 +173,18 @@ async function fetchText(path, maxBytes = MAX_FILE_BYTES) {
         return await readResponseText(
             response,
             maxBytes,
-            () => new Error(`${path} is larger than ${maxBytes / 1024 / 1024} MiB.`),
+            () =>
+                new Error(
+                    `${path} is larger than ${maxBytes / 1024 / 1024} MiB.`,
+                ),
         );
     } finally {
         await response.body?.cancel();
     }
 }
 
-async function readFile({ path, startLine, endLine }) {
-    const text = await fetchText(path);
+async function readFile({ path, startLine, endLine, ref }) {
+    const text = await fetchText(path, MAX_FILE_BYTES, ref);
     const lines = text.split("\n");
     if (startLine > lines.length)
         throw new Error(
@@ -120,7 +202,7 @@ async function readFile({ path, startLine, endLine }) {
         startLine,
         endLine: end,
         totalLines: lines.length,
-        url: `${fileUrl(path, "main")}#L${startLine}-L${end}`,
+        url: `${fileUrl(path, ref)}#L${startLine}-L${end}`,
         content: lines.slice(startLine - 1, end).join("\n"),
     };
 }
@@ -142,9 +224,7 @@ async function github(path) {
 
 // Every file tracked on main, the equivalent of `git ls-files`.
 async function trackedFiles() {
-    const { tree, truncated } = await github(
-        "/git/trees/main?recursive=1",
-    );
+    const { tree, truncated } = await github("/git/trees/main?recursive=1");
     return {
         files: tree.filter(({ type }) => type === "blob"),
         truncated,
@@ -236,7 +316,9 @@ async function grep({
     contextLines,
     maxResults,
 }) {
-    const source = literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : pattern;
+    const source = literal
+        ? pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        : pattern;
     let regex;
     try {
         regex = new RegExp(source, caseSensitive ? "" : "i");
@@ -258,18 +340,15 @@ async function grep({
         while (next < scan.length) {
             const index = next++;
             try {
-                results[index] = (await fetchText(
-                    scan[index].path,
-                    MAX_GREP_FILE_BYTES,
-                )).split("\n");
+                results[index] = (
+                    await fetchText(scan[index].path, MAX_GREP_FILE_BYTES)
+                ).split("\n");
             } catch {
                 skipped++;
             }
         }
     };
-    await Promise.all(
-        Array.from({ length: GREP_CONCURRENCY }, () => worker()),
-    );
+    await Promise.all(Array.from({ length: GREP_CONCURRENCY }, () => worker()));
     for (const [index, lines] of results.entries()) {
         if (!lines) continue;
         for (const [number, line] of lines.entries()) {
@@ -329,6 +408,13 @@ const repoFolder = z
         "Use a folder relative to the repository root, such as enter.pollinations.ai/src.",
     );
 
+const searchFolder = z
+    .string()
+    .refine(
+        fitsFilter,
+        "Use a folder of at most 63 bytes, such as enter.pollinations.ai/src.",
+    );
+
 function buildServer(env, reportUsage) {
     const server = new McpServer({ name: "repo-mcp", version: "0.1.0" });
     const annotations = {
@@ -345,25 +431,42 @@ function buildServer(env, reportUsage) {
                 "Search the pollinations/pollinations repository on main: code, docs, configs and agent guidance. " +
                 "Matches plain-language questions as well as exact function, file and config names. " +
                 "Set path to search one folder when you know the area; it keeps tests and other services out of the results. " +
-                "Returns up to `limit` matching passages with their file path and a GitHub link. Use read_file to see more of a file.",
-            inputSchema: z.object({
-                query: z.string().min(1).max(2000),
-                limit: z.number().int().min(1).max(10).default(5),
-                path: z
-                    .string()
-                    .refine(
-                        fitsFilter,
-                        "Use a folder of at most 63 bytes, such as enter.pollinations.ai/src.",
-                    )
-                    .optional()
-                    .describe(
-                        "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/discord-bots/polli.",
-                    ),
-            }),
+                "Pass `queries` (up to 3 phrasings of one question) to fuse their rankings. Test files rank below other hits unless include_tests is true. " +
+                "Returns up to `limit` matching passages with their file path, line range (startLine, endLine) and a permalink at the indexed revision. Use read_file to see more of a file.",
+            inputSchema: z
+                .object({
+                    query: z.string().min(1).max(2000).optional(),
+                    queries: z
+                        .array(z.string().min(1).max(2000))
+                        .min(1)
+                        .max(3)
+                        .optional(),
+                    include_tests: z.boolean().default(false),
+                    paths: z
+                        .array(searchFolder)
+                        .max(3)
+                        .optional()
+                        .describe(
+                            "Several folders to search; combined with path.",
+                        ),
+                    limit: z.number().int().min(1).max(10).default(5),
+                    path: searchFolder
+                        .optional()
+                        .describe(
+                            "Only search this folder and its subfolders, e.g. enter.pollinations.ai/src or apps/discord-bots/polli.",
+                        ),
+                })
+                .refine(
+                    (args) => args.query || args.queries,
+                    "Provide query or queries.",
+                ),
             annotations,
         },
-        async (args) => {
-            const result = await searchCode(args, env);
+        async ({ include_tests: includeTests, ...args }) => {
+            const { results, searches } = await searchCode(
+                { ...args, includeTests },
+                env,
+            );
             // Production deploys this Worker before Gen, and Gen without
             // price multipliers bills a receipt's cost as its price. Report
             // REPO_SEARCH_COST only once Gen with multipliers is in
@@ -373,19 +476,26 @@ function buildServer(env, reportUsage) {
                 tool: "search_code",
                 status: 200,
                 adjustmentId: REPO_SEARCH_RATE,
-                adjustmentUnits: 1,
+                adjustmentUnits: searches,
             });
-            return json(result);
+            return json({ results });
         },
     );
     server.registerTool(
         "read_file",
         {
-            description: `Read lines of a file in pollinations/pollinations on main, at most ${MAX_LINES} lines per call. Line numbers start at 1.`,
+            description: `Read lines of a file in pollinations/pollinations at ref (main by default, or a 40-character commit hash such as a search_code revision), at most ${MAX_LINES} lines per call. Line numbers start at 1. Returns a permalink at that ref.`,
             inputSchema: z.object({
                 path: repoPath,
                 startLine: z.number().int().min(1).default(1),
                 endLine: z.number().int().min(1).optional(),
+                ref: z
+                    .string()
+                    .regex(
+                        /^([0-9a-f]{40}|main)$/,
+                        "Use main or a 40-character commit hash.",
+                    )
+                    .default("main"),
             }),
             annotations,
         },
@@ -428,7 +538,12 @@ function buildServer(env, reportUsage) {
             inputSchema: z.object({
                 path: repoFolder.optional(),
                 glob: z.string().min(1).max(200).optional(),
-                limit: z.number().int().min(1).max(MAX_LIST_ENTRIES).default(200),
+                limit: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(MAX_LIST_ENTRIES)
+                    .default(200),
             }),
             annotations,
         },
@@ -458,7 +573,6 @@ function buildServer(env, reportUsage) {
     );
     return server;
 }
-
 
 // Private service binding only. Gen owns caller auth and rate limits, and
 // debits the caller from the usage receipt headers.

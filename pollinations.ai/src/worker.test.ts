@@ -412,6 +412,18 @@ describe("model pages", () => {
             ],
         },
         {
+            name: "google/gemma-4-31b-it:turbo",
+            title: "Gemma 4 31B Turbo",
+            category: "text",
+            publisher: "Google",
+            community: false,
+            input_modalities: ["text"],
+            output_modalities: ["text"],
+            supported_endpoints: ["/v1/chat/completions"],
+            capabilities: [],
+            pricing: { currency: "pollen", promptTextTokens: "0.0000001" },
+        },
+        {
             name: "community/someone/model",
             title: "Community Model",
             category: "image",
@@ -464,6 +476,22 @@ describe("model pages", () => {
             "<tr><th>GPU processing time</th><td>$0.000975/GPU second</td></tr>",
         );
         expect(html).not.toContain("Free to use");
+    });
+
+    test.each([
+        "/models/google/gemma-4-31b-it:turbo",
+        "/models/google/gemma-4-31b-it%3Aturbo",
+    ])("serves %s under one encoded canonical URL", async (path) => {
+        const response = await serve(path);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain(
+            '<link rel="canonical" href="https://pollinations.ai/models/google/gemma-4-31b-it%3Aturbo">',
+        );
+    });
+
+    test("saves a GIF model's example as a GIF", async () => {
+        const html = await (await serve("/models/hotshotco/hotshot-xl")).text();
+        expect(html).toContain("-o image.gif");
     });
 
     test.each(["/models/no-such-model", "/models/community/someone/model"])(

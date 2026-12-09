@@ -13,6 +13,7 @@ import {
     modelPriceLines,
 } from "../../shared/model-price-lines";
 import type { ModelInfo } from "../../shared/registry/model-info";
+import { playgroundModelOverride } from "./data/playground-model-overrides";
 import { ROUTE_META } from "./routeMeta";
 
 const SITE = "https://pollinations.ai";
@@ -120,47 +121,63 @@ const postJson = (path: string, body: object, file?: string) =>
 
 // First supported endpoint wins, so video models (which also list the image
 // endpoint) get the video example.
-const EXAMPLES: [string, (id: string) => string][] = [
+// Play records the models whose images aren't JPEGs (GIF, SVG, PNG).
+function imageFile(m: Model): string {
+    const formats = playgroundModelOverride(m.name)?.imageFormats ?? {};
+    const format = Object.entries(formats).find(
+        ([, { mode }]) => mode === "native" || mode === "default",
+    )?.[0];
+    return `image.${!format || format === "jpeg" ? "jpg" : format}`;
+}
+
+const EXAMPLES: [string, (m: Model) => string][] = [
     [
         "/video/{prompt}",
-        (id) =>
-            getMedia("/video/a%20fox%20running%20in%20snow", id, "video.mp4"),
+        (m) =>
+            getMedia(
+                "/video/a%20fox%20running%20in%20snow",
+                m.name,
+                "video.mp4",
+            ),
     ],
     [
         "/3d/{prompt}",
-        (id) => getMedia("/3d/a%20wooden%20chair", id, "model.glb"),
+        (m) => getMedia("/3d/a%20wooden%20chair", m.name, "model.glb"),
     ],
     [
         "/image/{prompt}",
-        (id) => getMedia("/image/a%20lighthouse%20at%20dawn", id, "image.jpg"),
+        (m) =>
+            getMedia("/image/a%20lighthouse%20at%20dawn", m.name, imageFile(m)),
     ],
     [
         "/audio/{text}",
-        (id) => getMedia("/audio/Hello%20from%20Pollinations", id, "audio.mp3"),
+        (m) =>
+            getMedia("/audio/Hello%20from%20Pollinations", m.name, "audio.mp3"),
     ],
     [
         "/v1/audio/speech",
-        (id) =>
+        (m) =>
             postJson(
                 "/v1/audio/speech",
-                { model: id, input: "Hello from Pollinations" },
+                { model: m.name, input: "Hello from Pollinations" },
                 "speech.mp3",
             ),
     ],
     [
         "/v1/audio/transcriptions",
-        (id) =>
-            `curl ${GEN}/v1/audio/transcriptions \\\n  ${AUTH} \\\n  -F file=@audio.mp3 \\\n  -F model=${id}`,
+        (m) =>
+            `curl ${GEN}/v1/audio/transcriptions \\\n  ${AUTH} \\\n  -F file=@audio.mp3 \\\n  -F model=${m.name}`,
     ],
     [
         "/v1/embeddings",
-        (id) => postJson("/v1/embeddings", { model: id, input: "Hello world" }),
+        (m) =>
+            postJson("/v1/embeddings", { model: m.name, input: "Hello world" }),
     ],
     [
         "/v1/chat/completions",
-        (id) =>
+        (m) =>
             postJson("/v1/chat/completions", {
-                model: id,
+                model: m.name,
                 messages: [{ role: "user", content: "Hello!" }],
             }),
     ],
@@ -191,7 +208,7 @@ export function codeExample(m: Model): string | undefined {
     if (needsMedia(m)) return undefined;
     return EXAMPLES.find(([endpoint]) =>
         m.supported_endpoints.includes(endpoint),
-    )?.[1](m.name);
+    )?.[1](m);
 }
 
 // --- HTML -------------------------------------------------------------------
@@ -398,7 +415,19 @@ export async function modelPagesResponse(
         return respond(request, sitemap(models), 200, "application/xml");
     }
     if (path === "/models") return respond(request, indexPage(models));
-    const model = models.find((m) => modelPath(m) === path);
+    // Accept raw and percent-encoded IDs (e.g. ":" or "%3A"); the page's
+    // canonical tag names the encoded form.
+    let id: string;
+    try {
+        id = path
+            .slice("/models/".length)
+            .split("/")
+            .map(decodeURIComponent)
+            .join("/");
+    } catch {
+        return respond(request, NOT_FOUND, 404);
+    }
+    const model = models.find((m) => m.name === id);
     return model
         ? respond(request, modelPage(model))
         : respond(request, NOT_FOUND, 404);

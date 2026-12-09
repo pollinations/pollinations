@@ -292,6 +292,22 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("caps output by UTF-8 bytes, not UTF-16 code units", async () => {
+        const client = await connect("user-output-bytes");
+        const result = await callTool(client, "javascript", {
+            code: `export default () => "${"中".repeat(30000)}";`,
+        });
+        expect(result.text.endsWith("[output truncated]")).toBe(true);
+        const content =
+            result.text
+                .split("[result]\n")[1]
+                ?.split("\n[output truncated]")[0] ?? "";
+        expect(new TextEncoder().encode(content).length).toBeLessThanOrEqual(
+            64 * 1024,
+        );
+        await client.close();
+    });
+
     it("runs JavaScript modules against the same files", async () => {
         const client = await connect("user-javascript");
         await bash(

@@ -152,12 +152,25 @@ function formatOutput(result: {
     return parts.join("\n");
 }
 
+const OUTPUT_ENCODER = new TextEncoder();
+const OUTPUT_DECODER = new TextDecoder("utf-8", {
+    fatal: true,
+    ignoreBOM: true,
+});
+
 function truncate(text: string): string {
-    if (text.length <= MAX_OUTPUT_BYTES) return text;
-    // Do not end between the two code units of a surrogate pair; the slice
-    // would contain a lone surrogate that JSON clients cannot render.
+    const bytes = OUTPUT_ENCODER.encode(text);
+    if (bytes.length <= MAX_OUTPUT_BYTES) return text;
+    // Cut on a UTF-8 code-point boundary. A prefix that ends inside a
+    // multi-byte sequence is invalid, so back up at most three bytes until it
+    // decodes. This also avoids emitting a lone surrogate.
     let end = MAX_OUTPUT_BYTES;
-    const last = text.charCodeAt(end - 1);
-    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-    return `${text.slice(0, end)}\n[output truncated]`;
+    while (end > 0) {
+        try {
+            return `${OUTPUT_DECODER.decode(bytes.subarray(0, end))}\n[output truncated]`;
+        } catch {
+            end -= 1;
+        }
+    }
+    return "[output truncated]";
 }

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { GITHUB_ITEM } from "../keys.js";
 
 const root = new URL("../../../../", import.meta.url);
 const questions = readFileSync(
@@ -22,7 +23,19 @@ test("every question has an id, slice and query; ids are unique", () => {
 
 test("every gold path exists and contains its anchor", () => {
     for (const q of questions)
-        for (const { path, anchor } of q.gold) {
+        for (const { path, anchor, title } of q.gold) {
+            // Issue and PR gold lives on GitHub, not in the checkout, and a
+            // test must not need the network: check the label's shape, and that
+            // its anchor is a phrase of the recorded title, which sync-index.js
+            // puts first in the document. Whether the issue still exists is
+            // checked by the eval run itself (a MISS).
+            if (GITHUB_ITEM.test(path)) {
+                assert.ok(
+                    title?.includes(anchor),
+                    `${q.id}: anchor not in title`,
+                );
+                continue;
+            }
             const file = new URL(path, root);
             assert.ok(existsSync(file), `${q.id}: missing ${path}`);
             assert.ok(

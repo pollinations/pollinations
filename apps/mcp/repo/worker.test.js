@@ -620,3 +620,106 @@ test("read_file reads at a validated ref and links to it", async (t) => {
         assert.equal(bad.isError, true, ref);
     }
 });
+
+const issueHit = (path, text, metadata) => ({
+    score: 0.7,
+    text,
+    item: { key: path, metadata: { commit_sha: SHA, ...metadata } },
+});
+
+test("search_code kind filters to issues or PRs by folder and shapes their hits without line numbers", async (t) => {
+    const searches = [];
+    const c = await client(t, {
+        REPO_SEARCH: {
+            async search(request) {
+                searches.push(request);
+                return {
+                    chunks: [
+                        issueHit("issues/12.md", "Closes #3 stream cutoff", {
+                            title: "Stream cutoff",
+                            state: "closed",
+                            closed_at: "2026-01-02T00:00:00Z",
+                        }),
+                        issueHit("pulls/13.md", "pr text", {
+                            title: "Fix cutoff",
+                            state: "merged",
+                            closed_at: "2026-01-03T00:00:00Z",
+                        }),
+                    ],
+                };
+            },
+        },
+    });
+    const { results } = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { query: "cutoff", kind: "issue", path: "apps" },
+        }),
+    );
+    assert.deepEqual(searches[0].ai_search_options.retrieval.filters, {
+        folder: { $gte: "issues/", $lt: "issues0" },
+    });
+    assert.deepEqual(results, [
+        {
+            kind: "issue",
+            number: 12,
+            title: "Stream cutoff",
+            state: "closed",
+            url: "https://github.com/pollinations/pollinations/issues/12",
+            closedAt: "2026-01-02T00:00:00Z",
+            score: 0.7,
+            snippet: "Closes #3 stream cutoff",
+        },
+    ]);
+    const all = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { query: "cutoff", kind: "all" },
+        }),
+    );
+    assert.equal(all.results[1].kind, "pr");
+    assert.equal(all.results[1].mergedAt, "2026-01-03T00:00:00Z");
+    assert.equal(
+        all.results[1].url,
+        "https://github.com/pollinations/pollinations/pull/13",
+    );
+    assert.equal(all.results[1].startLine, undefined);
+    assert.equal(searches[1].ai_search_options.retrieval.filters, undefined);
+    const prs = value(
+        await c.callTool({
+            name: "search_code",
+            arguments: { query: "cutoff", kind: "pr" },
+        }),
+    );
+    assert.deepEqual(
+        prs.results.map((r) => r.number),
+        [13],
+    );
+    assert.deepEqual(searches[2].ai_search_options.retrieval.filters, {
+        folder: { $gte: "pulls/", $lt: "pulls0" },
+    });
+});
+
+test("search_code defaults to code and leaves issues and PRs out of it", async (t) => {
+    mock.method(globalThis, "fetch", async () => new Response("x"));
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [
+                    issueHit("issues/1.md", "bug", {
+                        title: "t",
+                        state: "open",
+                    }),
+                    hit("a.js", "x"),
+                ],
+            }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({ name: "search_code", arguments: { query: "x" } }),
+    );
+    assert.deepEqual(
+        results.map((r) => r.path),
+        ["a.js"],
+    );
+});

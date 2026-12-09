@@ -7,7 +7,7 @@
 // Floors (exit 1 below any), override with EVAL_MIN_RECALL5, EVAL_MIN_PASSAGE10,
 // EVAL_MIN_MRR10, EVAL_MIN_IDENT_TOP3. EVAL_SLICE limits the run to one slice.
 import { readFileSync } from "node:fs";
-import { pathForKey } from "../keys.js";
+import { GITHUB_ITEM, pathForKey } from "../keys.js";
 
 const INSTANCE = "pollinations-repo";
 const LIMIT = 10;
@@ -124,7 +124,15 @@ async function main() {
     for (const question of questions)
         scored.push({
             question,
-            flags: scoreQuestion(question, await search(question.q)),
+            // As in search_code: issues and PRs only for the known-bug slice.
+            flags: scoreQuestion(
+                question,
+                (await search(question.q)).filter(
+                    (chunk) =>
+                        GITHUB_ITEM.test(chunk.path) ===
+                        (question.slice === "known-bug"),
+                ),
+            ),
         });
     const summary = summarize(scored);
     console.table(

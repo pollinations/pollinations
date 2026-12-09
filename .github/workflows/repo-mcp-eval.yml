@@ -1,7 +1,8 @@
 name: Repo MCP / Retrieval eval
 
 # Weekly and on demand: scores search_code retrieval against
-# apps/mcp/repo/eval/questions.jsonl and fails below the floors in eval/run.js.
+# apps/mcp/repo/eval/questions.jsonl (including the known-bug slice, whose gold
+# issues must exist and be indexed) and fails below the floors in eval/run.js.
 
 permissions:
   contents: read

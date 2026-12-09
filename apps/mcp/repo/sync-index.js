@@ -7,9 +7,10 @@
 // Run from a checkout of main with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_SEARCH_TOKEN
 // (AI Search Edit + Run). Creates the instance on first run.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
-import { keyForPath, pathForKey } from "./keys.js";
+import { GITHUB_ITEM, keyForPath, pathForKey } from "./keys.js";
 
 export const INSTANCE = {
     id: "pollinations-repo",
@@ -18,10 +19,15 @@ export const INSTANCE = {
     // Trigrams match identifiers such as atomicDeductUserBalance inside longer words.
     indexing_options: { keyword_tokenizer: "trigram" },
     // commit_sha links results to their source; blob_sha lets a full sync skip
-    // files that have not changed since they were indexed.
+    // files (issues and PRs: rendered documents) that have not changed.
+    // title, state and closed_at (closed or merged date) describe an issue or
+    // PR in search hits.
     custom_metadata: [
         { field_name: "commit_sha", data_type: "text" },
         { field_name: "blob_sha", data_type: "text" },
+        { field_name: "title", data_type: "text" },
+        { field_name: "state", data_type: "text" },
+        { field_name: "closed_at", data_type: "text" },
     ],
 };
 
@@ -237,6 +243,167 @@ async function inParallel(tasks) {
     await Promise.all(Array.from({ length: 4 }, run));
 }
 
+// ---- Issues and recently merged pull requests ----------------------------
+
+const GITHUB_REPO = "pollinations/pollinations";
+const PR_WINDOW_DAYS = 90;
+const MAX_BODY_CHARS = 8000;
+const MAX_TITLE_CHARS = 200;
+// GitHub tokens, Pollinations keys, AWS access keys and PEM private keys.
+const SECRET =
+    /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}|\b[sp]k_[A-Za-z0-9_-]{16,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+const CLOSING =
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi;
+
+const numbers = (matches, self) =>
+    new Set([...matches].map((m) => Number(m[1])).filter((n) => n !== self));
+
+// One issue or PR as an indexable document, or null when its title carries a
+// credential. A body that carries one is left out, and the document says so.
+export function renderGithubItem(item, kind) {
+    if (SECRET.test(item.title)) return null;
+    const title = item.title.slice(0, MAX_TITLE_CHARS);
+    const merged = kind === "pr" && item.merged_at;
+    const state = merged ? "merged" : item.state;
+    const body = item.body ?? "";
+    const hidden = SECRET.test(body);
+    const closing = numbers(hidden ? [] : body.matchAll(CLOSING), item.number);
+    const mentioned = [
+        ...numbers(
+            hidden ? [] : body.matchAll(/(?<![\w&])#(\d+)\b/g),
+            item.number,
+        ),
+    ].filter((n) => !closing.has(n));
+    const list = (ns) => [...ns].map((n) => `#${n}`).join(", ");
+    const labels = (item.labels ?? []).map((l) => l.name ?? l).join(", ");
+    const lines = [
+        `# ${title}`,
+        `${kind === "pr" ? "Pull request" : "Issue"} #${item.number}`,
+        `State: ${state}`,
+        labels && `Labels: ${labels}`,
+        `Author: ${item.user?.login ?? "unknown"}`,
+        `Created: ${item.created_at?.slice(0, 10)}`,
+        item.closed_at && `Closed: ${item.closed_at.slice(0, 10)}`,
+        merged && `Merged: ${item.merged_at.slice(0, 10)}`,
+        closing.size && `Closes: ${list(closing)}`,
+        mentioned.length && `References: ${list(mentioned)}`,
+        "",
+        hidden
+            ? "(Body omitted: it contains a credential-like string.)"
+            : body.slice(0, MAX_BODY_CHARS),
+    ];
+    const closedAt = merged ? item.merged_at : item.closed_at;
+    return {
+        path: `${kind === "pr" ? "pulls" : "issues"}/${item.number}.md`,
+        text: lines.filter((line) => typeof line === "string").join("\n"),
+        metadata: { title, state, ...(closedAt && { closed_at: closedAt }) },
+    };
+}
+
+// GitHub REST read with the same backoff as the AI Search calls; waits out a
+// primary rate limit that ends within a quarter of an hour.
+async function githubApi(path, fetcher = fetch) {
+    for (let attempt = 1; ; attempt++) {
+        const response = await fetcher(`https://api.github.com${path}`, {
+            headers: {
+                Accept: "application/vnd.github+json",
+                "User-Agent": "pollinations-repo-mcp-sync",
+                ...(process.env.GITHUB_TOKEN && {
+                    Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                }),
+            },
+        });
+        const limited =
+            response.status === 429 ||
+            (response.status === 403 &&
+                (response.headers.get("retry-after") ||
+                    response.headers.get("x-ratelimit-remaining") === "0"));
+        if ((limited || response.status >= 500) && attempt < 10) {
+            const reset =
+                Number(response.headers.get("x-ratelimit-reset")) * 1000 -
+                Date.now();
+            const seconds =
+                Number(response.headers.get("retry-after")) ||
+                (limited && reset > 0 ? Math.ceil(reset / 1000) + 1 : 0) ||
+                Math.min(60, 2 ** attempt);
+            if (seconds > 900)
+                throw new Error(`GitHub rate limit resets in ${seconds}s.`);
+            await response.body?.cancel();
+            await new Promise((done) => setTimeout(done, seconds * 1000));
+            continue;
+        }
+        if (!response.ok)
+            throw new Error(
+                `GitHub returned HTTP ${response.status} for ${path}.`,
+            );
+        return response.json();
+    }
+}
+
+// Pages of 100 until a short page; `stop` ends a newest-first listing early.
+export async function listGithub(path, { stop = () => false, fetcher } = {}) {
+    const items = [];
+    for (let page = 1; ; page++) {
+        const batch = await githubApi(
+            `${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
+            fetcher,
+        );
+        for (const item of batch) {
+            if (stop(item)) return items;
+            items.push(item);
+        }
+        if (batch.length < 100) return items;
+    }
+}
+
+// Every issue (open and closed; the issues list also returns PRs, which are
+// skipped) and every PR merged in the last 90 days, as indexable documents
+// keyed by a hash of their content.
+export async function githubItems(now = Date.now(), fetcher) {
+    const cutoff = now - PR_WINDOW_DAYS * 86_400_000;
+    const issues = await listGithub(
+        `/repos/${GITHUB_REPO}/issues?state=all&sort=created&direction=desc`,
+        { fetcher },
+    );
+    // Newest-updated first: a PR merged in the window was updated in it too.
+    const pulls = await listGithub(
+        `/repos/${GITHUB_REPO}/pulls?state=closed&sort=updated&direction=desc`,
+        { fetcher, stop: (pr) => Date.parse(pr.updated_at) < cutoff },
+    );
+    return [
+        ...issues
+            .filter((issue) => !issue.pull_request)
+            .map((issue) => renderGithubItem(issue, "issue")),
+        ...pulls
+            .filter((pr) => pr.merged_at && Date.parse(pr.merged_at) >= cutoff)
+            .map((pr) => renderGithubItem(pr, "pr")),
+    ]
+        .filter(Boolean)
+        .map((item) => ({
+            ...item,
+            blob: createHash("sha1")
+                .update(item.text)
+                .update(JSON.stringify(item.metadata))
+                .digest("hex"),
+        }));
+}
+
+// What to upload and delete so `indexed` matches `wanted` (path -> {blob}):
+// new, changed, or indexed without searchable content. Items still waiting to
+// be indexed have no metadata yet; a later run checks them once indexed.
+export function plan(indexed, wanted) {
+    const uploads = [...wanted].filter(([path, { blob }]) => {
+        const item = indexed.get(path);
+        if (!item) return true;
+        if (item.status === "queued" || item.status === "running") return false;
+        return item.blob !== blob || item.status === "error";
+    });
+    const stale = [...indexed]
+        .filter(([path]) => !wanted.has(path))
+        .map(([path, { id }]) => ({ path, id }));
+    return { uploads, stale };
+}
+
 async function main() {
     const commit = git("rev-parse", "HEAD").trim();
     const blobs = headBlobs();
@@ -247,21 +414,36 @@ async function main() {
     for (const [path, blob] of blobs) {
         const text = readText(path);
         if (text !== null && indexable(path, text))
-            wanted.set(path, { blob, text });
+            wanted.set(path, {
+                blob,
+                text,
+                metadata: { commit_sha: commit, blob_sha: blob },
+            });
     }
-    // New, changed, or indexed without searchable content. Items still waiting
-    // to be indexed have no metadata yet; a later run checks them once indexed.
-    const uploads = [...wanted].filter(([path, { blob }]) => {
-        const item = indexed.get(path);
-        if (!item) return true;
-        if (item.status === "queued" || item.status === "running") return false;
-        return item.blob !== blob || item.status === "error";
-    });
-    const stale = [...indexed]
-        .filter(([path]) => !wanted.has(path))
-        .map(([path, { id }]) => ({ path, id }));
+    // Issues and PRs are reconciled apart from files, and listed before any
+    // change so a GitHub failure leaves the index as it was.
+    const items = await githubItems();
+    const wantedItems = new Map(
+        items.map(({ path, text, blob, metadata }) => [
+            path,
+            {
+                blob,
+                text,
+                metadata: { ...metadata, commit_sha: commit, blob_sha: blob },
+            },
+        ]),
+    );
+    const isItem = ([path]) => GITHUB_ITEM.test(path);
+    const files = plan(new Map([...indexed].filter((e) => !isItem(e))), wanted);
+    const tracked = plan(new Map([...indexed].filter(isItem)), wantedItems);
+    const uploads = [...files.uploads, ...tracked.uploads];
+    const stale = [...files.stale, ...tracked.stale];
     const failed = [...indexed]
-        .filter(([path, { status }]) => wanted.has(path) && status === "error")
+        .filter(
+            ([path, { status }]) =>
+                (wanted.has(path) || wantedItems.has(path)) &&
+                status === "error",
+        )
         .map(([path]) => path);
     if (failed.length)
         console.log(
@@ -269,14 +451,14 @@ async function main() {
         );
     await inParallel([
         ...uploads.map(
-            ([path, { blob, text }]) =>
+            ([path, { text, metadata }]) =>
                 () =>
-                    upload(path, text, { commit_sha: commit, blob_sha: blob }),
+                    upload(path, text, metadata),
         ),
         ...stale.map((item) => () => remove(item)),
     ]);
     console.log(
-        `${commit}: uploaded ${uploads.length}, deleted ${stale.length}, unchanged ${wanted.size - uploads.length}.`,
+        `${commit}: uploaded ${uploads.length}, deleted ${stale.length}, unchanged ${wanted.size + wantedItems.size - uploads.length} (${wantedItems.size} issues and pull requests).`,
     );
 }
 

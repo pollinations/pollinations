@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { REPO_SEARCH_RATE } from "../../../shared/registry/mcp.ts";
 import { readResponseText } from "../../../shared/response-bytes.ts";
-import { pathForKey } from "./keys.js";
+import { GITHUB_ITEM, pathForKey } from "./keys.js";
 
 // REPO_SEARCH is a Cloudflare AI Search instance kept in sync with main by
 // sync-index.js (.github/workflows/repo-mcp-sync-index.yml).
@@ -110,16 +110,41 @@ async function searchOnce(query, folder, limit, env) {
         // The commit the file was indexed from, so the link shows this exact
         // text even after the file changed or was deleted on main.
         revision: item.metadata?.commit_sha,
+        metadata: item.metadata,
         content: text,
     }));
 }
 
+// Issue and PR documents live under these pseudo folders (see sync-index.js).
+const KIND_FOLDERS = { issue: ["issues"], pr: ["pulls"] };
+
+// A hit on an indexed issue or PR: no line numbers; state is as of the last sync.
+function githubHit({ path, metadata, content, score }) {
+    const [, folder, number] = path.match(GITHUB_ITEM);
+    const kind = folder === "issues" ? "issue" : "pr";
+    const closedAt = metadata?.closed_at;
+    return {
+        kind,
+        number: Number(number),
+        title: metadata?.title,
+        state: metadata?.state,
+        url: `https://github.com/${REPO}/${kind === "pr" ? "pull" : "issues"}/${number}`,
+        ...(closedAt &&
+            (metadata?.state === "merged"
+                ? { mergedAt: closedAt }
+                : { closedAt })),
+        score,
+        snippet: content,
+    };
+}
+
 // One search per query and folder; every search run is billed.
 async function searchCode(
-    { query, queries, limit, path, paths, includeTests },
+    { query, queries, limit, path, paths, includeTests, kind = "code" },
     env,
 ) {
-    const folders = [
+    // Issue and PR searches use their own folder; paths describe code.
+    const folders = KIND_FOLDERS[kind] ?? [
         ...new Set([path, ...(paths ?? [])].filter(Boolean).map(toFolder)),
     ];
     const runs = [...new Set(queries ?? [query])].flatMap((q) =>
@@ -128,11 +153,18 @@ async function searchCode(
     const lists = await Promise.all(
         runs.map(([q, folder]) => searchOnce(q, folder, limit, env)),
     );
-    const fused = fuse(lists);
+    // Code searches leave out issues and PRs; the folder filter cannot exclude them.
+    const fused = fuse(lists).filter((hit) => {
+        const folder = hit.path.match(GITHUB_ITEM)?.[1];
+        return (
+            kind === "all" || (KIND_FOLDERS[kind]?.[0] ?? undefined) === folder
+        );
+    });
     const hits = (includeTests ? fused : demoteTests(fused)).slice(0, limit);
     const raws = new Map();
     const results = await Promise.all(
         hits.map(async ({ rrf, ...hit }) => {
+            if (GITHUB_ITEM.test(hit.path)) return githubHit(hit);
             const sha = SHA.test(hit.revision ?? "") ? hit.revision : undefined;
             let lines;
             if (sha) {
@@ -452,7 +484,10 @@ function buildServer(env, reportUsage) {
                 "Matches plain-language questions as well as exact function, file and config names. " +
                 "Set path to search one folder when you know the area; it keeps tests and other services out of the results. " +
                 "Pass `queries` (up to 3 phrasings of one question) to fuse their rankings. Test files rank below other hits unless include_tests is true. " +
-                "Returns up to `limit` matching passages with their file path, line range (startLine, endLine) and a permalink at the indexed revision. Use read_file to see more of a file.",
+                "Returns up to `limit` matching passages with their file path, line range (startLine, endLine) and a permalink at the indexed revision. Use read_file to see more of a file. " +
+                "Set kind to issue or pr to search GitHub issues (open and closed) or pull requests merged in the last 90 days instead of code, or all for both; path is ignored then. " +
+                "Issue and PR hits have kind, number, title, state, url, closedAt or mergedAt and a snippet, but no line numbers. " +
+                "Their state is as of the last index sync and can lag GitHub: for whether something is fixed or open right now, check the issue or PR live after finding it.",
             inputSchema: z
                 .object({
                     query: z.string().min(1).max(2000).optional(),
@@ -462,6 +497,9 @@ function buildServer(env, reportUsage) {
                         .max(3)
                         .optional(),
                     include_tests: z.boolean().default(false),
+                    kind: z
+                        .enum(["code", "issue", "pr", "all"])
+                        .default("code"),
                     paths: z
                         .array(searchFolder)
                         .max(3)

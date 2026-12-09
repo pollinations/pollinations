@@ -807,6 +807,12 @@ describe("docs routes", () => {
         expect(app).toContain("<h2>MCP Servers</h2>");
         expect(app).toContain("black-forest-labs/flux.1-schnell");
         expect(app).toContain("<table>");
+        // Raw HTML in the Markdown stays escaped.
+        expect(app).not.toContain("<video");
+        // Scalar renders every guide open; the text leaves only once it has.
+        expect(html).toContain('"defaultOpenAllTags": true');
+        expect(html).toContain('[id$="tag/pollinations-pay"]');
+        expect(html).not.toContain("if (window.Scalar)");
     });
 
     it("adds the pinned sign-in button without rendering credentials", async () => {

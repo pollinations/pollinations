@@ -448,18 +448,33 @@ export const LLMS_FULL_TEXT = [
 
 // The docs text as HTML in the first response, so crawlers read every guide
 // without running Scalar. It sits beside Scalar's mount point (Scalar would
-// hydrate, and keep, anything inside it) and is removed once Scalar loads.
-// Rendered on first use to keep Worker startup cheap. First-party Markdown
-// only: a few guides embed <img> tags.
+// hydrate, and keep, anything inside it). It stays until Scalar has rendered
+// the guides itself, so a failed schema load still leaves them readable.
+// Rendered on first use to keep Worker startup cheap.
 let docsTextHtml: string | undefined;
 const getDocsTextHtml = () => {
     docsTextHtml ??= micromark(LLM_DOC_TEXT, {
-        allowDangerousHtml: true,
         extensions: [gfm()],
         htmlExtensions: [gfmHtml()],
     });
     return docsTextHtml;
 };
+
+// Scalar renders every tag open (defaultOpenAllTags), so once a guide's
+// section exists, all guides are in the rendered page.
+const REMOVE_DOCS_TEXT_ONCE_RENDERED = `(function () {
+  var text = document.getElementById('docs-text');
+  var app = document.getElementById('app');
+  if (!text || !app) return;
+  function check() {
+    if (!app.querySelector('[id$="tag/pollinations-pay"]')) return false;
+    text.remove();
+    return true;
+  }
+  if (check()) return;
+  var observer = new MutationObserver(function () { if (check()) observer.disconnect(); });
+  observer.observe(app, { childList: true, subtree: true });
+})();`;
 
 // Scalar tag anchors for the retired /docs/guides/:id pages.
 const GUIDE_REDIRECT_TAGS: Record<string, string> = {
@@ -1191,6 +1206,8 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 customCss: API_REFERENCE_CUSTOM_CSS,
                 hideModels: true,
                 hideClientButton: true,
+                // Render every guide without a click, for readers and crawlers.
+                defaultOpenAllTags: true,
                 persistAuth: false,
                 telemetry: false,
                 onSidebarClick: () => {
@@ -1228,7 +1245,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 )
                 .replace(
                     "</body>",
-                    "<script>if (window.Scalar) document.getElementById('docs-text').remove();</script></body>",
+                    `<script>${REMOVE_DOCS_TEXT_ONCE_RENDERED}</script></body>`,
                 )
                 .replace(
                     "Scalar.createApiReference('#app',",

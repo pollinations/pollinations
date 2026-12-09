@@ -160,6 +160,10 @@ export const API_REFERENCE_CUSTOM_CSS = `
 /* Each table gets its own horizontal scroll, scoped to itself, so the
    markdown container doesn't grow a second outer scrollbar that fights
    with the scroll on adjacent code blocks. */
+.scalar-app .markdown img {
+    max-width: min(100%, 560px);
+}
+
 .scalar-app .markdown table {
   display: block;
   max-width: 100%;

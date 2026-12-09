@@ -387,8 +387,8 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     }),
                 });
             }
-            await this.releaseOrExpire();
             this.resolveWaiters(outcome);
+            await this.releaseOrExpire();
         });
     }
 
@@ -421,8 +421,15 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     private async releaseOrExpire(): Promise<void> {
         const record = await this.readRecord();
         if (!record) {
-            await this.ctx.storage.deleteAlarm();
-            return this.ctx.storage.deleteAll();
+            // Best effort: a throw inside blockConcurrencyWhile resets the
+            // object, failing callers whose request already finished.
+            try {
+                await this.ctx.storage.deleteAlarm();
+                await this.ctx.storage.deleteAll();
+            } catch (error) {
+                console.error("Coordinator storage cleanup failed", error);
+            }
+            return;
         }
         await this.ctx.storage.setAlarm(
             (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,

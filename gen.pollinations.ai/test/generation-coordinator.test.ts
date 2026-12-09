@@ -1130,6 +1130,27 @@ describe("GenerationCoordinator", () => {
         expect(sizes.alarm).toBeNull();
     });
 
+    it("answers callers when storage cleanup fails", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const outcome = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                vi.spyOn(state.storage, "deleteAll").mockRejectedValue(
+                    new Error("cleanup failed"),
+                );
+                const result = coordinator.startAndWait(
+                    testJob(`missing-${crypto.randomUUID()}`),
+                );
+                await waitForAlarm(state);
+                await coordinator.alarm();
+                return result;
+            },
+        );
+        expect(outcome.status).toBeDefined();
+    });
+
     it("keeps expiring an async record after a sync run replaced its alarm", async () => {
         const now = Date.now() + 60_000;
         const clock = vi.spyOn(Date, "now").mockReturnValue(now);

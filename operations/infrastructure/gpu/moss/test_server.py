@@ -75,13 +75,12 @@ class MossServerTest(unittest.TestCase):
             raise server.cuda_oom_error("CUDA out of memory")
 
         server.generate_fn = oom
-        with unittest.mock.patch.object(server.os, "_exit", side_effect=SystemExit) as exit_mock:
-            with self.assertRaises(SystemExit):
-                self.client.post(
-                    "/generate",
-                    headers={"x-backend-token": "test-token"},
-                    json={"prompts": ["cat"]},
-                )
+        with unittest.mock.patch.object(server.os, "_exit") as exit_mock:
+            self.client.post(
+                "/generate",
+                headers={"x-backend-token": "test-token"},
+                json={"prompts": ["cat"]},
+            )
         exit_mock.assert_called_once_with(1)
 
     def test_align_dimensions_enforces_max_pixels(self) -> None:

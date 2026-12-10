@@ -1747,7 +1747,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan",
         description:
-            "Make sound-synced clips up to 45 seconds from text, frames, or references.",
+            "Make sound-synced clips up to 15 seconds from text, frames, or references.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1760,7 +1760,7 @@ const IMAGE_BASE_SERVICES = {
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
         minDuration: 2,
-        maxDuration: 45,
+        maxDuration: 15,
         defaultDuration: 5,
     },
     "alibaba/happywan-prime": {
@@ -1814,7 +1814,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan Prime",
         description:
-            "Faster sound-synced clips up to 45 seconds from text, frames, or references.",
+            "Faster sound-synced clips up to 30 seconds from text, frames, or references.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1827,7 +1827,7 @@ const IMAGE_BASE_SERVICES = {
         ],
         maxReferenceImages: 2, // image[] carries the start and end frames only.
         minDuration: 2,
-        maxDuration: 45,
+        maxDuration: 30,
         defaultDuration: 5,
     },
     "alibaba/wan-2.7-image": {

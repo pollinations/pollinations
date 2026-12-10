@@ -5886,6 +5886,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioSeconds": 0.009,
     },
   },
+  "stability-ai/sf3d": {
+    "cost": {
+      "completionImageTokens": 0.07,
+    },
+    "price": {
+      "completionImageTokens": 0.07,
+    },
+  },
   "stability-ai/stable-audio-3": {
     "cost": {
       "completionAudioTokens": 0.26,

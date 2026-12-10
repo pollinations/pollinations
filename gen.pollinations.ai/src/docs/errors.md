@@ -31,7 +31,7 @@ If a provider reports that the input exceeds the model’s context window, the r
 
 ### Budget and balance errors
 
-Requests refused before generation incur no generation charge. If a publisher-selected prompt scan already ran, its fee still applies. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.
+Requests refused before generation incur no charge. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.
 
 | `error.code` | What to do |
 |---|---|

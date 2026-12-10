@@ -3,7 +3,6 @@ import {
     getModelPricesFromCatalog,
     parseModelCatalogResponse,
 } from "@frontend/components/models/model-catalog.ts";
-import { pricePublisherScan } from "@shared/registry/safety-pricing.ts";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../frontend/src/config.ts", () => ({
@@ -241,7 +240,6 @@ it("does not label provider-cost-only pricing as free", () => {
         },
     ]);
     expect(paid.free).toBe(false);
-    expect(paid.freeGeneration).toBe(false);
     expect(paid.prices).toEqual([]);
     expect(paid.priceAdjustments).toEqual([adjustment]);
     expect(free.free).toBe(true);
@@ -263,35 +261,4 @@ it("preserves a community author's capabilities description when its separator d
     expect(model.description).toBe(
         "Multilingual translation - preserves formatting and tone",
     );
-});
-
-it("shows one full-scan price for publisher checks, including on zero-base-price models", () => {
-    const { rates } = pricePublisherScan(
-        ["privacy", "secrets", "shield"],
-        1000,
-    );
-    const [paid, free, unknown, withTools] = getModelPricesFromCatalog([
-        { name: "checked", pricing: {}, pricing_adjustments: rates },
-        { name: "unchecked", pricing: {} },
-        { name: "unknown", pricing_adjustments: rates },
-        {
-            name: "with-tools",
-            pricing: {},
-            capabilities: ["pollinations_models"],
-        },
-    ]);
-    expect(paid.priceAdjustments).toEqual([
-        expect.objectContaining({
-            label: "Prompt safety",
-            price: "0.00025",
-            quantity: 1000,
-            unit: "characters",
-        }),
-    ]);
-    expect(paid.free).toBe(false);
-    expect(paid.freeGeneration).toBe(true);
-    expect(unknown.freeGeneration).toBe(false);
-    expect(withTools.free).toBe(false);
-    expect(free.priceAdjustments).toBeUndefined();
-    expect(free.free).toBe(true);
 });

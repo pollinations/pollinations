@@ -18,10 +18,6 @@ import {
     isVisibleModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
-import {
-    pricePublisherScan,
-    publisherSafetyFeatures,
-} from "@shared/registry/safety-pricing.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
 import type { EventType } from "@shared/schemas/generation-event.ts";
@@ -267,14 +263,6 @@ function buildRegistry(
     }
     applyAgentMetadata(entries, byIdOrAlias);
     linkFallbackEntries(entries, byIdOrAlias);
-    for (const entry of entries) {
-        const features = publisherSafetyFeatures(entry);
-        if (!features.length) continue;
-        entry.info.pricing_adjustments = [
-            ...(entry.info.pricing_adjustments ?? []),
-            ...pricePublisherScan(features, 0).rates,
-        ];
-    }
     entries.sort(compareModelEntries);
 
     return {

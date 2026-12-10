@@ -347,16 +347,7 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(
-                catalog.map((entry) =>
-                    entry.fallbackEntries?.length
-                        ? {
-                              ...entry.info,
-                              required_safety: getRequiredSafetyFeatures(entry),
-                          }
-                        : entry.info,
-                ),
-            );
+            return c.json(catalog.map((entry) => entry.info));
         },
     ] as const;
 

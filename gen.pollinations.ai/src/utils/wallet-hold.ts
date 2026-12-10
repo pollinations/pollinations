@@ -220,7 +220,6 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
-    applyMarkup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies),
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -238,7 +237,7 @@ export async function reserveFunds(
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
     const priced = (amount: number) =>
-        roundUp(withByopMarkup(amount, applyMarkup));
+        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
         typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);

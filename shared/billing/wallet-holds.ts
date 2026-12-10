@@ -57,8 +57,6 @@ const held = (userId: string, bucket: HoldBucket) => sql`COALESCE((
 export async function reserveWalletHold(
     db: DrizzleD1Database,
     hold: { id: string; userId: string; bucket: HoldBucket; amount: number },
-    /** False skips the balance check but keeps the request limit. */
-    funded = true,
 ): Promise<boolean> {
     const { id, userId, bucket, amount } = hold;
     if (!Number.isFinite(amount) || amount <= 0)
@@ -67,14 +65,11 @@ export async function reserveWalletHold(
         bucket === "tier"
             ? sql`AND COALESCE(quest_pollen_restricted, 0) = 0`
             : sql``;
-    const covered = funded
-        ? sql`AND ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${held(userId, bucket)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}`
-        : sql``;
     const row = await db.get<{ id: string }>(sql`
         INSERT INTO wallet_hold (id, user_id, bucket, amount)
         SELECT ${id}, id, ${bucket}, ${amount} FROM user
         WHERE id = ${userId} ${questAllowed}
-            ${covered}
+            AND ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${held(userId, bucket)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}
             AND ${withinRequestLimit(userId)}
         ON CONFLICT (id) DO NOTHING
         RETURNING id`);

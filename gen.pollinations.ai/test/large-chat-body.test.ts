@@ -49,6 +49,39 @@ describe("large chat bodies", () => {
         expect(parts.slice(3)).toEqual(input.messages[0].content.slice(3));
     });
 
+    it("names the limit for text beyond the offloadable media", async () => {
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: "x".repeat(37 * 1024 * 1024) }],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Request body exceeds the 36 MiB limit, excluding offloaded media",
+        );
+    });
+
+    it("counts the compact body limit in UTF-8 bytes", async () => {
+        // The image takes the request over 32 MiB; the text is
+        // 10M UTF-16 code units, but 20 MB on the wire.
+        const url = `data:image/png;base64,${"A".repeat(14 * 1024 * 1024)}`;
+        const body = JSON.stringify({
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "image_url", image_url: { url } },
+                        { type: "text", text: "😀".repeat(5_000_000) },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Requests over 32 MiB must shrink to 16 MiB after media offload",
+        );
+    });
+
     it("offloads images from a 96 MiB JSON stream without changing messages", async () => {
         let index = 0;
         const stream = new ReadableStream<Uint8Array>({
@@ -177,7 +210,7 @@ describe("large chat route", () => {
         const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
             .update("chat-input\0")
             .update(userId)
-            .update("\0application/pdf\0")
+            .update("\0\0application/pdf\0")
             .update(bytes)
             .digest("hex");
         expect(await env.MEDIA.has(id)).toBe(true);
@@ -203,7 +236,7 @@ describe("large chat route", () => {
         bytes.write("OggS");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling",
+            model: "thinkingmachines/inkling-small",
             messages: [
                 {
                     role: "user",
@@ -293,7 +326,7 @@ describe("large chat route", () => {
             const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
                 .update("chat-input\0")
                 .update(userId)
-                .update(`\0${contentType}\0`)
+                .update(`\0\0${contentType}\0`)
                 .update(imageBytes)
                 .digest("hex");
             expect(await env.MEDIA.has(id)).toBe(true);

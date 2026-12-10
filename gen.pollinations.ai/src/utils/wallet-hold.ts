@@ -220,8 +220,6 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
-    /** mayOverdraw for the model being held for. */
-    overdraft = false,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -260,15 +258,6 @@ export async function reserveFunds(
         if (await reserveWalletHold(db, { id, userId, ...hold }))
             return { id, ...hold };
     }
-    // A legacy API request is never refused for its wallet: it holds the first
-    // bucket it may use anyway, and the debit can take that bucket negative
-    // until the refill catches up.
-    if (overdraft && buckets.length) {
-        const hold = { id: crypto.randomUUID(), bucket: buckets[0], amount };
-        tried = true;
-        if (await reserveWalletHold(db, { userId, ...hold }, false))
-            return hold;
-    }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
     if (tried && (await atRequestLimit(db, userId))) {
         recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
@@ -292,12 +281,15 @@ export async function reserveAttemptFunds(
     if (!c.var.auth?.user?.id) return;
     await releaseRequestHold(c);
     if (quote.definition && isFreeModel(quote.definition)) return;
+    // A legacy API request may overdraw, so a hold would set nothing aside.
+    // It settles with the direct debit, as a request without a hold does,
+    // and saves the hold's insert and delete: about 6 D1 rows written each.
+    if (mayOverdraw(c.var.auth.user.id, c.var.auth.apiKey?.id, quote.id))
+        return;
     const hold = await reserveFunds(
         c,
         Boolean(quote.definition?.paidOnly),
         c.var.attemptCost?.(quote),
-        undefined,
-        mayOverdraw(c.var.auth.user.id, c.var.auth.apiKey?.id, quote.id),
     );
     if (hold) c.set("walletHold", hold);
 }

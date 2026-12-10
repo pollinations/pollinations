@@ -143,6 +143,37 @@ test("generateText labels MP3 audio with the audio/mpeg media type", async (t) =
     );
 });
 
+test("generateText labels pcm16 audio with the audio/pcm media type", async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = original;
+    });
+    globalThis.fetch = async (input) =>
+        String(input).endsWith("/text/models")
+            ? Response.json([{ name: "test-model" }])
+            : Response.json({
+                  choices: [{ message: { audio: { data: "AAAA" } } }],
+              });
+    const generateText = textTools.find(([name]) => name === "generateText")[3];
+    const result = await generateText(
+        {
+            model: "test-model",
+            messages: [{ role: "user", content: "Say hello" }],
+            modalities: ["audio"],
+            audio: { voice: "alloy", format: "pcm16" },
+        },
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    assert.deepEqual(
+        result.content.find((block) => block.type === "audio"),
+        {
+            type: "audio",
+            mimeType: "audio/pcm",
+            data: "AAAA",
+        },
+    );
+});
+
 test("generateText forwards legacy function-call history after schema parsing", async (t) => {
     const original = globalThis.fetch;
     t.after(() => {

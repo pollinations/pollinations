@@ -705,8 +705,25 @@ ${connectScript}
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
+    // The docs app key registers /docs as its only sign-in redirect, and the
+    // button sends the current page. Sign in from /docs, then go back to the
+    // page the reader started on. This script runs before the button's.
+    var returnKey = 'ph-docs-return';
+    var signInParams = new URLSearchParams(window.location.search);
+    var returnPath = signInParams.has('code') || signInParams.has('error') ? sessionStorage.getItem(returnKey) : null;
+    sessionStorage.removeItem(returnKey);
+    connect.addEventListener('click', function () {
+      if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
+      sessionStorage.setItem(returnKey, window.location.pathname + window.location.search + window.location.hash);
+      history.replaceState(history.state, '', '${SEO_PATH}');
+    }, true);
     connect.addEventListener('change', function () {
       var apiKey = connect.apiKey;
+      if (apiKey && returnPath) {
+        window.location.replace(returnPath);
+        returnPath = null;
+        return;
+      }
       document.body.classList.toggle('ph-docs-connected', !!apiKey);
       // Moving the element into a rebuilt drawer rehydrates the same key.
       if (apiKey === docsKey) return;

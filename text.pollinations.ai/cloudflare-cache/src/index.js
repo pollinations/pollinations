@@ -1,4 +1,7 @@
-// No imports needed for Web Crypto API
+import {
+    isR2ObjectExpired,
+    refreshR2ObjectTtl,
+} from "../../../shared/r2-storage.ts";
 import { checkTurnstile } from "../../../shared/turnstile.js";
 import { origin, streamResults } from "./origin.js";
 
@@ -117,20 +120,15 @@ const worker = {
             log("cache", `Key: ${key}`);
 
             // Try to get the cached response
-            const cachedResponse = await getCachedResponse(env, key);
+            const cachedResponse = await getCachedResponse(
+                env,
+                key,
+                request.method,
+                ctx,
+            );
 
             if (cachedResponse) {
                 log("cache", "✅ Cache hit!");
-
-                // For HEAD requests, return headers only (no body)
-                if (request.method === "HEAD") {
-                    const response = new Response(null, {
-                        status: cachedResponse.status,
-                        statusText: cachedResponse.statusText,
-                        headers: cachedResponse.headers,
-                    });
-                    return response;
-                }
 
                 return cachedResponse;
             }
@@ -515,14 +513,19 @@ export function prepareForwardedHeaders(requestHeaders, url) {
 /**
  * Get a cached response from R2
  */
-export async function getCachedResponse(env, key) {
+export async function getCachedResponse(env, key, method, ctx) {
     try {
         // Get the cached object from R2
         const cachedObject = await env.TEXT_BUCKET.get(key);
 
         // HEAD misses used to store empty objects; treat them as misses so
         // the next GET replaces them with the real response.
-        if (!cachedObject || cachedObject.size === 0) {
+        if (
+            !cachedObject ||
+            cachedObject.size === 0 ||
+            isR2ObjectExpired(cachedObject)
+        ) {
+            await cachedObject?.body?.cancel();
             return null;
         }
 
@@ -573,14 +576,23 @@ export async function getCachedResponse(env, key) {
             cacheHeaders,
         );
 
-        // Create response from cached object
-        const response = new Response(cachedObject.body, {
+        let body = null;
+        if (method === "HEAD") {
+            await cachedObject.body.cancel();
+        } else {
+            body = refreshR2ObjectTtl(
+                env.TEXT_BUCKET,
+                key,
+                cachedObject,
+                (promise) => ctx.waitUntil(promise),
+                (error) => log("error", "Cache renewal failed:", error),
+            );
+        }
+        return new Response(body, {
             status: parseInt(metadata.status || "200", 10),
             statusText: metadata.statusText || "OK",
             headers: responseHeaders,
         });
-
-        return response;
     } catch (err) {
         log("error", `Error getting cached response: ${err.message}`);
         if (err.stack) log("error", `Stack: ${err.stack}`);

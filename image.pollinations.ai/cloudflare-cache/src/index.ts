@@ -1,4 +1,4 @@
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { withScreen } from "../../../shared/messages.js";
 import { ATTRIBUTION_HEADERS, addAttributionHeaders } from "./attribution.ts";
@@ -31,16 +31,25 @@ app.use("*", async (c, next) => {
     }
 });
 
-// cache image requests; misses are generated here
-app.all("/prompt/:prompt", turnstileVerification, exactCache, async (c) => {
-    const url = new URL(c.req.url);
-    const response = await generateOr500(c, url, "/prompt/:prompt");
+const generateCachedImage = async (c: Context<Env>) => {
+    const url = c.var.imageUrl ?? new URL(c.req.url);
+    const response = await generateOr500(
+        c,
+        url,
+        c.var.imageUrl ? "*" : "/prompt/:prompt",
+    );
     response.headers.set("X-Cache", "MISS");
     return response;
-});
+};
+const cachedImage = [
+    turnstileVerification,
+    exactCache,
+    generateCachedImage,
+] as const;
+app.all("/prompt/:prompt", ...cachedImage);
 
 // answer known utility endpoints; every other path generates as /prompt{path}
-app.all("*", async (c) => {
+const routeFallback: MiddlewareHandler<Env> = async (c, next) => {
     const url = new URL(c.req.url);
     const pathname = url.pathname;
 
@@ -85,9 +94,15 @@ app.all("*", async (c) => {
     // Everything else gets rewritten to /prompt/
     if (!pathname.startsWith("/prompt") && !pathname.startsWith("/delete")) {
         url.pathname = `/prompt${pathname}`;
+        // Single-segment image aliases share the existing /prompt cache key.
+        if (read && /^\/[^/]+$/.test(pathname)) {
+            c.set("imageUrl", url);
+            return next();
+        }
     }
     return generateOr500(c, url, "*");
-});
+};
+app.all("*", routeFallback, ...cachedImage);
 
 /**
  * Accept lists text/html first, at a q no other media range beats, as page

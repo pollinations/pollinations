@@ -87,17 +87,11 @@ options and the browser consent details, see
 
 ### Recover from a rejected saved key
 
-The device key can expire or be revoked; the presence of the private file does
-not mean its key is still valid. If an authenticated request returns `401`,
-do not repeatedly reuse the file or retry the paid request. Check that the
-correct key was selected and that the user did not revoke it. If the user
-wants a fresh device login, move the stale file out of the way in the same
-private directory, clear `POLLINATIONS_API_KEY` in the current shell, and run
-the device-authorization block above again. The user must approve the new
-authorization in their browser. Once the fresh key works, the user can remove
-the old file. Never print either key or commit it to a project. For a key
-provided independently through `POLLINATIONS_API_KEY`, ask its owner to replace
-it; do not move an unrelated file.
+If a request with the saved key returns `401`, get a fresh key:
+
+1. Move `~/.config/pollinations/agent-key` aside (for example to `agent-key.old`).
+2. Unset `POLLINATIONS_API_KEY` in the current shell.
+3. Rerun the device-authorization block above.
 
 ## No one to approve: buy a prepaid key with x402
 

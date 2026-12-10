@@ -29,6 +29,10 @@ describe("isModelReliable", () => {
         expect(isModelReliable(0, 4)).toBe(true);
     });
 
+    it("keeps the missing-base-model marker (0% of 0 requests) hidden", () => {
+        expect(isModelReliable(0, 0)).toBe(false);
+    });
+
     it("applies the >80% success rate cutoff once the sample size reaches MIN_RELIABILITY_REQUESTS", () => {
         // Exactly 5 requests
         expect(isModelReliable(80, 5)).toBe(false);

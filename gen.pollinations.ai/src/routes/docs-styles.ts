@@ -52,10 +52,9 @@ ${POLLI_UI_TOKENS_CSS}
 .ph-docs-account polli-connect > div > div {
     width: 100%; max-width: none; padding: 4px 12px 4px 4px;
 }
-/* Scalar's reset (:where(.scalar-app) *) is unlayered, and unlayered CSS beats
-   the UI's layered styles whatever their specificity, so it wipes the UI's
-   colours, spacing and type. Hand every property back to the UI's layers. */
-.ph-docs-account polli-connect * { all: revert-layer; }
+/* Scalar's unlayered reset beats the UI's layered text colours; its children
+   inherit from here, so the signed-in pill keeps dark text on the honey. */
+.ph-docs-account [class~="polli:text-theme-on-fill"] { color: var(--polli-color-on-fill); }
 /* The menu opens upward from the bottom of the drawer, so the chevron points
    up while closed and down while open. */
 .ph-docs-account button > svg:last-child { margin-left: auto; transform: rotate(180deg); }

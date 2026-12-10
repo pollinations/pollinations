@@ -1,9 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import type { RefusalContext } from "../http/fix-link.ts";
 import { permissionRequired } from "../http/permission-required-error.ts";
-import type { CONSENT_PERMISSIONS } from "./authorize-config.ts";
-
-type AccountPermission = (typeof CONSENT_PERMISSIONS)[number];
+import type { ConsentPermission } from "./authorize-config.ts";
 
 type AccountPermissionApiKey = {
     permissions?: Record<string, string[]>;
@@ -13,7 +11,7 @@ type AccountPermissionApiKey = {
 // key restrictions apply. A key needs the scope granted explicitly.
 export function hasAccountPermission(
     apiKey: AccountPermissionApiKey | undefined,
-    permission: AccountPermission,
+    permission: ConsentPermission,
 ): boolean {
     if (!apiKey) return true;
     return !!apiKey.permissions?.account?.includes(permission);
@@ -22,7 +20,7 @@ export function hasAccountPermission(
 /** Refuses a key without the permission, with a link to grant it to that key. */
 export function requireAccountPermission(
     c: RefusalContext,
-    permission: AccountPermission,
+    permission: ConsentPermission,
 ): void {
     if (hasAccountPermission(c.var.auth?.apiKey, permission)) return;
     // Agent run tokens never carry account permissions (api-key.ts), so a

@@ -69,7 +69,10 @@ import { serveSite } from "./sites.ts";
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
-export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
+export {
+    GenerationCoordinator,
+    GenerationCoordinatorV2,
+} from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
@@ -265,6 +268,14 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
         }
         return c.html(docsLandingHtml(c));
     })
+    // Older apps loaded the drop-in Connect button from this path. Keep the
+    // URL working by sending it to the pinned CDN bundle the docs use.
+    .get("/connect.js", (c) =>
+        c.redirect(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+            302,
+        ),
+    )
     .get("/docs/", (c) => c.redirect(`${getPublicOrigin(c)}/docs`, 301))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)

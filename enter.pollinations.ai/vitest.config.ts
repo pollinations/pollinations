@@ -49,10 +49,8 @@ export default defineConfig(async ({ mode }) => {
                     const url = new URL(request.url);
                     if (url.pathname === "/connections") {
                         if (request.method === "POST") {
-                            return Response.json({
-                                redirectUrl:
-                                    "https://connect.composio.test/link",
-                            });
+                            const { callbackUrl } = await request.json();
+                            return Response.json({ redirectUrl: callbackUrl });
                         }
                         return Response.json({
                             data: [
@@ -126,6 +124,10 @@ export default defineConfig(async ({ mode }) => {
                     test: {
                         name: "workers",
                         setupFiles: ["./test/setup/apply-migrations.ts"],
+                        // Each test boots a runtime and makes several requests;
+                        // the 5 s default timed out a passing test under
+                        // merge-queue load.
+                        testTimeout: 15000,
                         exclude: [
                             ...configDefaults.exclude,
                             unitFiles,

@@ -168,6 +168,8 @@ Models filtered for reliability still work by exact ID and can serve as fallback
 
 The monitor helps diagnose issues and selectively probes text/image models, normally no more than once every four hours with longer gaps after repeated failures. It no longer hides or relists models. Listing visibility updates automatically as new requests change the sample. View time-windowed diagnostics at [model-monitor.pollinations.ai](https://model-monitor.pollinations.ai).
 
+The most common failure is `usage_missing`: a text answer that ends without valid token usage. Gen sends streaming Chat Completions requests with `stream_options: {"include_usage": true}`, so your endpoint must send a last chunk with `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`) before `data: [DONE]`. Responses endpoints must include `usage` in `response.completed`. Such a request is not charged and counts as a failure. If your server cannot report usage while streaming, register it without streaming (see [Endpoints without streaming](#endpoints-without-streaming)).
+
 ## Trust Boundary
 
 Community models run on the owner's infrastructure, not Pollinations infrastructure. Prompts, input media, and other request content are sent to that upstream provider. Do not send credentials or sensitive information to a community model unless you trust its owner and data handling.

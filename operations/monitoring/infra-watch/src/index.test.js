@@ -1627,6 +1627,33 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
     expect(world.agentFacts).toHaveLength(1);
 });
 
+it("tells owners of a model failing with a server error or without an image twice in a row", async () => {
+    const stub = watch();
+    world.catalog = [
+        community("community/o/down"),
+        community("community/o/img", { category: "image" }),
+    ];
+    // The text model answers 502; the image model answers without an image.
+    world.probe = (path) =>
+        path === "/v1/chat/completions"
+            ? new Response("bad gateway", { status: 502 })
+            : Response.json({ data: [] });
+    world.agent = tells();
+    await cycled(stub);
+    expect(world.agentFacts).toHaveLength(0);
+    await later(stub, HOURS(8));
+    await cycled(stub);
+    expect(
+        world.agentFacts[0].incidents.map((i) => [i.model, i.error]),
+    ).toEqual([
+        ["community/o/down", "HTTP 502"],
+        ["community/o/img", "answer without a valid image"],
+    ]);
+    const told = posts(COMMUNITY);
+    expect(told.map((w) => w.content)).toEqual([OWNER_O, OWNER_O]);
+    expect(told[0].text).toMatch(/│ ERROR {3}HTTP 502 +│/);
+});
+
 it("posts a plain card for each incident the agent leaves out, and every card plain while the agent fails, which still fails the cycle", async () => {
     const stub = watch();
     world.catalog = [community("community/o/a"), community("community/p/b")];
@@ -1714,28 +1741,37 @@ it("sends a stream broken for three owners' working models at once to the mainta
     expect(posts(COMMUNITY)).toHaveLength(0);
 });
 
-it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
+it("tells each owner the day's listing changes once, moving the saved set only once every card is delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
         community(name, { health: { success_rate } });
     world.probe = answers(() => false);
-    world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
-    world.shown = [model("community/o/b", 95)];
+    world.catalog = [
+        model("community/o/a", 40),
+        model("community/o/b", 95),
+        model("community/p/c", 95),
+    ];
+    world.shown = [model("community/o/b", 95), model("community/p/c", 95)];
     // The first day only saves the set.
     await cycled(stub);
     expect((await stored(stub, "listings")).filtered).toEqual([
         "community/o/a",
     ]);
 
-    // The next day a recovers and b gets filtered; Discord refuses the post.
-    world.catalog = [model("community/o/a", 90), model("community/o/b", 30)];
+    // The next day a recovers, and b and c get filtered; Discord refuses
+    // p's card.
+    world.catalog = [
+        model("community/o/a", 90),
+        model("community/o/b", 30),
+        model("community/p/c", 30),
+    ];
     world.shown = [model("community/o/a", 90)];
     await runInDurableObject(stub, async (_, state) => {
         const saved = await state.storage.get("listings");
         await state.storage.put("listings", { ...saved, day: "2000-01-01" });
     });
     world.agent = () => ({ community: [], maintainers: [] });
-    world.fails = (w) => w.path === COMMUNITY;
+    world.fails = (w) => w.path === COMMUNITY && w.text.includes("p/c");
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts.at(-1).incidents).toEqual([
@@ -1743,30 +1779,43 @@ it("tells the day's listing changes once, moving the saved set only once they ar
             id: "1",
             kind: "listings",
             to: "community",
-            filtered: 1,
             newly: [{ model: "community/o/b", health: 30 }],
             back: [{ model: "community/o/a", health: 90 }],
         },
+        {
+            id: "2",
+            kind: "listings",
+            to: "community",
+            newly: [{ model: "community/p/c", health: 30 }],
+            back: [],
+        },
     ]);
     expect((await stored(stub, "listings")).day).toBe("2000-01-01");
+    // Each card pings its owner once.
+    const [toO] = posts(COMMUNITY);
+    expect(toO.content).toBe(OWNER_O);
+    expect(toO.text).toMatch(
+        /HIDDEN OR BACK[\s\S]*o\/b[\s\S]*\n```\n\nPublishers see/,
+    );
+    expect(toO.text).not.toContain("p/c");
 
-    // Told the next cycle, plain since the agent leaves it out: the set
-    // moves on, and it isn't told again.
+    // The next cycle tells only p, plain since the agent leaves it out: the
+    // set moves on, and it isn't told again.
     world.fails = () => false;
     await later(stub, 0);
     await cycled(stub);
+    expect(
+        world.agentFacts.at(-1).incidents.map((i) => i.newly[0].model),
+    ).toEqual(["community/p/c"]);
     expect((await stored(stub, "listings")).filtered).toEqual([
         "community/o/b",
+        "community/p/c",
     ]);
+    expect(posts(COMMUNITY).map((w) => w.content)).toEqual([OWNER_O, "p"]);
     const calls = world.agentFacts.length;
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts).toHaveLength(calls);
-    // Listings ping no one.
-    expect(posts(COMMUNITY).at(-1).content).toBe("");
-    expect(posts(COMMUNITY).at(-1).text).toMatch(
-        /HIDDEN OR BACK[\s\S]*\n```\n\nPublishers see/,
-    );
 });
 
 it("keeps a shared failure the maintainers didn't get as gen's, past 4 hours and without new probes", async () => {

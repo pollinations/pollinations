@@ -11,17 +11,19 @@ export const WINDOW_MINUTES = 240;
 // cycle ever runs more often.
 export const AGENT_DAILY_LIMIT = 48;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// A told incident stays quiet this long: a broken stream per model and
-// error, a fallback notice per model and fallback, a mismatch per model and
-// reported name, score gaps per weekly eval run.
+// A told incident stays quiet this long: a failing model per model and
+// error, a listing change per model, a fallback notice per model and
+// fallback, a mismatch per model and reported name, score gaps per weekly
+// eval run.
 export const QUIET_MS = {
     stream: DAY_MS,
+    listings: DAY_MS,
     fallback: 7 * DAY_MS,
     mismatch: 7 * DAY_MS,
     gaps: 7 * DAY_MS,
 };
 // Thomas's thresholds: a model leans on its fallbacks from this many
-// rescues and this share of its successes; one broken stream on this many
+// rescues and this share of its successes; one failure on this many
 // owners' models at once is gen's. A fallback notice names this many.
 const MIN_RESCUED = 10;
 const MIN_RESCUED_SHARE = 0.25;
@@ -32,11 +34,11 @@ export const COMMUNITY_PROMPT = `You write the Pollinations community model moni
 {"community": [{"incidents": ["id"], "text": "..."}], "maintainers": [{"incidents": ["id"], "text": "..."}]}
 
 Each line tells the one incident in its "incidents" and goes to the channel its "to" names. Code draws the incident's card above your line, with its title, models, errors and counts, so never repeat them: write one short sentence on what it means and what to do next. Never add models, numbers or links.
-- stream: a model's own answers broke the same way twice in a row; its publisher should fix their endpoint.
-- shared: models that worked broke the same way at once across many publishers, likely gen's own fault.
+- stream: a model's own answers failed the probe the same way twice in a row (a broken stream, a server error, a timeout or an invalid answer); its publisher should fix their endpoint.
+- shared: models that worked failed the same way at once across many publishers, likely gen's own fault.
 - fallback: a model leans on its fallbacks; "private" fallbacks are never named.
 - mismatch: a model's answers reported a different model name than its listing requests, in two of its probes in a row. The name is what the publisher's upstream reported, so word it as evidence, like "the publisher reported this name for requests configured as the requested model", and never say which model actually ran. It goes to the maintainers: say whether it looks like naming or a different model, for them to check before telling the publisher.
-- listings: models newly filtered out of /models for low health, or back; filtered models stay callable by their exact ID.
+- listings: one publisher's models newly filtered out of /models for low health, or back; filtered models stay callable by their exact ID.
 - gaps: in this week's eval, community models scored clearly below the official model they are named after. It is statistical evidence, not proof: say a maintainer should confirm each with the fingerprint tool before anyone else is told.
 Code posts each incident as its own message, its card above your line, pings its publisher and points them to their dashboard.`;
 
@@ -56,30 +58,16 @@ export function filteredModels(all, shown) {
     );
 }
 
-// A card names at most this many models in a list; the rest are counted.
-// Ids run up to 160 characters (a 39-character owner and a 120-character
-// name) and wrap onto rows of their own, so a card names fewer when they
-// would take it past CARD_MAX.
-const SHOWN = 5;
-
 // Since the last day: the models newly filtered, and those filtered then
-// that are listed again now. One gone from both lists isn't back. Past
-// SHOWN, `newlyMore` and `backMore` count those left unnamed, for
-// "…and N more".
+// that are listed again now. One gone from both lists isn't back.
 export function listingChanges(before, filtered, shown) {
     const was = new Set(before);
-    const changes = { filtered: filtered.length };
-    for (const [list, models] of [
-        ["newly", filtered.filter((m) => !was.has(m.name))],
-        ["back", shown.filter((m) => was.has(m.name))],
-    ]) {
-        changes[list] = models
-            .slice(0, SHOWN)
-            .map((m) => ({ model: m.name, health: m.health?.success_rate }));
-        if (models.length > SHOWN)
-            changes[`${list}More`] = models.length - SHOWN;
-    }
-    return changes;
+    const changes = (models) =>
+        models.map((m) => ({ model: m.name, health: m.health?.success_rate }));
+    return {
+        newly: changes(filtered.filter((m) => !was.has(m.name))),
+        back: changes(shown.filter((m) => was.has(m.name))),
+    };
 }
 
 // A model id as owners know it, and its owner: the GitHub username in it.
@@ -87,9 +75,11 @@ export function listingChanges(before, filtered, shown) {
 const short = (id) => id.replace(/^community\//, "");
 const ownerOf = (id) => short(id).split("/")[0];
 
-// `quiet` keys: a model and its broken stream, a model and a fallback, or a
-// model and the id of the name its upstream reported.
+// `quiet` keys: a model and its failure, a model and a listing change, a
+// model and a fallback, or a model and the id of the name its upstream
+// reported.
 export const streamKey = (model, error) => `stream ${model} ${error}`;
+const listingKey = (model, list) => `listings ${list} ${model}`;
 export const fallbackKey = (model, via) => `fallback ${model} ${via}`;
 export const mismatchKey = (model, id) => `mismatch ${model} ${id}`;
 
@@ -188,6 +178,9 @@ export function incidents({
     now,
 }) {
     const named = new Set(catalog.map((m) => m.name));
+    const images = new Set(
+        catalog.filter((m) => m.category === "image").map((m) => m.name),
+    );
     const listed = new Set(
         catalog.filter((m) => m.community && !m.agent).map((m) => m.name),
     );
@@ -198,11 +191,22 @@ export function incidents({
         found.push({ id: String(found.length + 1), ...incident });
     const kept = {};
 
-    // A broken stream counts only when the model answered itself.
-    const broken = (model, p) =>
-        p?.status === "PROTOCOL" && (!p.modelUsed || p.modelUsed === model);
-    const streams = Object.entries(schedule).filter(
-        ([model, s]) => listed.has(model) && broken(model, s),
+    // What failed in a probe the model answered itself, as its card says
+    // it: its broken stream, a server error, no answer in time, or an answer
+    // without the probe's text or a valid image. Null when it passed or gen
+    // refused the probe (4xx): that says nothing of the model.
+    const failed = (model, p) => {
+        if (!p || (p.modelUsed && p.modelUsed !== model)) return null;
+        if (p.status === "PROTOCOL") return p.protocolError;
+        if (p.status === "ERR") return "no answer in time";
+        if (p.status === "INVALID")
+            return images.has(model)
+                ? "answer without a valid image"
+                : "answer without the requested text";
+        return p.status >= 500 ? `HTTP ${p.status}` : null;
+    };
+    const failing = Object.entries(schedule).filter(
+        ([model, s]) => listed.has(model) && failed(model, s),
     );
 
     // One error on 3 or more owners' models probed in the last 4 hours, each
@@ -223,16 +227,15 @@ export function incidents({
             for (const model of p.models ?? [])
                 if (
                     listed.has(model) &&
-                    broken(model, schedule[model]) &&
-                    schedule[model].protocolError === p.error
+                    failed(model, schedule[model]) === p.error
                 )
                     held.set(p.error, [...(held.get(p.error) ?? []), model]);
     const recent = Map.groupBy(
-        streams.filter(
+        failing.filter(
             ([model, s]) =>
                 worked(model, s) && now - s.lastAt < WINDOW_MINUTES * 60_000,
         ),
-        ([, s]) => s.protocolError,
+        ([model, s]) => failed(model, s),
     );
     const gens = new Set();
     for (const error of new Set([...recent.keys(), ...held.keys()])) {
@@ -255,21 +258,24 @@ export function incidents({
             });
     }
 
-    // The same error twice in a row on the model's own answers.
-    for (const [model, s] of streams) {
-        const key = streamKey(model, s.protocolError);
+    // The same error twice in a row on the model's own answers, told again
+    // only once a probe after the last telling still finds it: probes back
+    // off for up to 6 days, so the quiet day alone would repeat stale ones.
+    for (const [model, s] of failing) {
+        const error = failed(model, s);
+        const key = streamKey(model, error);
         if (
             gens.has(model) ||
-            !broken(model, s.before) ||
-            s.before.protocolError !== s.protocolError ||
-            told(key, "stream")
+            failed(model, s.before) !== error ||
+            told(key, "stream") ||
+            s.lastAt <= (quiet[key] ?? Number.NEGATIVE_INFINITY)
         )
             continue;
         add({
             kind: "stream",
             to: "community",
             model,
-            error: s.protocolError,
+            error,
             owners: [ownerOf(model)],
             quiet: [key],
         });
@@ -367,14 +373,31 @@ export function incidents({
             });
     }
 
-    if (listings?.newly.length || listings?.back.length)
+    // The day's listing changes, one incident per owner with their models.
+    // Each model's change stays quiet for the day, so a retry after Discord
+    // refused another owner's card pings no one twice.
+    const changed = ["newly", "back"]
+        .flatMap((list) =>
+            (listings?.[list] ?? []).map((m) => [
+                list,
+                m,
+                listingKey(m.model, list),
+            ]),
+        )
+        .filter(([, , key]) => !told(key, "listings"));
+    for (const [owner, own] of Map.groupBy(changed, ([, m]) =>
+        ownerOf(m.model),
+    )) {
+        const of = (list) => own.filter(([l]) => l === list).map(([, m]) => m);
         add({
             kind: "listings",
             to: "community",
-            ...listings,
-            owners: [],
-            quiet: [],
+            newly: of("newly"),
+            back: of("back"),
+            owners: [owner],
+            quiet: own.map(([, , key]) => key),
         });
+    }
 
     // The weekly eval's runs (operations/monitoring/model-evals): community models
     // scored clearly below their namesake, by the Trust tab's rule. Each run
@@ -415,10 +438,9 @@ const TITLE = {
     listings: "COMMUNITY MODELS HIDDEN OR BACK IN LIST",
     gaps: "COMMUNITY MODELS: SCORE GAP",
 };
-// Up to `shown` values under one label, then how many more: the rest, and
-// the `unnamed` the incident only counts.
-const named = (label, values, shown, unnamed = 0) => {
-    const more = unnamed + Math.max(0, values.length - shown);
+// Up to `shown` values under one label, then how many more.
+const named = (label, values, shown) => {
+    const more = values.length - shown;
     return [
         ...values.slice(0, shown).map((v, n) => [n ? "" : label, v]),
         ...(more > 0 ? [["", `…and ${more} more`]] : []),
@@ -466,9 +488,8 @@ const ROWS = {
         ["REPORTED", i.served],
     ],
     listings: (i, shown) => [
-        ...named("HIDDEN", i.newly.map(health), shown, i.newlyMore),
-        ...named("BACK", i.back.map(health), shown, i.backMore),
-        ["TOTAL", `${i.filtered} hidden now`],
+        ...named("HIDDEN", i.newly.map(health), shown),
+        ...named("BACK", i.back.map(health), shown),
     ],
     // Some models, like every card, so it always fits; the run's results,
     // linked, have them all.
@@ -486,6 +507,11 @@ const ROWS = {
 };
 // Room for the agent's sentence and the footer in Discord's 4,096.
 const CARD_MAX = 3500;
+// A card names at most this many models in a list; the rest are counted.
+// Ids run up to 160 characters (a 39-character owner and a 120-character
+// name) and wrap onto rows of their own, so a card names fewer when they
+// would take it past CARD_MAX.
+const SHOWN = 5;
 // A card names SHOWN models in a list, or fewer while it is over CARD_MAX.
 // Its link, such as a run's full results, goes under its box, where Discord
 // makes it clickable.

@@ -733,33 +733,43 @@ describe("generation request deduplication", () => {
     });
 
     it.each([false, true])(
-        "rejoins a run that outlives its RPC once, unless overloaded=%s",
+        "rejoins a run that outlives its RPC once on a new stub, unless overloaded=%s",
         async (overloaded) => {
             const startAndWait = vi.fn(async () => {
                 throw Object.assign(new Error("rpc failed mid-run"), {
                     overloaded,
                 });
             });
+            // Cloudflare: a stub that threw keeps failing.
+            const brokenJoin = vi.fn(async () => {
+                throw new Error("stub is broken");
+            });
             const join = vi.fn(async () => ({
                 status: "uncached",
                 body: "billed private result",
                 headers: [["content-type", "text/plain"]],
             }));
+            const getByName = vi
+                .fn()
+                .mockReturnValueOnce({ startAndWait, join: brokenJoin })
+                .mockReturnValueOnce({ join });
             const generation = createApp(createAdapter(new Map()));
             const response = await generation.app.fetch(
                 new Request("https://gen.pollinations.ai/generate"),
                 {
-                    GENERATION_COORDINATOR: {
-                        getByName: () => ({ startAndWait, join }),
-                    },
+                    GENERATION_COORDINATOR: { getByName },
                 } as unknown as CloudflareBindings,
                 executionContext(),
             );
             expect(response.status).toBe(overloaded ? 503 : 200);
             if (!overloaded) {
                 expect(await response.text()).toBe("billed private result");
+                expect(getByName.mock.calls[1]).toEqual(
+                    getByName.mock.calls[0],
+                );
             }
             expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(brokenJoin).not.toHaveBeenCalled();
             expect(join).toHaveBeenCalledTimes(overloaded ? 0 : 1);
             expect(generation.originHits).toBe(0);
         },

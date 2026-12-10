@@ -307,10 +307,11 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             );
             // The run may still be going and will bill this request, so wait
             // for it once. join() never starts a run; Cloudflare advises
-            // against calling again after an overload.
+            // against calling again after an overload. A stub that threw
+            // stays broken, so join through a new one.
             const joined = rpcError?.overloaded
                 ? null
-                : ((await stub
+                : ((await c.env.GENERATION_COORDINATOR.getByName(name)
                       .join(job.cache)
                       .catch(() => null)) as GenerationOutcome | null);
             if (

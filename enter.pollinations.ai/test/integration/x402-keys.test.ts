@@ -51,7 +51,7 @@ describe("x402 prepaid API keys", () => {
         }
     });
 
-    test("lists the existing fixed Pollen packs", async () => {
+    test("lists the existing fixed credit packs", async () => {
         const response = await SELF.fetch(
             "http://localhost:3000/api/x402/keys",
         );

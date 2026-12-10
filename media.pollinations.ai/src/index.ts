@@ -1,6 +1,7 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
+import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import {
     DELETABLE_CACHE_CONTROL,
     IMMUTABLE_CACHE_CONTROL,
@@ -116,6 +117,10 @@ interface Env extends LibraryEnv {
     UPLOAD_RATE_LIMITER?: RateLimit;
     LIST_RATE_LIMITER?: RateLimit;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
+    ENVIRONMENT?: string;
+    D1_CALL_TELEMETRY?: string;
+    TINYBIRD_INGEST_URL: string;
+    TINYBIRD_INGEST_TOKEN: string;
 }
 
 /**
@@ -1627,6 +1632,7 @@ app.use(
         ],
     }),
 );
+app.use("*", nameD1Caller);
 
 app.get("/", (c) => {
     return c.json({
@@ -1709,15 +1715,34 @@ function detectContentType(filename: string): string {
     return MIME_TYPES[ext] || "application/octet-stream";
 }
 
+// Records D1 calls in Tinybird when D1_CALL_TELEMETRY is "on", so a D1 stall
+// can be traced to media queries as well as Gen's and Enter's.
+const appFetch = app.fetch;
 export default Object.assign(app, {
+    fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: "", method: request.method }),
+            () => appFetch(request, env, ctx),
+        ),
     scheduled(
-        _controller: ScheduledController,
+        controller: ScheduledController,
         env: Env,
         ctx: ExecutionContext,
     ) {
-        ctx.waitUntil(retryUploadRecords(env));
-        ctx.waitUntil(pruneExpiredUploads(env));
-        ctx.waitUntil(purgeDeletedUploads(env));
-        ctx.waitUntil(backfillUploadNames(env));
+        withD1Calls(
+            "media",
+            env,
+            ctx,
+            () => ({ route_path: controller.cron, method: "CRON" }),
+            () => {
+                ctx.waitUntil(retryUploadRecords(env));
+                ctx.waitUntil(pruneExpiredUploads(env));
+                ctx.waitUntil(purgeDeletedUploads(env));
+                ctx.waitUntil(backfillUploadNames(env));
+            },
+        );
     },
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setKeyOverride } from "../lib/config.js";
+import { BASE_URL, setKeyOverride } from "../lib/config.js";
 import { setOutputMode } from "../lib/output.js";
 import { modelBody, myModelsCommand } from "./my-models.js";
 
@@ -66,6 +66,89 @@ describe("my-models pending changes", () => {
         setOutputMode("json");
         const { stdout } = await runList(queued);
         expect(JSON.parse(stdout)[0].pending).toEqual(queued);
+    });
+});
+
+async function runHealth(visibility: "private" | "public", listing?: unknown) {
+    setKeyOverride("sk_test");
+    const stdout = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+    const report = {
+        days: [
+            { day: "2026-12-09", succeeded: 0, failed: 0 },
+            { day: "2026-12-10", succeeded: 3, failed: 1 },
+        ],
+        failures: [
+            {
+                status: 502,
+                code: "usage_missing",
+                host: "api.example.com",
+                failures: 1,
+                counted: 1,
+                fromPollinations: 0,
+                fromOwner: 1,
+                lastAt: "2026-12-10T08:00:00.000Z",
+                message: "Upstream returned no usage",
+            },
+        ],
+        runs: [],
+    };
+    const fetch = vi.fn(async (url: string) => {
+        if (url.endsWith("/health")) return Response.json(report);
+        if (url.endsWith("/account/my-models"))
+            return Response.json({
+                data: [
+                    { id: "model-id", modelId: "community/me/m", visibility },
+                ],
+            });
+        return Response.json({ id: "community/me/m", health: listing });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await myModelsCommand.parseAsync(["health", "model-id"], { from: "user" });
+    const text = (spy: typeof stdout) =>
+        spy.mock.calls.map(([chunk]) => String(chunk)).join("");
+    return {
+        stdout: text(stdout),
+        stderr: text(stderr),
+        urls: fetch.mock.calls.map(([url]) => url),
+    };
+}
+
+describe("my-models health", () => {
+    it("gives a public model the catalog listing verdict", async () => {
+        const { stdout, urls } = await runHealth("public", {
+            success_rate: 75,
+            requests: 50,
+        });
+        expect(urls).toContain(`${BASE_URL}/v1/models/community/me/m`);
+        expect(stdout).toContain("75.0% success over the last 50 calls");
+        expect(stdout).toContain("hidden");
+        expect(stdout).toContain("502 · usage_missing · api.example.com");
+    });
+
+    it("keeps a model with fewer than 5 calls listed", async () => {
+        const { stdout } = await runHealth("public", {
+            success_rate: 0,
+            requests: 3,
+        });
+        expect(stdout).toContain("listed");
+    });
+
+    it("uses the week's calls for a private model and skips the catalog", async () => {
+        const { stdout, urls } = await runHealth("private");
+        expect(urls).toHaveLength(2);
+        expect(stdout).toContain(
+            "75.0% success over 4 calls in 7 days · private, not listed",
+        );
+    });
+
+    it("explains usage_missing failures", async () => {
+        const { stderr } = await runHealth("private");
+        expect(stderr).toContain("report `usage` at the end of every answer");
     });
 });
 

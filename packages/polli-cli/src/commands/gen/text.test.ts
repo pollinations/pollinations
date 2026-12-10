@@ -137,7 +137,7 @@ describe("gen text output", () => {
             return true;
         });
         // The command must stop before fetchGen: generation is billed before the
-        // response is saved, so reaching the network would already cost Pollen.
+        // response is saved, so reaching the network would already cost credits.
         const fetchSpy = vi.fn();
         vi.stubGlobal("fetch", fetchSpy);
 

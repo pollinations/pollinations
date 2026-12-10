@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
 import {
     fail,
+    formatDollars,
     getOutputMode,
     printInfo,
     printResult,
@@ -574,6 +575,154 @@ const test = new Command("test")
         }
     });
 
+// Response of GET /account/my-models/:id/health (owner-only, 7 UTC days).
+interface ModelHealthReport {
+    days: { day: string; succeeded: number; failed: number }[];
+    failures: {
+        status: number;
+        code: string;
+        host: string;
+        failures: number;
+        counted: number;
+        fromPollinations: number;
+        fromOwner: number;
+        lastAt: string;
+        message: string;
+    }[];
+    runs: {
+        id: string;
+        startedAt: string;
+        status: number;
+        durationMs: number;
+        cost: number;
+        modelCalls: number;
+        toolCalls: number;
+        error: string;
+    }[];
+}
+
+// Catalog health: the latest 50 final calls, which decide the listing.
+interface ListingHealth {
+    success_rate: number | null;
+    requests: number;
+}
+
+// Same rule as isModelReliable in shared/model-health.ts, which this
+// standalone package cannot import.
+const isListed = (rate: number | null, requests: number) =>
+    rate === null || (requests > 0 && requests < 5) || rate > 80;
+
+const percent = (succeeded: number, total: number) =>
+    total ? `${((succeeded / total) * 100).toFixed(1)}%` : "-";
+
+function printHealth(
+    report: ModelHealthReport,
+    isPublic: boolean,
+    listing?: ListingHealth,
+) {
+    const succeeded = report.days.reduce((sum, d) => sum + d.succeeded, 0);
+    const calls = succeeded + report.days.reduce((sum, d) => sum + d.failed, 0);
+    if (listing && listing.success_rate !== null) {
+        const listed = isListed(listing.success_rate, listing.requests);
+        const verdict = listed ? chalk.green("listed") : chalk.red("hidden");
+        process.stdout.write(
+            `${listing.success_rate.toFixed(1)}% success over the last ${listing.requests} calls · ${verdict} (listing needs over 80%)\n`,
+        );
+    } else {
+        // No catalog rate: private, or public and listed until calls count.
+        const status = !isPublic
+            ? " · private, not listed"
+            : listing
+              ? " · listed"
+              : "";
+        process.stdout.write(
+            calls
+                ? `${percent(succeeded, calls)} success over ${calls} calls in 7 days${status}\n`
+                : `No calls in the last 7 days${status}\n`,
+        );
+    }
+    printTable(
+        report.days.map((d) => ({
+            day: d.day,
+            succeeded: d.succeeded,
+            failed: d.failed,
+            success: percent(d.succeeded, d.succeeded + d.failed),
+        })),
+    );
+    if (report.failures.length === 0) {
+        printInfo("No failed calls in the last 7 days.");
+    } else {
+        printInfo(
+            "Final failures were the answer a caller got; the rest were retried.",
+        );
+        printTable(
+            report.failures.map((f) => ({
+                failure: [f.status, f.code, f.host].filter(Boolean).join(" · "),
+                failed: f.failures,
+                final: f.counted,
+                checks: f.fromPollinations,
+                yours: f.fromOwner,
+                last: f.lastAt,
+                message: f.message,
+            })),
+        );
+    }
+    if (report.failures.some((f) => f.code === "usage_missing")) {
+        printInfo(
+            "usage_missing: report `usage` at the end of every answer, also when streaming. See https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md#fallbacks-and-health",
+        );
+    }
+    if (report.runs.length > 0) {
+        printTable(
+            report.runs.map((r) => ({
+                started: r.startedAt,
+                status: r.status,
+                seconds: (r.durationMs / 1000).toFixed(1),
+                cost: formatDollars(r.cost),
+                generations: r.modelCalls,
+                tools: r.toolCalls,
+                error: r.error || "-",
+            })),
+        );
+    }
+}
+
+const health = new Command("health")
+    .description(
+        "Show a model's success rate, listing status, and failures over the last 7 days",
+    )
+    .argument("<id>", "Model id")
+    .action(async (id) => {
+        const key = requireKey();
+        try {
+            const [report, owned] = await Promise.all([
+                gen<ModelHealthReport>(
+                    `/account/my-models/${encodeURIComponent(id)}/health`,
+                    { apiKey: key },
+                ),
+                gen<{ data: MyModel[] }>("/account/my-models", { apiKey: key }),
+            ]);
+            const model = owned.data?.find((m) => m.id === id);
+            // Only public models are listed. The listing verdict uses catalog
+            // health; without it, fall back to the 7-day numbers.
+            const isPublic = model?.visibility === "public";
+            const listing = isPublic
+                ? await gen<{ health?: ListingHealth }>(
+                      `/v1/models/${model.modelId}`,
+                      { apiKey: key },
+                  ).then(
+                      (entry) => entry.health,
+                      () => undefined,
+                  )
+                : undefined;
+            if (getOutputMode() === "json") {
+                printResult({ ...report, listing: listing ?? null });
+            } else printHealth(report, isPublic, listing);
+        } catch (err) {
+            fail("Failed to load model health", err);
+        }
+    });
+
 export const myModelsCommand = new Command("my-models")
     .description(
         "Manage private and published community text, image, video, transcription, and embedding models",
@@ -583,4 +732,5 @@ export const myModelsCommand = new Command("my-models")
     .addCommand(update)
     .addCommand(remove)
     .addCommand(models)
-    .addCommand(test);
+    .addCommand(test)
+    .addCommand(health);

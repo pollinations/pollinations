@@ -14,6 +14,7 @@ import {
     legacyDown,
     noteworthy,
     paymentsFailing,
+    pings,
     releaseCommands,
     renderCard,
     STALE_MS,
@@ -797,6 +798,15 @@ test("who an opening card pings", () => {
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
     assert.equal(ping(host("PUBLIC_DOWN")), true);
     assert.equal(ping(host("UPSTREAM_DOWN")), false);
+    // 7 Dec 07:00: one D1 stall opened a D1 card and a red burst card.
+    const burst = (d1) => ({
+        kind: "EARLY_ERRORS",
+        info: { severe: true, failures: 111, d1 },
+    });
+    const d1Open = { d1: { kind: "D1_PRESSURE" } };
+    assert.equal(pings(burst(109), d1Open), false);
+    assert.equal(pings(burst(109), {}), true);
+    assert.equal(pings(burst(10), d1Open), true);
 });
 
 test("durations read plainly", () => {

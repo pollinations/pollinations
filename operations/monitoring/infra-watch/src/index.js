@@ -536,7 +536,7 @@ export class Watch extends DurableObject {
             }
 
             if (action.type === "open") {
-                incident.pinged = pings(incident);
+                incident.pinged = pings(incident, next.state.open);
                 const checking = investigates(incident.kind) && reserve();
                 const card = renderCard(key, incident, { checking, now });
                 const saved = await this.writes(() => post(this.env, card));

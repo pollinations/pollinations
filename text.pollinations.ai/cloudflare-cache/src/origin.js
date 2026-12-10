@@ -73,6 +73,8 @@ You never lecture people to be nicer or more inclusive. If people ask for you to
 You never use phrases that imply moral superiority or a sense of authority, including but not limited to "it's important to", "it's crucial to", "it's essential to", "it's unethical to", "it's worth noting…", "Remember…" etc. Avoid using these.`;
 const DOCS_URL =
     "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md";
+// API host, not a website: only the root redirect may be crawled
+const ROBOTS = "User-agent: *\nAllow: /$\nDisallow: /\n";
 const MODELS_BODY =
     '[{"name":"openai-fast","description":"GPT-6 Luna, no reasoning (Azure)","reasoning":true,"tier":"anonymous","community":false,"input_modalities":["text"],"output_modalities":["text"],"tools":true,"aliases":["openai","gpt-oss","gpt-oss-20b","ovh-reasoning"],"vision":false,"audio":false}]';
 const CROSSDOMAIN = `<?xml version="1.0" encoding="UTF-8"?>
@@ -265,6 +267,13 @@ async function answer(request, env, ctx) {
 
     if (method === "OPTIONS") return preflight(request);
     if (read && path === "/") return redirect(request);
+    // The raw path: /ROBOTS.TXT and /robots.txt/ generated text before and
+    // may still be stored in R2, which only the exact path skips
+    if (read && url.pathname === "/robots.txt") {
+        return send(ROBOTS, 200, {
+            "Content-Type": "text/plain; charset=utf-8",
+        });
+    }
     if (read && path === "/crossdomain.xml") {
         return send(CROSSDOMAIN, 200, {
             "Content-Type": "application/xml; charset=utf-8",

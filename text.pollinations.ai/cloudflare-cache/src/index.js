@@ -16,7 +16,13 @@ function log(category, message, ...args) {
 }
 
 // /feed and /favicon.ico are 404s: no R2 lookup for them either
-const NON_CACHE_PATHS = ["/models", "/feed", "/favicon.ico", "/openai/models"];
+const NON_CACHE_PATHS = [
+    "/models",
+    "/feed",
+    "/favicon.ico",
+    "/openai/models",
+    "/robots.txt",
+];
 
 /**
  * Prepare metadata for caching

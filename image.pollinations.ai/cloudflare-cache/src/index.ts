@@ -44,6 +44,26 @@ app.all("*", async (c) => {
     const url = new URL(c.req.url);
     const pathname = url.pathname;
 
+    const read = ["GET", "HEAD"].includes(c.req.method);
+    if (read && pathname === "/robots.txt") return utility("GET", pathname);
+
+    // A browser or search engine opening the bare host gets the website, not
+    // an image of an empty prompt. Pages list text/html first; <img>, SDKs
+    // and scripts don't. Neither answer may be cached across the two.
+    if (pathname === "/") {
+        const navigate = c.req.header("sec-fetch-mode") === "navigate";
+        if (read && pagePreferred(c.req.header("accept"), navigate)) {
+            c.header("Cache-Control", "no-store");
+            c.header("Vary", "Accept");
+            return c.redirect("https://pollinations.ai/", 301);
+        }
+        url.pathname = "/prompt/";
+        const response = await generateOr500(c, url, "*");
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Vary", "Accept");
+        return response;
+    }
+
     // Known utility paths keep their path. The public feed is gone: /feed
     // keeps its path for the 404 instead of generating "feed". So does the
     // /favicon.ico browsers ask for, which took the visitor's free image.
@@ -68,6 +88,33 @@ app.all("*", async (c) => {
     }
     return generateOr500(c, url, "*");
 });
+
+/**
+ * Accept lists text/html first, at a q no other media range beats, as page
+ * loads send. An image type as preferred as HTML (Java's default Accept) is
+ * an image caller unless the browser marks the request as a page load.
+ */
+function pagePreferred(accept = "", navigate = false) {
+    const ranges = accept.split(",").map((range) => {
+        const [type, ...params] = range.split(";");
+        const q = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+        return {
+            type: type.trim().toLowerCase(),
+            q: q === undefined ? 1 : Number(q.trim().slice(2)),
+        };
+    });
+    const [first] = ranges;
+    return (
+        first.type === "text/html" &&
+        first.q > 0 &&
+        ranges.every((range) => range.q <= first.q) &&
+        (navigate ||
+            !ranges.some(
+                (range) =>
+                    range.type.startsWith("image/") && range.q === first.q,
+            ))
+    );
+}
 
 /**
  * generate(), with an exception answered as Hono's default error handler

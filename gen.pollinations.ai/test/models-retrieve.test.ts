@@ -802,6 +802,48 @@ test("lists and retrieves the same image output format contracts", async () => {
     }
 });
 
+test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const expected = [
+        ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
+        ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
+        ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
+        ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
+    ] as const;
+    const limits = (model?: ModelInfo) => ({
+        aspect_ratios: model?.aspect_ratios,
+        sizes: model?.sizes,
+    });
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, fields] of expected) {
+            expect(
+                limits(entries.find((m) => ("id" in m ? m.id : m.name) === id)),
+                path,
+            ).toEqual({
+                aspect_ratios: undefined,
+                sizes: undefined,
+                ...fields,
+            });
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(limits((await response.json()) as ModelInfo)).toEqual({
+            aspect_ratios: undefined,
+            sizes: undefined,
+            ...fields,
+        });
+    }
+});
+
 test("retrieves a model by canonical ID", async () => {
     const response = await fetchWorker(
         `/v1/models/${encodeURIComponent("openai/gpt-5-nano")}`,

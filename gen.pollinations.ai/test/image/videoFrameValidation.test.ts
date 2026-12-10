@@ -3,7 +3,10 @@ import {
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
+import {
+    ASPECT_RATIOS,
+    type ModelDefinition,
+} from "@shared/registry/registry.ts";
 import { describe, expect, it } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 
@@ -96,6 +99,57 @@ describe("video frame capabilities", () => {
             ImageParamsSchema.safeParse({ model, aspectRatio: "2:1" });
         expect(parse("black-forest-labs/flux-3.1-video").success).toBe(true);
         expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
+    });
+
+    // The ratios each model accepted before the registry held these lists:
+    // params.ts checks for MiniMax and Gemini Omni, adapter checks for the
+    // rest. Every other model accepts all ratios except 2:1.
+    const H3_MAX = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+    const RECRAFT = ["1:1", "4:3", "3:4", "16:9", "9:16", "adaptive"];
+    it.each([
+        ["minimax/minimax-h3", ["16:9"]],
+        ["minimax/minimax-h3-max", H3_MAX],
+        ["minimax/minimax-h3-max-turbo", H3_MAX],
+        ["google/gemini-omni-1.2-flash", ["16:9", "9:16"]],
+        [
+            "black-forest-labs/flux-3-max",
+            ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+        ],
+        [
+            "black-forest-labs/flux-3.1-video",
+            ["21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"],
+        ],
+        ["lightricks/ltx-2.5-pro", ["16:9", "9:16"]],
+        ["lightricks/ltx-2.5-fast", ["16:9", "9:16"]],
+        [
+            "bytedance/seedream-4.5",
+            ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "adaptive"],
+        ],
+        ["recraft/recraft-v4.1-flash", RECRAFT],
+        ["recraft/recraft-v4.1-pro-vector", RECRAFT],
+        ["bytedance/seedance-2.0", ASPECT_RATIOS.filter((r) => r !== "2:1")],
+    ])("%s accepts only %j", (model, accepted) => {
+        for (const aspectRatio of ASPECT_RATIOS) {
+            expect(
+                ImageParamsSchema.safeParse({ model, aspectRatio }).success,
+                aspectRatio,
+            ).toBe(accepted.includes(aspectRatio));
+        }
+    });
+
+    it.each([
+        ["hotshotco/hotshot-xl", 512],
+        ["inferenceport-ai/lightning-image-turbo", 1024],
+    ] as const)("%s accepts only %ipx squares", (model, side) => {
+        const accepts = (width?: number, height?: number) =>
+            ImageParamsSchema.safeParse({ model, width, height }).success;
+        expect(accepts()).toBe(true);
+        expect(accepts(side)).toBe(true);
+        expect(accepts(undefined, side)).toBe(true);
+        expect(accepts(side, side)).toBe(true);
+        expect(accepts(side + 1)).toBe(false);
+        expect(accepts(undefined, side * 2)).toBe(false);
+        expect(accepts(side, 16)).toBe(false);
     });
 
     it("caps FLUX 3.1 Video at eight references in total", () => {

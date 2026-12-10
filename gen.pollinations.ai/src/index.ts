@@ -46,6 +46,7 @@ import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
     buildMergedOpenApiSpec,
     createDocsRoutes,
+    docsPagePaths,
     LLMS_FULL_TEXT,
 } from "./routes/docs.ts";
 import {
@@ -126,16 +127,16 @@ function robotsTxt(c: Context<Env>): Response {
     );
 }
 
-/** Serve a minimal XML sitemap for the public HTML pages (crawler discovery). */
+/** Serve an XML sitemap of the docs home and every docs section (crawler discovery). */
 function sitemapXml(c: Context<Env>): Response {
     const origin = getPublicOrigin(c);
     return new Response(
         [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-            "  <url>",
-            `    <loc>${origin}/docs</loc>`,
-            "  </url>",
+            ...docsPagePaths().map(
+                (path) => `  <url>\n    <loc>${origin}${path}</loc>\n  </url>`,
+            ),
             "</urlset>",
         ].join("\n"),
         {

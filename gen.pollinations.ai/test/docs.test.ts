@@ -828,13 +828,45 @@ describe("docs routes", () => {
     });
 
     it("serves an operation under its section's page", async () => {
-        const { response, html } = await docsHtml(
+        const { response, html, fallback } = await docsHtml(
             "/docs/tag/image/GET/image/%7Bprompt%7D",
         );
         expect(response.status).toBe(200);
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/image" />',
         );
+        // The section's endpoints are readable without running Scalar.
+        expect(fallback).toContain("<code>GET /image/{prompt}</code>");
+        expect(fallback).toContain("<code>seed</code>");
+        expect(fallback).not.toContain("<code>GET /video/{prompt}</code>");
+    });
+
+    it("includes Enter endpoints in their section's first response", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs/tag/quests"),
+            envWithEnterSchema({
+                openapi: "3.1.0",
+                info: { title: "Enter", version: "0.0.0" },
+                paths: {
+                    "/api/quests/catalog": {
+                        get: {
+                            tags: ["✨ Quests"],
+                            summary: "List open quests",
+                        },
+                    },
+                },
+            }),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        const html = await response.text();
+        const fallback = html.slice(
+            html.indexOf('<div id="docs-text">'),
+            html.indexOf('<div id="app"></div>'),
+        );
+        expect(fallback).toContain("<h2>List open quests</h2>");
+        expect(fallback).toContain("<code>GET /quests/catalog</code>");
     });
 
     it("answers an unknown section with 404", async () => {

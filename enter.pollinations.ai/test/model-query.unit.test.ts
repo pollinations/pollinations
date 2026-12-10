@@ -87,6 +87,27 @@ describe("parseModelQuery", () => {
             filters: [{ key: "id", value: "owner/model:variant" }],
         });
     });
+
+    it("parses a 0-100 success cutoff", () => {
+        expect(parseModelQuery("success:50")).toEqual({
+            terms: [],
+            filters: [{ key: "success", value: "50" }],
+        });
+        expect(parseModelQuery("success:0 success:100")).toEqual({
+            terms: [],
+            filters: [
+                { key: "success", value: "0" },
+                { key: "success", value: "100" },
+            ],
+        });
+        expect(parseModelQuery("success:80.5").filters).toEqual([
+            { key: "success", value: "80.5" },
+        ]);
+        expect(parseModelQuery("success:101 success:abc")).toEqual({
+            terms: ["success:101", "success:abc"],
+            filters: [],
+        });
+    });
 });
 
 describe("model query defaults", () => {
@@ -127,6 +148,19 @@ it("filters only community models at the API cutoff, keeps unknown and permits s
         expect(matches(candidate, "status:reliable")).toBe(visible);
         expect(matches(candidate, "status:all")).toBe(true);
     }
+    // Models with fewer than 5 requests remain visible even with low success rate
+    const fewRequestsModel = model({
+        community: true,
+        health: {
+            status: "degraded",
+            requests: 3,
+            success_rate: 66.67,
+        },
+    });
+    expect(matches(fewRequestsModel, "source:community status:reliable")).toBe(
+        true,
+    );
+    expect(matches(fewRequestsModel, "status:reliable")).toBe(true);
     const official = model({
         health: { status: "down", requests: 50, success_rate: 0 },
     });
@@ -327,6 +361,48 @@ describe("matchesModelQuery", () => {
         );
     });
 
+    it("applies a success cutoff to community models and agents only", () => {
+        const healthy = model({
+            community: true,
+            health: { status: "healthy", requests: 50, success_rate: 82 },
+        });
+        expect(matches(healthy, "success:50")).toBe(true);
+        expect(matches(healthy, "success:80")).toBe(true);
+        expect(matches(healthy, "success:90")).toBe(false);
+        expect(
+            matches(
+                model({
+                    community: true,
+                    health: {
+                        status: "unknown",
+                        requests: 0,
+                        success_rate: null,
+                    },
+                }),
+                "success:0",
+            ),
+        ).toBe(false);
+        expect(matches(model(), "success:99")).toBe(true);
+        const agent = (success_rate: number) =>
+            model({
+                community: true,
+                agent: true,
+                health: { status: "down", requests: 1, success_rate },
+            });
+        expect(matches(agent(0), "success:50")).toBe(false);
+        expect(
+            matches(
+                model({
+                    community: true,
+                    agent: true,
+                    health: { status: "down", requests: 0, success_rate: 0 },
+                }),
+                "success:0",
+            ),
+        ).toBe(false);
+        expect(matches(agent(60), "success:50")).toBe(true);
+    });
+
     it("matches an exact canonical ID case-insensitively", () => {
         const candidate = model({ name: "Alice/Quick-Coder" });
 
@@ -399,7 +475,16 @@ describe("getModelQuerySuggestions", () => {
             "publisher:",
             "source:",
             "status:",
+            "success:",
             "type:",
+        ]);
+        expect(getModelQuerySuggestions("success:", models)).toEqual([
+            "success:0 ",
+            "success:25 ",
+            "success:50 ",
+            "success:75 ",
+            "success:80 ",
+            "success:90 ",
         ]);
         expect(getModelQuerySuggestions("access:", models)).toEqual([
             "access:free ",

@@ -2,7 +2,7 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.46] - 2026-12-10
+## [5.1.0-alpha.47] - 2026-12-10
 
 ### Added
 
@@ -10,6 +10,19 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
   and combined length limits, and whether reference audio needs a reference
   image or video) and `transcription_options` (whether a transcription model
   uses `language` and `prompt`).
+
+## [5.1.0-alpha.46] - 2026-12-10
+
+### Fixed
+
+- `chat()` and `generateText(prompt, { raw: true })` return the refusal as
+  `text` for refusal-only completions, like `text()` already does.
+- `Retry-After` is read only as delay-seconds (digits) or an HTTP date.
+  Values such as `5e2`, `0x10`, `30.5` or `+9999` no longer set
+  `retryAfter`, and asctime dates are read as GMT instead of local time.
+- `connectRealtime()` rejects and closes the socket when the initial session
+  update cannot be sent, instead of never settling. JSON frames that are not
+  event objects are ignored.
 
 ## [5.1.0-alpha.45] - 2026-12-10
 

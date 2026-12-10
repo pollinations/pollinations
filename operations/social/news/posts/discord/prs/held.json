@@ -43,26 +43,6 @@
         "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
-    "21734": {
-      "merge_sha": "f88047ab4c46f58650bfca30ba800f275b6bae44",
-      "merged_at": "2026-12-10T03:27:04Z",
-      "required": []
-    },
-    "21737": {
-      "merge_sha": "316ca9bac6aaabca76fb6ad7cc912b0a7c58839e",
-      "merged_at": "2026-12-10T04:17:04Z",
-      "required": []
-    },
-    "21765": {
-      "merge_sha": "7abff5f3b366e0316b5cf22b1b4e7fb2ca7fa322",
-      "merged_at": "2026-12-10T07:15:53Z",
-      "required": []
-    },
-    "21769": {
-      "merge_sha": "1ec74ebb9d3284ebcae592903fc36f746596a4d3",
-      "merged_at": "2026-12-10T10:40:11Z",
-      "required": []
-    },
     "21772": {
       "merge_sha": "4b3e5071a0e140e85c4f62947873fa3a01c3ce21",
       "merged_at": "2026-12-10T10:46:46Z",

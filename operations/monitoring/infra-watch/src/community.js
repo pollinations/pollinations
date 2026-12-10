@@ -41,19 +41,13 @@ Each line tells the one incident in its "incidents" and goes to the channel its 
 Code posts each incident as its own message, its card above your line, pings its publisher and points them to their dashboard.`;
 
 // The public community models gen's reliability filter leaves out of the
-// default listing: in the full list but not the default one, with a
-// success rate of 80% or less. Agents aside. Null while no community model
-// has a known rate: then nothing can be judged.
-export function filteredModels(all, shown) {
+// default listing, by gen's own verdict: 80% or less, or hidden and not yet
+// back above 85%. Agents aside. Null while no community model has a known
+// rate: then nothing can be judged.
+export function filteredModels(all) {
     const models = all.filter((m) => m.community && !m.agent);
     if (!models.some((m) => m.health?.success_rate != null)) return null;
-    const listed = new Set(shown.map((m) => m.name));
-    return models.filter(
-        (m) =>
-            !listed.has(m.name) &&
-            m.health?.success_rate != null &&
-            m.health.success_rate <= 80,
-    );
+    return models.filter((m) => m.health?.listed === false);
 }
 
 // A card names at most this many models in a list; the rest are counted.

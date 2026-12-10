@@ -17,6 +17,10 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
+import {
+    HIDDEN_COMMUNITY_MODELS_KEY,
+    updateHiddenCommunityModels,
+} from "../src/routes/model-catalog.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
@@ -412,6 +416,82 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     ).toBe(200);
     const registry = await getGenerationModelRegistry(env);
     expect(registry.resolve(id)?.visible).toBe(true);
+});
+
+test("a hidden community model is listed again only above 85%", async () => {
+    const owner = `relist-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const names = ["hidden-83", "hidden-86", "listed-79", "listed-83"];
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            names.map((name) => ({
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name,
+                title: name,
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext:
+                        "test-placeholder-not-used-for-generation",
+                    api: "chat_completions",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+            })),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth(
+        names.map((name) => {
+            const percent = Number(name.split("-")[1]);
+            return {
+                model: id(name),
+                event_type: "generate.text",
+                is_rollup: 1,
+                status_2xx: percent,
+                errors_5xx: 100 - percent,
+            };
+        }),
+    );
+    const listed = async () =>
+        (
+            (await (await fetchWorker("/models?source=community")).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    // Without listing memory, the stateless 80% rule applies.
+    expect(await listed()).toEqual(
+        [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+    );
+
+    // The cron remembers what the previous check hid.
+    await env.KV.put(
+        HIDDEN_COMMUNITY_MODELS_KEY,
+        JSON.stringify([id("hidden-83"), id("hidden-86")]),
+    );
+    expect(await listed()).toEqual([id("hidden-86"), id("listed-83")].sort());
+    const retrieved = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("hidden-83"))}`)
+    ).json()) as { health: { listed: boolean } };
+    expect(retrieved.health.listed).toBe(false);
+
+    await updateHiddenCommunityModels(env);
+    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
+        [id("hidden-83"), id("listed-79")].sort(),
+    );
 });
 
 test("agents follow the community reliability rule and a missing base model counts as down", async () => {

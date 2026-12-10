@@ -1,10 +1,15 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import type { Logger } from "@logtape/logtape";
 import {
     hasAccountPermission,
     requireAccountPermission,
 } from "@shared/auth/account-permissions.ts";
 import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
-import type { AuthenticatedApiKey } from "@shared/auth/api-key.ts";
+import {
+    API_KEY_START_LENGTH,
+    type AuthenticatedApiKey,
+    generateApiKey,
+} from "@shared/auth/api-key.ts";
 import {
     type ApiKeyType,
     createApiKeyForUser,
@@ -45,6 +50,7 @@ import {
 import { validator } from "@shared/middleware/validator.ts";
 import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
+    filterKnownModelPermissions,
     keyAllowsModelPermissions,
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
@@ -254,6 +260,7 @@ async function grantFromCallerKey(
         pollenBudget: number | null;
     },
     budgetToReserve = grant.pollenBudget ?? 0,
+    { strictModels = true }: { strictModels?: boolean } = {},
 ): Promise<number> {
     if (!callerKey) return 0;
     const deny = (message: string): never => {
@@ -274,7 +281,9 @@ async function grantFromCallerKey(
         models &&
         !(
             grant.allowedModels &&
-            (await keyAllowsModelPermissions(db, models, grant.allowedModels))
+            (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
+                strict: strictModels,
+            }))
         )
     ) {
         deny("An API key can only grant models it can use");
@@ -342,6 +351,9 @@ async function requireKeyWithinCallerKey(
                 pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
             },
             0,
+            // A model removed from the catalog cannot be called, so it must
+            // not stop another key from editing or revoking this key.
+            { strictModels: false },
         ).then(
             () => true,
             (error) => {
@@ -1236,6 +1248,7 @@ export const accountRoutes = new Hono<Env>()
     .on("POST", "/keys", actionRateLimit("key-create"))
     .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
+    .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
@@ -2100,10 +2113,22 @@ export const accountRoutes = new Hono<Env>()
             // The calling key's model and expiry limits carry over unless the
             // request sets narrower ones.
             const callerKey = c.var.auth.apiKey;
-            const keyModels =
+            const inheritedModels =
                 allowedModels === undefined
                     ? callerKey?.permissions?.models
-                    : allowedModels;
+                    : undefined;
+            // A caller may still carry a model ID that has since left the
+            // catalog. It cannot be called, so do not copy it into the child
+            // (which would also make the child impossible to create).
+            const keyModels =
+                inheritedModels === undefined
+                    ? allowedModels
+                    : inheritedModels === null
+                      ? null
+                      : await filterKnownModelPermissions(
+                            c.env.DB,
+                            inheritedModels,
+                        );
             // The checked deadline is the one stored, so the time creation
             // takes can't stretch it past the calling key's.
             const keyExpiresAt =
@@ -2245,6 +2270,17 @@ export const accountRoutes = new Hono<Env>()
                         "Developer earnings can only be enabled on App Keys",
                 });
             }
+            // Same rule as creation: app keys can't spend, so a budget on one
+            // would only lock away Pollen reserved from a budgeted caller key.
+            if (
+                key.prefix === "pk" &&
+                pollenBudget != null &&
+                pollenBudget !== 0
+            ) {
+                throw new HTTPException(400, {
+                    message: "Publishable keys must have a budget of 0",
+                });
+            }
             for (const uri of redirectUris ?? []) {
                 validateRedirectUriFormat(uri);
             }
@@ -2330,6 +2366,9 @@ export const accountRoutes = new Hono<Env>()
                         pollenBudget: updatedBudget,
                     },
                     extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
+                    // Models the request leaves alone may have left the
+                    // catalog since; only newly granted ones must resolve.
+                    { strictModels: allowedModels !== undefined },
                 );
                 const unchangedSinceRead = and(
                     key.pollenBalance === null
@@ -2495,6 +2534,105 @@ export const accountRoutes = new Hono<Env>()
             await db.delete(apikeyTable).where(eq(apikeyTable.id, id));
 
             return c.json({ success: true });
+        },
+    )
+    .post(
+        "/keys/:id/rotate",
+        describeRoute({
+            tags: ["👤 Account"],
+            summary: "Rotate API Key",
+            description:
+                "Replace a secret key's value with a new one. The key keeps its ID, name, model access, budget, account permissions, expiry and usage history. The previous value stops working within a few seconds. Agent run tokens (`ag_`) issued with the previous value keep working until they expire, at most 30 minutes later. The new value is returned only once. Requires `account:keys` permission when using API keys, and an API key can only rotate itself.",
+            responses: {
+                200: { description: "Rotated API key with its new value" },
+                400: {
+                    description:
+                        "Not a secret key, or the key is disabled or expired",
+                },
+                401: { description: "Unauthorized" },
+                403: { description: "Permission denied" },
+                404: { description: "Key not found" },
+                409: { description: "The key was rotated concurrently" },
+                429: {
+                    description:
+                        "Too many key rotation requests. Retry after the indicated delay.",
+                },
+            },
+        }),
+        async (c) => {
+            await c.var.auth.requireAuthorization();
+            const user = c.var.auth.requireUser();
+            const callerKey = c.var.auth.apiKey;
+            const { id } = c.req.param();
+            // Rotation hands out the key's new value, so another key's
+            // rotation would hand over its budget and permissions.
+            if (callerKey && callerKey.id !== id) {
+                const fixUrl = fixLink(c, "/keys", {});
+                throw new PermissionRequiredError(
+                    `An API key can only rotate itself. Sign in to rotate keys at ${fixUrl}`,
+                    fixUrl,
+                );
+            }
+            requireAccountPermission(c, "keys");
+            // Each rotation mints a new value, so the pre-auth per-key limit
+            // never repeats; count rotations per account as well.
+            await limitAccountAction(c, "key-rotate", user.id);
+            const db = drizzle(c.env.DB);
+            const key = await db
+                .select()
+                .from(apikeyTable)
+                .where(
+                    and(
+                        eq(apikeyTable.id, id),
+                        eq(apikeyTable.referenceId, user.id),
+                    ),
+                )
+                .get();
+            if (!key) {
+                throw new HTTPException(404, { message: "API key not found" });
+            }
+            // The stored type, not the prefix: older keys use plln_ prefixes.
+            if (parseMetadata(key.metadata).keyType === "publishable") {
+                throw new HTTPException(400, {
+                    message: "Only secret keys can be rotated",
+                });
+            }
+            if (
+                key.enabled === false ||
+                (key.expiresAt && key.expiresAt <= new Date())
+            ) {
+                throw new HTTPException(400, {
+                    message: "Disabled or expired keys can't be rotated",
+                });
+            }
+
+            // A new hash on the same row keeps every setting and the usage
+            // history. Matching the old hash makes a concurrent rotation fail
+            // instead of returning a value that was already replaced. A key
+            // rotating itself must still hold the value it sent.
+            const oldHash = callerKey
+                ? await defaultKeyHasher(callerKey.rawKey ?? "")
+                : key.key;
+            const secret = generateApiKey("sk");
+            const [rotated] = await db
+                .update(apikeyTable)
+                .set({
+                    key: await defaultKeyHasher(secret),
+                    prefix: "sk",
+                    start: secret.slice(0, API_KEY_START_LENGTH),
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(eq(apikeyTable.id, id), eq(apikeyTable.key, oldHash)),
+                )
+                .returning();
+            if (!rotated) {
+                throw new HTTPException(409, {
+                    message: "This key was just rotated. Reload and try again.",
+                });
+            }
+
+            return c.json({ ...formatKey(rotated), key: secret });
         },
     )
     .get(
@@ -2700,6 +2838,12 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(401, {
                     message:
                         "API key required. This endpoint is authenticated by API key only.",
+                });
+            }
+            // An agent run holds a token for the caller's key, not their history.
+            if (c.var.auth.agentRun) {
+                throw new HTTPException(403, {
+                    message: "Agent runs can't read key usage",
                 });
             }
             const user = c.var.auth.requireUser();

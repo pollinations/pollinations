@@ -38,6 +38,7 @@ it("opens the editor with the key's current budget, not the one loaded with the 
                     onCreate={vi.fn()}
                     onUpdate={vi.fn()}
                     onDelete={vi.fn()}
+                    onRotate={vi.fn()}
                     onRefresh={onRefresh}
                 />,
             );

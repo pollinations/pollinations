@@ -93,7 +93,11 @@ function errorMessage(body: Uint8Array): string {
     return text.slice(0, 500);
 }
 
-export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
+/**
+ * Lives in its own namespace: objects created before deleteAll() stayed
+ * behind in the old one, about 83 million of them, and nothing wakes them.
+ */
+export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private handoff?: { nonce: string; job: GenerationJobHead };
 
@@ -142,6 +146,23 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         if (immediate) return immediate;
         if (!wait) throw new Error("Generation waiter was not registered");
         return wait;
+    }
+
+    /**
+     * Waits on a run that is already admitted, never starting one: a caller
+     * whose RPC failed mid-run still receives the outcome it is billed for.
+     * Null means no run is left to join.
+     */
+    async join(
+        cache: GenerationCacheIdentity,
+    ): Promise<GenerationOutcome | null> {
+        if (await cacheExists(this.env, cache)) return { status: "cached" };
+        let wait: Promise<GenerationOutcome> | undefined;
+        await this.ctx.blockConcurrencyWhile(async () => {
+            if (!(await this.ctx.storage.get<PersistedJob>(JOB_KEY))) return;
+            wait = new Promise((resolve) => this.waiters.add(resolve));
+        });
+        return wait ?? null;
     }
 
     /** Submit without waiting. The existing alarm owns execution and billing. */
@@ -445,3 +466,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.delete([JOB_KEY, ...bodyChunkKeys(bodyChunks)]);
     }
 }
+
+/**
+ * The pre-V2 namespace, kept for one day so in-flight jobs finish and async
+ * job records stay readable until they expire. Delete the class afterwards
+ * with a deleted_classes migration; that drops its stored objects.
+ */
+export class GenerationCoordinator extends GenerationCoordinatorV2 {}

@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { IMAGE_SERVICES, LTX_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -21,9 +21,9 @@ export async function callLtxVideo(
     const fps = params.fps ?? 25;
     const aspectRatio =
         params.aspectRatio ??
-        closestRatioLogSpace(params.width, params.height, ["16:9", "9:16"]);
+        closestRatioLogSpace(params.width, params.height, LTX_ASPECT_RATIOS);
     if (
-        !["16:9", "9:16"].includes(aspectRatio) ||
+        !(LTX_ASPECT_RATIOS as readonly string[]).includes(aspectRatio) ||
         ![24, 25, 50].includes(fps)
     ) {
         throw new UpstreamError(400, {

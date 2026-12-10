@@ -23,7 +23,7 @@ const grantRewardsSchema = z.object({
         .regex(/^[a-z0-9][a-z0-9_-]{0,99}$/),
     title: z.string().trim().min(1).max(200),
     pollenAmount: z.number().positive().max(MAX_REWARD_AMOUNT),
-    // "pack" grants paid pollen, the only bucket paid-only requests can spend.
+    // "pack" grants paid credit, the only bucket paid-only requests can spend.
     balanceBucket: z.enum(["tier", "pack"]).default("tier"),
     sourceUrl: z
         .url()

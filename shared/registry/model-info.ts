@@ -201,6 +201,47 @@ export const ModelInfoSchema = z.object({
     duration_step: z.number().positive().optional(),
     max_reference_images: z.number().int().positive().optional(),
     max_reference_videos: z.number().int().positive().optional(),
+    max_reference_audios: z.number().int().positive().optional(),
+    audio_input_constraints: z
+        .object({
+            min_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Minimum length of each input audio clip, in seconds.",
+                ),
+            max_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum length of each input audio clip, in seconds.",
+                ),
+            max_total_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum combined length of all input audio clips, in seconds.",
+                ),
+            requires_reference_visual: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Whether reference audio must come with a reference image or video.",
+                ),
+        })
+        .optional()
+        .describe(
+            "Verified provider limits on input audio. Omission means unspecified; providers may apply further checks.",
+        ),
+    transcription_options: z
+        .array(z.enum(["language", "prompt"]))
+        .optional()
+        .describe(
+            "Optional transcription inputs the model uses. Omission means unspecified. An empty array means it accepts neither language nor prompt.",
+        ),
     capabilities: z.array(ModelCapabilitySchema),
     supported_parameters: z
         .array(z.string())
@@ -358,6 +399,9 @@ export function modelInfoFromDefinition(
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
         max_reference_videos: service.maxReferenceVideos,
+        max_reference_audios: service.maxReferenceAudios,
+        audio_input_constraints: service.audioInputConstraints,
+        transcription_options: service.transcriptionOptions,
         capabilities: getCapabilities(service),
         supported_parameters: service.supportedParameters,
         tools: service.tools,

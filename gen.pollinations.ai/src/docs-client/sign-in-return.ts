@@ -3,10 +3,17 @@
 // Storage can be blocked (it then throws); that only skips the return.
 // The docs page runs these functions' source, so they must stay self-contained.
 
-export function saveDocsReturn(getStorage: () => Storage, page: string) {
+/** Whether the page was saved; storage can be blocked or full. */
+export function saveDocsReturn(
+    getStorage: () => Storage,
+    page: string,
+): boolean {
     try {
         getStorage().setItem("ph-docs-return", page);
-    } catch {}
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /** Where to send the reader: now (access denied) or once the key arrives. */

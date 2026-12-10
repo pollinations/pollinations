@@ -119,7 +119,7 @@ describe("docs routes", () => {
 
     it("returns to the starting page once sign-in brings a key", () => {
         const storage = memoryStorage();
-        saveDocsReturn(() => storage, page);
+        expect(saveDocsReturn(() => storage, page)).toBe(true);
         expect(takeDocsReturn(() => storage, "?code=abc&state=xyz")).toEqual({
             returnNow: null,
             returnAfterSignIn: page,
@@ -139,11 +139,16 @@ describe("docs routes", () => {
         ).toEqual({ returnNow: page, returnAfterSignIn: null });
     });
 
-    it("keeps the docs working when the browser blocks storage", () => {
+    it("keeps the docs working when storage is blocked or full", () => {
         const blocked = () => {
             throw new DOMException("Storage is disabled", "SecurityError");
         };
-        expect(() => saveDocsReturn(blocked, page)).not.toThrow();
+        expect(saveDocsReturn(blocked, page)).toBe(false);
+        const full = memoryStorage();
+        full.setItem = () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError");
+        };
+        expect(saveDocsReturn(() => full, page)).toBe(false);
         expect(takeDocsReturn(blocked, "?code=abc")).toEqual({
             returnNow: null,
             returnAfterSignIn: null,

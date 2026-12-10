@@ -716,7 +716,8 @@ ${connect}
     var saveReturn = (${saveDocsReturn});
     connect.addEventListener('click', function () {
       if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
-      saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash);
+      // Without a saved page, stay put rather than strand the reader on /docs.
+      if (!saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash)) return;
       history.replaceState(history.state, '', '${SEO_PATH}');
     }, true);
     connect.addEventListener('change', function () {

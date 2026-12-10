@@ -51,6 +51,38 @@ describe("gen image output", () => {
         }
     });
 
+    it("rejects an empty --output before the paid request", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
+        process.chdir(folder);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetchMock = vi.fn(
+            async () =>
+                new Response(new Uint8Array([1]), {
+                    headers: { "content-type": "image/png" },
+                }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        try {
+            await expect(
+                createImageCommand().parseAsync(["a fox", "--output", ""], {
+                    from: "user",
+                }),
+            ).rejects.toThrow();
+
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(errors.join("")).toContain("empty output path");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("leaves the size to the server unless --width or --height is given", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));
         process.chdir(folder);

@@ -1,5 +1,25 @@
 {
-  "held": {},
-  "production": "269cd8bb0defc06eee3e9e071329e45a73967c57",
+  "held": {
+    "21731": {
+      "merge_sha": "f2dae802f8797f965101eaea1acfe10dd03b3be7",
+      "merged_at": "2026-12-10T02:38:28Z",
+      "required": []
+    },
+    "21732": {
+      "merge_sha": "1a14cb440d7b454f21e178f6997870ea1789fe63",
+      "merged_at": "2026-12-10T02:46:01Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    }
+  },
+  "production": "87577fe968f904193a94c2850294acca2a4daa00",
   "master": "2e217c1e511f70686dffa0f9eb2f639012c36e1f"
 }

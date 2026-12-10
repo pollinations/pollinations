@@ -114,6 +114,10 @@ async function fake(input, init = {}) {
             : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
+    if (url.pathname.endsWith("/infra_watch_sign_in.json"))
+        return world.signIn
+            ? Response.json({ data: [world.signIn] })
+            : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_payments.json"))
         return world.payments
             ? Response.json({ data: world.payments })
@@ -195,6 +199,7 @@ beforeEach(async () => {
         legacy: [],
         legacyReads: 0,
         payments: [],
+        signIn: { returned: 40, completed: 38 },
         early: [],
         d1: [],
         enter: 200,
@@ -1209,6 +1214,32 @@ const tells =
         };
     };
 const HOURS = (n) => n * 60 * 60_000;
+
+it("opens a sign-in card after three failing checks with a ping, keeps it while Tinybird can't say, and closes it once sessions come back", async () => {
+    const stub = watch();
+    const signin = async () => (await stored(stub, "state")).open?.signin;
+    // Too few returns to judge, then failing for two checks only.
+    world.signIn = { returned: 9, completed: 0 };
+    await checks(stub, 3);
+    world.signIn = { returned: 40, completed: 12 };
+    await checks(stub, 2);
+    expect(await signin()).toBeUndefined();
+    await stub.check();
+    const card = await signin();
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.text).toContain("FAILING: sign-in (GitHub, Google)");
+    expect(post.text).toContain("12 of 40 returns 30m (30%)");
+    // The read fails: the card stays open.
+    world.signIn = null;
+    await stub.check();
+    expect(await signin()).toBeDefined();
+    world.signIn = { returned: 40, completed: 38 };
+    await stub.check();
+    await settle(stub);
+    expect(await signin()).toBeUndefined();
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
 
 it("opens an Enter card after three failed key checks, never for a refused key, and closes it once Enter answers", async () => {
     const stub = watch();

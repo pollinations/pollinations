@@ -837,6 +837,14 @@ describe("docs routes", () => {
         );
     });
 
+    it("answers an unknown section with 404", async () => {
+        const { response, html } = await docsHtml("/docs/tag/no-such-section");
+        expect(response.status).toBe(404);
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs" />',
+        );
+    });
+
     it("links every section from the docs home text and escapes raw HTML", async () => {
         const { html, fallback } = await docsHtml("/docs");
         expect(html).toContain(

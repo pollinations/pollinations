@@ -529,11 +529,11 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
 }
 
 // Operations under a tag (/docs/tag/image/GET/...) share their tag's page;
-// tag groups and the introduction share the home page.
-function docsPageFor(path: string): DocsPage {
+// tag groups and the introduction share the home page. An unknown tag has none.
+function docsPageFor(path: string): DocsPage | undefined {
     const { pages, home } = getDocsPages();
     const slug = path.match(/^\/docs\/tag\/([^/]+)/)?.[1];
-    return (slug && pages.get(slug)) || home;
+    return slug ? pages.get(slug) : home;
 }
 
 // The page's text as HTML in the first response, so crawlers read it without
@@ -585,20 +585,35 @@ const removeFallbackOnceRendered = (selector: string) => `(function () {
   observer.observe(app, { childList: true, subtree: true });
 })();`;
 
-// Scalar switches sections with pushState and leaves the tab title alone,
-// so keep it in step with the section the URL names.
+// Scalar switches sections with pushState and leaves the head alone, so
+// keep the title, description and canonical in step with the URL's section.
 let docsTitleScript: string | undefined;
 function getDocsTitleScript(): string {
     if (docsTitleScript === undefined) {
         const { pages, home } = getDocsPages();
-        const titles = Object.fromEntries(
-            [...pages].map(([slug, page]) => [slug, page.title]),
+        const meta = ({ title, description, path }: DocsPage) => ({
+            title,
+            description,
+            path,
+        });
+        const sections = Object.fromEntries(
+            [...pages].map(([slug, page]) => [slug, meta(page)]),
         );
         docsTitleScript = `(function () {
-  var titles = ${JSON.stringify(titles)};
+  var sections = ${JSON.stringify(sections)};
+  var home = ${JSON.stringify(meta(home))};
+  function set(selector, attribute, value) {
+    document.querySelectorAll(selector).forEach(function (el) { el.setAttribute(attribute, value); });
+  }
   function sync() {
     var parts = location.pathname.split('/');
-    document.title = (parts[2] === 'tag' && titles[parts[3]]) || ${JSON.stringify(home.title)};
+    var page = (parts[2] === 'tag' && sections[parts[3]]) || home;
+    document.title = page.title;
+    set('meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]', 'content', page.description);
+    set('meta[property="og:title"],meta[name="twitter:title"]', 'content', page.title);
+    var url = location.origin + page.path;
+    set('link[rel="canonical"]', 'href', url);
+    set('meta[property="og:url"]', 'content', url);
   }
   ['pushState', 'replaceState'].forEach(function (name) {
     var original = history[name];
@@ -655,8 +670,9 @@ ${connectScript}
     if (hash === '#tag/byop' || hash === '#tag/connect-user-wallets') hash = '#tag/pollinations-pay';
     return /^#(tag|tag-group|description)\\//.test(hash) ? '/docs/' + hash.slice(1) + window.location.search : null;
   }
+  // Load the section's own page, so its text is there if Scalar fails.
   var initialPath = legacyHashPath();
-  if (initialPath) window.history.replaceState(null, '', initialPath);
+  if (initialPath) window.location.replace(initialPath);
   window.addEventListener('hashchange', function () {
     var path = legacyHashPath();
     if (path) window.location.replace(path);
@@ -1331,7 +1347,9 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 "Content-Type": "text/markdown; charset=utf-8",
             });
         }
-        const page = docsPageFor(publicUrl.pathname);
+        const found = docsPageFor(publicUrl.pathname);
+        const page = found ?? getDocsPages().home;
+        const status = found ? 200 : 404;
         const response = await Scalar<Env>({
             // Pin the CDN bundle so sidebar changes are verified before upgrading.
             cdn: SCALAR_CDN,
@@ -1395,13 +1413,14 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
         );
         const bodyOpenMatch = htmlWithMeta.match(/<body[^>]*>/);
         if (!bodyOpenMatch || bodyOpenMatch.index === undefined) {
-            return c.html(htmlWithMeta);
+            return c.html(htmlWithMeta, status);
         }
         const insertAt = bodyOpenMatch.index + bodyOpenMatch[0].length;
         return c.html(
             htmlWithMeta.slice(0, insertAt) +
                 pollinationsDocsHtml(c.env.DOCS_APP_KEY ?? "") +
                 htmlWithMeta.slice(insertAt),
+            status,
         );
     };
     const routes = new Hono<Env>()

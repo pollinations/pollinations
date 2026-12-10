@@ -17,7 +17,7 @@ const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
 const MAX_BUFFERED = 500;
 
-type D1Env = {
+export type D1Env = {
     DB: D1Database;
     ENVIRONMENT?: string;
     // "on" in the deployed production and staging Workers only. Local runs
@@ -28,6 +28,11 @@ type D1Env = {
 };
 
 export type D1Caller = { route_path: string; method: string };
+
+/** Names the D1 calls of a Worker RPC method, such as "MediaLibrary.list". */
+export const rpcCaller =
+    (name: string): (() => D1Caller) =>
+    () => ({ route_path: name, method: "RPC" });
 
 type D1CallMeta = {
     sql_duration_ms?: number;
@@ -101,11 +106,16 @@ export function withD1Calls<T>(
 export const nameD1Caller = createMiddleware(async (c, next) => {
     const current = scope.getStore();
     if (current) {
-        current.caller = () => ({
-            // The request's endpoint, also for calls its middleware makes.
-            route_path: routePath(c, -1),
-            method: c.req.method,
-        });
+        current.caller = () => {
+            // The running handler's route. In "*" middleware, the last
+            // matching route: the endpoint, unless a later route such as
+            // "/:id" also matches the path.
+            const path = routePath(c);
+            return {
+                route_path: path.includes("*") ? routePath(c, -1) : path,
+                method: c.req.method,
+            };
+        };
     }
     await next();
 });

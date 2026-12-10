@@ -32,7 +32,8 @@ const percent = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 // the listing verdict for public proxies, from the catalog health the card
 // already has. Opening it loads the week (one Tinybird scan per load, so only on
 // demand, and again on each open so new calls show up): the success rate for
-// other models, a 7-day sparkline and failed calls. Proxies add a live upstream
+// other models, a 7-day sparkline, failed calls and refused (4xx) calls, which
+// stay out of the success rate. Proxies add a live upstream
 // test with the saved token; agents add the owner's own recent runs.
 export function EndpointHealth({
     id,
@@ -162,9 +163,74 @@ export function EndpointHealth({
                         </ul>
                     </>
                 )}
+                {health && health.refusals.length > 0 && (
+                    <Refusals refusals={health.refusals} />
+                )}
                 {health && !proxy && <Runs runs={health.runs} />}
             </div>
         </Collapsible>
+    );
+}
+
+// What each refusal means for the owner, by error code, then by status.
+const REFUSAL_HINTS: Record<string, string> = {
+    INSUFFICIENT_BALANCE:
+        "Callers had too little balance. A paid-only model needs paid balance; Quest balance does not count.",
+    QUEST_POLLEN_ONLY:
+        "Callers’ keys spend Quest balance only, which was empty or which a paid-only model cannot use.",
+    QUEST_POLLEN_RESTRICTED:
+        "Callers’ accounts are unverified, so their Quest balance is locked.",
+    KEY_BUDGET_EXHAUSTED: "Callers’ keys reached the budget their owner set.",
+    CONCURRENCY_LIMIT: "Callers sent more requests at once than allowed.",
+    400: "The request was invalid; the message says why.",
+    403: "Callers’ keys are not allowed to use this model.",
+    429: "Callers hit a rate limit.",
+};
+
+function Refusals({ refusals }: { refusals: Health["refusals"] }) {
+    return (
+        <div className="grid gap-2">
+            <p className="text-xs font-medium text-theme-text-strong">
+                Refused calls
+                <span className="ml-2 font-normal text-theme-text-muted">
+                    Callers got an error before or instead of an answer. These
+                    don’t count against your success rate.
+                </span>
+            </p>
+            <ul className="grid gap-2">
+                {refusals.map((refusal) => (
+                    <RefusalRow
+                        key={`${refusal.status}-${refusal.code}-${refusal.host}`}
+                        refusal={refusal}
+                    />
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+function RefusalRow({ refusal }: { refusal: Health["refusals"][number] }) {
+    const hint = REFUSAL_HINTS[refusal.code] ?? REFUSAL_HINTS[refusal.status];
+    return (
+        <li className="grid gap-1 rounded-md bg-theme-bg-subtle px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span className="font-mono text-xs text-theme-text-strong [overflow-wrap:anywhere]">
+                    {refusal.status}
+                    {refusal.code && ` · ${refusal.code}`}
+                    {refusal.host && ` · from ${refusal.host}`}
+                </span>
+                <span className="text-xs text-theme-text-muted">
+                    {formatCount(refusal.refused)} refused · last{" "}
+                    {new Date(refusal.lastAt).toLocaleString()}
+                </span>
+            </div>
+            {hint && <p className="text-xs text-theme-text-base">{hint}</p>}
+            {refusal.message && (
+                <p className="font-mono text-xs text-theme-text-muted [overflow-wrap:anywhere]">
+                    {refusal.message}
+                </p>
+            )}
+        </li>
     );
 }
 

@@ -990,6 +990,36 @@ describe("community endpoint configuration policy", () => {
                 last_at: "2026-10-15 17:06:15",
                 message: "402 Payment Required",
             },
+            {
+                ...row,
+                day: "1970-01-01",
+                failure_group: 1,
+                status: 400,
+                code: "BAD_REQUEST",
+                counted: 2,
+                last_at: "2026-10-15 16:00:00",
+                message: "Invalid messages",
+            },
+            {
+                ...row,
+                day: "1970-01-01",
+                failure_group: 1,
+                status: 402,
+                code: "INSUFFICIENT_BALANCE",
+                counted: 7,
+                last_at: "2026-10-15 15:00:00",
+                message: "This model uses the paid balance only.",
+            },
+            {
+                ...row,
+                day: "1970-01-01",
+                failure_group: 1,
+                status: 429,
+                code: "CONCURRENCY_LIMIT",
+                counted: 0,
+                last_at: "2026-10-15 14:00:00",
+                message: "Retried",
+            },
         ];
         const health = await SELF.fetch(`${endpointUrl}/${id}/health`, {
             headers: { Authorization: `Bearer ${accountToken}` },
@@ -998,9 +1028,29 @@ describe("community endpoint configuration policy", () => {
         const body = (await health.json()) as {
             days: { day: string; succeeded: number; failed: number }[];
             failures: unknown[];
+            refusals: unknown[];
             runs: unknown[];
         };
         expect(body.runs).toEqual([]);
+        // 4xx are refusals, most common first; retried ones are left out.
+        expect(body.refusals).toEqual([
+            {
+                status: 402,
+                code: "INSUFFICIENT_BALANCE",
+                host: "",
+                refused: 7,
+                lastAt: "2026-10-15T15:00:00.000Z",
+                message: "This model uses the paid balance only.",
+            },
+            {
+                status: 400,
+                code: "BAD_REQUEST",
+                host: "",
+                refused: 2,
+                lastAt: "2026-10-15T16:00:00.000Z",
+                message: "Invalid messages",
+            },
+        ]);
         expect(mocks.tinybird.state.pipeCalls.at(-1)?.query).toMatchObject({
             model: created.modelId,
         });

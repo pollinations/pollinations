@@ -6,10 +6,11 @@ One GROUPING SETS pass returns two kinds of row:
 
 - `failure_group` 0: one row per day with the 2xx (`succeeded`) and 5xx
   (`failed`) calls the model's upstream answered.
-- `failure_group` 1: one row per 5xx status, error code and host, with
-  `counted` (failures that were the final answer to a caller; the rest were
+- `failure_group` 1: one row per 4xx or 5xx status, error code and host, with
+  `counted` (calls where it was the final answer to a caller; the rest were
   retried), calls from Pollinations checks and from the owner, and the latest
-  message.
+  message. 4xx rows are refused calls, shown to the owner for information;
+  they never count in `succeeded` or `failed`.
 
 Fallback attempts are excluded: they ran on another owner's model, whose host
 and errors are not this owner's to see. `host` is the upstream hostname Gen
@@ -35,9 +36,9 @@ SQL >
     WHERE start_time >= toStartOfDay(now() - INTERVAL 6 DAY)
         AND resolved_model_requested = {{String(model, required=True)}}
         AND NOT fallback_used
-        AND ((response_status >= 200 AND response_status < 300) OR response_status >= 500)
+        AND response_status >= 200
     GROUP BY GROUPING SETS ((day), (status, code, host))
-    HAVING failure_group = 0 OR status >= 500
+    HAVING failure_group = 0 OR status >= 400
     ORDER BY failure_group, day, last_at DESC
 
 TYPE endpoint

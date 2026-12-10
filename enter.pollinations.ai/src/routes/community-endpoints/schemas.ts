@@ -522,6 +522,26 @@ export const CommunityEndpointHealthResponseSchema = z.object({
             }),
         )
         .describe("Up to 10 failure groups, newest first."),
+    refusals: z
+        .array(
+            z.object({
+                status: z.number().describe("4xx status the caller got."),
+                code: z.string().describe("Pollinations error code."),
+                host: z
+                    .string()
+                    .describe(
+                        "Upstream hostname when your endpoint refused the call, else empty.",
+                    ),
+                refused: z.number().describe("Calls refused this way."),
+                lastAt: z.string().describe("Latest refusal, ISO 8601."),
+                message: z
+                    .string()
+                    .describe("Latest error message, up to 300 characters."),
+            }),
+        )
+        .describe(
+            "Up to 5 groups of refused calls, most common first. They do not count toward the success rate.",
+        ),
     runs: z
         .array(
             z.object({

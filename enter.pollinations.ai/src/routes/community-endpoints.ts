@@ -950,7 +950,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Get Model Health",
             description:
-                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
+                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Up to five groups of 4xx refusals that were a caller's final answer, most common first; they do not count toward the success rate. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Model health",
@@ -1015,10 +1015,11 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     failed: row?.failed ?? 0,
                 };
             });
+            const groups = rows.filter((row) => row.failure_group);
             return c.json({
                 days,
-                failures: rows
-                    .filter((row) => row.failure_group)
+                failures: groups
+                    .filter((row) => row.status >= 500)
                     .slice(0, 10)
                     .map((row) => ({
                         status: row.status,
@@ -1028,6 +1029,20 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                         counted: row.counted,
                         fromPollinations: row.from_pollinations,
                         fromOwner: row.from_owner,
+                        lastAt: tinybirdTimeToIso(row.last_at),
+                        message: row.message,
+                    })),
+                // Refused calls, most common first. Informational only: they
+                // stay out of the success rate and the listing rule.
+                refusals: groups
+                    .filter((row) => row.status < 500 && row.counted > 0)
+                    .sort((a, b) => b.counted - a.counted)
+                    .slice(0, 5)
+                    .map((row) => ({
+                        status: row.status,
+                        code: row.code,
+                        host: row.host,
+                        refused: row.counted,
                         lastAt: tinybirdTimeToIso(row.last_at),
                         message: row.message,
                     })),

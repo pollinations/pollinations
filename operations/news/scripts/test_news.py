@@ -1552,6 +1552,22 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
 
+    def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
+        files = [{
+            "filename": "enter.pollinations.ai/src/moved.ts",
+            "previous_filename": "gen.pollinations.ai/src/moved.ts",
+            "status": "renamed", "additions": 0, "deletions": 0,
+        }]
+        response = SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                                   json=lambda: files)
+        with patch("prs.github_api_request", return_value=response):
+            _, names = prs.fetch_pr_files("pollinations/pollinations", "9", "test")
+        self.assertEqual(names, ["enter.pollinations.ai/src/moved.ts",
+                                 "gen.pollinations.ai/src/moved.ts"])
+        targets = deploy_posts.required_targets(names)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
+
     def test_infra_watch_filter_names_the_real_deploy_job(self):
         workflow = "deploy-cloudflare-production.yml"
         targets = deploy_posts.required_targets(["shared/registry/text.ts"])

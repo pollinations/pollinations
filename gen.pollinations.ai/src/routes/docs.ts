@@ -30,6 +30,10 @@ import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import LOGO_WHITE_SVG from "../../../packages/ui/src/brand/lockup-horizontal-white.svg?raw";
 import BRAND_MARK_SVG from "../../../packages/ui/src/brand/mark.svg?raw";
 import { authenticateDocsRequest } from "../docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../docs-client/sign-in-return.ts";
 import { CODE_SAMPLES, RESPONSE_EXAMPLES } from "./docs-samples.ts";
 import {
     API_REFERENCE_CUSTOM_CSS,
@@ -462,6 +466,8 @@ const sectionSlug = (name: string) =>
 
 type DocsPage = {
     path: string;
+    // The OpenAPI tag whose endpoints belong to this page; none on the home page.
+    tag?: string;
     title: string;
     description: string;
     markdown: string;
@@ -502,6 +508,7 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
                     slug,
                     {
                         path: `${SEO_PATH}/tag/${slug}`,
+                        tag: name,
                         title: `${name} – Pollinations API Docs`,
                         description: summarize(description) || SEO_DESCRIPTION,
                         markdown: `# ${name}\n\n${description}`,
@@ -528,6 +535,52 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
     return { pages: docsPages, home: docsHomePage };
 }
 
+/** Every docs page's path, home first, for the sitemap. */
+export function docsPagePaths(): string[] {
+    const { pages, home } = getDocsPages();
+    return [home.path, ...[...pages.values()].map((page) => page.path)];
+}
+
+type DocsOperation = {
+    tags?: string[];
+    summary?: string;
+    description?: string;
+    parameters?: { name?: string; description?: string }[];
+};
+
+// A section's endpoints as Markdown, so an API section's first response
+// carries its reference text (summary, path, description, parameters) too.
+function endpointsMarkdown(schema: OpenApiSchema, tag: string): string {
+    const paths = (schema.paths ?? {}) as Record<
+        string,
+        Record<string, DocsOperation>
+    >;
+    return Object.entries(paths)
+        .flatMap(([path, item]) =>
+            Object.entries(item)
+                .filter(([, operation]) => operation?.tags?.includes(tag))
+                .map(([method, operation]) => {
+                    const endpoint = `${method.toUpperCase()} ${path}`;
+                    const parameters = (operation.parameters ?? [])
+                        .filter((parameter) => parameter.name)
+                        .map(
+                            ({ name, description }) =>
+                                `- \`${name}\`${description ? `: ${description}` : ""}`,
+                        )
+                        .join("\n");
+                    return [
+                        `## ${operation.summary ?? endpoint}`,
+                        `\`${endpoint}\``,
+                        operation.description,
+                        parameters,
+                    ]
+                        .filter(Boolean)
+                        .join("\n\n");
+                }),
+        )
+        .join("\n\n");
+}
+
 // Operations under a tag (/docs/tag/image/GET/...) share their tag's page;
 // tag groups and the introduction share the home page. An unknown tag has none.
 function docsPageFor(path: string): DocsPage | undefined {
@@ -543,17 +596,22 @@ function docsPageFor(path: string): DocsPage | undefined {
 // screenshots as <p><img></p> for GitHub: keep those as images while every
 // other raw HTML tag stays escaped.
 const fallbackHtmlCache = new Map<string, string>();
-function docsFallbackHtml(page: DocsPage): string {
-    let html = fallbackHtmlCache.get(page.path);
+function docsFallbackHtml(page: DocsPage, endpoints: string): string {
+    // Endpoints differ only when Enter was unavailable: don't keep that copy.
+    const key = `${page.path} ${endpoints.length}`;
+    let html = fallbackHtmlCache.get(key);
     if (html === undefined) {
         html = micromark(
-            page.markdown.replace(
-                /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
-                "![$2]($1)",
-            ),
+            [page.markdown, endpoints]
+                .filter(Boolean)
+                .join("\n\n")
+                .replace(
+                    /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
+                    "![$2]($1)",
+                ),
             { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
         );
-        fallbackHtmlCache.set(page.path, html);
+        fallbackHtmlCache.set(key, html);
     }
     return html;
 }
@@ -651,9 +709,6 @@ function pollinationsDocsHtml(appKey: string): string {
     const connect = appKey
         ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" label="Connect account" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
         : "";
-    const connectScript = appKey
-        ? `<script defer src="${CONNECT_CDN}" integrity="${CONNECT_INTEGRITY}" crossorigin="anonymous"></script>`
-        : "";
     return `<style>${POLLINATIONS_DOCS_CSS}</style>
 <div class="ph-fab-cluster">
   <button class="ph-fab ph-fab-copy" type="button" aria-label="Copy full docs as Markdown" title="Copy the full docs as Markdown">
@@ -662,7 +717,6 @@ function pollinationsDocsHtml(appKey: string): string {
   </button>
 </div>
 ${connect}
-${connectScript}
 <script>
 (function () {
   // Sections used to live at /docs#tag/...; they now have their own paths.
@@ -702,11 +756,31 @@ ${connectScript}
   // manually edited credentials are cleared on Disconnect too.
   var connect = document.querySelector('polli-connect');
   var account = document.querySelector('.ph-docs-account');
+  var connectStarted = false;
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
+    // The button sends the current page as its sign-in redirect, and only
+    // /docs is registered: sign in from /docs, then go back to the page the
+    // reader started on. This script runs before the button's.
+    var getStorage = function () { return window.sessionStorage; };
+    var docsReturn = (${takeDocsReturn})(getStorage, window.location.search);
+    if (docsReturn.returnNow) window.location.replace(docsReturn.returnNow);
+    var returnPath = docsReturn.returnAfterSignIn;
+    var saveReturn = (${saveDocsReturn});
+    connect.addEventListener('click', function () {
+      if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
+      // Without a saved page, stay put rather than strand the reader on /docs.
+      if (!saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash)) return;
+      history.replaceState(history.state, '', '${SEO_PATH}');
+    }, true);
     connect.addEventListener('change', function () {
       var apiKey = connect.apiKey;
+      if (apiKey && returnPath) {
+        window.location.replace(returnPath);
+        returnPath = null;
+        return;
+      }
       document.body.classList.toggle('ph-docs-connected', !!apiKey);
       // Moving the element into a rebuilt drawer rehydrates the same key.
       if (apiKey === docsKey) return;
@@ -759,6 +833,16 @@ ${connectScript}
     }) || sidebars[0];
     if (account && accountSidebar && account.parentElement !== accountSidebar) {
       accountSidebar.appendChild(account);
+    }
+    // Start the button only once it sits in the drawer. Moving a started
+    // button restarts it, and a restart while it redeems a sign-in drops the key.
+    if (account && account.parentElement === accountSidebar && !connectStarted) {
+      connectStarted = true;
+      var connectScript = document.createElement('script');
+      connectScript.src = '${CONNECT_CDN}';
+      connectScript.integrity = '${CONNECT_INTEGRITY}';
+      connectScript.crossOrigin = 'anonymous';
+      document.head.appendChild(connectScript);
     }
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < nodes.length; i++) {
@@ -1360,6 +1444,16 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 "Content-Type": "text/markdown; charset=utf-8",
             });
         }
+        // The same merged schema Scalar renders (Gen, Enter, Media). If Enter
+        // is unavailable, Gen's own endpoints still fill the page.
+        const endpoints = page.tag
+            ? endpointsMarkdown(
+                  await buildMergedOpenApiSpec(c, genApp).catch(() =>
+                      getGenerationSchema(genApp),
+                  ),
+                  page.tag,
+              )
+            : "";
         const response = await Scalar<Env>({
             // Pin the CDN bundle so sidebar changes are verified before upgrading.
             cdn: SCALAR_CDN,
@@ -1407,7 +1501,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
             )
             .replace(
                 '<div id="app"></div>',
-                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page)}</div><div id="app"></div>`,
+                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page, endpoints)}</div><div id="app"></div>`,
             )
             .replace(
                 "</body>",

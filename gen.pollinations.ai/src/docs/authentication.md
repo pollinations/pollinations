@@ -20,6 +20,8 @@ Two ways to authenticate generation requests:
 - Header: `Authorization: Bearer YOUR_API_KEY`
 - Query param: `?key=YOUR_API_KEY`
 
+Use the header whenever you can. Anyone who sees a URL with `?key=` can copy the key, including page visitors, logs and search engines. Never put your own secret key in a link on a web page: generate on your server and serve the saved file instead.
+
 For integration guidance, including OAuth discovery and token exchange, see [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 
 To buy a prepaid API key with USDC without a Pollinations account, see [x402 Prepaid Keys](https://gen.pollinations.ai/docs/tag/x402-prepaid-keys).

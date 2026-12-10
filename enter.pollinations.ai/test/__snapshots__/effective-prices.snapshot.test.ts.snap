@@ -5904,6 +5904,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.0844,
     },
   },
+  "reflection/beam-1.0": {
+    "cost": {
+      "completionTextTokens": 0.0000004,
+      "promptCachedTokens": 0.000000015,
+      "promptTextTokens": 0.000000125,
+    },
+    "price": {
+      "completionTextTokens": 0.0000004,
+      "promptCachedTokens": 0.000000015,
+      "promptTextTokens": 0.000000125,
+    },
+  },
+  "reflection/beam-1.0:openrouter": {
+    "cost": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.0000003165,
+    },
+    "price": {
+      "completionTextTokens": 0.000001055,
+      "promptCachedTokens": 0.00000005275,
+      "promptTextTokens": 0.0000003165,
+    },
+  },
   "respan/span-01-lite": {
     "cost": {
       "completionTextTokens": 0,

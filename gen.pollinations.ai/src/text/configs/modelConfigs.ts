@@ -942,6 +942,23 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "reflection/beam-1.0": () =>
+        createVercelAIGatewayModelConfig({
+            model: "reflection/beam",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["reflection"] } },
+            },
+        }),
+    "reflection/beam-1.0:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "reflection/beam-1.0-501b-a23b",
+            defaultOptions: {
+                provider: {
+                    only: ["nebius/fp4", "coreweave/nvfp4"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
     "upstage/solar-mini-4-5": createPinnedOpenRouterConfig(
         "upstage/solar-mini-4-5",
         "upstage/zdr",

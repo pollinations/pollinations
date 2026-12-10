@@ -28,6 +28,8 @@ import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
 import { DeleteConfirmation } from "./key-delete-confirmation.tsx";
+import { filterKeys, type KeySort, sortKeys } from "./key-filter-sort.ts";
+import { KeyListToolbar } from "./key-list-toolbar.tsx";
 import { RotateKeyDialog } from "./key-rotate-dialog.tsx";
 import { isAppKey, readRedirectUris } from "./key-type.ts";
 import { LimitsBadge, shortLocale } from "./limits-badge.tsx";
@@ -71,6 +73,8 @@ export const ApiKeyList: FC<
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
+    const [query, setQuery] = useState("");
+    const [sort, setSort] = useState<KeySort>("created");
 
     async function handleEdit(apiKey: ApiKey): Promise<void> {
         // The list is as old as the page; API calls since then spent the budget.
@@ -102,12 +106,6 @@ export const ApiKeyList: FC<
     const visibleKeys = apiKeys.filter(
         (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
     );
-    const sortedKeys = [...visibleKeys].sort(
-        (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-    const sortedApiKeys = sortedKeys.filter((apiKey) => !isAppKey(apiKey));
-    const sortedAppKeys = sortedKeys.filter(isAppKey);
 
     function renderKeyCard(apiKey: ApiKey) {
         const isApp = isAppKey(apiKey);
@@ -355,8 +353,10 @@ export const ApiKeyList: FC<
 
     // The open tab's keys and Create; the two tabs differ only in these.
     const secret = keyTab === "secret";
-    const tabKeys = secret ? sortedApiKeys : sortedAppKeys;
+    const tabKeys = visibleKeys.filter((apiKey) => isAppKey(apiKey) !== secret);
     const tabAction = secret ? keyAction : appAction;
+    // Create and the empty state follow the keys the tab has, not the search.
+    const shownKeys = sortKeys(filterKeys(tabKeys, query), sort);
 
     return (
         <>
@@ -382,7 +382,22 @@ export const ApiKeyList: FC<
                     </div>
                     {tabKeys.length > 0 && tabAction}
                 </div>
+                {tabKeys.length > 0 && (
+                    <KeyListToolbar
+                        query={query}
+                        onQueryChange={setQuery}
+                        sort={sort}
+                        onSortChange={setSort}
+                    />
+                )}
                 <div className="flex flex-col gap-3">
+                    {tabKeys.length > 0 && !shownKeys.length && (
+                        <Surface className="p-6 text-center">
+                            <p className="text-sm text-theme-text-muted">
+                                No keys match “{query.trim()}”.
+                            </p>
+                        </Surface>
+                    )}
                     {!tabKeys.length && (
                         <Surface className="p-6 text-center">
                             <div className="mb-2">{tabAction}</div>
@@ -393,7 +408,7 @@ export const ApiKeyList: FC<
                             </p>
                         </Surface>
                     )}
-                    {tabKeys.map(renderKeyCard)}
+                    {shownKeys.map(renderKeyCard)}
                 </div>
                 <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
                     {secret ? (

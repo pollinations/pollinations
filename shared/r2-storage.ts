@@ -1,4 +1,4 @@
-const R2_LIFECYCLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const R2_LIFECYCLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRYABLE_R2_WRITE_CODES = new Set(["10001", "10043", "10058"]);
 
 export const DEFAULT_R2_TTL_REFRESH_AGE_MS = R2_LIFECYCLE_TTL_MS / 2;
@@ -64,6 +64,19 @@ async function writeReadableToWritable(
     }
 }
 
+// A renewal may only rewrite the exact upload it read. A new generation can
+// have identical bytes (and ETag). R2 gives ETag checks precedence over date
+// checks, so match the millisecond upload time alone. uploadedAfter also
+// requires the key to still exist, making concurrent deletion win.
+export function matchR2UploadTime(object: R2Object): R2Conditional {
+    const time = object.uploaded.getTime();
+    return {
+        uploadedAfter: new Date(time - 1),
+        uploadedBefore: new Date(time + 1),
+        secondsGranularity: false,
+    };
+}
+
 export function refreshR2ObjectTtl(
     bucket: R2Bucket,
     key: string,
@@ -100,7 +113,7 @@ export function refreshR2ObjectTtl(
                 // a concurrent delete (or replacement) must win, or the
                 // refresh would silently resurrect an object that can no
                 // longer be deleted through any API.
-                onlyIf: { etagMatches: object.etag },
+                onlyIf: matchR2UploadTime(object),
             }),
         ])
             .then(() => undefined)

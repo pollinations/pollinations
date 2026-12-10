@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -27,7 +28,7 @@ import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
 const PUBLISHABLE_KEY_REFUSAL =
-    "Publishable keys (pk_) only identify your app and can't authenticate requests. Let users pay through Pollinations Pay: https://gen.pollinations.ai/docs#tag/pollinations-pay. On a server, use a secret key (sk_) from https://enter.pollinations.ai/keys.";
+    "Publishable keys (pk_) only identify your app and can't authenticate requests. Let users pay through Pollinations Pay: https://gen.pollinations.ai/docs/tag/pollinations-pay. On a server, use a secret key (sk_) from https://enter.pollinations.ai/keys.";
 
 export type AuthUser = typeof schema.user.$inferSelect;
 
@@ -231,7 +232,7 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // repeating requests, refused or served, reaches D1 once per window instead of
 // hundreds of times a second. A top-up, budget change, revocation or ban is
 // seen this much later; money is still set aside against the live balance.
-const VALID_KEY_CACHE_SECONDS = 2;
+const VALID_KEY_CACHE_SECONDS = 10;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
@@ -264,7 +265,7 @@ export async function authenticateApiKeyRequest(opts: {
     }
 
     if (rawApiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
-        return authenticateAgentRunToken(rawApiKey, opts.env);
+        return authenticateAgentRunToken(rawApiKey, opts);
     }
     if (rawApiKey.startsWith(SESSION_TOKEN_PREFIX)) {
         return authenticateSessionToken(rawApiKey, opts.env);
@@ -289,19 +290,11 @@ export async function authenticateApiKeyRequest(opts: {
     const validKeyCacheKey = new Request(
         new URL(`/__valid-api-key/${keyHash}`, opts.request.url),
     );
-    const validKeys = opts.rememberValid
-        ? await caches.open("valid-api-keys")
-        : undefined;
-    const remembered = await validKeys?.match(validKeyCacheKey);
-    if (remembered) {
-        // Dates were stored as { $date }. A key that expired meanwhile falls
-        // through to the live lookup, which remembers the refusal.
-        const row: ApiKeyRow = JSON.parse(
-            await remembered.text(),
-            (_, value) =>
-                value?.$date === undefined ? value : new Date(value.$date),
-        );
-        const result = toActiveAuthResult(row, rawApiKey, opts.env);
+    if (opts.rememberValid) {
+        // A key that expired meanwhile falls through to the live lookup,
+        // which remembers the refusal.
+        const row = await recallValidRow(validKeyCacheKey);
+        const result = row && toActiveAuthResult(row, rawApiKey, opts.env);
         if (result) return result;
     }
 
@@ -407,30 +400,7 @@ export async function authenticateApiKeyRequest(opts: {
         return null;
     }
 
-    if (validKeys) {
-        const body = JSON.stringify(
-            row,
-            function (
-                this: Record<string, unknown>,
-                key: string,
-                value: unknown,
-            ) {
-                const date = this[key];
-                return date instanceof Date ? { $date: date.getTime() } : value;
-            },
-        );
-        runInBackground(
-            validKeys.put(
-                validKeyCacheKey,
-                new Response(body, {
-                    headers: {
-                        "Cache-Control": `max-age=${VALID_KEY_CACHE_SECONDS}`,
-                    },
-                }),
-            ),
-            opts.ctx,
-        );
-    }
+    if (opts.rememberValid) rememberValidRow(validKeyCacheKey, row, opts.ctx);
 
     const lastRequest = row.apiKey.lastRequest;
     const staleBefore = new Date(Date.now() - LAST_REQUEST_WRITE_INTERVAL_MS);
@@ -451,6 +421,42 @@ export async function authenticateApiKeyRequest(opts: {
         runInBackground(touch, opts.ctx);
     }
     return result;
+}
+
+/** A key row that passed at this location within VALID_KEY_CACHE_SECONDS. */
+async function recallValidRow(cacheKey: Request): Promise<ApiKeyRow> {
+    const validKeys = await caches.open("valid-api-keys");
+    const remembered = await validKeys.match(cacheKey);
+    if (!remembered) return undefined;
+    // Dates were stored as { $date }.
+    return JSON.parse(await remembered.text(), (_, value) =>
+        value?.$date === undefined ? value : new Date(value.$date),
+    );
+}
+
+function rememberValidRow(
+    cacheKey: Request,
+    row: NonNullable<ApiKeyRow>,
+    ctx?: Pick<ExecutionContext, "waitUntil">,
+): void {
+    const body = JSON.stringify(
+        row,
+        function (this: Record<string, unknown>, key: string, value: unknown) {
+            const date = this[key];
+            return date instanceof Date ? { $date: date.getTime() } : value;
+        },
+    );
+    const remember = caches.open("valid-api-keys").then((validKeys) =>
+        validKeys.put(
+            cacheKey,
+            new Response(body, {
+                headers: {
+                    "Cache-Control": `max-age=${VALID_KEY_CACHE_SECONDS}`,
+                },
+            }),
+        ),
+    );
+    runInBackground(remember, ctx);
 }
 
 function runInBackground(
@@ -487,8 +493,14 @@ function isUsable(key: {
 
 async function authenticateAgentRunToken(
     rawToken: string,
-    env: ApiKeyAuthBindings,
+    opts: {
+        rememberValid?: boolean;
+        request: Request;
+        env: ApiKeyAuthBindings;
+        ctx?: Pick<ExecutionContext, "waitUntil">;
+    },
 ): Promise<ApiKeyAuthResult | null> {
+    const { env } = opts;
     if (!env.BETTER_AUTH_SECRET) return null;
 
     let claims: AgentRunClaims;
@@ -498,11 +510,25 @@ async function authenticateAgentRunToken(
         return null;
     }
 
-    const parent = await loadActiveApiKeyAuthResult({
-        apiKeyId: claims.parentApiKeyId,
-        rawApiKey: rawToken,
-        env,
-    });
+    // An agent run repeats requests like a key does: its parent key's row is
+    // remembered the same way, so a busy run reaches D1 once per window.
+    const cacheKey = new Request(
+        new URL(
+            `/__valid-agent-parent/${encodeURIComponent(claims.parentApiKeyId)}`,
+            opts.request.url,
+        ),
+    );
+    let row = opts.rememberValid ? await recallValidRow(cacheKey) : undefined;
+    let parent = row && toActiveAuthResult(row, rawToken, env);
+    if (!parent) {
+        row = await selectApiKeyRow(
+            env,
+            eq(schema.apikey.id, claims.parentApiKeyId),
+        );
+        parent = toActiveAuthResult(row, rawToken, env);
+        if (parent && row && opts.rememberValid)
+            rememberValidRow(cacheKey, row, opts.ctx);
+    }
     if (!parent) return null;
 
     // Agent-run tokens leave our control. Keep the parent's generation limits,
@@ -562,7 +588,25 @@ export async function loadActiveApiKeyAuthResult(opts: {
 
 type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
+/**
+ * After a brief stall, D1 keeps refusing part of its queue for a few seconds
+ * while answering the rest normally. One late retry of this read, at a
+ * random point 1–3 s later, can land in that recovery. d1_call_event
+ * records the retried call under its SQL marked "-- retry".
+ */
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
+    try {
+        return await queryApiKeyRow(env, where);
+    } catch (error) {
+        if (!isD1Queued(error)) throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, 1000 + Math.random() * 2000),
+        );
+        return asD1Retry(() => queryApiKeyRow(env, where));
+    }
+}
+
+async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");

@@ -17,6 +17,7 @@ export {
 
 import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
+import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
@@ -218,6 +219,7 @@ export type ModelDefinition = {
     // prefix ("Title - description"). Prefer `title` for display names.
     description?: string;
     inputModalities?: ModelInputModality[];
+    outputFormats?: ModelInfo["output_formats"];
     outputModalities?: ModelOutputModality[];
     tools?: boolean;
     /** Controls honored by this model through `/v1/chat/completions`. */
@@ -662,13 +664,11 @@ function filterVisible<TModelName extends ModelName>(
     );
 }
 
-/** Receipt-only accounting doesn't add a charge to an explicit fixed token quote. */
+/** Receipt-only accounting doesn't add a charge when the price comes from token rates. */
 export function hasAdditionalBilling(definition: ModelDefinition): boolean {
     const billing = definition.billing;
     return Boolean(
-        billing &&
-            (typeof billing.priceFromUsage !== "object" ||
-                billing.adjustments?.length),
+        billing && (!billing.priceFromUsage || billing.adjustments?.length),
     );
 }
 

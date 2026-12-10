@@ -20,6 +20,17 @@ const FLUX_MAX_ASPECT_RATIOS = [
     "3:4",
     "9:16",
 ] as const;
+const FLUX31_MODEL = "black-forest-labs/flux-3.1-video";
+export const FLUX31_ASPECT_RATIOS = [
+    "21:9",
+    "2:1",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "9:21",
+] as const;
 
 interface FalQueueSubmission {
     status_url?: string;
@@ -68,43 +79,133 @@ async function fetchFluxMaxRead(
 }
 
 // An explicit aspectRatio wins. Text prompts without one take the shape of
-// explicit dimensions. Image-to-video without one follows the start image.
-function fluxMaxAspectRatio(
+// explicit dimensions. Image or reference input without one lets the model
+// follow its inputs.
+export function fluxVideoAspectRatio(
     safeParams: ImageParams,
-    isImageToVideo: boolean,
+    hasVisualInput: boolean,
+    ratios: readonly string[],
+    label: string,
 ): string | undefined {
     const requested = safeParams.aspectRatio;
     if (requested !== undefined) {
-        if (!FLUX_MAX_ASPECT_RATIOS.some((ratio) => ratio === requested)) {
+        if (!ratios.includes(requested)) {
             throw UpstreamError.fromProvider(400, {
-                message: `FLUX 3 Max does not support aspectRatio ${requested}`,
+                message: `${label} does not support aspectRatio ${requested}`,
             });
         }
         return requested;
     }
-    if (isImageToVideo || !safeParams.dimensionsExplicit) return undefined;
-    return closestRatioLogSpace(
-        safeParams.width,
-        safeParams.height,
-        FLUX_MAX_ASPECT_RATIOS,
-    );
+    if (hasVisualInput || !safeParams.dimensionsExplicit) return undefined;
+    return closestRatioLogSpace(safeParams.width, safeParams.height, ratios);
 }
 
-export async function callFluxMaxVideoAPI(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+// Submits one paid fal queue job, waits for it, and returns its video with
+// fal's billed units at fal's live unit price.
+async function runFluxVideoJob(
+    endpointId: string,
+    requestBody: Record<string, unknown>,
+    label: string,
+): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    providerBilling: { units: number; unitCost: number };
+}> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey) {
         throw UpstreamError.fromProvider(500, {
             message: "FAL_KEY environment variable is required",
         });
     }
+    const authorization = { Authorization: `Key ${apiKey}` };
+    // fal's units are resolution-weighted, not seconds: charge them at fal's
+    // live unit price, fetched before the paid submission.
+    const unitCost = await falUnitPrice(endpointId, apiKey);
 
+    const submissionResponse = await fetchUpstream(
+        `https://queue.fal.run/${endpointId}`,
+        {
+            method: "POST",
+            headers: { ...authorization, "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody),
+            errorLabel: `${label} submission failed`,
+        },
+    );
+    const submission = await readJson<FalQueueSubmission>(
+        submissionResponse,
+        `${label} returned an invalid submission`,
+    );
+    if (!submission.status_url || !submission.response_url) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${label} returned an invalid submission`,
+        });
+    }
+
+    while (true) {
+        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
+            headers: authorization,
+            errorLabel: `${label} status check failed`,
+        });
+        const status = await readJson<FalQueueStatus>(
+            statusResponse,
+            `${label} returned an invalid status`,
+        );
+        if (status.status === "COMPLETED") break;
+        if (status.status === "FAILED") {
+            throw UpstreamError.fromProvider(502, {
+                message: status.error || `${label} generation failed`,
+            });
+        }
+        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
+            throw UpstreamError.fromProvider(502, {
+                message: `${label} returned an invalid status`,
+            });
+        }
+        await sleep(FLUX_MAX_POLL_INTERVAL_MS);
+    }
+
+    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
+        headers: authorization,
+        errorLabel: `${label} result fetch failed`,
+    });
+    const units = falBillableUnits(resultResponse);
+    const result = await readJson<FluxMaxResult>(
+        resultResponse,
+        `${label} returned an invalid result`,
+    );
+    if (!result.video?.url) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${label} returned no video`,
+        });
+    }
+
+    const videoResponse = await fetchFluxMaxRead(result.video.url, {
+        errorLabel: `Failed to download ${label} output`,
+    });
+
+    return {
+        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        mimeType:
+            result.video.content_type ||
+            videoResponse.headers.get("content-type") ||
+            "video/mp4",
+        providerBilling: { units, unitCost },
+    };
+}
+
+export async function callFluxMaxVideoAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<VideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const [startImage, endImage] = safeParams.image ?? [];
     const isImageToVideo = Boolean(startImage);
-    const aspectRatio = fluxMaxAspectRatio(safeParams, isImageToVideo);
+    const aspectRatio = fluxVideoAspectRatio(
+        safeParams,
+        isImageToVideo,
+        FLUX_MAX_ASPECT_RATIOS,
+        "FLUX 3 Max",
+    );
 
     const requestBody: Record<string, unknown> = {
         prompt,
@@ -118,84 +219,76 @@ export async function callFluxMaxVideoAPI(
         requestBody.image_url = startImage;
         if (endImage) requestBody.end_image_url = endImage;
     }
-    const endpointId = isImageToVideo
-        ? FLUX_MAX_IMAGE_ENDPOINT_ID
-        : FLUX_MAX_TEXT_ENDPOINT_ID;
-    const endpoint = `https://queue.fal.run/${endpointId}`;
-    const authorization = { Authorization: `Key ${apiKey}` };
-    // fal's units are resolution-weighted, not seconds: charge them at fal's
-    // live unit price, fetched before the paid submission.
-    const unitCost = await falUnitPrice(endpointId, apiKey);
-
-    const submissionResponse = await fetchUpstream(endpoint, {
-        method: "POST",
-        headers: { ...authorization, "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-        errorLabel: "FLUX 3 Max submission failed",
-    });
-    const submission = await readJson<FalQueueSubmission>(
-        submissionResponse,
-        "FLUX 3 Max returned an invalid submission",
+    const { buffer, mimeType, providerBilling } = await runFluxVideoJob(
+        isImageToVideo ? FLUX_MAX_IMAGE_ENDPOINT_ID : FLUX_MAX_TEXT_ENDPOINT_ID,
+        requestBody,
+        "FLUX 3 Max",
     );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "FLUX 3 Max returned an invalid submission",
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: "FLUX 3 Max status check failed",
-        });
-        const status = await readJson<FalQueueStatus>(
-            statusResponse,
-            "FLUX 3 Max returned an invalid status",
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || "FLUX 3 Max generation failed",
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "FLUX 3 Max returned an invalid status",
-            });
-        }
-        await sleep(FLUX_MAX_POLL_INTERVAL_MS);
-    }
-
-    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: "FLUX 3 Max result fetch failed",
-    });
-    const units = falBillableUnits(resultResponse);
-    const result = await readJson<FluxMaxResult>(
-        resultResponse,
-        "FLUX 3 Max returned an invalid result",
-    );
-    if (!result.video?.url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "FLUX 3 Max returned no video",
-        });
-    }
-
-    const videoResponse = await fetchFluxMaxRead(result.video.url, {
-        errorLabel: "Failed to download FLUX 3 Max output",
-    });
 
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
-        mimeType:
-            result.video.content_type ||
-            videoResponse.headers.get("content-type") ||
-            "video/mp4",
+        buffer,
+        mimeType,
         durationSeconds: duration,
         trackingData: {
             actualModel: FLUX_MAX_MODEL,
             usage: { completionVideoSeconds: duration },
-            providerBilling: { units, unitCost },
+            providerBilling,
+        },
+    };
+}
+
+/**
+ * FLUX 3.1 Video on fal. A start frame selects image-to-video; reference
+ * images, videos or audio select reference-to-video. The model always
+ * generates sound and takes no seed.
+ */
+export async function callFlux31VideoAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<VideoGenerationResult> {
+    const duration = safeParams.duration ?? 5;
+    const startImage = safeParams.image?.[0];
+    const references = Object.entries({
+        image_urls: safeParams.reference_images ?? [],
+        video_urls: safeParams.reference_videos ?? [],
+        audio_urls: safeParams.reference_audios ?? [],
+    }).filter(([, urls]) => urls.length > 0);
+    const aspectRatio = fluxVideoAspectRatio(
+        safeParams,
+        Boolean(startImage) || references.length > 0,
+        FLUX31_ASPECT_RATIOS,
+        "FLUX 3.1 Video",
+    );
+
+    const requestBody: Record<string, unknown> = {
+        prompt,
+        resolution: safeParams.resolution ?? "720p",
+        duration,
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+    };
+    // Params validation rejects a start frame combined with references.
+    let operation = "text-to-video";
+    if (startImage) {
+        operation = "image-to-video";
+        requestBody.image_url = startImage;
+    } else if (references.length > 0) {
+        operation = "reference-to-video";
+        Object.assign(requestBody, Object.fromEntries(references));
+    }
+    const { buffer, mimeType, providerBilling } = await runFluxVideoJob(
+        `blackforestlabs/flux-3.1/${operation}`,
+        requestBody,
+        "FLUX 3.1 Video",
+    );
+
+    return {
+        buffer,
+        mimeType,
+        durationSeconds: duration,
+        trackingData: {
+            actualModel: FLUX31_MODEL,
+            usage: { completionVideoSeconds: duration },
+            providerBilling,
         },
     };
 }

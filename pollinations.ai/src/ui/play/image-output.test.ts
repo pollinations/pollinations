@@ -1,7 +1,6 @@
+import type { ModelInfo } from "@pollinations/sdk";
 import { describe, expect, it } from "vitest";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import {
-    type ImageFormats,
     imageActionLabel,
     imageOutput,
     imageResult,
@@ -9,7 +8,7 @@ import {
 } from "./image-output";
 
 describe("image output selection", () => {
-    const catalog: ImageFormats = {
+    const catalog: NonNullable<ModelInfo["output_formats"]> = {
         gif: {
             mode: "selectable",
             input_modalities: ["text"],
@@ -25,9 +24,15 @@ describe("image output selection", () => {
             );
         },
     );
-    it("uses the local GIF metadata until the catalog publishes its format list", () => {
+    it("uses local GIF metadata until the catalog publishes its format list", () => {
         const model = { name: "openai/gpt-image-2.6-flare", paid_only: true };
-        const preview = playgroundModelOverride(model.name)?.imageFormats;
+        const preview = {
+            gif: {
+                mode: "selectable",
+                input_modalities: ["text"],
+                frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+            },
+        };
         const local = previewImageFormats(model, preview);
         expect(imageOutput(local, "gif").request).toEqual({
             outputFormat: "gif",

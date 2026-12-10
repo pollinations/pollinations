@@ -52,6 +52,7 @@ import {
 import { validator } from "@shared/middleware/validator.ts";
 import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
+    filterKnownModelPermissions,
     keyAllowsModelPermissions,
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
@@ -262,6 +263,7 @@ async function grantFromCallerKey(
         pollenBudget: number | null;
     },
     budgetToReserve = grant.pollenBudget ?? 0,
+    { strictModels = true }: { strictModels?: boolean } = {},
 ): Promise<number> {
     if (!callerKey) return 0;
     const deny = (message: string): never => {
@@ -282,7 +284,9 @@ async function grantFromCallerKey(
         models &&
         !(
             grant.allowedModels &&
-            (await keyAllowsModelPermissions(db, models, grant.allowedModels))
+            (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
+                strict: strictModels,
+            }))
         )
     ) {
         deny("An API key can only grant models it can use");
@@ -350,6 +354,9 @@ async function requireKeyWithinCallerKey(
                 pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
             },
             0,
+            // A model removed from the catalog cannot be called, so it must
+            // not stop another key from editing or revoking this key.
+            { strictModels: false },
         ).then(
             () => true,
             (error) => {
@@ -1230,7 +1237,7 @@ const usageResponseSchema = z.object({
  */
 /**
  * Reads that clients poll with a secret key. They may reuse a key lookup from
- * the last 2 seconds at one location. Everything else stays live, including
+ * the last 10 seconds at one location. Everything else stays live, including
  * GET /key (media checks it before every upload and deletion) and GET /balance
  * (it reads the wallet from the lookup, and must show changes at once).
  */
@@ -2129,10 +2136,22 @@ export const accountRoutes = new Hono<Env>()
             // The calling key's model and expiry limits carry over unless the
             // request sets narrower ones.
             const callerKey = c.var.auth.apiKey;
-            const keyModels =
+            const inheritedModels =
                 allowedModels === undefined
                     ? callerKey?.permissions?.models
-                    : allowedModels;
+                    : undefined;
+            // A caller may still carry a model ID that has since left the
+            // catalog. It cannot be called, so do not copy it into the child
+            // (which would also make the child impossible to create).
+            const keyModels =
+                inheritedModels === undefined
+                    ? allowedModels
+                    : inheritedModels === null
+                      ? null
+                      : await filterKnownModelPermissions(
+                            c.env.DB,
+                            inheritedModels,
+                        );
             const keyExpiresIn =
                 expiresIn ??
                 (callerKey?.expiresAt
@@ -2278,6 +2297,17 @@ export const accountRoutes = new Hono<Env>()
                         "Developer earnings can only be enabled on App Keys",
                 });
             }
+            // Same rule as creation: app keys can't spend, so a budget on one
+            // would only lock away Pollen reserved from a budgeted caller key.
+            if (
+                key.prefix === "pk" &&
+                pollenBudget != null &&
+                pollenBudget !== 0
+            ) {
+                throw new HTTPException(400, {
+                    message: "Publishable keys must have a budget of 0",
+                });
+            }
             for (const uri of redirectUris ?? []) {
                 validateRedirectUriFormat(uri);
             }
@@ -2363,6 +2393,9 @@ export const accountRoutes = new Hono<Env>()
                         pollenBudget: updatedBudget,
                     },
                     extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
+                    // Models the request leaves alone may have left the
+                    // catalog since; only newly granted ones must resolve.
+                    { strictModels: allowedModels !== undefined },
                 );
                 const unchangedSinceRead = and(
                     key.pollenBalance === null
@@ -2832,6 +2865,12 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(401, {
                     message:
                         "API key required. This endpoint is authenticated by API key only.",
+                });
+            }
+            // An agent run holds a token for the caller's key, not their history.
+            if (c.var.auth.agentRun) {
+                throw new HTTPException(403, {
+                    message: "Agent runs can't read key usage",
                 });
             }
             const user = c.var.auth.requireUser();

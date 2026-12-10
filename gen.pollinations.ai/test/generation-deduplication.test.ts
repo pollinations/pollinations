@@ -600,6 +600,7 @@ describe("generation request deduplication", () => {
                     startAndWait: async () => {
                         throw new Error("rpc reset");
                     },
+                    join: async () => null,
                 }),
             },
         } as unknown as CloudflareBindings;
@@ -660,7 +661,10 @@ describe("generation request deduplication", () => {
                         "https://tinybird.test/v0/events?name=generation_event_v2",
                     TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
                     GENERATION_COORDINATOR: {
-                        getByName: () => ({ startAndWait }),
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
                     },
                 } as unknown as CloudflareBindings,
                 ctx,
@@ -713,7 +717,9 @@ describe("generation request deduplication", () => {
         const response = await generation.app.fetch(
             new Request("https://gen.pollinations.ai/generate"),
             {
-                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+                GENERATION_COORDINATOR: {
+                    getByName: () => ({ startAndWait, join: async () => null }),
+                },
             } as unknown as CloudflareBindings,
             executionContext(),
         );
@@ -725,4 +731,37 @@ describe("generation request deduplication", () => {
         expect(capture).not.toHaveBeenCalled();
         expect(generation.originHits).toBe(0);
     });
+
+    it.each([false, true])(
+        "rejoins a run that outlives its RPC once, unless overloaded=%s",
+        async (overloaded) => {
+            const startAndWait = vi.fn(async () => {
+                throw Object.assign(new Error("rpc failed mid-run"), {
+                    overloaded,
+                });
+            });
+            const join = vi.fn(async () => ({
+                status: "uncached",
+                body: "billed private result",
+                headers: [["content-type", "text/plain"]],
+            }));
+            const generation = createApp(createAdapter(new Map()));
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: {
+                        getByName: () => ({ startAndWait, join }),
+                    },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(overloaded ? 503 : 200);
+            if (!overloaded) {
+                expect(await response.text()).toBe("billed private result");
+            }
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(join).toHaveBeenCalledTimes(overloaded ? 0 : 1);
+            expect(generation.originHits).toBe(0);
+        },
+    );
 });

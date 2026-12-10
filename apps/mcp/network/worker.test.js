@@ -131,6 +131,39 @@ test("CIDR preserves IPv6 precision and prefix extremes", () => {
     assert.throws(() => inspect("::/129", []), /IPv6 prefix must be 0-128/);
     assert.throws(() => inspect("hello", []));
 });
+test("IPv4-compatible IPv6 keeps its own subnet and PTR name", () => {
+    const result = inspect("::192.0.2.1/96", [
+        "::192.0.2.1",
+        "::ffff:192.0.2.1",
+    ]);
+    assert.equal(result.cidr, "::/96");
+    assert.equal(result.network, "::");
+    assert.equal(result.last_address, "::ffff:ffff");
+    assert.deepEqual(
+        result.checks.map((check) => check.normalized),
+        ["::c000:201", "::ffff:c000:201"],
+    );
+    assert.deepEqual(
+        result.checks.map((check) => check.contained),
+        [true, false],
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "::/96",
+            target: "::192.0.2.1",
+        }).contained,
+        true,
+    );
+    assert.deepEqual(
+        subnetOps({ operation: "summarize", cidrs: ["::192.0.2.0/120"] }).cidrs,
+        ["::c000:200/120"],
+    );
+    assert.equal(
+        reverseName("::192.0.2.1"),
+        "1.0.2.0.0.0.0.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+    );
+});
 test("public URL validation handles normalized IPs, credentials, protocols and ports", () => {
     for (const url of [
         "http://localhost",

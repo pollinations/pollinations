@@ -14,6 +14,21 @@ export function validAddress(text) {
         ipaddr.IPv4.isValidFourPartDecimal(text) || ipaddr.IPv6.isValid(text)
     );
 }
+// ipaddr.js rewrites the deprecated IPv4-compatible form `::a.b.c.d` to the
+// IPv4-mapped `::ffff:a.b.c.d`. That changes the subnet and PTR name, so keep
+// the address's own bytes before handing it to the library.
+export function canonicalAddress(text) {
+    const match = text.match(/^::(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!match) return text;
+    const octets = match.slice(1).map(Number);
+    if (octets.some((octet) => octet > 255)) return text;
+    const high = (octets[0] << 8) | octets[1];
+    const low = (octets[2] << 8) | octets[3];
+    return `::${high.toString(16)}:${low.toString(16)}`;
+}
+export function parseAddress(text) {
+    return ipaddr.parse(canonicalAddress(text));
+}
 export function inspect(cidr, addresses) {
     const [input, prefixText, extra] = cidr.split("/");
     if (
@@ -32,13 +47,14 @@ export function inspect(cidr, addresses) {
         throw new Error(
             `An ${bits === 32 ? "IPv4" : "IPv6"} prefix must be 0-${bits}.`,
         );
-    const parsed = ipaddr.parseCIDR(cidr),
+    const normalizedCidr = `${canonicalAddress(input)}/${prefixText}`;
+    const parsed = ipaddr.parseCIDR(normalizedCidr),
         [ip] = parsed;
     const version = ip.kind() === "ipv4" ? 4 : 6;
     // Reuse the library's subnet operations instead of duplicating mask arithmetic.
     const family = version === 4 ? ipaddr.IPv4 : ipaddr.IPv6;
-    const network = family.networkAddressFromCIDR(cidr).toString();
-    const last = family.broadcastAddressFromCIDR(cidr).toString();
+    const network = family.networkAddressFromCIDR(normalizedCidr).toString();
+    const last = family.broadcastAddressFromCIDR(normalizedCidr).toString();
     return {
         cidr: `${network}/${prefix}`,
         version,
@@ -51,7 +67,7 @@ export function inspect(cidr, addresses) {
         checks: addresses.map((input) => {
             if (!validAddress(input))
                 return { address: input, valid: false, contained: false };
-            const candidate = ipaddr.parse(input);
+            const candidate = parseAddress(input);
             return {
                 address: input,
                 valid: true,

@@ -514,10 +514,17 @@ export const ImageParamsSchema = z
 
 export type ImageParams = z.infer<typeof ImageParamsSchema>;
 
+export type MediaQuoteParams = Omit<
+    Partial<Omit<ImageParams, "model">>,
+    "resolution"
+> & {
+    resolution?: string;
+};
+
 /** Request facts that select a model's rate sheet. Billing and price quotes share them. */
-export function pricingInputFromParams(
-    params: Omit<ImageParams, "model">,
-): PricingInput {
+export function pricingInputFromParams(params: MediaQuoteParams): PricingInput {
+    const width = params.width ?? 0;
+    const height = params.height ?? 0;
     return {
         resolution: params.resolution,
         quality: params.quality,
@@ -528,7 +535,7 @@ export function pricingInputFromParams(
             params.reference_videos,
             params.reference_audios,
         ].some((list) => (list?.length ?? 0) > 0),
-        maxImageDimension: Math.max(params.width, params.height),
-        megapixels: (params.width * params.height) / 1_000_000,
+        maxImageDimension: Math.max(width, height),
+        megapixels: (width * height) / 1_000_000,
     };
 }

@@ -41,6 +41,7 @@ export type Env = {
         ACTION_RATE_LIMITER?: RateLimit;
         DEVICE_CODE_APP_RATE_LIMITER?: RateLimit;
         PUBLIC_ROUTE_RATE_LIMITER?: RateLimit;
+        PUBLIC_ROUTE_IP_RATE_LIMITER?: RateLimit;
         SESSION_COOKIE_RATE_LIMITER?: RateLimit;
         DEVICE_POLL_RATE_LIMITER?: RateLimit;
         DEVICE_POLL_IP_RATE_LIMITER?: RateLimit;

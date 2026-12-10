@@ -628,13 +628,19 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
-    test("a public model with no successful calls is warned, made private, and can be published again", async ({
-        accountToken,
-        mocks,
-    }) => {
+    // A public model, published and last edited 8 days ago, whose calls
+    // over the week all failed, and a reader of its My Models entry.
+    async function deadPublicModel(
+        accountToken: string,
+        mocks: { enable: (name: "tinybird") => Promise<void> } & {
+            tinybird: { state: { routeHealthResponse: unknown[] } };
+        },
+        name: string,
+        edit: (id: string) => Promise<void> = async () => {},
+    ) {
         await approveCommunityModels();
         const created = await postModel(accountToken, "", {
-            name: "no-success-model",
+            name,
             title: "No success model",
             visibility: "public",
             api: "chat_completions",
@@ -644,10 +650,13 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
         const id = created.id as string;
         await publishPendingModel(accountToken, id);
-        // A queued price change is kept when the model goes private.
-        await postModel(accountToken, `/${id}/update`, {
-            promptTextPrice: 0.000005,
-        });
+        await edit(id);
+        // Raw SQL: Drizzle would stamp updated_at with now.
+        await env.DB.prepare(
+            "UPDATE community_endpoint SET updated_at = ? WHERE id = ?",
+        )
+            .bind(Math.floor((Date.now() - 8 * 86_400_000) / 1000), id)
+            .run();
         await mocks.enable("tinybird");
         mocks.tinybird.state.routeHealthResponse = [
             {
@@ -667,6 +676,39 @@ describe("community endpoint 3-hour price-change delay", () => {
             }>();
             return list.data.find((m) => m.id === id);
         };
+        return { id, read };
+    }
+
+    test("a public model with no successful calls is warned, made private, and can be published again", async ({
+        accountToken,
+        mocks,
+    }) => {
+        const { id, read } = await deadPublicModel(
+            accountToken,
+            mocks,
+            "no-success-model",
+            async (id) => {
+                // A queued price change, then a new credential: going private
+                // applies the price and keeps the new credential.
+                await postModel(accountToken, `/${id}/update`, {
+                    promptTextPrice: 0.000005,
+                });
+                await postModel(accountToken, `/${id}/update`, {
+                    bearerToken: "tok-2",
+                });
+            },
+        );
+        const db = drizzle(env.DB, { schema });
+        const stored = async () =>
+            db.query.communityEndpoint.findFirst({
+                where: eq(schema.communityEndpoint.id, id),
+            });
+        const ciphertext = (payload?: string | null) =>
+            JSON.parse(payload ?? "{}").bearerTokenCiphertext;
+        const before = await stored();
+        expect(ciphertext(before?.payload)).not.toBe(
+            ciphertext(before?.pendingPayload),
+        );
 
         const warnedAt = Date.now();
         await enforceCommunityModelHealth(env, warnedAt);
@@ -686,6 +728,9 @@ describe("community endpoint 3-hour price-change delay", () => {
             promptTextPrice: 0.000005,
             noSuccess: { since: expect.any(String) },
         });
+        expect(ciphertext((await stored())?.payload)).toBe(
+            ciphertext(before?.payload),
+        );
 
         const republished = await postModel(accountToken, `/${id}/update`, {
             visibility: "public",
@@ -695,5 +740,27 @@ describe("community endpoint 3-hour price-change delay", () => {
             pending: { visibility: "public" },
             noSuccess: null,
         });
+    });
+
+    test("a no-success warning waits for a week of public time and ends on a rename", async ({
+        accountToken,
+        mocks,
+    }) => {
+        const { id, read } = await deadPublicModel(
+            accountToken,
+            mocks,
+            "renamed-no-success-model",
+        );
+        await enforceCommunityModelHealth(env, Date.now());
+        expect(await read()).toMatchObject({
+            noSuccess: { since: expect.any(String) },
+        });
+        const renamed = await postModel(accountToken, `/${id}/update`, {
+            name: "renamed-no-success-model-2",
+        });
+        expect(renamed).toMatchObject({ noSuccess: null });
+        // Renamed just now: its week starts over.
+        await enforceCommunityModelHealth(env, Date.now());
+        expect(await read()).toMatchObject({ noSuccess: null });
     });
 });

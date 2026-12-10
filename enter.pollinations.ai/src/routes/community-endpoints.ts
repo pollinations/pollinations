@@ -1146,12 +1146,14 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 pendingAt ??= new Date();
             }
             update.visibility = nextVisibility;
-            // Changing visibility ends a no-success warning: a model the
-            // owner publishes again starts over.
+            // Changing visibility or name ends a no-success warning: a model
+            // the owner publishes again starts over, and a renamed one's
+            // calls are counted under its new id from scratch.
             if (
-                input.visibility !== undefined &&
-                input.visibility !== currentVisibility &&
-                noSuccessSince(endpoint)
+                noSuccessSince(endpoint) &&
+                ((input.visibility !== undefined &&
+                    input.visibility !== currentVisibility) ||
+                    (input.name !== undefined && input.name !== endpoint.name))
             ) {
                 update.hiddenAt = null;
                 update.hiddenReason = null;

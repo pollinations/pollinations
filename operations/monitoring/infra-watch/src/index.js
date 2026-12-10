@@ -8,7 +8,9 @@ import {
     filteredModels,
     incidents,
     listingChanges,
+    noSuccessWarnings,
     QUIET_MS,
+    reported,
     servedStreaks,
     WINDOW_MINUTES,
 } from "./community.js";
@@ -827,8 +829,9 @@ export class Watch extends DurableObject {
         }
 
         const listings = await this.listingsToday(gen, catalog, now);
+        const proxies = await this.proxyListings();
         state.served = servedStreaks(
-            await this.reported(probes),
+            reported(probes, proxies),
             state.served,
             listed,
         );
@@ -841,7 +844,7 @@ export class Watch extends DurableObject {
             served: state.served,
             listings: listings?.changes ?? null,
             evals: await evalRuns(),
-            warnings: await this.noSuccessWarnings(),
+            warnings: noSuccessWarnings(proxies),
             now,
         });
         state.pending = pending;
@@ -906,57 +909,23 @@ export class Watch extends DurableObject {
         await done();
     }
 
-    // This cycle's fresh text probes that their model answered itself with
-    // a model name, each beside the upstream model its proxy listing asks
-    // for, read from D1 as the old monitor read it. Which models are public
-    // is gen's call: probes only run on its public catalog, which also lists
-    // a queued publication once it takes effect, while the stored row still
-    // says private. A failed read is a skipped check.
-    async reported(probes) {
-        const own = probes.filter(
-            (p) => p.servedModel && p.modelUsed === p.model,
-        );
-        if (!own.length) return [];
+    // Every proxy listing, read once a cycle for both its upstream model
+    // and Enter's no-success warning. Which models are public is gen's call:
+    // probes only run on its public catalog, which also lists a queued
+    // publication once it takes effect, while the stored row still says
+    // private. A failed read is a skipped check: none.
+    async proxyListings() {
         try {
             const { results } = await this.env.DB.prepare(
-                `SELECT 'community/' || u.github_username || '/' || ce.name AS model, ce.upstream_model AS declared
+                `SELECT ce.id, 'community/' || u.github_username || '/' || ce.name AS model,
+                    ce.upstream_model AS declared, ce.visibility, ce.pending_visibility,
+                    ce.hidden_at, ce.hidden_reason, ce.hidden_by
                 FROM community_endpoint ce JOIN user u ON ce.owner_user_id = u.id
                 WHERE ce.type = 'proxy'`,
             ).all();
-            const declared = new Map(results.map((r) => [r.model, r.declared]));
-            return own
-                .filter((p) => declared.has(p.model))
-                .map((p) => ({
-                    model: p.model,
-                    declared: declared.get(p.model),
-                    served: p.servedModel,
-                }));
+            return results;
         } catch (error) {
-            console.error(`served models: ${error.message}`);
-            return [];
-        }
-    }
-
-    // Enter's no-success warnings on public models
-    // (enter.pollinations.ai/src/services/community-model-health.ts): each
-    // model is made private NO_SUCCESS_GRACE_MS after hidden_at, a 7 days
-    // repeated here. A failed read is a skipped check.
-    async noSuccessWarnings() {
-        try {
-            const { results } = await this.env.DB.prepare(
-                `SELECT 'community/' || u.github_username || '/' || ce.name AS model, ce.hidden_at AS since
-                FROM community_endpoint ce JOIN user u ON ce.owner_user_id = u.id
-                WHERE ce.hidden_by = 'health' AND ce.hidden_reason = 'no_success'
-                    AND (ce.visibility = 'public' OR ce.pending_visibility = 'public')`,
-            ).all();
-            return results.map((r) => ({
-                model: r.model,
-                unpublishAt: new Date(
-                    (r.since + 7 * 86_400) * 1000,
-                ).toISOString(),
-            }));
-        } catch (error) {
-            console.error(`no-success warnings: ${error.message}`);
+            console.error(`proxy listings: ${error.message}`);
             return [];
         }
     }

@@ -171,6 +171,49 @@ export function servedStreaks(rows, seen, names) {
     return next;
 }
 
+// This cycle's fresh text probes that their model answered itself with a
+// model name, each beside the upstream model its proxy listing asks for, as
+// the old monitor read it from D1 (index.js proxyListings).
+export function reported(probes, proxies) {
+    const declared = new Map(proxies.map((p) => [p.model, p.declared]));
+    return probes
+        .filter(
+            (p) =>
+                p.servedModel &&
+                p.modelUsed === p.model &&
+                declared.has(p.model),
+        )
+        .map((p) => ({
+            model: p.model,
+            declared: declared.get(p.model),
+            served: p.servedModel,
+        }));
+}
+
+// Enter's no-success warnings on public listings
+// (enter.pollinations.ai/src/services/community-model-health.ts), each with
+// the endpoint and warning that key its ping, and when the model is made
+// private: NO_SUCCESS_GRACE_MS after hidden_at (seconds), 7 days repeated
+// here.
+export function noSuccessWarnings(proxies) {
+    return proxies
+        .filter(
+            (p) =>
+                p.hidden_by === "health" &&
+                p.hidden_reason === "no_success" &&
+                (p.visibility === "public" ||
+                    p.pending_visibility === "public"),
+        )
+        .map((p) => ({
+            id: p.id,
+            model: p.model,
+            since: p.hidden_at,
+            unpublishAt: new Date(
+                (p.hidden_at + 7 * 86_400) * 1000,
+            ).toISOString(),
+        }));
+}
+
 // This cycle's incidents, each with an id, where it goes, the owners it
 // pings and the quiet keys it starts once told, and the pending shared
 // failures and fallback notices to keep for the next cycle. `schedule` holds
@@ -178,7 +221,7 @@ export function servedStreaks(rows, seen, names) {
 // regular traffic over WINDOW_MINUTES; `quiet` when each key was told;
 // `pending` last cycle's pending incidents; `served` each model's run of
 // reported names; `listings` the day's listing changes or null; `warnings`
-// Enter's no-success warnings, each a model and when it is made private.
+// Enter's no-success warnings (noSuccessWarnings).
 export function incidents({
     catalog,
     rows,
@@ -406,8 +449,9 @@ export function incidents({
     }
 
     // Each warning is told to its publisher once, before its date.
-    for (const { model, unpublishAt } of warnings) {
-        const key = `unpublish ${model} ${unpublishAt}`;
+    // Keyed by endpoint and warning, so a rename isn't a new warning.
+    for (const { id, since, model, unpublishAt } of warnings) {
+        const key = `unpublish ${id} ${since}`;
         if (now < Date.parse(unpublishAt) && !told(key, "unpublish"))
             add({
                 kind: "unpublish",

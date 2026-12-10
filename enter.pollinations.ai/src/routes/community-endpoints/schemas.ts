@@ -350,7 +350,7 @@ const CommunityEndpointResponseFieldsSchema = {
     pending: PendingCommunityEndpointChangeSchema,
     // Set while a public model is warned for having no successful call, and
     // kept after the warning made it private, until the owner changes its
-    // visibility.
+    // visibility or name.
     noSuccess: z
         .object({
             since: z.string().datetime(),

@@ -1,9 +1,11 @@
+import { COMMUNITY_ENDPOINT_CHANGE_DELAY_MS } from "@shared/community-endpoints.ts";
 import { describe, expect, test } from "vitest";
 import {
     callSamples,
     NO_SUCCESS_GRACE_MS,
     NO_SUCCESS_MIN_CALLS,
     noSuccessActions,
+    publicSince,
 } from "@/services/community-model-health.ts";
 
 const NOW = Date.parse("2026-12-10T12:00:00Z");
@@ -23,9 +25,10 @@ const act = (
     warnedAt: Date | null,
     rows: ReturnType<typeof row>[],
     now = NOW,
+    since = new Date(NOW - 30 * DAY),
 ) =>
     noSuccessActions(
-        [{ id: "endpoint-1", modelId: MODEL, warnedAt }],
+        [{ id: "endpoint-1", modelId: MODEL, publicSince: since, warnedAt }],
         callSamples(rows),
         now,
     );
@@ -37,6 +40,41 @@ describe("community model no-success rule", () => {
             ...none,
             warn: ["endpoint-1"],
         });
+    });
+
+    test("a model public for less than the week is not warned", () => {
+        const dead = [row(0, NO_SUCCESS_MIN_CALLS)];
+        expect(act(null, dead, NOW, new Date(NOW - 7 * DAY + 1))).toEqual(none);
+        expect(act(null, dead, NOW, new Date(NOW - 7 * DAY))).toEqual({
+            ...none,
+            warn: ["endpoint-1"],
+        });
+    });
+
+    test("public since: a queued publish's effect, or the last write", () => {
+        const updatedAt = new Date(NOW - 10 * DAY);
+        const pendingAt = new Date(NOW - 8 * DAY);
+        expect(
+            publicSince({
+                pendingVisibility: null,
+                pendingAt: null,
+                updatedAt,
+            }),
+        ).toEqual(updatedAt);
+        expect(
+            publicSince({ pendingVisibility: "public", pendingAt, updatedAt }),
+        ).toEqual(
+            new Date(pendingAt.getTime() + COMMUNITY_ENDPOINT_CHANGE_DELAY_MS),
+        );
+        // A rename after the publish takes effect is a later write.
+        const renamedAt = new Date(NOW - DAY);
+        expect(
+            publicSince({
+                pendingVisibility: "public",
+                pendingAt,
+                updatedAt: renamedAt,
+            }),
+        ).toEqual(renamedAt);
     });
 
     test("too few failed calls are not enough evidence", () => {

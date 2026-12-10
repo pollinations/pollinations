@@ -7,6 +7,8 @@ import {
     incidents,
     listingChanges,
     mismatchKey,
+    noSuccessWarnings,
+    reported,
     servedName,
     servedStreaks,
     streamKey,
@@ -385,32 +387,81 @@ test("a card too long for a post names fewer models and counts the rest", () => 
     );
 });
 
-test("a no-success warning pings its publisher once, before its date", () => {
-    const warning = {
+test("a no-success warning pings its publisher once, before its date, even across a rename", () => {
+    const since = Math.floor((NOW - DAY) / 1000);
+    const proxy = {
+        id: "e1",
         model: "community/o/dead",
-        unpublishAt: new Date(NOW + 6 * DAY).toISOString(),
+        declared: "m",
+        visibility: "public",
+        pending_visibility: null,
+        hidden_at: since,
+        hidden_reason: "no_success",
+        hidden_by: "health",
     };
-    const [incident] = find({ warnings: [warning] });
+    const warnings = noSuccessWarnings([
+        proxy,
+        // Not warned: a private model, and an old monitor hide.
+        { ...proxy, id: "e2", visibility: "private" },
+        { ...proxy, id: "e3", hidden_by: "monitor" },
+    ]);
+    assert.deepEqual(warnings, [
+        {
+            id: "e1",
+            model: "community/o/dead",
+            since,
+            unpublishAt: new Date((since + 7 * 86_400) * 1000).toISOString(),
+        },
+    ]);
+    const [incident] = find({ warnings });
     assert.deepEqual(
         [incident.kind, incident.to, incident.owners],
         ["unpublish", "community", ["o"]],
     );
-    const quiet = { [incident.quiet[0]]: NOW - DAY };
-    assert.deepEqual(find({ warnings: [warning], quiet }), []);
-    assert.deepEqual(
-        find({
-            warnings: [
-                { ...warning, unpublishAt: new Date(NOW).toISOString() },
-            ],
-        }),
-        [],
-    );
+    const quiet = { [incident.quiet[0]]: NOW - HOUR };
+    const renamed = noSuccessWarnings([
+        { ...proxy, model: "community/o/renamed" },
+    ]);
+    assert.deepEqual(find({ warnings: renamed, quiet }), []);
+    const due = noSuccessWarnings([
+        { ...proxy, hidden_at: Math.floor((NOW - 7 * DAY) / 1000) },
+    ]);
+    assert.deepEqual(find({ warnings: due }), []);
     const { text } = decision(
         JSON.stringify({ community: [{ incidents: ["1"], text: "Fix it." }] }),
         [incident],
     ).community[0];
     assert.match(text, /PRIVATE ON/);
     assert.match(text, /My Models/);
+});
+
+test("reported names come from proxy listings, for the model's own answers", () => {
+    const proxies = [{ model: "community/o/a", declared: "gpt-x" }];
+    assert.deepEqual(
+        reported(
+            [
+                {
+                    model: "community/o/a",
+                    modelUsed: "community/o/a",
+                    servedModel: "y",
+                },
+                // A fallback's answer, an answer without a name, an unknown model.
+                {
+                    model: "community/o/a",
+                    modelUsed: "community/o/b",
+                    servedModel: "y",
+                },
+                { model: "community/o/a", modelUsed: "community/o/a" },
+                {
+                    model: "community/o/c",
+                    modelUsed: "community/o/c",
+                    servedModel: "y",
+                },
+            ],
+            proxies,
+        ),
+        [{ model: "community/o/a", declared: "gpt-x", served: "y" }],
+    );
 });
 
 test("listing changes are an incident only when something changed", () => {

@@ -47,6 +47,7 @@ import {
     testCommunityTranscriptionEndpoint,
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
+import { noSuccessSince } from "../services/community-model-health.ts";
 import {
     fetchTinybirdRows,
     requireTinybirdReadToken,
@@ -1145,6 +1146,17 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 pendingAt ??= new Date();
             }
             update.visibility = nextVisibility;
+            // Changing visibility ends a no-success warning: a model the
+            // owner publishes again starts over.
+            if (
+                input.visibility !== undefined &&
+                input.visibility !== currentVisibility &&
+                noSuccessSince(endpoint)
+            ) {
+                update.hiddenAt = null;
+                update.hiddenReason = null;
+                update.hiddenBy = null;
+            }
             if (
                 endpoint.type === "prompt_agent" ||
                 endpoint.type === "code_agent"

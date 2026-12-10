@@ -348,6 +348,16 @@ const CommunityEndpointResponseFieldsSchema = {
     visibility: VisibilitySchema,
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema,
     pending: PendingCommunityEndpointChangeSchema,
+    // Set while a public model is warned for having no successful call, and
+    // kept after the warning made it private, until the owner changes its
+    // visibility.
+    noSuccess: z
+        .object({
+            since: z.string().datetime(),
+            unpublishAt: z.string().datetime(),
+        })
+        .strict()
+        .nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 } as const;

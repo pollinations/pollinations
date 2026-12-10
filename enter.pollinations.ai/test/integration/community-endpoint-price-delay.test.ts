@@ -7,6 +7,10 @@ import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
+import {
+    enforceCommunityModelHealth,
+    NO_SUCCESS_GRACE_MS,
+} from "@/services/community-model-health.ts";
 import { test } from "../fixtures.ts";
 
 const endpointUrl = "http://localhost:3000/api/account/my-models";
@@ -621,6 +625,75 @@ describe("community endpoint 3-hour price-change delay", () => {
             type: "endpoint_agent",
             visibility: "private",
             pending: { visibility: "public" },
+        });
+    });
+
+    test("a public model with no successful calls is warned, made private, and can be published again", async ({
+        accountToken,
+        mocks,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "no-success-model",
+            title: "No success model",
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000002,
+        });
+        const id = created.id as string;
+        await publishPendingModel(accountToken, id);
+        // A queued price change is kept when the model goes private.
+        await postModel(accountToken, `/${id}/update`, {
+            promptTextPrice: 0.000005,
+        });
+        await mocks.enable("tinybird");
+        mocks.tinybird.state.catalogHealthResponse = [
+            {
+                model: created.modelId,
+                event_type: "generate.text",
+                is_rollup: 1,
+                status_2xx: 0,
+                errors_5xx: 50,
+            },
+        ];
+        const read = async () => {
+            const response = await SELF.fetch(endpointUrl, {
+                headers: { Authorization: `Bearer ${accountToken}` },
+            });
+            const list = await response.json<{
+                data: Record<string, unknown>[];
+            }>();
+            return list.data.find((m) => m.id === id);
+        };
+
+        const warnedAt = Date.now();
+        await enforceCommunityModelHealth(env, warnedAt);
+        expect(await read()).toMatchObject({
+            visibility: "public",
+            noSuccess: {
+                since: new Date(
+                    Math.floor(warnedAt / 1000) * 1000,
+                ).toISOString(),
+            },
+        });
+
+        await enforceCommunityModelHealth(env, warnedAt + NO_SUCCESS_GRACE_MS);
+        expect(await read()).toMatchObject({
+            visibility: "private",
+            pending: null,
+            promptTextPrice: 0.000005,
+            noSuccess: { since: expect.any(String) },
+        });
+
+        const republished = await postModel(accountToken, `/${id}/update`, {
+            visibility: "public",
+        });
+        expect(republished).toMatchObject({
+            visibility: "private",
+            pending: { visibility: "public" },
+            noSuccess: null,
         });
     });
 });

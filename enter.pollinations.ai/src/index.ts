@@ -18,6 +18,7 @@ import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+import { enforceCommunityModelHealth } from "./services/community-model-health.ts";
 
 export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
@@ -170,6 +171,7 @@ export default {
                         .bind(Date.now())
                         .run(),
                 );
+                ctx.waitUntil(enforceCommunityModelHealth(env));
                 await refreshQuestBoards(env);
             },
         ),

@@ -385,6 +385,34 @@ test("a card too long for a post names fewer models and counts the rest", () => 
     );
 });
 
+test("a no-success warning pings its publisher once, before its date", () => {
+    const warning = {
+        model: "community/o/dead",
+        unpublishAt: new Date(NOW + 6 * DAY).toISOString(),
+    };
+    const [incident] = find({ warnings: [warning] });
+    assert.deepEqual(
+        [incident.kind, incident.to, incident.owners],
+        ["unpublish", "community", ["o"]],
+    );
+    const quiet = { [incident.quiet[0]]: NOW - DAY };
+    assert.deepEqual(find({ warnings: [warning], quiet }), []);
+    assert.deepEqual(
+        find({
+            warnings: [
+                { ...warning, unpublishAt: new Date(NOW).toISOString() },
+            ],
+        }),
+        [],
+    );
+    const { text } = decision(
+        JSON.stringify({ community: [{ incidents: ["1"], text: "Fix it." }] }),
+        [incident],
+    ).community[0];
+    assert.match(text, /PRIVATE ON/);
+    assert.match(text, /My Models/);
+});
+
 test("listing changes are an incident only when something changed", () => {
     const changes = {
         filtered: 1,

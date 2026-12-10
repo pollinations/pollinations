@@ -841,6 +841,7 @@ export class Watch extends DurableObject {
             served: state.served,
             listings: listings?.changes ?? null,
             evals: await evalRuns(),
+            warnings: await this.noSuccessWarnings(),
             now,
         });
         state.pending = pending;
@@ -932,6 +933,30 @@ export class Watch extends DurableObject {
                 }));
         } catch (error) {
             console.error(`served models: ${error.message}`);
+            return [];
+        }
+    }
+
+    // Enter's no-success warnings on public models
+    // (enter.pollinations.ai/src/services/community-model-health.ts): each
+    // model is made private NO_SUCCESS_GRACE_MS after hidden_at, a 7 days
+    // repeated here. A failed read is a skipped check.
+    async noSuccessWarnings() {
+        try {
+            const { results } = await this.env.DB.prepare(
+                `SELECT 'community/' || u.github_username || '/' || ce.name AS model, ce.hidden_at AS since
+                FROM community_endpoint ce JOIN user u ON ce.owner_user_id = u.id
+                WHERE ce.hidden_by = 'health' AND ce.hidden_reason = 'no_success'
+                    AND (ce.visibility = 'public' OR ce.pending_visibility = 'public')`,
+            ).all();
+            return results.map((r) => ({
+                model: r.model,
+                unpublishAt: new Date(
+                    (r.since + 7 * 86_400) * 1000,
+                ).toISOString(),
+            }));
+        } catch (error) {
+            console.error(`no-success warnings: ${error.message}`);
             return [];
         }
     }

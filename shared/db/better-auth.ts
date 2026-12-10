@@ -462,8 +462,11 @@ export const communityEndpoint = sqliteTable("community_endpoint", {
     enum: ["private", "public"],
   }),
   pendingAt: integer("pending_at", { mode: "timestamp" }),
-  // Historical manual/monitor hide metadata; discovery now uses visibility
-  // and recent reliability. Kept for D1/Tinybird history, never updated.
+  // Discovery uses visibility and recent reliability, not these. Rows with
+  // hidden_by 'health' and hidden_reason 'no_success' carry Enter's
+  // no-success warning (services/community-model-health.ts): hidden_at is
+  // when it started, and it stays as the record once the model is made
+  // private. Other values are historical manual/monitor hides.
   hiddenAt: integer("hidden_at", { mode: "timestamp" }),
   hiddenReason: text("hidden_reason"),
   hiddenBy: text("hidden_by"),

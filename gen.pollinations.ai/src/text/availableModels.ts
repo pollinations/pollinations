@@ -1312,6 +1312,14 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "inferenceport-ai/ipai-3-flash",
+        config: portkeyConfig["inferenceport-ai/ipai-3-flash"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-pro",
+        config: portkeyConfig["inferenceport-ai/ipai-3-pro"],
+    },
+    {
         name: "inferenceport-ai/ipai-3-max",
         config: portkeyConfig["inferenceport-ai/ipai-3-max"],
     },

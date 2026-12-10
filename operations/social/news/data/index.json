@@ -1,208 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-09T06:08:39.902193+00:00",
+  "generated_at": "2026-12-10T06:09:02.902720+00:00",
   "models": [
-    {
-      "id": "2026-11-09:anthropic/claude-fable-5.2",
-      "model_id": "anthropic/claude-fable-5.2",
-      "title": "Claude Fable 5.2",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "text",
-      "date": "2026-11-09",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": [
-            "tool_calling",
-            "reasoning"
-          ]
-        },
-        "context_length": {
-          "before": null,
-          "after": 1000000
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 20
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000008",
-            "promptCachedTokens": "0.0000002",
-            "promptCacheWriteTokens": "0.00001",
-            "completionTextTokens": "0.00004"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-09:google/gemini-omni-1.2-flash",
-      "model_id": "google/gemini-omni-1.2-flash",
-      "title": "Gemini Omni 1.2 Flash",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "video",
-      "date": "2026-11-09",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 2
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "video"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000015",
-            "promptImageTokens": "0.0000015",
-            "completionTextTokens": "0.000009",
-            "completionVideoTokens": "0.000012"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-09:moonshotai/kimi-k3.1-pro",
-      "model_id": "moonshotai/kimi-k3.1-pro",
-      "title": "Kimi K3.1 Pro",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-09",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "paid_only": {
-          "before": true,
-          "after": false
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000002",
-            "promptCachedTokens": "0.0000002",
-            "promptCacheWriteTokens": "0.000002",
-            "completionTextTokens": "0.00001"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000001725",
-            "promptCachedTokens": "0.0000001725",
-            "promptCacheWriteTokens": "0.000001725",
-            "promptImageTokens": "0.000001725",
-            "completionTextTokens": "0.000008625"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-09:nvidia/nemotron-3-ultra",
-      "model_id": "nvidia/nemotron-3-ultra",
-      "title": "Nemotron 3 Ultra",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-09",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000006",
-            "promptCachedTokens": "0.00000012",
-            "completionTextTokens": "0.0000024"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000495",
-            "promptCachedTokens": "0.0000000975",
-            "completionTextTokens": "0.00000198"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-09:nvidia/nemotron-3.5-lightning",
-      "model_id": "nvidia/nemotron-3.5-lightning",
-      "title": "Nemotron 3.5 Lightning",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-09",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000005",
-            "promptCachedTokens": "0.00000001",
-            "completionTextTokens": "0.0000002"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000045",
-            "promptCachedTokens": "0.0000000075",
-            "completionTextTokens": "0.000000165"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-10:lykon/dreamshaper-8-lcm",
       "model_id": "lykon/dreamshaper-8-lcm",
@@ -4363,6 +4162,181 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-09:black-forest-labs/flux-3.1-video",
+      "model_id": "black-forest-labs/flux-3.1-video",
+      "title": "FLUX 3.1 Video",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-09",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 1
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.06"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-09:z-ai/glm-5.3",
+      "model_id": "z-ai/glm-5.3",
+      "title": "GLM-5.3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-09",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000014",
+            "promptCachedTokens": "0.00000026",
+            "completionTextTokens": "0.0000044"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000105",
+            "promptCachedTokens": "0.000000105",
+            "completionTextTokens": "0.0000033"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-09:z-ai/glm-5.3-flash",
+      "model_id": "z-ai/glm-5.3-flash",
+      "title": "GLM-5.3-Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-09",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000015",
+            "promptCachedTokens": "0.00000003",
+            "promptImageTokens": "0.00000015",
+            "completionTextTokens": "0.0000005"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001125",
+            "promptCachedTokens": "0.0000000225",
+            "promptImageTokens": "0.0000001125",
+            "completionTextTokens": "0.000000375"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-09:x-ai/grok-4.7",
+      "model_id": "x-ai/grok-4.7",
+      "title": "Grok 4.7",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-09",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "promptCachedTokens": "0.0000005",
+            "promptImageTokens": "0.000002",
+            "completionTextTokens": "0.000006"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptCachedTokens": "0.000000375",
+            "promptImageTokens": "0.0000015",
+            "completionTextTokens": "0.0000045"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-09:moonshotai/kimi-k3",
+      "model_id": "moonshotai/kimi-k3",
+      "title": "Kimi K3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-09",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000003",
+            "promptCachedTokens": "0.0000003",
+            "promptCacheWriteTokens": "0.00000375",
+            "completionTextTokens": "0.000015"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000225",
+            "promptCachedTokens": "0.000000225",
+            "completionTextTokens": "0.00001125"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -4701,6 +4675,16 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-09",
+      "emoji": "🎨",
+      "title": "FLUX 3.1 Video",
+      "text": "Create 5–20 second videos with sound from text, an opening frame, or up to eight image, video, and audio references. Choose 720p or 1080p and an aspect ratio from 21:9 to 9:21. Paid balance is required, and an opening frame cannot be combined with references. [View the model](https://enter.pollinations.ai/models?q=black-forest-labs/flux-3.1-video).",
+      "prs": [
+        21720
+      ],
+      "kind": "model"
+    },
     {
       "date": "2026-12-08",
       "emoji": "🎨",
@@ -6089,48 +6073,6 @@
         19476
       ],
       "kind": "model"
-    },
-    {
-      "date": "2026-11-09",
-      "emoji": "🎨",
-      "title": "Gemini Omni 1.2 Flash video",
-      "text": "Generate paid videos with `google/gemini-omni-1.2-flash` from text or up to two reference images. It supports start and end frames, synchronized audio, and 3 to 15 second output from 360p through 4K. [View the model](https://enter.pollinations.ai/models?q=google/gemini-omni-1.2-flash).",
-      "prs": [
-        19245
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-09",
-      "emoji": "🎨",
-      "title": "Longer Wan 3.0 videos",
-      "text": "Choose any duration from 2 to 15 seconds for Wan 3.0 videos made from text, frames, or reference media. The default stays at 5 seconds. [Browse models](https://enter.pollinations.ai/models).",
-      "prs": [
-        19418
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-09",
-      "emoji": "🤖",
-      "title": "Claude Fable 5.2 added",
-      "text": "Use paid-only `anthropic/claude-fable-5.2` for text and image input, tools, and adaptive reasoning. It has a 1M-token context window and accepts up to 20 reference images. [View the model](https://enter.pollinations.ai/models?q=anthropic/claude-fable-5.2).",
-      "prs": [
-        19426
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-09",
-      "emoji": "🔗",
-      "title": "More details in model listings",
-      "text": "Check `/v1/models` for video controls and durations, preset audio voices, and declared reference image and video limits. Fields appear only where a model defines them. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        19338,
-        19341,
-        19390
-      ],
-      "kind": "api"
     }
   ]
 }

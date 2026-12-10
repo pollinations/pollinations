@@ -6,9 +6,15 @@ Run from repo root:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import math
 import os
+import sys
+import tempfile
+import types
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -244,6 +250,148 @@ class ModerationDecisionTest(unittest.TestCase):
                 headers={"x-backend-token": "local-decision-token"},
             )
         self.assertEqual(res.status_code, 503)
+
+    def test_adapt_qev_payload_translates_openai_multimodal_parts(self) -> None:
+        plain = {"model": "elephant-1", "state": "hello", "questions": SAMPLE_RUBRIC}
+        self.assertEqual(server._adapt_qev_payload(plain), plain)
+
+        adapted = server._adapt_qev_payload(
+            {
+                "model": "elephant-1",
+                "state": [
+                    {"type": "text", "text": "inspect image"},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}},
+                    {"type": "image_url", "image_url": {"url": "https://example.com/a.jpg"}},
+                ],
+                "questions": SAMPLE_RUBRIC,
+            }
+        )
+        self.assertEqual(adapted["state"], "inspect image\n<image:1>\n<image:2>")
+        self.assertEqual(
+            adapted["media"],
+            [
+                {"type": "image", "data": "data:image/jpeg;base64,AAAA"},
+                {"type": "image", "url": "https://example.com/a.jpg"},
+            ],
+        )
+
+    def test_qev_local_backend_selects_mm_engine_unpacks_tuple_and_handles_32bit_fallback(self) -> None:
+        class FakeResponse:
+            def model_dump(self) -> dict[str, Any]:
+                return {
+                    "model": "",
+                    "answers": {"csam_or_minor_sexual": {"type": "noul", "noul": 0.01}},
+                    "usage": {"input_tokens": 55, "output_tokens": 0},
+                }
+
+        class FakeRequest:
+            @classmethod
+            def model_validate(cls, payload: dict[str, Any]) -> dict[str, Any]:
+                return payload
+
+        seen_calls: list[tuple[str, Any]] = []
+
+        class FakeTextEngine:
+            def __init__(self, path: str, device: str = "cuda:0") -> None:
+                self.info = types.SimpleNamespace(fork_mode="batched")
+                seen_calls.append(("text_init", (path, device)))
+
+            def decide(self, req: Any):
+                seen_calls.append(("text_decide", req))
+                return FakeResponse(), {"fork_mode": "batched"}
+
+        class FakeMMEngine:
+            def __init__(self, path: str, **kwargs: Any) -> None:
+                self.info = types.SimpleNamespace(fork_mode="batched")
+                self.calls = 0
+                seen_calls.append(("mm_init", (path, kwargs)))
+
+            def decide(self, req: Any):
+                self.calls += 1
+                seen_calls.append(("mm_decide", (req, self.info.fork_mode)))
+                if self.calls == 1:
+                    raise RuntimeError("CUDA error: 32BitIndexMath overflow")
+                return FakeResponse(), {"fork_mode": self.info.fork_mode}
+
+        fake_qev = types.ModuleType("qev")
+        fake_qev_engine = types.ModuleType("qev.engine")
+        fake_qev_engine.DecisionEngine = FakeTextEngine  # type: ignore[attr-defined]
+        fake_qev_mm = types.ModuleType("qev.mm_engine")
+        fake_qev_mm.MMDecisionEngine = FakeMMEngine  # type: ignore[attr-defined]
+        fake_qev_mm.local_model_dir = lambda p: p  # type: ignore[attr-defined]
+        fake_qev_schema = types.ModuleType("qev.schema")
+        fake_qev_schema.SystemOneRequest = FakeRequest  # type: ignore[attr-defined]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mm_dir = Path(tmpdir) / "mm"
+            mm_dir.mkdir()
+            (mm_dir / "config.json").write_text(json.dumps({"vision_config": {"hidden_size": 1152}}))
+            txt_dir = Path(tmpdir) / "txt"
+            txt_dir.mkdir()
+            (txt_dir / "config.json").write_text(json.dumps({"model_type": "qwen3_5_text"}))
+
+            with (
+                patch.dict(
+                    sys.modules,
+                    {
+                        "qev": fake_qev,
+                        "qev.engine": fake_qev_engine,
+                        "qev.mm_engine": fake_qev_mm,
+                        "qev.schema": fake_qev_schema,
+                    },
+                ),
+                patch.dict(os.environ, {"DECISION_QUANTIZE": "none", "DECISION_HEAD_DTYPE": "bfloat16"}),
+            ):
+                mm_backend = server.QevLocalBackend(str(mm_dir), "elephant-1")
+                txt_backend = server.QevLocalBackend(str(txt_dir), "elephant-txt")
+
+                req = server.SystemOneRequest(
+                    model="elephant-1",
+                    state=[
+                        {"type": "text", "text": "diagram"},
+                        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,BBBB"}},
+                    ],
+                    questions=SAMPLE_RUBRIC,
+                )
+                out = asyncio.run(mm_backend.evaluate(req))
+
+        self.assertEqual(out["model"], "elephant-1")
+        self.assertEqual(out["usage"]["input_tokens"], 55)
+        self.assertEqual(mm_backend.engine.info.fork_mode, "batched")
+        self.assertEqual(seen_calls[0][0], "mm_init")
+        self.assertEqual(seen_calls[1][0], "text_init")
+        self.assertEqual(seen_calls[2], ("mm_decide", (seen_calls[2][1][0], "batched")))
+        self.assertEqual(seen_calls[3][1][1], "sequential")
+        self.assertEqual(seen_calls[3][1][0]["state"], "diagram\n<image:1>")
+        self.assertEqual(seen_calls[3][1][0]["media"], [{"type": "image", "data": "data:image/jpeg;base64,BBBB"}])
+        self.assertIsNotNone(txt_backend)
+
+    def test_native_http_backend_adapts_openai_multimodal_payload(self) -> None:
+        captured: list[dict[str, Any]] = []
+
+        class FakeHttpClient:
+            async def post(self, url: str, json: dict[str, Any]) -> Any:
+                captured.append({"url": url, "json": json})
+                return types.SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {"model": "elephant-1", "answers": {"csam_or_minor_sexual": {"type": "noul", "noul": 0.0}}},
+                )
+
+            async def aclose(self) -> None:
+                return None
+
+        http_backend = server.NativeSystemOneHttpBackend("http://127.0.0.1:8001", "elephant-1", 5.0)
+        http_backend.client = FakeHttpClient()  # type: ignore[assignment]
+        req = server.SystemOneRequest(
+            state=[
+                {"type": "text", "text": "check image"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,CCCC"}},
+            ],
+            questions=SAMPLE_RUBRIC,
+        )
+        asyncio.run(http_backend.evaluate(req))
+        self.assertEqual(captured[0]["json"]["state"], "check image\n<image:1>")
+        self.assertEqual(captured[0]["json"]["media"], [{"type": "image", "data": "data:image/png;base64,CCCC"}])
 
 
 if __name__ == "__main__":

@@ -30,6 +30,10 @@ import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import LOGO_WHITE_SVG from "../../../packages/ui/src/brand/lockup-horizontal-white.svg?raw";
 import BRAND_MARK_SVG from "../../../packages/ui/src/brand/mark.svg?raw";
 import { authenticateDocsRequest } from "../docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../docs-client/sign-in-return.ts";
 import { CODE_SAMPLES, RESPONSE_EXAMPLES } from "./docs-samples.ts";
 import {
     API_REFERENCE_CUSTOM_CSS,
@@ -702,16 +706,17 @@ ${connect}
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
-    // The docs app key registers /docs as its only sign-in redirect, and the
-    // button sends the current page. Sign in from /docs, then go back to the
-    // page the reader started on. This script runs before the button's.
-    var returnKey = 'ph-docs-return';
-    var signInParams = new URLSearchParams(window.location.search);
-    var returnPath = signInParams.has('code') || signInParams.has('error') ? sessionStorage.getItem(returnKey) : null;
-    sessionStorage.removeItem(returnKey);
+    // The button sends the current page as its sign-in redirect, and only
+    // /docs is registered: sign in from /docs, then go back to the page the
+    // reader started on. This script runs before the button's.
+    var getStorage = function () { return window.sessionStorage; };
+    var docsReturn = (${takeDocsReturn})(getStorage, window.location.search);
+    if (docsReturn.returnNow) window.location.replace(docsReturn.returnNow);
+    var returnPath = docsReturn.returnAfterSignIn;
+    var saveReturn = (${saveDocsReturn});
     connect.addEventListener('click', function () {
       if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
-      sessionStorage.setItem(returnKey, window.location.pathname + window.location.search + window.location.hash);
+      saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash);
       history.replaceState(history.state, '', '${SEO_PATH}');
     }, true);
     connect.addEventListener('change', function () {

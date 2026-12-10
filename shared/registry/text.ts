@@ -3023,6 +3023,8 @@ const TEXT_BASE_SERVICES = {
             "poolside-laguna-s-2.1",
             "laguna",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Poolside",
         category: "text",
@@ -3232,6 +3234,8 @@ const TEXT_BASE_SERVICES = {
     "meituan/longcat-2.0": {
         supportedParameters: CHAT_PARAMETERS.longcat,
         aliases: ["longcat-2.0", "longcat-2", "longcat"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Meituan",
         category: "text",
@@ -3451,6 +3455,8 @@ const TEXT_BASE_SERVICES = {
     "xiaomi/mimo-v2.5": {
         supportedParameters: CHAT_PARAMETERS.mimo,
         aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Xiaomi",
         category: "text",
@@ -3720,7 +3726,7 @@ const TEXT_BASE_SERVICES = {
             "Analyze long documents at low cost or ask questions about images and videos.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["text"],
-        maxReferenceImages: 20, // Bedrock Converse image limit.
+        maxReferenceImages: 5, // Nova 2 Converse accepts at most 5 inline images per request (AWS Nova 2 user guide, multimodal limits).
         tools: true,
         reasoning: true,
         contextLength: 1048576,
@@ -3925,7 +3931,7 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         contextLength: 1048576,
         isSpecialized: false,
-        paidOnly: true,
+        paidOnly: false,
     },
     "meta/llama-4-scout": {
         supportedParameters: CHAT_PARAMETERS.llamaScout,
@@ -4826,6 +4832,8 @@ const TEXT_BASE_SERVICES = {
             "qwen-vl-pro",
             "qwen-vision-pro",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "alibaba",
         publisher: "Qwen",
         addedDate: new Date("2026-05-15").getTime(),
@@ -4940,6 +4948,8 @@ const TEXT_BASE_SERVICES = {
     "stepfun/step-3.5-flash": {
         supportedParameters: CHAT_PARAMETERS.step35,
         aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "StepFun",
         category: "text",

@@ -1,5 +1,10 @@
 User-agent: *
 Allow: /
+# Public pages call these first; blocked, crawlers see an error or an outage.
+Allow: /api/auth/get-session
+Allow: /api/session-token
+Allow: /api/quests/catalog
+Allow: /api/quests/standings
 Disallow: /api/
 Disallow: /sign-in
 Disallow: /authorize

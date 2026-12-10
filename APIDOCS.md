@@ -92,7 +92,7 @@ Authorization: Bearer <key>
 GET /image/cat?key=<key>
 ```
 
-The header is preferred for everything except browser flows that can't set custom headers (image/audio `GET` endpoints and WebSocket realtime sessions).
+Use the header whenever you can. `?key=` is for clients that can't set headers (image/audio `GET` URLs and WebSocket realtime sessions), and anyone who sees the URL can copy the key: page visitors, logs and search engines. Never publish a URL that contains your own secret key. Generate on your server and serve the saved file, or have each user authorize their own key with [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 
 **Endpoints with relaxed auth requirements**
 
@@ -1996,6 +1996,7 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `data[].title` * | `string` | — |
 | `data[].description` | `string` | — |
 | `data[].input_modalities` | `string`[] | — |
+| `data[].output_formats` | `object` | Verified format-specific generation options, keyed by output format. Omission means unspecified. Other formats may be available. |
 | `data[].output_modalities` | `string`[] | — |
 | `data[].required_safety` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Safety checks the gateway always applies to text input for this model; callers cannot disable them. |
 | `data[].supported_endpoints` | `string`[] | — |
@@ -2121,6 +2122,7 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `title` * | `string` | — |
 | `description` | `string` | — |
 | `input_modalities` | `string`[] | — |
+| `output_formats` | `object` | Verified format-specific generation options, keyed by output format. Omission means unspecified. Other formats may be available. |
 | `output_modalities` | `string`[] | — |
 | `required_safety` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Safety checks the gateway always applies to text input for this model; callers cannot disable them. |
 | `supported_endpoints` | `string`[] | — |

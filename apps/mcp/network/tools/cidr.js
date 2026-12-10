@@ -14,17 +14,11 @@ export function validAddress(text) {
         ipaddr.IPv4.isValidFourPartDecimal(text) || ipaddr.IPv6.isValid(text)
     );
 }
-// ipaddr.js rewrites the deprecated IPv4-compatible form `::a.b.c.d` to the
-// IPv4-mapped `::ffff:a.b.c.d`. That changes the subnet and PTR name, so keep
-// the address's own bytes before handing it to the library.
+// ipaddr.js reads the deprecated IPv4-compatible form `::a.b.c.d` as the
+// IPv4-mapped `::ffff:a.b.c.d`, which changes the subnet and PTR name. Spelling
+// out one zero group (`::0:a.b.c.d`) keeps the address's own bytes.
 export function canonicalAddress(text) {
-    const match = text.match(/^::(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (!match) return text;
-    const octets = match.slice(1).map(Number);
-    if (octets.some((octet) => octet > 255)) return text;
-    const high = (octets[0] << 8) | octets[1];
-    const low = (octets[2] << 8) | octets[3];
-    return `::${high.toString(16)}:${low.toString(16)}`;
+    return text.replace(/^::(?=\d+\.)/, "::0:");
 }
 export function parseAddress(text) {
     return ipaddr.parse(canonicalAddress(text));

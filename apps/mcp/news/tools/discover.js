@@ -172,9 +172,18 @@ export const discoverTools = [
 
 // The first <base href> sets the document base for every relative URL, so a
 // declared feed link resolves against it rather than the page's own path.
+// Tags are found by scanning, not with /<base\b[^>]*>/: a page that repeats
+// an unclosed marker would make that pattern rescan the whole input.
 function documentBase(html, fallback) {
-    for (const match of html.matchAll(/<base\b[^>]*>/gi)) {
-        const found = attributes(match[0]);
+    const lastClose = html.lastIndexOf(">");
+    let inside = -1;
+    for (const match of html.matchAll(/<base\b/gi)) {
+        if (match.index > lastClose) break;
+        if (match.index <= inside) continue;
+        const end = html.indexOf(">", match.index + "<base".length);
+        if (end < 0) break;
+        inside = end;
+        const found = attributes(html.slice(match.index, end + 1));
         if (!found.href) continue;
         try {
             const url = new URL(found.href.replaceAll("&amp;", "&"), fallback);

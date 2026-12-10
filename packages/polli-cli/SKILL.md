@@ -39,9 +39,9 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
-| Change a voice | `polli gen voice-change talk.mp3 --voice nova` |
-| Isolate speech | `polli gen isolate interview.mp4` (strips music/noise) |
-| Split a song into stems | `polli gen stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
+| Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
+| Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
+| Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
@@ -170,11 +170,11 @@ Prints one JSON array per input, in input order, one per line (pipe/`jq`-friendl
 
 ### Change, isolate or split audio
 ```bash
-polli gen voice-change talk.mp3 --voice nova --format wav
-polli gen isolate interview.mp4
-polli gen stems song.mp3 --stems 6
+polli gen audio-voice-change talk.mp3 --voice nova --format wav
+polli gen audio-isolate interview.mp4
+polli gen audio-stems song.mp3 --stems 6
 ```
-`voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. `stems` splits a **local** audio file (up to 50 MB) into one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`): the default `--stems 2` gives vocals and instrumental, `--stems 6` vocals, drums, bass, guitar, piano and other at twice the price (`polli models stem-separation`). `--json` lists the saved stems in `files`. All three upload the file as multipart form data; ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
+`audio-voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `audio-isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. `audio-stems` splits a **local** audio file (up to 50 MB) into one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`): the default `--stems 2` gives vocals and instrumental, `--stems 6` vocals, drums, bass, guitar, piano and other at twice the price (`polli models stem-separation`). `--json` lists the saved stems in `files`. All three upload the file as multipart form data (the old names `voice-change` and `isolate` still work); ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
 
 ### Speech with character-level timestamps
 ```bash

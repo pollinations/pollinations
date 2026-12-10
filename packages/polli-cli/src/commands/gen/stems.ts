@@ -45,7 +45,7 @@ function unzip(zip: Buffer): { name: string; data: Buffer }[] {
 }
 
 export function createStemsCommand() {
-    return new Command("stems")
+    return new Command("audio-stems")
         .description(
             "Split a local audio file into stems (vocals + instrumental, or six)",
         )

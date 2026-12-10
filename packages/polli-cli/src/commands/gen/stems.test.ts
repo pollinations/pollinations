@@ -23,7 +23,7 @@ afterEach(() => {
     process.chdir(originalCwd);
 });
 
-describe("gen stems", () => {
+describe("gen audio-stems", () => {
     it("uploads the song and unzips the stems next to it", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-stems-test-"));
         try {

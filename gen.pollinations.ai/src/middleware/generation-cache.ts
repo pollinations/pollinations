@@ -16,6 +16,23 @@ export function callerCacheScope(
     return "anonymous";
 }
 
+/**
+ * A caller's model list resolves to the models their key may use now, so the
+ * cached answer must belong to that permitted list, not just to the key.
+ */
+export function callerListCacheScope(
+    auth: AuthVariables["auth"] | undefined,
+    model:
+        | { resolved: string; fallbackEntries?: readonly { id: string }[] }
+        | undefined,
+): string {
+    const permitted = [
+        model?.resolved,
+        ...(model?.fallbackEntries ?? []).map(({ id }) => id),
+    ];
+    return `${callerCacheScope(auth)}:models:${permitted.join(",")}`;
+}
+
 export type GenerationCacheStorage = "media" | "text";
 
 /** Opaque identity shared by coordination and low-volume cache telemetry. */

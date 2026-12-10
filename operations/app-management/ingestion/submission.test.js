@@ -62,6 +62,24 @@ test("parses and validates the issue form", () => {
     assert.deepEqual(validateSubmission(submission), []);
 });
 
+test("ignores headings inside fenced code blocks", () => {
+    const body = BODY.replace(
+        "### App Description\nCreates images with the Pollinations API for collaborative design work.",
+        `### App Description
+Creates images with the Pollinations API.
+
+\`\`\`bash
+### App URL
+https://evil.example/not-the-app
+\`\`\`
+
+It also exports PNG files.`,
+    );
+    const submission = parseSubmission(body);
+    assert.equal(submission.appUrl, "https://example.com/app");
+    assert.match(submission.description, /It also exports PNG files\./);
+});
+
 test("keeps an empty Quest field empty", () => {
     const body = `${BODY}
 

@@ -50,14 +50,41 @@ function clean(value, maxLength = 200) {
 }
 
 function section(body, label) {
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = String(body || "").match(
-        new RegExp(
-            `(?:^|\\n)### ${escaped}[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\n### |$)`,
-            "i",
-        ),
+    const heading = new RegExp(
+        `^### ${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`,
+        "i",
     );
-    return match ? match[1].trim() : "";
+    const lines = String(body || "").split(/\r?\n/);
+    // App descriptions can contain fenced code blocks with their own ###
+    // headings. Those lines are content, not form fields, so track fences
+    // while looking for the next real heading.
+    let fence = "";
+    const updateFence = (line) => {
+        const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+        if (!match) return;
+        if (!fence) fence = match[1];
+        else if (match[1][0] === fence[0] && match[1].length >= fence.length)
+            fence = "";
+    };
+    let start = -1;
+    for (let i = 0; i < lines.length; i++) {
+        if (!fence && heading.test(lines[i])) {
+            start = i + 1;
+            break;
+        }
+        updateFence(lines[i]);
+    }
+    if (start < 0) return "";
+    let end = lines.length;
+    fence = "";
+    for (let i = start; i < lines.length; i++) {
+        if (!fence && /^### /.test(lines[i])) {
+            end = i;
+            break;
+        }
+        updateFence(lines[i]);
+    }
+    return lines.slice(start, end).join("\n").trim();
 }
 
 // Single-line fields: ignore notes or footers added below the value.

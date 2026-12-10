@@ -170,30 +170,21 @@ export const discoverTools = [
     ],
 ];
 
-// The first <base href> sets the document base for every relative URL, so a
-// declared feed link resolves against it rather than the page's own path.
-// Tags are found by scanning, not with /<base\b[^>]*>/: a page that repeats
-// an unclosed marker would make that pattern rescan the whole input.
+// A <base href> sets the document base for every relative URL, so a declared
+// feed link resolves against it rather than the page's own path. Only the first
+// <base> tag is read: one search and one indexOf keep a page of unclosed markers
+// linear.
 function documentBase(html, fallback) {
-    const lastClose = html.lastIndexOf(">");
-    let inside = -1;
-    for (const match of html.matchAll(/<base\b/gi)) {
-        if (match.index > lastClose) break;
-        if (match.index <= inside) continue;
-        const end = html.indexOf(">", match.index + "<base".length);
-        if (end < 0) break;
-        inside = end;
-        const found = attributes(html.slice(match.index, end + 1));
-        if (!found.href) continue;
-        try {
-            const url = new URL(found.href.replaceAll("&amp;", "&"), fallback);
-            if (url.protocol === "http:" || url.protocol === "https:")
-                return url.href;
-        } catch {
-            // A malformed base leaves the page URL as the document base.
-        }
-        // Later base elements are ignored once one has an href.
-        return fallback;
+    const start = html.search(/<base\b/i);
+    const end = start < 0 ? -1 : html.indexOf(">", start);
+    const href = end < 0 ? null : attributes(html.slice(start, end + 1)).href;
+    if (!href) return fallback;
+    try {
+        const url = new URL(href.replaceAll("&amp;", "&"), fallback);
+        if (url.protocol === "http:" || url.protocol === "https:")
+            return url.href;
+    } catch {
+        // A malformed base leaves the page URL as the document base.
     }
     return fallback;
 }

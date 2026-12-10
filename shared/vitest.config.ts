@@ -14,6 +14,7 @@ export default defineConfig({
             "shared/agent-json.test.ts",
             "shared/mcp-usage.test.ts",
             "shared/model-health.test.ts",
+            "shared/ipai3-vision-input-rate.test.ts",
         ],
     },
 });

@@ -2562,40 +2562,48 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "inferenceport-ai/ipai-3-flash": {
     "cost": {
       "completionTextTokens": 0.0000016,
+      "promptImageTokens": 0.0000004,
       "promptTextTokens": 0.0000004,
     },
     "price": {
       "completionTextTokens": 0.0000016,
+      "promptImageTokens": 0.0000004,
       "promptTextTokens": 0.0000004,
     },
   },
   "inferenceport-ai/ipai-3-max": {
     "cost": {
       "completionTextTokens": 0.000012,
+      "promptImageTokens": 0.0000036,
       "promptTextTokens": 0.0000036,
     },
     "price": {
       "completionTextTokens": 0.000012,
+      "promptImageTokens": 0.0000036,
       "promptTextTokens": 0.0000036,
     },
   },
   "inferenceport-ai/ipai-3-pro": {
     "cost": {
       "completionTextTokens": 0.0000055,
+      "promptImageTokens": 0.000002,
       "promptTextTokens": 0.000002,
     },
     "price": {
       "completionTextTokens": 0.0000055,
+      "promptImageTokens": 0.000002,
       "promptTextTokens": 0.000002,
     },
   },
   "inferenceport-ai/ipai-3-ultra": {
     "cost": {
       "completionTextTokens": 0.00002,
+      "promptImageTokens": 0.0000055,
       "promptTextTokens": 0.0000055,
     },
     "price": {
       "completionTextTokens": 0.00002,
+      "promptImageTokens": 0.0000055,
       "promptTextTokens": 0.0000055,
     },
   },

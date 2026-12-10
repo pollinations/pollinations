@@ -44,8 +44,9 @@ const MAX_PROMPT_CHARS = 16_000;
 // target and each header name and value (no method, separators or line ends)
 // and answers 431 from this size on.
 const MAX_HEAD_BYTES = 16 * 1024;
-// The Host that the Worker's proxy sent to the VM
-const VM_HOST = "text-origin.pollinations.ai";
+// Length of the Host the Worker's proxy sent to the VM (its old
+// text-origin.pollinations.ai name)
+const VM_HOST_BYTES = 27;
 // What the edge and the tunnel added on the way to the VM. Measured on
 // 2026-10-12 with production GET /models (it never generates), by a binary
 // search on a filler header in 13 requests, boundary rechecked: curl's
@@ -322,7 +323,7 @@ async function answer(request, env, ctx) {
  */
 function headSize(request, url) {
     const target = url.pathname.length + url.search.length;
-    let size = target + "host".length + VM_HOST.length + TUNNEL_HEAD_BYTES;
+    let size = target + "host".length + VM_HOST_BYTES + TUNNEL_HEAD_BYTES;
     for (const [name, value] of prepareForwardedHeaders(request.headers, url)) {
         if (name !== "host") size += name.length + value.length;
     }

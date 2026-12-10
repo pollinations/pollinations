@@ -175,12 +175,12 @@ test("a script or app past the free limit gets the notice in the 402, a Retry-Af
         expect(wait).toBeGreaterThan(0);
         expect(wait).toBeLessThanOrEqual(45);
         expect(text).toMatch(NOTICE);
-        // The challenge names the VM's origin host and path, without the query
+        // The challenge names the public host and path, without the query
         const challenge = JSON.parse(
             atob(response.headers.get("payment-required")),
         );
         expect(challenge.resource.url).toBe(
-            `https://text-origin.pollinations.ai${CAPTURED_JSON}`,
+            `https://text.pollinations.ai${CAPTURED_JSON}`,
         );
     }
 });
@@ -208,12 +208,12 @@ test("a JSON-mode request past the free limit gets gen's error body and the VM's
             fixUrl: ENTER,
         },
     });
-    // The challenge names the VM's origin host and path, without the query
+    // The challenge names the public host and path, without the query
     const challenge = JSON.parse(
         atob(response.headers.get("payment-required")),
     );
     expect(challenge.resource.url).toBe(
-        `https://text-origin.pollinations.ai${CAPTURED_JSON}`,
+        `https://text.pollinations.ai${CAPTURED_JSON}`,
     );
 });
 
@@ -459,9 +459,7 @@ test("browsers get the free limit's page, which reloads when the wait is over, a
     // No clock to watch: the page reloads by itself when the wait is over
     expect(text).toContain(`const reload = ${wait};`);
     // Enter's landing page, with the ref enter records
-    expect(text).toContain(
-        'href="https://enter.pollinations.ai/?ref=text"',
-    );
+    expect(text).toContain('href="https://enter.pollinations.ai/?ref=text"');
     expect(text).not.toContain("{{");
     const vm = capturedHeaders(browserHeaders);
     for (const name of [

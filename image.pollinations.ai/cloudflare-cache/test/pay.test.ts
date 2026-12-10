@@ -200,14 +200,14 @@ test("an <img> past the free limit gets the card at its size, with the 402, its 
         atob(response.headers.get("payment-required") ?? ""),
     );
     expect(challenge.resource.url).toBe(
-        "https://image-origin.pollinations.ai/prompt/a%20fox",
+        "https://image.pollinations.ai/prompt/a%20fox",
     );
     const card = PhotonImage.new_from_byteslice(bytes);
     expect([card.get_width(), card.get_height()]).toEqual([300, 500]);
     card.free();
 });
 
-test("a shorthand cache miss issues a challenge for /prompt on the origin host", async () => {
+test("a shorthand cache miss issues a challenge for /prompt on the public host", async () => {
     const { response } = await call("/a%20cat?seed=5&token=secret", {
         ip: await limitedIp(),
         headers: CURL,
@@ -218,7 +218,7 @@ test("a shorthand cache miss issues a challenge for /prompt on the origin host",
         atob(response.headers.get("payment-required")),
     );
     expect(challenge.resource.url).toBe(
-        "https://image-origin.pollinations.ai/prompt/a%20cat",
+        "https://image.pollinations.ai/prompt/a%20cat",
     );
     expect(response.headers.get("x-cache")).toBe("MISS");
 });
@@ -264,9 +264,7 @@ test("browsers get the free limit's page, which reloads when the wait is over, a
     expect(text).toContain("Get unlimited images, free to start");
     expect(text).not.toContain("undefined");
     // Enter's landing page, with the ref enter records
-    expect(text).toContain(
-        'href="https://enter.pollinations.ai/?ref=image"',
-    );
+    expect(text).toContain('href="https://enter.pollinations.ai/?ref=image"');
     // No clock to watch: the page reloads by itself when the wait is over
     expect(text).toContain(`const reload = ${wait};`);
     expect(text).not.toContain("{{");

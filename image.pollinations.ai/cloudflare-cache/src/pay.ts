@@ -8,9 +8,9 @@ import { expressPage, VM_CORS } from "./origin.ts";
 // for GET requests outside the free limit. origin.ts loads this module only
 // then.
 
-// The VM's payment challenges name its origin host and the /prompt path,
-// without the caller's host or query (which can hold a token)
-const RESOURCE_ORIGIN = "https://image-origin.pollinations.ai";
+// Payment challenges name the public host and the /prompt path, without the
+// caller's host or query (which can hold a token)
+const RESOURCE_ORIGIN = "https://image.pollinations.ai";
 // The User-Agent the facilitator saw from the VM: the Express middleware's on
 // /supported, Node 22 fetch's default on /verify and /settle
 const SUPPORTED_HEADERS = { "User-Agent": "weft-sdk-express/0.27.1" };

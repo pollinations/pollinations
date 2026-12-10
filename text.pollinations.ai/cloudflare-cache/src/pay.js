@@ -7,9 +7,9 @@ import { CORS, etag, logFailure } from "./origin.js";
 // The x402 paywall of the VM's text.pollinations.ai/weftX402.js, for
 // requests outside the free limit. origin.js loads this module only then.
 
-// The VM's payment challenges name its origin host and the path, without the
-// caller's host or query (which can hold a token)
-const RESOURCE_ORIGIN = "https://text-origin.pollinations.ai";
+// Payment challenges name the public host and the path, without the caller's
+// host or query (which can hold a token)
+const RESOURCE_ORIGIN = "https://text.pollinations.ai";
 // The User-Agent the facilitator saw from the VM: the Express middleware's on
 // /supported, Node 22 fetch's default on /verify and /settle
 const SUPPORTED_HEADERS = { "User-Agent": "weft-sdk-express/0.27.1" };

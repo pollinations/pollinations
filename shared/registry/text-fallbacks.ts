@@ -297,6 +297,7 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.05) * 1.055,
                 completionTextTokens: perMillion(1) * 1.055,
             },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "inclusionai/ling-3.1-flash": {

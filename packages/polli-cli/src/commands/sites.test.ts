@@ -193,7 +193,9 @@ describe("sites delete", () => {
             return true;
         });
         vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-        const fetch = vi.fn(async () => Response.json({ name: "demo" }));
+        const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+            Response.json({ name: "demo" }),
+        );
         vi.stubGlobal("fetch", fetch);
 
         await sitesCommand.parseAsync(["delete", "demo"], { from: "user" });

@@ -11,7 +11,7 @@ const useAgentQuest: QuestDefinition = {
     id: "use_agent",
     title: "Use an agent",
     description:
-        "Make one successful request to any prompt, code, or externally hosted [agent](https://gen.pollinations.ai/docs#tag/community-agents).",
+        "Make one successful request to any prompt, code, or externally hosted [agent](https://gen.pollinations.ai/docs/tag/community-agents).",
     category: "setup",
     scope: "perUser",
     rewardAmount: 0.25,
@@ -35,7 +35,7 @@ const useCommunityModelQuest: QuestDefinition = {
     id: "use_community_model",
     title: "Try a community model",
     description:
-        "Make one successful request to a [community model](https://gen.pollinations.ai/docs#tag/community-models) that isn't free. Free community models don't count. Agents have their own quest.",
+        "Make one successful request to a [community model](https://gen.pollinations.ai/docs/tag/community-models) that isn't free. Free community models don't count. Agents have their own quest.",
     category: "setup",
     scope: "perUser",
     rewardAmount: 0.25,

@@ -45,6 +45,13 @@ function expandIPv6(ip: string): string {
         .join(":");
 }
 
+/** The address to count a visitor by; an IPv6 visitor usually holds a /64. */
+export function rateLimitAddress(ip: string): string {
+    return ip.includes(":")
+        ? expandIPv6(ip).split(":").slice(0, 4).join(":")
+        : ip;
+}
+
 /** Truncate IP to /24 subnet (IPv4) or /48 subnet (IPv6, first 3 groups). */
 export function truncateIpToSubnet(ip: string | undefined): string | undefined {
     if (!ip) return undefined;

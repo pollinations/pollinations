@@ -38,3 +38,20 @@ describe("enter /.well-known/api-catalog cross-service redirect", () => {
         );
     });
 });
+
+describe("enter /api/generate legacy redirect", () => {
+    test("sends local hosts to production gen, not back to themselves", async () => {
+        const response = await SELF.fetch(
+            "http://localhost:3000/api/generate/v1/models?a=1",
+            { redirect: "manual" },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            "https://gen.pollinations.ai/v1/models?a=1",
+        );
+        expect(response.headers.get("Link")).toBe(
+            '<https://gen.pollinations.ai>; rel="successor-version"',
+        );
+    });
+});

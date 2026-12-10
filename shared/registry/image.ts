@@ -1207,6 +1207,24 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
+    "openmoss/moss-image": {
+        aliases: [],
+        provider: "vast",
+        publisher: "OpenMOSS",
+        category: "image",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: false,
+        perUserRpm: 60,
+        cost: {
+            completionImageTokens: 0.004, // per image
+        },
+        title: "MOSS Image",
+        description:
+            "Generate detailed native-resolution images with strong text rendering from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+    },
     "google/veo-3.1-fast": {
         aliases: [
             "veo-3.1-fast",
@@ -1267,34 +1285,6 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 8,
         defaultDuration: 4,
         allowedDurations: [4, 6, 8],
-    },
-    "google/gemini-omni-1.1-flash": {
-        aliases: [],
-        provider: "google",
-        publisher: "Google",
-        category: "video",
-        addedDate: new Date("2026-08-28").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Vertex AI pricing verified 2026-08-28:
-        // https://cloud.google.com/vertex-ai/generative-ai/pricing
-        cost: {
-            promptTextTokens: perMillion(1.5),
-            promptImageTokens: perMillion(1.5),
-            completionTextTokens: perMillion(9),
-            completionVideoTokens: perMillion(17.5),
-        },
-        resolutions: ["720p", "360p", "1080p", "4k"],
-        title: "Gemini Omni 1.1 Flash",
-        description:
-            "Create up to 10 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
-        minDuration: 3,
-        maxDuration: 10,
-        defaultDuration: 5,
     },
     "google/gemini-omni-1.2-flash": {
         aliases: [],

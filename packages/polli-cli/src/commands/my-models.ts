@@ -605,6 +605,8 @@ interface ModelHealthReport {
 interface ListingHealth {
     success_rate: number | null;
     requests: number;
+    // The catalog's verdict: once hidden, a model returns only above 85%.
+    listed?: boolean;
 }
 
 // Same rule as isModelReliable in shared/model-health.ts, which this
@@ -623,10 +625,11 @@ function printHealth(
     const succeeded = report.days.reduce((sum, d) => sum + d.succeeded, 0);
     const calls = succeeded + report.days.reduce((sum, d) => sum + d.failed, 0);
     if (listing && listing.success_rate !== null) {
-        const listed = isListed(listing.success_rate, listing.requests);
+        const listed =
+            listing.listed ?? isListed(listing.success_rate, listing.requests);
         const verdict = listed ? chalk.green("listed") : chalk.red("hidden");
         process.stdout.write(
-            `${listing.success_rate.toFixed(1)}% success over the last ${listing.requests} calls · ${verdict} (listing needs over 80%)\n`,
+            `${listing.success_rate.toFixed(1)}% success over the last ${listing.requests} calls · ${verdict} (listing needs over 80%; once hidden, it returns above 85%)\n`,
         );
     } else {
         // No catalog rate: private, or public and listed until calls count.

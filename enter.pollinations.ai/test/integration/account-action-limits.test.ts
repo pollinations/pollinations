@@ -85,6 +85,12 @@ test("account mutations and the public sync webhook reject bursts before D1", as
         ["PATCH", "/keys/example"],
         ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
         ["DELETE", "/keys/example"],
+        ["POST", "/keys/example/rotate"],
+        [
+            "POST",
+            "/keys/example/rotate",
+            { Authorization: "Bearer sk_example" },
+        ],
         ["PATCH", "/agents/example"],
         ["POST", "/my-models/example/update"],
         ["POST", "/quests/check"],

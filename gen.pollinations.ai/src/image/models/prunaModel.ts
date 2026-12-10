@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { PricingInput } from "@shared/registry/cost-variants.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
@@ -248,6 +249,26 @@ async function downloadOutput(
     return Buffer.from(await response.arrayBuffer());
 }
 
+/**
+ * Pruna's providers bill a prediction once it succeeds, so a later download
+ * or output check that fails still charges the reported video seconds.
+ */
+async function chargedAfterGeneration<T>(
+    seconds: number,
+    step: () => Promise<T>,
+    pricingInput?: PricingInput,
+): Promise<T> {
+    try {
+        return await step();
+    } catch (error) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${(error as Error).message} The video was generated, so this request was charged.`,
+            billedUsage: { completionVideoSeconds: seconds },
+            billedPricingInput: pricingInput,
+        });
+    }
+}
+
 // =============================================================================
 // p-image: Text-to-Image
 // =============================================================================
@@ -400,13 +421,15 @@ async function generatePrunaVideo(
             ? await runPrunaPrediction("prunaai/p-video", input, displayName)
             : await runDeepInfraVideo(input);
 
-    const buffer = await downloadOutput(output, displayName);
+    // Replicate can omit the measured duration. DeepInfra always supplies it.
+    const billedDuration = videoOutputDurationSeconds ?? duration;
+
+    const buffer = await chargedAfterGeneration(billedDuration, () =>
+        downloadOutput(output, displayName),
+    );
     logOps(
         `Video downloaded, size: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`,
     );
-
-    // Replicate can omit the measured duration. DeepInfra always supplies it.
-    const billedDuration = videoOutputDurationSeconds ?? duration;
 
     return {
         buffer,
@@ -623,20 +646,30 @@ export async function callPrunaUpscaleTurboAPI(
                 "Replicate returned no valid billable video resolution or duration.",
         });
     }
-    const response = await fetchUpstream(output, {
-        errorLabel: "Failed to download Pruna video upscale output",
-        signal: deadline,
-    });
-    const length = Number(response.headers.get("content-length"));
-    if (!response.body || !Number.isSafeInteger(length) || length <= 0) {
-        await response.body?.cancel();
-        throw UpstreamError.fromProvider(502, {
-            message:
-                "Replicate returned a video without a valid content length.",
-        });
-    }
+    const { stream, length } = await chargedAfterGeneration(
+        seconds,
+        async () => {
+            const response = await fetchUpstream(output, {
+                errorLabel: "Failed to download Pruna video upscale output",
+                signal: deadline,
+            });
+            const length = Number(response.headers.get("content-length"));
+            if (
+                !response.body ||
+                !Number.isSafeInteger(length) ||
+                length <= 0
+            ) {
+                await response.body?.cancel();
+                throw new Error(
+                    "Replicate returned a video without a valid content length.",
+                );
+            }
+            return { stream: response.body, length };
+        },
+        { resolution },
+    );
     return {
-        stream: response.body,
+        stream,
         length,
         mimeType: "video/mp4",
         durationSeconds: seconds,
@@ -663,7 +696,9 @@ async function generatePrunaVideoFromMedia<TInput>(
         });
     }
     return {
-        buffer: await downloadOutput(output, displayName, deadline),
+        buffer: await chargedAfterGeneration(seconds, () =>
+            downloadOutput(output, displayName, deadline),
+        ),
         mimeType: "video/mp4",
         durationSeconds: seconds,
         trackingData: {

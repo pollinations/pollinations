@@ -1,3 +1,4 @@
+import { rateLimitAddress } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
@@ -44,7 +45,8 @@ function redirectLegacyDocs(c: Context<Env>): Response {
  * Routes anyone can call that reach D1 on every request. A per-IP limit does
  * not stop a flood spread over many addresses, so each is also capped in
  * total at one location, far above its real traffic (a few requests a minute
- * across the platform), before any D1 call.
+ * across the platform), before any D1 call. Each address is counted first, so
+ * one visitor cannot use up a route's total for everyone at its location.
  */
 const PUBLIC_D1_ROUTES = [
     "/api/device/code",
@@ -86,8 +88,19 @@ const app = new Hono<Env>()
         const route = PUBLIC_D1_ROUTES.find((prefix) =>
             c.req.path.startsWith(prefix),
         );
-        if (route)
+        if (route) {
+            // Gen's internal calls carry no client address, only the total.
+            const ip = c.req.header("cf-connecting-ip");
+            if (ip)
+                await limit(
+                    c,
+                    "PUBLIC_ROUTE_IP_RATE_LIMITER",
+                    `${route}:ip:${rateLimitAddress(ip)}`,
+                    60,
+                    route,
+                );
             await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
+        }
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
         // without D1, so counting per session token bounds what one session

@@ -2731,6 +2731,12 @@ export const accountRoutes = new Hono<Env>()
                         "API key required. This endpoint is authenticated by API key only.",
                 });
             }
+            // An agent run holds a token for the caller's key, not their history.
+            if (c.var.auth.agentRun) {
+                throw new HTTPException(403, {
+                    message: "Agent runs can't read key usage",
+                });
+            }
             const user = c.var.auth.requireUser();
 
             const {

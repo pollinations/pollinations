@@ -12,6 +12,27 @@ export type Model3dName = keyof typeof MODEL3D_SERVICES;
 // new UsageType, which would require new fields in
 // shared/schemas/generation-event.ts and a Tinybird schema change.
 const MODEL3D_BASE_SERVICES = {
+    "stability-ai/triposr": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "TripoSR",
+        description:
+            "Reconstruct a GLB mesh with vertex colors from one image.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
     "tripo3d/p2": {
         aliases: [],
         provider: "fal",
@@ -100,6 +121,26 @@ const MODEL3D_BASE_SERVICES = {
         title: "Asset Harvester",
         description:
             "Turn one image into a 3D Gaussian splat, a scene made of soft, overlapping points.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
+    "stability-ai/sf3d": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "Stable Fast 3D",
+        description: "Turn one image into a textured 3D mesh in GLB format.",
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,

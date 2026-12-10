@@ -242,6 +242,8 @@ function capture(
 /** Shared cache lifecycle; storage and serialization stay adapter-owned. */
 export function createGenerationCache(adapter: GenerationCacheAdapter) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
+        // A cached result is still that model's output: check the key may use it.
+        c.var.auth?.requireModelAccess();
         const log = c.get("log").getChild(adapter.label);
         const cacheKey = await adapter.getKey(c);
         const track = (

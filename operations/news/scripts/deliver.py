@@ -335,6 +335,9 @@ def download(url: str) -> bytes | None:
     )
 
 
+WEEKLY_DISCORD_ROLE = "1424461167883194418"  # greeted in prompts/posts/discord/weekly.md
+
+
 def weekly_discord(post: dict):
     text = (post.get("text") or "").strip()
     if not text:
@@ -342,7 +345,9 @@ def weekly_discord(post: dict):
     webhook = get_env("DISCORD_WEEKLY_WEBHOOK_URL")
     pictures = get_post_image_urls(post)
     picture = download(pictures[0]) if pictures else None
-    payloads = [{"content": chunk} for chunk in chunk_message(text)]
+    # Model-written text may ping only the role the weekly prompt greets.
+    mentions = {"parse": [], "roles": [WEEKLY_DISCORD_ROLE]}
+    payloads = [{"content": chunk, "allowed_mentions": mentions} for chunk in chunk_message(text)]
     return lambda: send_discord(webhook, payloads, picture)
 
 

@@ -1213,7 +1213,8 @@ class DeliverTest(unittest.TestCase):
         # The weekly Discord post carries its picture and, as today, pings nobody.
         (_, payload, files), = self.sent("https://discord.test/weekly?wait=true")
         self.assertIsNone(payload)
-        self.assertEqual(json.loads(files["payload_json"][1]), {"content": "Hi <@&1424461167883194418>"})
+        self.assertEqual(json.loads(files["payload_json"][1]), {"content": "Hi <@&1424461167883194418>",
+                         "allowed_mentions": {"parse": [], "roles": ["1424461167883194418"]}})
         # A rerun whose checks would fail doesn't report the posts that went out.
         with patch("deliver.weekly_discord", side_effect=ValueError("no webhook")):
             deliver.run("send", "weekly", "2026-10-11")

@@ -2559,6 +2559,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003165,
     },
   },
+  "inclusionai/lingsante-3.1-air-vl": {
+    "cost": {
+      "completionTextTokens": 0.00000036,
+      "promptCachedTokens": 0.000000024,
+      "promptImageTokens": 0.00000012,
+      "promptTextTokens": 0.00000012,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036,
+      "promptCachedTokens": 0.000000024,
+      "promptImageTokens": 0.00000012,
+      "promptTextTokens": 0.00000012,
+    },
+  },
+  "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+    "cost": {
+      "completionTextTokens": 0.0000003798,
+      "promptCachedTokens": 0.00000002532,
+      "promptImageTokens": 0.0000001266,
+      "promptTextTokens": 0.0000001266,
+    },
+    "price": {
+      "completionTextTokens": 0.0000003798,
+      "promptCachedTokens": 0.00000002532,
+      "promptImageTokens": 0.0000001266,
+      "promptTextTokens": 0.0000001266,
+    },
+  },
   "inferenceport-ai/ipai-3-flash": {
     "cost": {
       "completionTextTokens": 0.0000016,

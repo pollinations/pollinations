@@ -302,6 +302,21 @@ export const TEXT_FALLBACKS = {
             billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
+    "inclusionai/lingsante-3.1-air-vl": {
+        // Covers a direct API outage. Both routes use DeepInfra; the 5.5%
+        // OpenRouter fee makes fallback traffic an accepted loss.
+        "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            cost: {
+                promptTextTokens: perMillion(0.12) * 1.055,
+                promptCachedTokens: perMillion(0.024) * 1.055,
+                promptImageTokens: perMillion(0.12) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",

@@ -19,6 +19,7 @@ import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+import { enforceCommunityModelHealth } from "./services/community-model-health.ts";
 
 export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
@@ -183,6 +184,16 @@ export default {
                         .bind(Date.now())
                         .run(),
                 );
+                // The no-success rule counts days and scans the shared D1:
+                // once a day, on the first tick after 00:00 UTC.
+                const tick = new Date(controller.scheduledTime);
+                if (tick.getUTCHours() === 0 && tick.getUTCMinutes() < 15)
+                    ctx.waitUntil(
+                        enforceCommunityModelHealth(
+                            env,
+                            controller.scheduledTime,
+                        ),
+                    );
                 await refreshQuestBoards(env);
             },
         ),

@@ -138,6 +138,22 @@ export function CommunityEndpointCard({
 
             <PendingChangeNotice endpoint={endpoint} />
 
+            {endpoint.noSuccess && (
+                <Alert
+                    intent={isPublic ? "warning" : "danger"}
+                    className="mt-3"
+                    title={
+                        isPublic
+                            ? `Will be made private on ${new Date(endpoint.noSuccess.unpublishAt).toLocaleDateString()}`
+                            : "Made private: no successful calls"
+                    }
+                >
+                    {isPublic
+                        ? "No call to this model has succeeded for a week. One successful call keeps it public; calls refused for the caller's balance don't count."
+                        : "No call to this model succeeded for two weeks. Fix your endpoint, then publish the model again."}
+                </Alert>
+            )}
+
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
                     Private calls are free. Your prices, accepted balance, and

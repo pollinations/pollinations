@@ -52,7 +52,13 @@ ${POLLI_UI_TOKENS_CSS}
 .ph-docs-account polli-connect > div > div {
     width: 100%; max-width: none; padding: 4px 12px 4px 4px;
 }
-.ph-docs-account button > svg:last-child { margin-left: auto; }
+/* Scalar's reset (:where(.scalar-app) *) is unlayered, and unlayered CSS beats
+   the UI's layered styles whatever their specificity, so it wipes the UI's
+   colours, spacing and type. Hand every property back to the UI's layers. */
+.ph-docs-account polli-connect * { all: revert-layer; }
+/* The menu opens upward from the bottom of the drawer, so the chevron points
+   up while closed and down while open. */
+.ph-docs-account button > svg:last-child { margin-left: auto; transform: rotate(180deg); }
 /* Scalar's unlayered reset otherwise overrides the UI's text sizes. */
 .ph-docs-account polli-connect > div > div [class~="polli:text-sm"] {
     font-size: 13px; line-height: 18px;

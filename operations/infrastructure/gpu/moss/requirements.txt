@@ -2,6 +2,8 @@
 # Install PyTorch 2.8.0 (CUDA 12.8+) and causal-conv1d via setup-vast.sh.
 accelerate
 aiohttp
+# The base image's Brotli 1.1 breaks huggingface_hub's httpx2 downloads.
+brotli>=1.2.0
 comfy-kitchen
 diffusers>=0.38.0
 fastapi

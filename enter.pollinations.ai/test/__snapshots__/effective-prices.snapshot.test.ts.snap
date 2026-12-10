@@ -5503,20 +5503,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000004,
     },
   },
-  "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-    "cost": {
-      "completionReasoningTokens": 0.00000416725,
-      "completionTextTokens": 0.00000416725,
-      "promptImageTokens": 0.0000010339,
-      "promptTextTokens": 0.0000010339,
-    },
-    "price": {
-      "completionReasoningTokens": 0.00000416725,
-      "completionTextTokens": 0.00000416725,
-      "promptImageTokens": 0.0000010339,
-      "promptTextTokens": 0.0000010339,
-    },
-  },
   "qwen/qwen3-vl-30b-a3b-instruct": {
     "cost": {
       "completionTextTokens": 0.0000006,
@@ -5702,18 +5688,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.000006,
       "promptCachedTokens": 0.00000025,
       "promptTextTokens": 0.000002,
-    },
-  },
-  "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-    "cost": {
-      "completionTextTokens": 0.00000633,
-      "promptCachedTokens": 0.00000026375,
-      "promptTextTokens": 0.00000211,
-    },
-    "price": {
-      "completionTextTokens": 0.00000633,
-      "promptCachedTokens": 0.00000026375,
-      "promptTextTokens": 0.00000211,
     },
   },
   "qwen/qwen3.8-27b": {

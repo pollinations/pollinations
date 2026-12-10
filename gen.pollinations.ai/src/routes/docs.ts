@@ -649,7 +649,7 @@ function pollinationsDocsHtml(appKey: string): string {
         .replaceAll('"', "&quot;");
     // Sign-in is the published <polli-connect> drop-in, pinned like Scalar.
     const connect = appKey
-        ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
+        ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" label="Connect account" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
         : "";
     const connectScript = appKey
         ? `<script defer src="${CONNECT_CDN}" integrity="${CONNECT_INTEGRITY}" crossorigin="anonymous"></script>`
@@ -1338,9 +1338,9 @@ const SCALAR_CDN =
 const SCALAR_INTEGRITY =
     "sha384-VXnKAz61Xwc3tbw1P+KKrUP7YbcsSl1Ik4is5UnogJyw9XEYZ5Ay/T1i0zPYtSZH";
 const CONNECT_CDN =
-    "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js";
+    "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.54/dist/connect.js";
 const CONNECT_INTEGRITY =
-    "sha384-0AH5BRM416sdgU5dUihJpBjwgIUEqFKvDMZ4KPjtjVIuARqp5FRw6TrucZOqk+bR";
+    "sha384-Ev1Nx8uT/e/5L9upusMJ+20ATltDt8miXK2x+USvs8vrsXEft8DUJWY2bYB5QU7F";
 
 export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
     const docsPage: MiddlewareHandler<Env> = async (c, next) => {

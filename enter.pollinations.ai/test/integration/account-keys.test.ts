@@ -352,6 +352,100 @@ describe("Account Key Management API", () => {
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
         });
 
+        test("revoking a delegated key revokes everything it created", async ({
+            accountToken,
+        }) => {
+            // A keys-permission key handed to a third-party app mints a
+            // child that also holds account:keys.
+            const parentKey = await createApiKeyViaApi(accountToken, {
+                name: "delegated-parent",
+                accountPermissions: ["keys"],
+            });
+            const createChild = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${parentKey.key}`,
+                    },
+                    body: JSON.stringify({
+                        name: "planted-child",
+                        accountPermissions: ["keys"],
+                    }),
+                },
+            );
+            expect(createChild.status).toBe(200);
+            const child = await createChild.json();
+
+            // The planted child mints a grandchild.
+            await expireKeyCreationCooldown();
+            const createGrandchild = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${child.key}`,
+                    },
+                    body: JSON.stringify({ name: "persistence-proof" }),
+                },
+            );
+            expect(createGrandchild.status).toBe(200);
+            const grandchild = await createGrandchild.json();
+            expect(grandchild.metadata.createdByApiKeyId).toBe(child.id);
+
+            // Control: the child authenticates before revocation.
+            const before = await SELF.fetch(
+                "http://localhost:3000/api/account/key",
+                { headers: { Authorization: `Bearer ${child.key}` } },
+            );
+            expect(before.status).toBe(200);
+
+            // The owner revokes the delegated parent.
+            const revoke = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${parentKey.id}`,
+                {
+                    method: "DELETE",
+                    headers: { Authorization: `Bearer ${accountToken}` },
+                },
+            );
+            expect(revoke.status).toBe(200);
+            expect(await revoke.json()).toEqual({ success: true });
+
+            // The planted child no longer authenticates...
+            const childInfo = await SELF.fetch(
+                "http://localhost:3000/api/account/key",
+                { headers: { Authorization: `Bearer ${child.key}` } },
+            );
+            expect(childInfo.status).toBe(401);
+
+            // ...and the cascade removed it and the grandchild from the
+            // owner's key list instead of leaving dead planted rows.
+            const list = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                { headers: { Authorization: `Bearer ${accountToken}` } },
+            );
+            expect(list.status).toBe(200);
+            const listed = (await list.json()) as {
+                data: { id: string }[];
+            };
+            expect(listed.data.map((key) => key.id)).not.toContain(child.id);
+            expect(listed.data.map((key) => key.id)).not.toContain(
+                grandchild.id,
+            );
+
+            // Control: keys the owner created directly keep working.
+            const ownerKey = await createApiKeyViaApi(accountToken, {
+                name: "owner-direct",
+            });
+            const ownerInfo = await SELF.fetch(
+                "http://localhost:3000/api/account/key",
+                { headers: { Authorization: `Bearer ${ownerKey.key}` } },
+            );
+            expect(ownerInfo.status).toBe(200);
+        });
+
         test("should keep keys created by a Quest Pollen only key Quest Pollen only", async ({
             accountToken,
         }) => {

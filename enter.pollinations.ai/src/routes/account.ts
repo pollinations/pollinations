@@ -48,7 +48,7 @@ import {
     keyAllowsModelPermissions,
     toModelPermissions,
 } from "@shared/registry/model-permissions.ts";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -356,6 +356,49 @@ async function requireKeyWithinCallerKey(
             key.id,
             "An API key can only edit or revoke keys within its own account permissions, models, expiry and budget.",
         );
+    }
+}
+
+/**
+ * Delete every key the given key created through the keys permission,
+ * transitively, within the owner's account. Delegated keys record their
+ * creator in metadata.createdByApiKeyId; authentication refuses them once
+ * the creator is gone (shared/auth/api-key.ts), and this cascade keeps the
+ * dashboard free of the dead rows instead.
+ */
+async function deleteDelegatedDescendants(
+    db: DrizzleD1Database<Record<string, never>>,
+    userId: string,
+    rootId: string,
+): Promise<void> {
+    const creatorIdOf = sql`json_extract(${apikeyTable.metadata}, '$."createdByApiKeyId"')`;
+    let frontier = [rootId];
+    const seen = new Set(frontier);
+    while (frontier.length > 0) {
+        const children = await db
+            .select({ id: apikeyTable.id })
+            .from(apikeyTable)
+            .where(
+                and(
+                    eq(apikeyTable.referenceId, userId),
+                    inArray(creatorIdOf, frontier),
+                ),
+            )
+            .all();
+        frontier = children
+            .map((child) => child.id)
+            .filter((id) => !seen.has(id));
+        for (const id of frontier) seen.add(id);
+        if (frontier.length > 0) {
+            await db
+                .delete(apikeyTable)
+                .where(
+                    and(
+                        eq(apikeyTable.referenceId, userId),
+                        inArray(apikeyTable.id, frontier),
+                    ),
+                );
+        }
     }
 }
 
@@ -2493,6 +2536,15 @@ export const accountRoutes = new Hono<Env>()
             await requireKeyWithinCallerKey(c, callerKey, key);
 
             await db.delete(apikeyTable).where(eq(apikeyTable.id, id));
+
+            // Owner revocation cascades: a key minted through the keys
+            // permission dies with its creator (enforced at auth time via
+            // metadata.createdByApiKeyId), and the owner's dashboard should
+            // not keep dead planted rows around, so deleting a key also
+            // deletes everything it created, transitively.
+            if (!callerKey) {
+                await deleteDelegatedDescendants(db, user.id, id);
+            }
 
             return c.json({ success: true });
         },

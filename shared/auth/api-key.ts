@@ -9,6 +9,7 @@ import {
     lt,
     or,
     type SQL,
+    sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -609,6 +610,7 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");
+    const creatorKey = alias(schema.apikey, "creator_key");
     return db
         .select({
             apiKey: getTableColumns(schema.apikey),
@@ -623,12 +625,18 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
             byopClientEnabled: byopClientKey.enabled,
             byopClientExpiresAt: byopClientKey.expiresAt,
             byopClientMetadata: byopClientKey.metadata,
+            creatorEnabled: creatorKey.enabled,
+            creatorExpiresAt: creatorKey.expiresAt,
         })
         .from(schema.apikey)
         .innerJoin(schema.user, eq(schema.user.id, schema.apikey.referenceId))
         .leftJoin(
             byopClientKey,
             eq(byopClientKey.id, schema.apikey.byopClientKeyId),
+        )
+        .leftJoin(
+            creatorKey,
+            sql`json_extract(${schema.apikey.metadata}, '$."createdByApiKeyId"') = ${creatorKey.id}`,
         )
         .where(where)
         .leftJoin(byopOwner, eq(byopOwner.id, byopClientKey.referenceId))
@@ -645,6 +653,21 @@ function toActiveAuthResult(
     const metadata = normalizeMetadata(parseMetadata(row.apiKey.metadata));
     if (metadata?.keyType === "publishable") {
         throw new HTTPException(401, { message: PUBLISHABLE_KEY_REFUSAL });
+    }
+
+    // A delegated key dies with its creator: a key minted through the
+    // keys permission only stays usable while the key that created it is
+    // usable, so revoking (or disabling) the creator revokes everything
+    // it planted — the same lifecycle an agent-run token already has
+    // through its parent key.
+    if (typeof metadata?.createdByApiKeyId === "string") {
+        const creatorUsable =
+            row.creatorEnabled !== false &&
+            !(
+                row.creatorExpiresAt &&
+                row.creatorExpiresAt.getTime() <= Date.now()
+            );
+        if (!creatorUsable) return null;
     }
 
     assertNotBanned(row.user);

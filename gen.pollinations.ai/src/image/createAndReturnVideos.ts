@@ -70,7 +70,6 @@ export async function createAndReturnVideo(
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
-        case "google/gemini-omni-1.1-flash":
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;

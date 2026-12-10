@@ -725,6 +725,17 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "inclusionai/ling-3.2-air",
         }),
+    "inclusionai/lingsante-3.1-air-vl": () =>
+        createDeepInfraModelConfig({
+            model: "inclusionAI/LingSante-3.1-air-VL",
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
+    "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4":
+        createPinnedOpenRouterConfig(
+            "inclusionai/lingsante-3.1-air-vl",
+            "deepinfra/fp4",
+        ),
     "inclusionai/ling-3.1-flash": () =>
         createNovitaModelConfig({ model: "inclusionai/ling-3.1-flash" }),
     "inclusionai/ling-3.1-flash:vercel:novita": () =>
@@ -938,6 +949,23 @@ export const portkeyConfig: PortkeyConfigMap = {
             defaultOptions: {
                 provider: {
                     only: ["atlas-cloud/fp8"],
+                    allow_fallbacks: false,
+                },
+            },
+        }),
+    "reflection/beam-1.0": () =>
+        createVercelAIGatewayModelConfig({
+            model: "reflection/beam",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["reflection"] } },
+            },
+        }),
+    "reflection/beam-1.0:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "reflection/beam-1.0-501b-a23b",
+            defaultOptions: {
+                provider: {
+                    only: ["nebius/fp4", "coreweave/nvfp4"],
                     allow_fallbacks: false,
                 },
             },

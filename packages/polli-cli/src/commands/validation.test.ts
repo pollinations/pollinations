@@ -7,7 +7,9 @@ import { requireFile } from "../lib/input-file.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { agentsCommand } from "./agents.js";
 import { createChatCommand } from "./gen/chat.js";
+import { createGenCommand } from "./gen/index.js";
 import { createIsolateCommand } from "./gen/isolate.js";
+import { createStemsCommand } from "./gen/stems.js";
 import { createTextCommand } from "./gen/text.js";
 import { createTranscribeCommand } from "./gen/transcribe.js";
 import { createVoiceChangeCommand } from "./gen/voice-change.js";
@@ -158,8 +160,9 @@ describe("CLI argument validation", () => {
     describe.each([
         ["upload", () => uploadCommand],
         ["gen transcribe", createTranscribeCommand],
-        ["gen isolate", createIsolateCommand],
-        ["gen voice-change", createVoiceChangeCommand],
+        ["gen audio-isolate", createIsolateCommand],
+        ["gen audio-voice-change", createVoiceChangeCommand],
+        ["gen audio-stems", createStemsCommand],
     ])("%s input path", (_name, command) => {
         it("rejects a directory as one CLI error before reading or fetching", async () => {
             const folder = mkdtempSync(join(tmpdir(), "polli-input-dir-"));
@@ -188,6 +191,22 @@ describe("CLI argument validation", () => {
             expect(fetch).not.toHaveBeenCalled();
         });
     });
+
+    it.each(["isolate", "voice-change"])(
+        "keeps gen %s as an alias",
+        async (name) => {
+            const fetch = prepare();
+            await expect(
+                createGenCommand().parseAsync([name, "nope.mp3"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(vi.mocked(process.stderr.write).mock.calls).toEqual([
+                [expect.stringContaining("File not found: nope.mp3")],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
 
     it("sends valid numeric options and an HTTP image URL", async () => {
         const fetch = prepare();

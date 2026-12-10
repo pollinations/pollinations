@@ -4394,7 +4394,9 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "microsoft/mai-transcribe-2" ||
-            candidate.id === "microsoft/mai-transcribe-2:vercel"
+            candidate.id === "microsoft/mai-transcribe-2:vercel" ||
+            candidate.id === "microsoft/mai-transcribe-2.5" ||
+            candidate.id === "microsoft/mai-transcribe-2.5:vercel"
         ) {
             return transcribeMai({
                 file,
@@ -4404,7 +4406,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 temperature,
                 modelId: candidate.id,
                 apiKey:
-                    candidate.id === "microsoft/mai-transcribe-2:vercel"
+                    candidate.definition?.provider === "vercel"
                         ? (c.env.AI_GATEWAY_API_KEY ?? "")
                         : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });

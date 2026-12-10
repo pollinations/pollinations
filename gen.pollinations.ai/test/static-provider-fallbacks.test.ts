@@ -869,7 +869,7 @@ describe("static provider fallbacks", () => {
         ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
-        "keeps the same Pollen access when %s falls back to AWS",
+        "keeps the same credit eligibility when %s falls back to AWS",
         (model, paidOnly) => {
             expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
             expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);

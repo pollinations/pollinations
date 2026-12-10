@@ -87,9 +87,9 @@ type Fixtures = {
     pubApiKey: string;
     /** API key restricted to only ["openai/gpt-5-nano", "black-forest-labs/flux.1-schnell"] models */
     restrictedApiKey: string;
-    /** API key with zero pollen budget (should be rejected with 402) */
+    /** API key with zero credit budget (should be rejected with 402) */
     exhaustedBudgetApiKey: string;
-    /** API key with 100 pollen budget for testing decrement */
+    /** API key with $100 budget for testing decrement */
     budgetedApiKey: { key: string; id: string };
 };
 
@@ -263,7 +263,7 @@ export const test = base.extend<Fixtures>({
     },
     /**
      * API key for a user with pack balance, enabling paidOnly model access.
-     * Grants 100 pollen pack balance via direct DB update.
+     * Grants $100 in paid credit via direct DB update.
      */
     paidApiKey: async ({ accountToken }, use) => {
         // Each test has an isolated DB with exactly one user — update all users

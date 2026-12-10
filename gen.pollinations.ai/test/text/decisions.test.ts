@@ -561,7 +561,7 @@ test("routes Span-01 Lite under its own id and bills nothing", async ({
 });
 
 for (const path of ["/alpha/decisions", "/v1/systemone"]) {
-    test(`D3 accepts Quest Pollen without charging on ${path}`, async ({
+    test(`D3 accepts quest credit without charging on ${path}`, async ({
         mocks,
     }) => {
         const { key, userId } = await createTestApiKey({
@@ -764,7 +764,7 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
 });
 
 for (const packBalance of [0, 1]) {
-    test(`caller decision fallback checks paid Pollen with pack balance ${packBalance}`, async ({
+    test(`caller decision fallback checks paid credit with pack balance ${packBalance}`, async ({
         mocks,
     }) => {
         const { key, userId } = await createTestApiKey({
@@ -778,7 +778,7 @@ for (const packBalance of [0, 1]) {
             questions: { act: { type: "noul", instructions: "Act now?" } },
         });
 
-        // Without paid Pollen the paid-only choice is skipped, so the failure
+        // Without paid credit the paid-only choice is skipped, so the failure
         // of the model that ran answers.
         expect(response.status).toBe(packBalance ? 200 : 503);
         if (packBalance) {

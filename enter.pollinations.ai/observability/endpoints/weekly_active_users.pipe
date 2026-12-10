@@ -14,7 +14,7 @@ SQL >
         uniqExact(user_id) AS active_users,
         uniqExactIf(user_id, total_price > 0) AS paying_users,
         count() AS total_requests,
-        -- 402 means the caller was out of Pollen: the request was rejected at
+        -- 402 means the caller was out of credit: the request was rejected at
         -- the balance check, before any provider ran. It carries no price, no
         -- cost and no tokens, but it does carry a user_id, so counting it
         -- inflates WAU. Served counts leave it out; the raw ones stay for the

@@ -1068,7 +1068,7 @@ test("refuses receipt-billed tool calls from a key with no budget left", async (
     });
 });
 
-test("refuses tool calls from a Quest Pollen only key without Quest Pollen", async () => {
+test("refuses tool calls from a quest-only key without quest credit", async () => {
     const { key, userId } = await createTestApiKey({
         user: { tierBalance: 0, packBalance: 10 },
         questPollenOnly: true,
@@ -1165,7 +1165,7 @@ test.each([
     { count: 51, balance: 0, status: 400 },
     { count: 51, balance: 1, status: 400 },
 ])(
-    "Composio multi-execute with $count tools and $balance Pollen returns $status",
+    "Composio multi-execute with $count tools and $balance credits returns $status",
     async ({ count, balance, status }) => {
         const { key, userId } = await createTestApiKey({
             user: { tierBalance: balance },
@@ -1211,7 +1211,7 @@ test.each([
     { urls: 20, balance: 0.02, status: 200 },
     { urls: 21, balance: 1, status: 400 },
 ])(
-    "Exa with $urls fetched URLs (0 = search) and $balance Pollen returns $status",
+    "Exa with $urls fetched URLs (0 = search) and $balance credits returns $status",
     async ({ urls, balance, status }) => {
         const { key, userId } = await createTestApiKey({
             user: { tierBalance: balance },

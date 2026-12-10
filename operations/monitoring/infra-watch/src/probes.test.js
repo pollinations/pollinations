@@ -391,7 +391,7 @@ test("an image error is its status, without the upstream body", () => {
             500,
             { message: "Image edit failed", details: { upstreamStatus: 500 } },
         ],
-        [402, { message: "Insufficient pollen", code: "PAYMENT_REQUIRED" }],
+        [402, { message: "Insufficient credit", code: "PAYMENT_REQUIRED" }],
         [403, { message: "Not allowed", code: "FORBIDDEN" }],
         [400, { message: "Invalid image", code: "invalid_image_url" }],
     ]) {

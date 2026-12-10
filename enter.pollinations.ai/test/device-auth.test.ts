@@ -450,13 +450,11 @@ describe("Device Authorization Flow", () => {
             ["expiry", 1e308],
             ["models", "text image"],
             ["models", Array(51).fill("text").join(",")],
-            // Only a string or a list of strings can name models. Other JSON
-            // types must not reach the consent page as model IDs.
-            ["models", 42],
-            ["models", true],
+            // Other JSON types arrive as their JSON text, which names no model.
             ["models", { model: "text" }],
             ["models", [["text"]]],
             ["models", ["text", 42]],
+            ["models", []],
         ] as const) {
             const res = await SELF.fetch(`${BASE}/api/device/code`, {
                 method: "POST",

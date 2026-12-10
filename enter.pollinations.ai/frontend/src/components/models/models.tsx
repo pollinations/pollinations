@@ -78,7 +78,12 @@ const MODEL_SECTION_ORDER: SectionType[] = [
 /** Catalog pages: /models, and /agents showing agents or MCP servers. */
 export type CatalogKind = "models" | "agent" | "mcp";
 
-const AGENT_QUERY_FILTER_KEYS = ["publisher", "id", "capability"] as const;
+const AGENT_QUERY_FILTER_KEYS = [
+    "publisher",
+    "id",
+    "capability",
+    "success",
+] as const;
 const QUERY_FILTER_KEYS_BY_KIND: Record<
     CatalogKind,
     readonly ModelQueryFilterKey[]

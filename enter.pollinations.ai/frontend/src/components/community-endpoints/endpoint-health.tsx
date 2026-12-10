@@ -4,6 +4,7 @@ import {
     CheckIcon,
     Collapsible,
     formatCount,
+    InlineLink,
     LoadingStatus,
     XIcon,
 } from "@pollinations/ui";
@@ -339,6 +340,19 @@ function FailureRow({ failure }: { failure: Health["failures"][number] }) {
             {failure.message && (
                 <p className="font-mono text-xs text-theme-text-base [overflow-wrap:anywhere]">
                     {failure.message}
+                </p>
+            )}
+            {failure.code === "usage_missing" && (
+                <p className="text-xs text-theme-text-base">
+                    Your endpoint ended the answer without valid token usage.
+                    Report <code>usage</code> at the end of every answer, also
+                    when streaming, or register the model without streaming.{" "}
+                    <InlineLink
+                        href="https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md#fallbacks-and-health"
+                        size="sm"
+                    >
+                        How to fix it
+                    </InlineLink>
                 </p>
             )}
             <p className="text-xs text-theme-text-muted">

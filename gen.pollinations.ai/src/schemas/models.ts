@@ -45,6 +45,14 @@ export const ModelListQueryParamsSchema = z.object({
         description:
             "`true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both.",
     }),
+    free: z.enum(["true", "false", "1", "0"]).optional().meta({
+        description:
+            "`true`/`1` returns only models that cost no Pollen: every price is zero, no surcharge applies and paid balance is not required. Agents are excluded because the generations they make are billed to the caller. `false`/`0` returns the rest. Prices can change before a request is made.",
+    }),
+    min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
+        description:
+            "Minimum success rate (0-100) for public community models and agents, replacing the default reliable cutoff. Entries without a measured success rate are excluded. Official models and private models are unaffected.",
+    }),
     limit: z.coerce.number().int().min(1).max(500).optional().meta({
         description:
             "Return at most this many models (1-500), after every other filter and in catalog order.",

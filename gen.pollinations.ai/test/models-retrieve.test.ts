@@ -411,6 +411,21 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             .map((model) => model.name)
             .sort(),
     ).toEqual([passingId, id, legacyHiddenId, fewRequestsId].sort());
+    // An explicit cutoff replaces the default 80% one and drops unmeasured
+    // models, without needing reliability=all.
+    const namesAt = async (min: number) =>
+        (
+            (await (
+                await fetchWorker(
+                    `/models?source=community&min_success_rate=${min}`,
+                )
+            ).json()) as { name: string }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+    expect(await namesAt(50)).toEqual([passingId, id, fewRequestsId].sort());
+    expect(await namesAt(81)).toEqual([passingId]);
     expect(
         (await fetchWorker(`/v1/models/${encodeURIComponent(id)}`)).status,
     ).toBe(200);
@@ -564,10 +579,80 @@ test("agents follow the community reliability rule and a missing base model coun
     expect(await names("&reliability=all")).toEqual(
         [id("flaky"), id("fresh"), id("orphan")].sort(),
     );
+    expect(await names("&min_success_rate=50")).toEqual([id("flaky")]);
+    // The orphan's 0% is synthetic, not measured, so even a zero cutoff drops it.
+    expect(await names("&min_success_rate=0")).toEqual([id("flaky")]);
     const orphan = (await (
         await fetchWorker(`/v1/models/${encodeURIComponent(id("orphan"))}`)
     ).json()) as { health: { status: string } };
     expect(orphan.health.status).toBe("down");
+});
+
+test("free=true lists only models that cannot cost Pollen", async () => {
+    const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const proxy = (name: string, prices: Record<string, number>) => ({
+        id: crypto.randomUUID(),
+        ownerUserId,
+        name,
+        title: name,
+        type: "proxy" as const,
+        baseUrl: "https://provider.example/v1/chat/completions",
+        upstreamModel: "test",
+        visibility: "public" as const,
+        payload: JSON.stringify({
+            paidOnly: false,
+            bearerTokenCiphertext: "test-placeholder-not-used-for-generation",
+            api: "chat_completions",
+            modality: "text",
+            imagePricing: "request",
+            inputModalities: ["text"],
+            perUserRpm: null,
+            fallbacks: [],
+            prices,
+        }),
+    });
+    const agentId = crypto.randomUUID();
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values([
+            proxy("zero", {}),
+            proxy("priced", { promptTextPrice: 0.2 }),
+            {
+                id: agentId,
+                ownerUserId,
+                name: "agent",
+                title: "agent",
+                type: "prompt_agent" as const,
+                baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                upstreamModel: agentId,
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    systemPrompt: "Test",
+                    baseModel: "openai/gpt-5.4-nano",
+                    mcpServers: [],
+                }),
+            },
+        ]);
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    const list = async (free: string) =>
+        (await (
+            await fetchWorker(`/models?source=community&free=${free}`)
+        ).json()) as { name: string; pricing: Record<string, unknown> }[];
+    const ours = (models: { name: string }[]) =>
+        models
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    const free = await list("true");
+    expect(ours(free)).toEqual([id("zero")]);
+    // The agent's own price is zero, but its generations bill the caller.
+    expect(ours(await list("false"))).toEqual([id("agent"), id("priced")]);
+    expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
+        currency: "pollen",
+    });
 });
 
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {

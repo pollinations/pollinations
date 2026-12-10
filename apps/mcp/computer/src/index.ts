@@ -16,6 +16,7 @@ import jqModules from "@cloudflare/computer/shell/jq";
 import xanModules from "@cloudflare/computer/shell/xan";
 import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { roundPollenLedgerAmount } from "../../../../shared/billing/precision.ts";
 import { MCP_MAX_BODY_BYTES } from "../../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../../shared/mcp-usage.ts";
 import {
@@ -272,7 +273,7 @@ async function toolCallUsage(
         units += 1;
     }
     return {
-        cost: COMPUTER_TOOL_CALL_PRICE * units,
+        cost: roundPollenLedgerAmount(COMPUTER_TOOL_CALL_PRICE * units),
         tool:
             calls.length === 1
                 ? (calls[0]?.params?.name ?? "unknown")

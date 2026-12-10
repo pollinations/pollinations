@@ -234,7 +234,7 @@ describe("computer MCP worker", () => {
                     method: "tools/call",
                     params: {
                         name: "bash",
-                        arguments: {},
+                        arguments: { command: "cat /workspace/missing.txt" },
                     },
                 },
                 {
@@ -246,17 +246,26 @@ describe("computer MCP worker", () => {
                         arguments: { command: "echo two" },
                     },
                 },
+                {
+                    jsonrpc: "2.0",
+                    id: 4,
+                    method: "tools/call",
+                    params: {
+                        name: "bash",
+                        arguments: {},
+                    },
+                },
             ]),
         });
         expect(response.status).toBe(200);
-        expect(response.headers.get(MCP_USAGE_HEADERS.cost)).toBe("0.0004");
+        expect(response.headers.get(MCP_USAGE_HEADERS.cost)).toBe("0.0006");
         expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("batch");
         expect(response.headers.get(MCP_USAGE_HEADERS.status)).toBe("200");
         expect(response.headers.get(MCP_USAGE_HEADERS.adjustmentId)).toBe(
             "computer.tool_call.v1",
         );
         expect(response.headers.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe(
-            "2",
+            "3",
         );
         await response.arrayBuffer();
     });

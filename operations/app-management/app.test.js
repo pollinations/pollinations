@@ -42,30 +42,28 @@ test("prepends a validated catalog app", () => {
 
     writeApps([APP], filePath);
     const first = { ...APP, name: "First App" };
-    assert.equal(prependApp(first, filePath), true);
+    prependApp(first, filePath);
     assert.deepEqual(readApps(filePath), [first, APP]);
 
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test("skips a submission that is already listed", () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "app-catalog-"));
-    const filePath = path.join(directory, "app.json");
+test("rejects the same submission listed twice", () => {
+    assert.throws(
+        () => validateApps([APP, { ...APP }]),
+        (error) => error.message.includes("is already listed for"),
+    );
 
-    writeApps([APP], filePath);
+    // A second app from one issue is a different listing, not a duplicate.
+    const second = { ...APP, name: "Second App" };
+    assert.deepEqual(validateApps([APP, second]), [APP, second]);
 
-    // A retried publication rebuilds the row with fresh metrics; it is still
-    // the same submission and must not become a second catalog entry.
-    const rerun = { ...APP, requests24h: 4 };
-    assert.equal(prependApp(rerun, filePath), false);
-    assert.deepEqual(readApps(filePath), [APP]);
-
-    // Another app from the same issue is a new listing, not a duplicate.
-    const sibling = { ...APP, name: "Sibling App" };
-    assert.equal(prependApp(sibling, filePath), true);
-    assert.deepEqual(readApps(filePath), [sibling, APP]);
-
-    fs.rmSync(directory, { recursive: true, force: true });
+    // Without an issue URL there is no submission identity to compare.
+    const noIssue = { ...APP, issueUrl: null };
+    assert.deepEqual(validateApps([noIssue, { ...noIssue }]), [
+        noIssue,
+        noIssue,
+    ]);
 });
 
 test("accepts an optional screenshot URL", () => {
@@ -114,24 +112,6 @@ test("accepts an optional screenshot URL", () => {
             ]),
         /screenshotUrl must use https:\/\/media\.pollinations\.ai\//,
     );
-});
-
-test("rejects the same submission listed twice", () => {
-    assert.throws(
-        () => validateApps([APP, { ...APP }]),
-        (error) => error.message.includes("is already listed for"),
-    );
-
-    // A second app from one issue is a different listing, not a duplicate.
-    const second = { ...APP, name: "Second App" };
-    assert.deepEqual(validateApps([APP, second]), [APP, second]);
-
-    // Without an issue URL there is no submission identity to compare.
-    const noIssue = { ...APP, issueUrl: null };
-    assert.deepEqual(validateApps([noIssue, { ...noIssue }]), [
-        noIssue,
-        noIssue,
-    ]);
 });
 
 test("rejects missing and wrong-typed fields", () => {

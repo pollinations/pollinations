@@ -39,12 +39,6 @@ const CATALOG_FIELDS = new Set([
     ...OPTIONAL_NULLABLE_STRING_FIELDS,
 ]);
 
-/** One listing per submission: an issue plus the app name it published. */
-function submissionIdentity(app) {
-    if (!app.issueUrl) return null;
-    return `${app.issueUrl}::${app.name.trim().toLowerCase()}`;
-}
-
 function validateApps(apps, filePath = APP_FILE) {
     if (!Array.isArray(apps))
         throw new Error(`${filePath} must contain an array`);
@@ -110,14 +104,12 @@ function validateApps(apps, filePath = APP_FILE) {
         }
     }
 
-    // The publication workflow prepends the submission it builds, and a
-    // re-run or a retried publication can reach the file twice. Two rows for
-    // one submission split its metrics and count it twice everywhere the
-    // catalog is aggregated, so refuse the pair instead of storing it.
+    // One row per submission: two rows with the same issue and app name split
+    // the app's metrics and count it twice wherever the catalog is summed.
     const submissions = new Map();
     for (const [index, app] of apps.entries()) {
-        const identity = submissionIdentity(app);
-        if (!identity) continue;
+        if (!app.issueUrl) continue;
+        const identity = `${app.issueUrl}::${app.name.trim().toLowerCase()}`;
         const first = submissions.get(identity);
         if (first !== undefined) {
             throw new Error(
@@ -140,22 +132,9 @@ function writeApps(apps, filePath = APP_FILE) {
     fs.writeFileSync(filePath, `${JSON.stringify(apps, null, 2)}\n`);
 }
 
-/**
- * Add a submission at the top of the catalog. A re-run of the publication
- * workflow rebuilds the same submission, so an issue that is already listed
- * is a no-op: returns whether the catalog changed.
- */
 function prependApp(app, filePath = APP_FILE) {
     const apps = readApps(filePath);
-    const identity = submissionIdentity(app);
-    if (
-        identity &&
-        apps.some((existing) => submissionIdentity(existing) === identity)
-    ) {
-        return false;
-    }
     writeApps([app, ...apps], filePath);
-    return true;
 }
 
 function main() {
@@ -169,11 +148,9 @@ function main() {
         if (!process.env.NEW_APP) {
             throw new Error("NEW_APP environment variable is required");
         }
-        const added = prependApp(JSON.parse(process.env.NEW_APP));
+        prependApp(JSON.parse(process.env.NEW_APP));
         console.log(
-            added
-                ? "Prepended new entry to operations/app-management/app.json"
-                : "Submission is already listed; app.json left unchanged",
+            "Prepended new entry to operations/app-management/app.json",
         );
         return;
     }

@@ -12,14 +12,16 @@ import { fetchTinybirdRows, requireTinybirdReadToken } from "./tinybird.ts";
 const log = getLogger(["enter", "community-model-health"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// A public model is dead when at least this many of its eligible final calls
-// in model_catalog_health (the latest 50 within seven days; caller 4xx such
-// as 402 never count) all failed. Fewer calls are too little evidence.
+// A public model is dead when it had at least this many eligible final calls
+// over the last seven days (2xx and 5xx; caller 4xx such as 402 never count)
+// and none succeeded. Fewer calls are too little evidence.
 export const NO_SUCCESS_MIN_CALLS = 20;
-// The owner is warned when a model is first seen dead, after up to a week at
-// 0%, and it is made private if it is still dead this long after: about two
-// weeks without a success.
+// The owner is warned when a model is first seen dead, after a week at 0%,
+// and it is made private if nothing succeeded for this long after: two weeks
+// without a success.
 export const NO_SUCCESS_GRACE_MS = 7 * DAY_MS;
+// The window the rule reads, in minutes: model_route_health's maximum.
+const WINDOW_MINUTES = 7 * 24 * 60;
 
 // The warning lives in the historical hide columns, told apart from old
 // monitor and manual hides by these values.
@@ -46,7 +48,7 @@ export type NoSuccessListing = {
 
 export type CallSample = { ok: number; calls: number };
 
-/** Each model's eligible calls and successes, over all its event types. */
+/** Each model's final eligible calls and successes, over its event types. */
 export function callSamples(rows: ModelHealthRow[]): Map<string, CallSample> {
     const samples = new Map<string, CallSample>();
     for (const row of rows) {
@@ -60,10 +62,13 @@ export function callSamples(rows: ModelHealthRow[]): Map<string, CallSample> {
 }
 
 /**
- * The rule, for public proxy listings: warn a dead model, clear the warning
- * on any success, and unpublish one still dead a grace period after its
- * warning. A model without eligible calls (402-only, or no traffic) is never
- * dead, and a missing sample changes nothing.
+ * The rule, for public proxy listings, over the last seven days: warn a dead
+ * model, clear the warning on any success, and unpublish a warned model a
+ * grace period later when nothing has succeeded since. A model without
+ * eligible calls (402-only, or no traffic) is never warned, but an empty
+ * window during the grace period neither clears the warning nor delays the
+ * unpublish: only a success does. Runs daily, so the window covers every day
+ * of the grace period.
  */
 export function noSuccessActions(
     listings: NoSuccessListing[],
@@ -76,26 +81,24 @@ export function noSuccessActions(
         unpublish: [] as string[],
     };
     for (const listing of listings) {
-        const sample = samples.get(listing.modelId);
-        const dead =
-            sample !== undefined &&
-            sample.ok === 0 &&
-            sample.calls >= NO_SUCCESS_MIN_CALLS;
+        const sample = samples.get(listing.modelId) ?? { ok: 0, calls: 0 };
         if (!listing.warnedAt) {
-            if (dead) actions.warn.push(listing.id);
-        } else if (sample && sample.ok > 0) {
+            if (sample.ok === 0 && sample.calls >= NO_SUCCESS_MIN_CALLS)
+                actions.warn.push(listing.id);
+        } else if (sample.ok > 0) {
             actions.clear.push(listing.id);
-        } else if (
-            dead &&
-            now - listing.warnedAt.getTime() >= NO_SUCCESS_GRACE_MS
-        ) {
+        } else if (now - listing.warnedAt.getTime() >= NO_SUCCESS_GRACE_MS) {
             actions.unpublish.push(listing.id);
         }
     }
     return actions;
 }
 
-/** Applies the rule to production listings; runs on Enter's cron. */
+/**
+ * Applies the rule to the listings; Enter's cron runs it once a day with the
+ * tick's scheduled time, so a warning and its unpublish are exactly a grace
+ * period apart.
+ */
 export async function enforceCommunityModelHealth(
     env: CloudflareBindings,
     now = Date.now(),
@@ -103,10 +106,14 @@ export async function enforceCommunityModelHealth(
     try {
         const rows = await fetchTinybirdRows<ModelHealthRow>(
             new URL(env.TINYBIRD_INGEST_URL).origin,
-            "/v0/pipes/model_catalog_health.json",
+            "/v0/pipes/model_route_health.json",
             requireTinybirdReadToken(env),
-            {},
+            { minutes: String(WINDOW_MINUTES) },
         );
+        // An empty answer is a broken read, not a week without calls: with
+        // it, every warned model would be unpublished.
+        if (!rows.length)
+            throw new Error("model_route_health returned no rows");
         const db = drizzle(env.DB, { schema });
         const table = schema.communityEndpoint;
         const candidates = await db

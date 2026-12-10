@@ -10,7 +10,8 @@ const NOW = Date.parse("2026-12-10T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const MODEL = "community/owner/model";
 
-// One model_catalog_health rollup row: 4xx (402 included) is never in it.
+// One model_route_health rollup row over seven days; its 4xx (402 included)
+// are not read.
 const row = (status_2xx: number, errors_5xx: number) => ({
     model: MODEL,
     event_type: "generate.text",
@@ -42,13 +43,21 @@ describe("community model no-success rule", () => {
         expect(act(null, [row(0, NO_SUCCESS_MIN_CALLS - 1)])).toEqual(none);
     });
 
-    test("a model refused only for callers' balance (402) is never dead", () => {
-        // 402s are excluded from the sample, so the pipe has no eligible calls.
+    test("a model refused only for callers' balance (402) is never warned", () => {
+        // 402s are not eligible calls, so the model has none.
         expect(act(null, [row(0, 0)])).toEqual(none);
         expect(act(null, [])).toEqual(none);
-        const warnedLongAgo = new Date(NOW - 30 * DAY);
-        expect(act(warnedLongAgo, [row(0, 0)])).toEqual(none);
-        expect(act(warnedLongAgo, [])).toEqual(none);
+    });
+
+    test("an empty week during the grace period neither clears nor delays", () => {
+        const warnedAt = new Date(NOW - NO_SUCCESS_GRACE_MS);
+        for (const rows of [[], [row(0, 0)], [row(0, 3)]]) {
+            expect(act(warnedAt, rows, NOW - DAY)).toEqual(none);
+            expect(act(warnedAt, rows)).toEqual({
+                ...none,
+                unpublish: ["endpoint-1"],
+            });
+        }
     });
 
     test("a model still dead a grace period after its warning is unpublished", () => {

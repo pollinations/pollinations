@@ -42,7 +42,7 @@ export type MockTinybirdState = {
     agentUsageResponse: UsageRow[];
     modelHealthResponse: UsageRow[];
     modelRunsResponse: UsageRow[];
-    catalogHealthResponse: UsageRow[];
+    routeHealthResponse: UsageRow[];
     questBoardRowsResponse: UsageRow[];
     pipeCalls: PipeCall[];
 };
@@ -65,7 +65,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         agentUsageResponse: [],
         modelHealthResponse: [],
         modelRunsResponse: [],
-        catalogHealthResponse: [],
+        routeHealthResponse: [],
         questBoardRowsResponse: [],
         pipeCalls: [],
     };
@@ -164,9 +164,9 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
             return c.json({ data: state.modelRunsResponse }, 200);
         })
-        .get("/v0/pipes/model_catalog_health.json", (c) => {
+        .get("/v0/pipes/model_route_health.json", (c) => {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
-            return c.json({ data: state.catalogHealthResponse }, 200);
+            return c.json({ data: state.routeHealthResponse }, 200);
         })
         .get("/v0/pipes/quest_board_rows.json", (c) => {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
@@ -200,7 +200,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         state.agentUsageResponse = [];
         state.modelHealthResponse = [];
         state.modelRunsResponse = [];
-        state.catalogHealthResponse = [];
+        state.routeHealthResponse = [];
         state.questBoardRowsResponse = [];
         state.pipeCalls = [];
     };

@@ -151,7 +151,7 @@ export function CommunityEndpointCard({
                     }
                 >
                     {isPublic
-                        ? "None of its recent calls has succeeded. One successful call keeps it public; calls refused for the caller's balance don't count."
+                        ? "No call to this model has succeeded for a week. One successful call keeps it public; calls refused for the caller's balance don't count."
                         : "No call to this model succeeded for two weeks. Fix your endpoint, then publish the model again."}
                 </Alert>
             )}

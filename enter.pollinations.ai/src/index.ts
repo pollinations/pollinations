@@ -171,7 +171,16 @@ export default {
                         .bind(Date.now())
                         .run(),
                 );
-                ctx.waitUntil(enforceCommunityModelHealth(env));
+                // The no-success rule counts days and scans the shared D1:
+                // once a day, on the first tick after 00:00 UTC.
+                const tick = new Date(controller.scheduledTime);
+                if (tick.getUTCHours() === 0 && tick.getUTCMinutes() < 15)
+                    ctx.waitUntil(
+                        enforceCommunityModelHealth(
+                            env,
+                            controller.scheduledTime,
+                        ),
+                    );
                 await refreshQuestBoards(env);
             },
         ),

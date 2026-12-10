@@ -38,7 +38,7 @@ Each line tells the one incident in its "incidents" and goes to the channel its 
 - fallback: a model leans on its fallbacks; "private" fallbacks are never named.
 - mismatch: a model's answers reported a different model name than its listing requests, in two of its probes in a row. The name is what the publisher's upstream reported, so word it as evidence, like "the publisher reported this name for requests configured as the requested model", and never say which model actually ran. It goes to the maintainers: say whether it looks like naming or a different model, for them to check before telling the publisher.
 - listings: models newly filtered out of /models for low health, or back; filtered models stay callable by their exact ID.
-- unpublish: none of a public model's recent calls succeeded, so Enter will make it private on the date shown unless one does; its publisher should fix their endpoint, and can publish it again later.
+- unpublish: no call to a public model succeeded for a week, so Enter will make it private on the date shown unless one does; its publisher should fix their endpoint, and can publish it again later.
 - gaps: in this week's eval, community models scored clearly below the official model they are named after. It is statistical evidence, not proof: say a maintainer should confirm each with the fingerprint tool before anyone else is told.
 Code posts each incident as its own message, its card above your line, pings its publisher and points them to their dashboard.`;
 

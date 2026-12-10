@@ -649,7 +649,7 @@ describe("community endpoint 3-hour price-change delay", () => {
             promptTextPrice: 0.000005,
         });
         await mocks.enable("tinybird");
-        mocks.tinybird.state.catalogHealthResponse = [
+        mocks.tinybird.state.routeHealthResponse = [
             {
                 model: created.modelId,
                 event_type: "generate.text",

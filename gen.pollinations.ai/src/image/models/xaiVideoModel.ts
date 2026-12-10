@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -27,6 +28,7 @@ interface XaiVideoStatus {
 async function pollXaiVideo(
     requestId: string,
     apiKey: string,
+    requestedUsage: Usage,
 ): Promise<XaiVideoStatus> {
     const url = `${XAI_VIDEO_URL}/${requestId}`;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -52,10 +54,18 @@ async function pollXaiVideo(
             response.status < 500
         ) {
             const body = await response.text();
+            // A render that moderation rejects comes back as a 4xx poll
+            // ("imagine:content-moderated") that reports what xAI charged,
+            // but no duration: xAI renders the requested one.
+            const charged = reportedCostTicks(body) > 0;
             throw UpstreamError.fromProvider(response.status, {
-                message: `xAI video poll failed: ${body}`,
+                message: charged
+                    ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
+                    : `xAI video poll failed: ${body}`,
+                errorCode: charged ? "content_policy_violation" : undefined,
                 responseBody: body,
                 requestUrl: new URL(url),
+                billedUsage: charged ? requestedUsage : undefined,
             });
         }
         await sleep(Math.min(POLL_INTERVAL_MS, deadline - Date.now()));
@@ -65,6 +75,16 @@ async function pollXaiVideo(
         message: "xAI video generation timed out",
         requestUrl: new URL(url),
     });
+}
+
+function reportedCostTicks(body: string): number {
+    try {
+        return (
+            (JSON.parse(body) as XaiVideoStatus).usage?.cost_in_usd_ticks ?? 0
+        );
+    } catch {
+        return 0;
+    }
 }
 
 /**
@@ -119,7 +139,10 @@ export async function callXaiVideoAPI(
         });
     }
 
-    const completed = await pollXaiVideo(submitted.request_id, apiKey);
+    const completed = await pollXaiVideo(submitted.request_id, apiKey, {
+        ...(startFrame ? { promptImageTokens: 1 } : {}),
+        completionVideoSeconds: duration,
+    });
     const video = completed.video;
     // Bill the duration xAI reports for the finished video.
     const billedSeconds =

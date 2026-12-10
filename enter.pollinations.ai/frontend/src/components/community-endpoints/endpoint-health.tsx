@@ -335,13 +335,11 @@ function FailureRow({ failure }: { failure: Health["failures"][number] }) {
                     {failure.message}
                 </p>
             )}
-            {(failure.code === "usage_missing" ||
-                failure.code === "usage_invalid") && (
+            {failure.code === "usage_missing" && (
                 <p className="text-xs text-theme-text-base">
                     Your endpoint ended the answer without valid token usage.
-                    When streaming, send a last chunk with <code>usage</code>{" "}
-                    before <code>[DONE]</code>, or register the model without
-                    streaming.{" "}
+                    Report <code>usage</code> at the end of every answer, also
+                    when streaming, or register the model without streaming.{" "}
                     <InlineLink
                         href="https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_MODEL.md#fallbacks-and-health"
                         size="sm"

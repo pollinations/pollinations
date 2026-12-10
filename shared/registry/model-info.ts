@@ -216,7 +216,8 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    max_reference_images: z.number().int().positive().optional(),
+    // 0: the model rejects reference images (image/params.ts).
+    max_reference_images: z.number().int().nonnegative().optional(),
     max_reference_videos: z.number().int().positive().optional(),
     capabilities: z.array(ModelCapabilitySchema),
     supported_parameters: z

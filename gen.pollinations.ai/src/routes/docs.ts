@@ -462,6 +462,8 @@ const sectionSlug = (name: string) =>
 
 type DocsPage = {
     path: string;
+    // The OpenAPI tag whose endpoints belong to this page; none on the home page.
+    tag?: string;
     title: string;
     description: string;
     markdown: string;
@@ -502,6 +504,7 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
                     slug,
                     {
                         path: `${SEO_PATH}/tag/${slug}`,
+                        tag: name,
                         title: `${name} – Pollinations API Docs`,
                         description: summarize(description) || SEO_DESCRIPTION,
                         markdown: `# ${name}\n\n${description}`,
@@ -528,6 +531,52 @@ function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
     return { pages: docsPages, home: docsHomePage };
 }
 
+/** Every docs page's path, home first, for the sitemap. */
+export function docsPagePaths(): string[] {
+    const { pages, home } = getDocsPages();
+    return [home.path, ...[...pages.values()].map((page) => page.path)];
+}
+
+type DocsOperation = {
+    tags?: string[];
+    summary?: string;
+    description?: string;
+    parameters?: { name?: string; description?: string }[];
+};
+
+// A section's endpoints as Markdown, so an API section's first response
+// carries its reference text (summary, path, description, parameters) too.
+function endpointsMarkdown(schema: OpenApiSchema, tag: string): string {
+    const paths = (schema.paths ?? {}) as Record<
+        string,
+        Record<string, DocsOperation>
+    >;
+    return Object.entries(paths)
+        .flatMap(([path, item]) =>
+            Object.entries(item)
+                .filter(([, operation]) => operation?.tags?.includes(tag))
+                .map(([method, operation]) => {
+                    const endpoint = `${method.toUpperCase()} ${path}`;
+                    const parameters = (operation.parameters ?? [])
+                        .filter((parameter) => parameter.name)
+                        .map(
+                            ({ name, description }) =>
+                                `- \`${name}\`${description ? `: ${description}` : ""}`,
+                        )
+                        .join("\n");
+                    return [
+                        `## ${operation.summary ?? endpoint}`,
+                        `\`${endpoint}\``,
+                        operation.description,
+                        parameters,
+                    ]
+                        .filter(Boolean)
+                        .join("\n\n");
+                }),
+        )
+        .join("\n\n");
+}
+
 // Operations under a tag (/docs/tag/image/GET/...) share their tag's page;
 // tag groups and the introduction share the home page. An unknown tag has none.
 function docsPageFor(path: string): DocsPage | undefined {
@@ -543,14 +592,17 @@ function docsPageFor(path: string): DocsPage | undefined {
 // screenshots as <p><img></p> for GitHub: keep those as images while every
 // other raw HTML tag stays escaped.
 const fallbackHtmlCache = new Map<string, string>();
-function docsFallbackHtml(page: DocsPage): string {
+function docsFallbackHtml(page: DocsPage, endpoints: string): string {
     let html = fallbackHtmlCache.get(page.path);
     if (html === undefined) {
         html = micromark(
-            page.markdown.replace(
-                /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
-                "![$2]($1)",
-            ),
+            [page.markdown, endpoints]
+                .filter(Boolean)
+                .join("\n\n")
+                .replace(
+                    /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
+                    "![$2]($1)",
+                ),
             { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
         );
         fallbackHtmlCache.set(page.path, html);
@@ -1360,6 +1412,9 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 "Content-Type": "text/markdown; charset=utf-8",
             });
         }
+        const endpoints = page.tag
+            ? endpointsMarkdown(await getGenerationSchema(genApp), page.tag)
+            : "";
         const response = await Scalar<Env>({
             // Pin the CDN bundle so sidebar changes are verified before upgrading.
             cdn: SCALAR_CDN,
@@ -1407,7 +1462,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
             )
             .replace(
                 '<div id="app"></div>',
-                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page)}</div><div id="app"></div>`,
+                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page, endpoints)}</div><div id="app"></div>`,
             )
             .replace(
                 "</body>",

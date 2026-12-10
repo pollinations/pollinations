@@ -828,13 +828,17 @@ describe("docs routes", () => {
     });
 
     it("serves an operation under its section's page", async () => {
-        const { response, html } = await docsHtml(
+        const { response, html, fallback } = await docsHtml(
             "/docs/tag/image/GET/image/%7Bprompt%7D",
         );
         expect(response.status).toBe(200);
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/image" />',
         );
+        // The section's endpoints are readable without running Scalar.
+        expect(fallback).toContain("<code>GET /image/{prompt}</code>");
+        expect(fallback).toContain("<code>seed</code>");
+        expect(fallback).not.toContain("<code>GET /video/{prompt}</code>");
     });
 
     it("answers an unknown section with 404", async () => {

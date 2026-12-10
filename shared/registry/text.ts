@@ -2156,7 +2156,7 @@ const TEXT_BASE_SERVICES = {
         billing: { resolveTotalCost: reportedInferencePortCost },
         title: "IPAI-3 Ultra",
         description:
-            "Flagship multi-lab ensemble with web grounding and adversarial critique",
+            "Complex research and programming with multi-model evaluation and critical review",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,

@@ -4,7 +4,6 @@
       "merge_sha": "b804b955f367cec2525703c9678c6813697dc3dc",
       "merged_at": "2026-12-10T18:45:06Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/news-mcp",
@@ -18,8 +17,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "21799": {
@@ -31,8 +29,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "21837": {
@@ -43,8 +40,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "21843": {
@@ -55,8 +51,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "21853": {
@@ -78,8 +73,6 @@
       "merge_sha": "31c89608f9104461be87802004e9919fc605956b",
       "merged_at": "2026-12-10T22:46:03Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mama-barbara",
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-applications.yml:Deploy operations/dashboards/kpi",
         "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
@@ -100,8 +93,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     }
   },

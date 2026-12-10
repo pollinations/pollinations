@@ -1519,6 +1519,42 @@ class DeploymentReadinessTest(unittest.TestCase):
         bare = deploy_posts.message(pr, "Keys moved", {}, {"area": None, "type": None, "source": None})["embeds"][0]
         self.assertEqual((bare["description"], bare["footer"]["text"]), ("`PR #7`", "bee"))
 
+    def test_post_card_handles_a_deleted_author(self):
+        pr = {"number": 8, "html_url": "https://github.com/p/8",
+              "merged_at": "2026-11-01T10:00:00Z", "user": None}
+        embed = deploy_posts.message(
+            pr, "Keys moved\n- 🔑 One", {},
+            {"area": "Accounts & keys", "source": "Team"},
+        )["embeds"][0]
+        self.assertEqual((embed["description"], embed["footer"]),
+                         ("- 🔑 One\n\n`Accounts & keys` `PR #8`", {"text": "Team"}))
+        # With neither an author nor a source, the footer is omitted, not empty.
+        self.assertNotIn("footer", deploy_posts.message(pr, "Keys moved", {}, {})["embeds"][0])
+
+    def test_deploy_post_prepares_for_a_deleted_author(self):
+        pr = {"number": 8, "title": "Keys moved", "body": "", "labels": [],
+              "head": {"ref": "feature"}, "base": {"ref": "main"},
+              "html_url": "https://github.com/p/8", "merged_at": "2026-11-01T10:00:00Z",
+              "user": None}
+        seen = {}
+        def note(value, changes, token):
+            seen["author"] = value["author"]
+            return {"summary": "Keys moved", "image_prompt": "a bee"}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.fetch_pr_files", return_value=("diff", [])), \
+             patch("deploy_posts.app_for", return_value=None), \
+             patch("deploy_posts.dev_project", return_value={"area": "Accounts & keys", "source": "Team"}), \
+             patch("deploy_posts.analyze_pr", side_effect=note), \
+             patch("deploy_posts.call_pollinations_api", return_value="Keys moved\n- 🔑 One"), \
+             patch("deploy_posts.generate_image", return_value=(b"jpeg", "https://media.test/one")), \
+             patch("deploy_posts.send_discord") as send:
+            send_post = deploy_posts.prepare_post(pr, "token", "https://discord.test")
+            self.assertEqual(seen["author"], "ghost")
+            send_post()
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[1][0]["embeds"][0]["footer"], {"text": "Team"})
+
     def test_requirements_come_from_the_scanned_production_checkout(self):
         source = Path(deploy_posts.get_repo_root())
         with tempfile.TemporaryDirectory() as directory:

@@ -274,13 +274,22 @@ def message(pr: dict, text: str, app: dict, fields: dict) -> dict:
         rest += f"\n\n🔗 [{app['app_name']}]({app['app_url']})"
     # Inline code is the only text with a background that Discord gives a card.
     labels = " ".join(f"`{label}`" for label in (fields.get("area"), f"PR #{pr['number']}") if label)
-    footer = " · ".join(filter(None, (pr["user"]["login"], fields.get("source"))))
+    # GitHub omits the author of a deleted account; the post still ships, without
+    # an author or icon rather than failing the whole run on a missing login.
+    user = pr.get("user") or {}
+    author = user.get("login")
+    avatar = user.get("avatar_url")
+    footer = " · ".join(filter(None, (author, fields.get("source"))))
     embed = {
         "title": safe_truncate(title.strip("#* "), 256),
         "url": pr["html_url"],
         "description": "\n\n".join(filter(None, (safe_truncate(rest.strip(), 3900), labels))),
         "image": {"url": "attachment://image.jpg"},  # the picture send_discord uploads, under the text
-        "footer": {"text": footer, "icon_url": pr["user"]["avatar_url"]},
+        "footer": (
+            {"text": footer, **({"icon_url": avatar} if avatar else {})}
+            if footer
+            else None
+        ),
         "timestamp": pr["merged_at"],
     }
     # A field the PR lacks is left out, never sent empty or guessed.
@@ -294,7 +303,9 @@ def prepare_post(pr: dict, token: str, webhook: str):
     changes, files = fetch_pr_files(repository, str(pr["number"]), get_env("GITHUB_TOKEN"))
     app = app_for(pr["head"]["ref"], files) or {}
     fields = dev_project(pr["number"])
-    author = pr["user"]["login"]
+    # prs.py has always read a deleted author as "ghost"; a deploy post must not
+    # crash the whole run because GitHub returns user: null for that PR.
+    author = (pr.get("user") or {}).get("login") or "ghost"
     note = analyze_pr({
         "number": pr["number"], "title": pr["title"], "body": pr["body"], "author": author,
         "labels": [label["name"] for label in pr["labels"]], "branch": pr["head"]["ref"],

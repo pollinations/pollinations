@@ -7,11 +7,6 @@
         "deploy-website-cloudflare.yml:deploy"
       ]
     },
-    "21724": {
-      "merge_sha": "f34765b498d8d1bad0b8c652f09b1b5c022420e9",
-      "merged_at": "2026-12-09T23:02:30Z",
-      "required": []
-    },
     "21726": {
       "merge_sha": "fa2cc217103dea2065ffe9291bfa413ae1c9afec",
       "merged_at": "2026-12-10T02:10:27Z",

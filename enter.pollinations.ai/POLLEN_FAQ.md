@@ -16,6 +16,8 @@ The [Classic API](https://github.com/pollinations/pollinations/blob/master/APIDO
 
 Open [Quests](https://enter.pollinations.ai/quests) for current tasks, amounts, and your progress. Select **Ready to claim** to collect earned credit.
 
+For **Contribute a pull request**, connect your GitHub account in [Settings](https://enter.pollinations.ai/account). Each pull request you author that merges into the Pollinations repository earns $5 in Quest balance by default. A reward label on the pull request or the quest it closes can change the amount. After the merge, check **Ready to claim** in Quests.
+
 For a [GitHub contribution quest](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md), anyone can start without reserving the issue. Several people can submit solutions. The author of the selected pull request can claim the credit after it merges. For an app quest, enter the quest number on the [app submission form](https://github.com/pollinations/pollinations/issues/new?template=app-submission.yml) and claim after the catalog pull request merges.
 
 ## How do I add or earn credit? {#how-do-i-add-or-earn-credit #how-do-i-get-pollen}

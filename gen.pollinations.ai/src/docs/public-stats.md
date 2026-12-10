@@ -19,6 +19,8 @@ p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMG
 | `GET /v0/pipes/app_top_weekly.json` | `limit` (10) | Listed apps ranked by successful, billable requests made through Pollinations Pay over the rolling last 7 days, refreshed hourly. Credits each registered App Key to the owner's catalog listing whose URL covers its redirect URI, or to the owner's only listing; excludes failed/unbilled requests and banned users. Returns catalog `app_url`, `app_name`, `owner`, `request_count`, and `last_seen` |
 | `GET /v0/pipes/app_directory_public.json` | `category`, `platform`, `limit` (1000) | The community app directory ([app.json](https://github.com/pollinations/pollinations/blob/main/operations/app-management/app.json)) |
 
+The catalog’s requests-per-$1 estimate includes the scan fee associated with each successful priced generation. A separate scan receipt does not count as another model or app request.
+
 Tinybird responses are JSON: a `data` array of rows plus a `meta` array typing
 each column. Append `&token=<public-read-token>` to authenticate them. The
 model status gateway has the same response shape and does not require the

@@ -1,7 +1,13 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
-import { hasFreePricing } from "@shared/model-price-display.ts";
+import {
+    hasFreeGeneration,
+    hasFreePricing,
+} from "@shared/model-price-display.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
+import { toFixedPoint } from "@shared/registry/public-pricing.ts";
+import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { trackedFetch } from "../../lib/outage.ts";
+import { SAFETY_OPTIONS } from "../../lib/safety-options.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
 import type { ModelStats } from "./use-model-stats.ts";
@@ -168,6 +174,31 @@ export function getCatalogCategory(model: ApiModelInfo): ModelCategory {
     return "text";
 }
 
+function catalogAdjustments({
+    pricing_adjustments: rates,
+    required_safety,
+}: ApiModelInfo) {
+    const safety = rates?.filter((rate) => rate.kind === "safety");
+    if (!rates || !safety?.length) return rates;
+    return [
+        ...rates.filter((rate) => rate.kind !== "safety"),
+        {
+            name: "publisher-scan",
+            kind: "safety",
+            label: "Prompt safety",
+            activeChecks: SAFETY_FEATURES.filter((feature) =>
+                required_safety?.includes(feature),
+            ).map((feature) => SAFETY_OPTIONS[feature].label),
+            price: toFixedPoint(
+                safety.reduce((sum, rate) => sum + Number(rate.price), 0),
+            ),
+            currency: "pollen" as const,
+            quantity: 1000,
+            unit: "characters",
+        },
+    ];
+}
+
 function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
     const name = getCatalogModelId(model);
     if (!name) return null;
@@ -197,12 +228,13 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         capabilities: model.capabilities ?? [],
         paidOnly: model.paid_only,
         free: hasFreePricing(model),
+        freeGeneration: hasFreeGeneration(model),
         alpha: model.alpha,
         addedDate: model.added_date,
         inputSortPrice,
         outputSortPrice,
         prices: [],
-        priceAdjustments: model.pricing_adjustments,
+        priceAdjustments: catalogAdjustments(model),
         contextLength: model.context_length,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,

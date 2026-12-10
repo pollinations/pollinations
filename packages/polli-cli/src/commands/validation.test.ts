@@ -149,9 +149,13 @@ describe("CLI argument validation", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 
-    it("lets pipes and devices such as /dev/stdin through", () => {
-        expect(requireFile("/dev/null")).toBe(0);
-    });
+    // Windows has no path that statSync reports as a device.
+    it.skipIf(process.platform === "win32")(
+        "lets pipes and devices such as /dev/stdin through",
+        () => {
+            expect(requireFile("/dev/null")).toBe(0);
+        },
+    );
 
     describe.each([
         ["upload", () => uploadCommand],

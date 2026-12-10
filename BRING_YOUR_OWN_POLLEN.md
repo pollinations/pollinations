@@ -69,7 +69,7 @@ The key stays in `sessionStorage`, so it lasts until the tab closes.
 
 ## Developer Earnings
 
-Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance.
+Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance. Publisher-selected prompt scan fees are billed separately to the request payer and earn no app markup.
 
 ```text
 Base request cost: $1.00
@@ -259,6 +259,8 @@ curl -X POST https://enter.pollinations.ai/api/device/token \
 # pending → { "error": "authorization_pending" }
 # done    → { "access_token": "sk_...", "token_type": "bearer" }
 ```
+
+`/api/device/code` also takes `scope`, `models`, `budget` and `expiry`, with the same meaning as the `/authorize` parameters above. The consent screen pre-fills them, and the user can still change them.
 
 The same device-code exchange is also available through the standard token endpoint:
 

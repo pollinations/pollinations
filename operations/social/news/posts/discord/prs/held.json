@@ -1,10 +1,5 @@
 {
   "held": {
-    "17361": {
-      "merge_sha": "24bb174dbea1f7411ad99e2815a2a8b669fd0bd4",
-      "merged_at": "2026-12-10T12:03:26Z",
-      "required": []
-    },
     "19518": {
       "merge_sha": "7413b5008ac41936c292c654aaf0cafbaf79fefa",
       "merged_at": "2026-12-10T12:19:59Z",
@@ -40,21 +35,6 @@
         "deploy-website-cloudflare.yml:deploy"
       ]
     },
-    "20476": {
-      "merge_sha": "81fc217e83216c7cc13dc206e5432de0118440aa",
-      "merged_at": "2026-12-10T11:22:58Z",
-      "required": []
-    },
-    "20607": {
-      "merge_sha": "fbddd337bbae87962ae6e408f3fbbe9b7f6b82de",
-      "merged_at": "2026-12-10T11:23:15Z",
-      "required": []
-    },
-    "20908": {
-      "merge_sha": "156f9cbfa30da45491653e8782b634cfc9858f19",
-      "merged_at": "2026-12-10T11:46:49Z",
-      "required": []
-    },
     "21005": {
       "merge_sha": "ce4c2edad17632062909d6782657446ace27f617",
       "merged_at": "2026-12-10T11:35:13Z",
@@ -64,11 +44,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "21127": {
-      "merge_sha": "4d75931cd74e490b5e85e6d758bad60af8f9e9d1",
-      "merged_at": "2026-12-10T11:46:49Z",
-      "required": []
     },
     "21266": {
       "merge_sha": "ed9679f81438f04dfb7c1b77a5fae3c30de52ff3",
@@ -90,16 +65,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "21770": {
-      "merge_sha": "aab8322f4ad124fcb0523bd82c6dac142e83ff32",
-      "merged_at": "2026-12-10T11:46:49Z",
-      "required": []
-    },
-    "21781": {
-      "merge_sha": "743589744107ffb41c131f31fa2d89e57d7bc84a",
-      "merged_at": "2026-12-10T11:46:49Z",
-      "required": []
     },
     "21783": {
       "merge_sha": "fe69625d86c7f25ee5c8d131f2eb0bbb7ed98085",
@@ -132,11 +97,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "21791": {
-      "merge_sha": "b9d10aa1e7d7520fc1e076d69f72db278e536f52",
-      "merged_at": "2026-12-10T11:43:18Z",
-      "required": []
     },
     "21807": {
       "merge_sha": "bb369f51910b362d5fa82afc44030139fa935d7e",

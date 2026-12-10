@@ -1,4 +1,4 @@
-import { createReadStream, openAsBlob, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { Command } from "commander";
@@ -54,11 +54,9 @@ export const uploadCommand = new Command("upload")
         const asMultipart = mime === "application/json";
         let uploadRequest: RequestInit & { duplex?: "half" };
         if (asMultipart) {
-            const content = statSync(file).isFile()
-                ? await openAsBlob(file, { type: mime })
-                : new Blob([new Uint8Array(await readFile(file))], {
-                      type: mime,
-                  });
+            const content = new Blob([new Uint8Array(await readFile(file))], {
+                type: mime,
+            });
             const form = new FormData();
             form.append("file", content, basename(file));
             uploadRequest = {

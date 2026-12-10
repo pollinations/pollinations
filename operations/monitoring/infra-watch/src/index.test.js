@@ -2050,6 +2050,32 @@ it("a gen cron whose heartbeat is too old opens a stale card; one that never bea
     );
 });
 
+it("weekly evals with no run published for 8 days open a stale card; an unreadable index keeps it", async () => {
+    const stub = watch();
+    world.rows = OK;
+    const published = (days) => ({
+        runs: [{ id: "new", date: new Date(Date.now() - days * 86_400_000) }],
+    });
+    world.evals = published(7.5);
+    await checks(stub, 3);
+    const open = async () =>
+        (await stored(stub, "state")).open["stale:model-evals"];
+    expect(await open()).toBeUndefined();
+    world.evals = published(8.5);
+    await checks(stub, 3);
+    await settle(stub);
+    expect(await open()).toBeDefined();
+    const posted = world.writes.find((w) => w.ok && w.method === "POST");
+    expect(posted.text).toContain("STALE: weekly model evals");
+    // The index can't be read: the card stays; a new run closes it.
+    world.evals = { runs: [] };
+    await stub.check();
+    expect(await open()).toBeDefined();
+    world.evals = published(0.1);
+    await stub.check();
+    expect(await open()).toBeUndefined();
+});
+
 it("an expired GPU opens a ping after three checks; failed reads interrupt three-check recovery", async () => {
     const stub = watch();
     const key = "gpu:sana";

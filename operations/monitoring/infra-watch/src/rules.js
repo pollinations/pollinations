@@ -331,6 +331,14 @@ export const STALE_JOBS = {
         ping: true,
         effect: "kept sandboxes end, expired Azure ones run on",
     },
+    // The weekly evals workflow, by the newest run it published to the
+    // evals branch: a Monday run, its hours of scoring and a day to spare.
+    "model-evals": {
+        name: "weekly model evals",
+        maxSeconds: 8 * 24 * 60 * 60,
+        ping: false,
+        effect: "score gaps and the Trust tab not updated",
+    },
 };
 // The STALE_JOBS rows gen reports by heartbeat instead of Tinybird.
 export const GEN_HEARTBEATS = ["community-catalog", "sandbox-keeper"];
@@ -892,10 +900,11 @@ function openRows(incident) {
     if (kind === "JOB_STALE") {
         const job = STALE_JOBS[info.job];
         return [
-            // The pipe looks back one day: older means no row at all.
+            // The pipe looks back one day: older means no row at all. A job
+            // allowed a day or more reports its exact age.
             [
                 "NEWEST",
-                info.ageSeconds < 86_400
+                info.ageSeconds < 86_400 || job.maxSeconds >= 86_400
                     ? `${duration(info.ageSeconds * 1000)} old`
                     : "none in the last day",
             ],

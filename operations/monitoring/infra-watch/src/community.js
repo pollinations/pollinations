@@ -521,25 +521,26 @@ const clip = (text) =>
         ? `${text.slice(0, SENTENCE_MAX - 1).trimEnd()}…`
         : text;
 
-// The agent's messages within the rails, or null if its answer isn't one:
-// one per incident, its card, then the agent's line for it and the footer.
-// A line tells only incidents code found for its channel, and carries no
-// link of its own; one telling several gives each its own message. A card
-// stays under CARD_MAX and a line under SENTENCE_MAX, and an incident has
-// one owner at most, so every message fits Discord.
+// Every incident code found, each its own message: its card, then the
+// agent's line for it, if it wrote a valid one, and the footer. The agent
+// only words cards: an incident it left out, or every one when its answer
+// isn't JSON (null when the call failed), still goes out as its plain card,
+// and `answered` says whether there was an answer to read. A line tells
+// only incidents code found for its channel, and carries no link of its
+// own; one telling several goes under each one's card. A card stays under
+// CARD_MAX and a line under SENTENCE_MAX, and an incident has one owner at
+// most, so every message fits Discord.
 export function decision(text, found, observedAt = Date.now()) {
     let answer;
     try {
         answer = JSON.parse(
             (text ?? "").replace(/^\s*```(?:json)?|```\s*$/g, ""),
         );
-    } catch {
-        return null;
-    }
+    } catch {}
     const byId = new Map(found.map((i) => [i.id, i]));
-    const messages = (lines, to, footer = "") => {
-        const told = new Set();
-        return (Array.isArray(lines) ? lines : []).flatMap((line) => {
+    const lines = new Map();
+    for (const to of ["community", "maintainers"])
+        for (const line of Array.isArray(answer?.[to]) ? answer[to] : []) {
             const ids = Array.isArray(line?.incidents)
                 ? [...new Set(line.incidents.map(String))]
                 : [];
@@ -551,20 +552,23 @@ export function decision(text, found, observedAt = Date.now()) {
             if (
                 !words ||
                 !items.length ||
-                items.some((i) => i?.to !== to || told.has(i))
+                items.some((i) => i?.to !== to || lines.has(i))
             )
-                return [];
-            for (const i of items) told.add(i);
-            return items.map((i) => ({
-                text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
+                continue;
+            for (const i of items) lines.set(i, words);
+        }
+    const messages = (to, footer = "") =>
+        found
+            .filter((i) => i.to === to)
+            .map((i) => ({
+                text: `${card(i)}${lines.has(i) ? `\n${lines.get(i)}` : ""}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
                 owners: i.owners,
                 incidents: [i],
                 color: COLOR.PRIMARY_WEAK,
             }));
-        });
-    };
     return {
-        community: messages(answer?.community, "community", MY_MODELS),
-        maintainers: messages(answer?.maintainers, "maintainers"),
+        community: messages("community", MY_MODELS),
+        maintainers: messages("maintainers"),
+        answered: answer !== undefined,
     };
 }

@@ -856,6 +856,8 @@ export class Watch extends DurableObject {
         if (!budget) throw new Error("daily agent limit reached");
         state.ai = budget;
         await save();
+        // The agent only words the cards: a failed call posts them plain.
+        let failure = "the agent gave no decision";
         const plan = decision(
             await ask(
                 agentKey,
@@ -867,11 +869,13 @@ export class Watch extends DurableObject {
                     answer: (text) => text,
                     maxTokens: AGENT_MAX_TOKENS,
                 },
-            ),
+            ).catch((error) => {
+                failure = `the agent failed: ${error.message}`;
+                return null;
+            }),
             found,
             now,
         );
-        if (!plan) throw new Error("the agent gave no decision");
         // A message Discord rejects stays pending and fails the cycle.
         const rejected = new Set();
         const linked = plan.community.length ? await this.linkedDiscord() : [];
@@ -901,6 +905,12 @@ export class Watch extends DurableObject {
             throw new Error(
                 `Discord rejected a ${[...rejected].join(" and a ")} message`,
             );
+        }
+        // Posted plain, the cycle still fails, so COMMUNITY_FAILURES in a
+        // row tell the maintainers the agent is down.
+        if (!plan.answered) {
+            await save();
+            throw new Error(failure);
         }
         await done();
     }

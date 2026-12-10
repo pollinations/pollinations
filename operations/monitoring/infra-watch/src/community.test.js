@@ -932,11 +932,39 @@ test("each incident code found for a channel is its own message, under its line,
         plan.maintainers.map((m) => m.incidents[0].id),
         ["4"],
     );
-    assert.deepEqual(answer({ community: [line(["9"], "Made up")] }), {
-        community: [],
-        maintainers: [],
+});
+
+test("an incident the agent leaves out, or every one when its answer is no JSON, goes out as its plain card", () => {
+    const told = (plan) =>
+        [...plan.community, ...plan.maintainers].map((m) => [
+            m.incidents[0].id,
+            words(m.text).split("\n")[0],
+        ]);
+    // It tells only the stream, and makes one up: the rest go out plain.
+    const some = answer({
+        community: [line(["1"], "Stream"), line(["9"], "Made up")],
     });
-    assert.equal(decision("not json", FOUND), null);
+    assert.equal(some.answered, true);
+    assert.deepEqual(told(some), [
+        ["1", "Stream"],
+        ["2", ""],
+        ["3", ""],
+        ["4", ""],
+    ]);
+    assert.match(
+        some.community[1].text,
+        /\n```\n\nPublishers see .*My Models.*\n\nObserved at <t:\d+:f>$/,
+    );
+    assert.match(some.maintainers[0].text, /\n```\n\nObserved at <t:\d+:f>$/);
+    // An empty plan tells every incident too.
+    for (const empty of [{}, { community: [] }])
+        assert.deepEqual(told(answer(empty)), told(some).with(0, ["1", ""]));
+    // No answer to read: every card, plain, and the cycle knows.
+    for (const text of ["not json", null]) {
+        const plain = decision(text, FOUND);
+        assert.equal(plain.answered, false);
+        assert.deepEqual(told(plain), told(answer({})));
+    }
 });
 
 test("every message fits Discord, at the longest ids and sentences", () => {

@@ -7,6 +7,8 @@ import {
     incidents,
     listingChanges,
     mismatchKey,
+    noSuccessWarnings,
+    reported,
     servedName,
     servedStreaks,
     streamKey,
@@ -382,6 +384,83 @@ test("a card too long for a post names fewer models and counts the rest", () => 
             text.split("(34%)").length - 1 + more[1],
         ],
         [55, 55],
+    );
+});
+
+test("a no-success warning pings its publisher once, before its date, even across a rename", () => {
+    const since = Math.floor((NOW - DAY) / 1000);
+    const proxy = {
+        id: "e1",
+        model: "community/o/dead",
+        declared: "m",
+        visibility: "public",
+        pending_visibility: null,
+        hidden_at: since,
+        hidden_reason: "no_success",
+        hidden_by: "health",
+    };
+    const warnings = noSuccessWarnings([
+        proxy,
+        // Not warned: a private model, and an old monitor hide.
+        { ...proxy, id: "e2", visibility: "private" },
+        { ...proxy, id: "e3", hidden_by: "monitor" },
+    ]);
+    assert.deepEqual(warnings, [
+        {
+            id: "e1",
+            model: "community/o/dead",
+            since,
+            unpublishAt: new Date((since + 7 * 86_400) * 1000).toISOString(),
+        },
+    ]);
+    const [incident] = find({ warnings });
+    assert.deepEqual(
+        [incident.kind, incident.to, incident.owners],
+        ["unpublish", "community", ["o"]],
+    );
+    const quiet = { [incident.quiet[0]]: NOW - HOUR };
+    const renamed = noSuccessWarnings([
+        { ...proxy, model: "community/o/renamed" },
+    ]);
+    assert.deepEqual(find({ warnings: renamed, quiet }), []);
+    const due = noSuccessWarnings([
+        { ...proxy, hidden_at: Math.floor((NOW - 7 * DAY) / 1000) },
+    ]);
+    assert.deepEqual(find({ warnings: due }), []);
+    const { text } = decision(
+        JSON.stringify({ community: [{ incidents: ["1"], text: "Fix it." }] }),
+        [incident],
+    ).community[0];
+    assert.match(text, /PRIVATE ON/);
+    assert.match(text, /My Models/);
+});
+
+test("reported names come from proxy listings, for the model's own answers", () => {
+    const proxies = [{ model: "community/o/a", declared: "gpt-x" }];
+    assert.deepEqual(
+        reported(
+            [
+                {
+                    model: "community/o/a",
+                    modelUsed: "community/o/a",
+                    servedModel: "y",
+                },
+                // A fallback's answer, an answer without a name, an unknown model.
+                {
+                    model: "community/o/a",
+                    modelUsed: "community/o/b",
+                    servedModel: "y",
+                },
+                { model: "community/o/a", modelUsed: "community/o/a" },
+                {
+                    model: "community/o/c",
+                    modelUsed: "community/o/c",
+                    servedModel: "y",
+                },
+            ],
+            proxies,
+        ),
+        [{ model: "community/o/a", declared: "gpt-x", served: "y" }],
     );
 });
 
@@ -1071,29 +1150,29 @@ test("a post carries no link of the agent's own", () => {
     assert.doesNotMatch(plan.maintainers[0].text, /My Models/);
 });
 
-const listed = (name, success_rate) =>
+const listed = (name, success_rate, shown = !(success_rate <= 80)) =>
     model(name, {
-        health: success_rate == null ? null : { success_rate },
+        health: success_rate == null ? null : { success_rate, listed: shown },
     });
 
-test("filtered: in the full list, not the default one, at 80% or less", () => {
+test("filtered: the community models gen's verdict leaves out of listings", () => {
     const all = [
         listed("community/a/hidden", 46),
         listed("community/a/edge", 80),
         listed("community/a/shown", 95),
-        listed("community/a/private-soon", 81),
+        // Hidden earlier and not yet back above 85%.
+        listed("community/a/recovering", 83, false),
         listed("community/a/unknown", null),
         listed("community/a/agent", 10),
-        { name: "openai", health: { success_rate: 10 } },
+        { name: "openai", health: { success_rate: 10, listed: true } },
     ];
     all[5].agent = true;
-    const shown = [listed("community/a/shown", 95)];
     assert.deepEqual(
-        filteredModels(all, shown).map((m) => m.name),
-        ["community/a/hidden", "community/a/edge"],
+        filteredModels(all).map((m) => m.name),
+        ["community/a/hidden", "community/a/edge", "community/a/recovering"],
     );
     // No community rate known: nothing to judge yet.
-    assert.equal(filteredModels([listed("community/a/x", null)], []), null);
+    assert.equal(filteredModels([listed("community/a/x", null)]), null);
 });
 
 test("a big listing change names 5 models a list and still fits a post at the longest ids", () => {

@@ -355,7 +355,7 @@ describe("Account Key Management API", () => {
             expect(grandchild.permissions?.account ?? []).not.toContain("keys");
         });
 
-        test("should keep keys created by a Quest Pollen only key Quest Pollen only", async ({
+        test("should keep keys created by a quest-only key quest-only", async ({
             accountToken,
         }) => {
             const parentKey = await createApiKeyViaApi(accountToken, {
@@ -1086,7 +1086,7 @@ describe("Account Key Management API", () => {
             expect((await child.json()).permissions.models).toEqual(["text"]);
         });
 
-        test("a Quest Pollen only key can't revoke a key that spends paid Pollen", async ({
+        test("a quest-only key can't revoke a key that spends paid credit", async ({
             accountToken,
         }) => {
             const caller = await createApiKeyViaApi(accountToken, {

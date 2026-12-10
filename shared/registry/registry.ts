@@ -125,6 +125,21 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the media `aspectRatio` parameter accepts. */
+export const ASPECT_RATIOS = [
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "21:9",
+    "9:21",
+    "2:1",
+    "adaptive",
+] as const;
+
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
 export type BillingAdjustmentRule = BillingRateDefinition & {
     // Counts billable units from the response output (stream outputs carry a
     // `streamEvents` array). Returning 0 skips the rule for this request.
@@ -250,6 +265,10 @@ export type ModelDefinition = {
     supportedEndpoints?: string[]; // Override the default endpoints for specialized models
     // Supported output resolutions; first entry is the default.
     resolutions?: string[];
+    /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
+    aspectRatios?: readonly AspectRatio[];
+    /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
+    sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds

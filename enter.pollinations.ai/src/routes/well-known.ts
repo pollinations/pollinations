@@ -49,7 +49,7 @@ export const wellKnownRoutes = new Hono<Env>()
     })
     .get("/x402", (c) => {
         // x402scan fan-out discovery: the payable prepaid-key URLs. Most x402
-        // payments are cents, so a $1 key comes before the Pollen packs.
+        // payments are cents, so a $1 key comes before the credit packs.
         const origin = getPublicOrigin(c);
         c.header("Cache-Control", "public, max-age=3600");
         return c.json({

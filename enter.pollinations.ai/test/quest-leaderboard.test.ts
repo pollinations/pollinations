@@ -359,7 +359,7 @@ test("monthly standings show movement since the start of today from the ledger",
         rows: [],
         you: { githubLogin: "movement-dave", rank: null, totalPollen: 0 },
     });
-    // The board still exposes only logins and Quest Pollen totals.
+    // The board still exposes only logins and quest credit totals.
     expect(Object.keys(standings.rows[0]).sort()).toEqual([
         "githubLogin",
         "movement",

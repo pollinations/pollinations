@@ -22,19 +22,25 @@ const DEGRADED_5XX_PERCENT = 5;
 const DOWN_5XX_PERCENT = 20;
 
 export const MIN_RELIABILITY_REQUESTS = 5;
+export const LISTING_PERCENT = 80;
+// A hidden model returns only above this, so the about ±6-point noise of a
+// 50-request sample near 80% does not flip it in and out of listings.
+export const RELIST_PERCENT = 85;
 
 /**
  * Discovery is fail-open without recent observations or with fewer than
  * MIN_RELIABILITY_REQUESTS of them. A rate with zero requests is the marker
- * for an agent whose base model is gone, which stays hidden.
+ * for an agent whose base model is gone, which stays hidden. A model that
+ * was hidden needs more than RELIST_PERCENT to be listed again.
  */
 export function isModelReliable(
     successRate: number | null | undefined,
     requests?: number | null,
+    wasHidden = false,
 ): boolean {
     if (successRate == null) return true;
     if (requests && requests < MIN_RELIABILITY_REQUESTS) return true;
-    return successRate > 80;
+    return successRate > (wasHidden ? RELIST_PERCENT : LISTING_PERCENT);
 }
 
 /** Health per model id and category (`text`, `image`, ...) from rollup rows. */
@@ -50,7 +56,9 @@ export function modelHealthLookup(
         modelHealthFromRow(rollups.get(`${model}\0generate.${category}`));
 }
 
-function modelHealthFromRow(row: ModelHealthRow | undefined): ModelHealth {
+export function modelHealthFromRow(
+    row: ModelHealthRow | undefined,
+): ModelHealth {
     const success = row?.status_2xx ?? 0;
     const errors5xx = row?.errors_5xx ?? 0;
     const requests = success + errors5xx;

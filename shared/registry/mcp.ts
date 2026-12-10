@@ -174,7 +174,7 @@ export const MCP_SERVERS = [
         description:
             "Access Pollinations models and API capabilities through agent tools.",
         catalogDescription:
-            "Generate images, video, audio, and text. Discover models and check your Pollen balance.",
+            "Generate images, video, audio, and text. Discover models and check your credit balance.",
         binding: "POLLINATIONS_MCP",
         priceMultiplier: 1,
         billing: "downstream",

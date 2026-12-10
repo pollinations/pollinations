@@ -616,7 +616,7 @@ export const polarCheckoutCredits = sqliteTable("polar_checkout_credits", {
 
 // Reward ledger: one row == one earned reward. `claimedAt` is null until the
 // user claims it, and only claiming credits the user's balance. Everything that
-// can earn pollen is modelled as a reward, so there is no reward-kind
+// can earn credit is modelled as a reward, so there is no reward-kind
 // discriminator — `questId` already names what was earned. The old
 // GitHub-shaped quest_payout_credits table is backfilled into here and dropped
 // by the rewards migration.

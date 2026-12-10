@@ -45,7 +45,7 @@ test("checkSignIns sends each warning once, and nothing more when gen fails", as
         get: async () => ({ 42: owner }),
         put: async () => {},
     } as never);
-    // A small box's day of rent is 0.79 Pollen at these rates.
+    // A small box's day of rent is 0.79 credits at these rates.
     let signIn = { expiresAt: inDays(1), pollenBudget: 0.5 };
     let failing = false;
     let boxFails = false;
@@ -215,7 +215,7 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
             if (pathname.startsWith("/bot"))
                 return Response.json({ ok: true, result: "bot-token" });
             if (pathname === "/account/key") return Response.json(signIn);
-            // The large box's day of rent is 1.97 Pollen at these rates.
+            // The large box's day of rent is 1.97 credits at these rates.
             if (pathname === "/alpha/e2b/pricing")
                 return Response.json({
                     vcpuSecond: 3.5e-6,

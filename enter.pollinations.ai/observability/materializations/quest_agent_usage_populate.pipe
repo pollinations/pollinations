@@ -3,8 +3,8 @@ DESCRIPTION >
     zero-cost agents, and top-level community model (proxy) calls. Internal
     steps, MCP calls and failed calls do not qualify. The creator's own
     successful test counts for the agent flag. Community model rows set a flag
-    for billed calls and sum the price paid from Paid Pollen (the pack bucket);
-    Quest Pollen spend is excluded. Creator attribution uses the existing
+    for billed calls and sum charges to paid credit (the pack bucket);
+    Quest credit spend is excluded. Creator attribution uses the existing
     community/<github-username>/<name> model ID. GitHub renames before claiming
     can lose historical creator eligibility.
     Backfill is bounded to three months; live flags persist thereafter.

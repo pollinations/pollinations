@@ -18,7 +18,7 @@ type TabButtonOwnProps = {
     variant?: "soft" | "ghost";
     /**
      * `amber` and `green` fill the selected pill with the wallet's pale paid
-     * and Quest Pollen chip colours, which read at the same strength together.
+     * and quest credit chip colours, which read at the same strength together.
      * `brand` is site navigation: bold labels, the brand accent for the
      * current page and a lighter preview of it on hover.
      */

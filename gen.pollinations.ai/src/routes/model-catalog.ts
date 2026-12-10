@@ -74,7 +74,7 @@ export async function updateHiddenCommunityModels(
         await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, JSON.stringify(hidden));
 }
 
-// No request can cost Pollen. Agents are excluded: their own price is zero,
+// Every request must be free. Agents are excluded: their own price is zero,
 // but the generations they delegate are billed to the caller.
 const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
     isFreeModel(definition) && !info.paid_only && !info.agent;

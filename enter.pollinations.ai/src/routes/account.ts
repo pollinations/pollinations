@@ -2271,7 +2271,7 @@ export const accountRoutes = new Hono<Env>()
                 });
             }
             // Same rule as creation: app keys can't spend, so a budget on one
-            // would only lock away Pollen reserved from a budgeted caller key.
+            // would only lock away credit reserved from a budgeted caller key.
             if (
                 key.prefix === "pk" &&
                 pollenBudget != null &&

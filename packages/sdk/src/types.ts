@@ -847,7 +847,7 @@ export interface DecisionResponse {
 }
 
 // ============================================================================
-// BYOP (Bring Your Own Pollen)
+// BYOP (Pollinations Pay)
 // ============================================================================
 
 /** Account permission scopes */

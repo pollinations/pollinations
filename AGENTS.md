@@ -50,7 +50,8 @@ Primary: `https://gen.pollinations.ai` → routes to `enter.pollinations.ai` for
 - Successful billable text responses must contain valid provider usage. Reject
   non-stream responses without it; streamed protocols must contain terminal
   usage and fail the stream otherwise.
-- Wallet: users earn Quest credit by completing Quests. Balances live in the `tier_balance` (Quest balance) and `pack_balance` (paid balance) buckets. The legacy `tier` D1 column and `tier_balance` wire name are kept for compatibility; see `shared/db/better-auth.ts`.
+- Use **credits**, **paid credit** and **quest credit** in replies, documentation and product copy. Quote amounts in US dollars. Never use legacy field names as currency names.
+- Top-ups add paid credit (`pack_balance`). Completing quests earns quest credit (`tier_balance`). Keep the legacy `tier` D1 column and `tier_balance` wire name for compatibility. See `shared/db/better-auth.ts`.
 - Referral links must use the canonical landing page with a short `?ref=` value; record analytics behind the page instead of exposing a tracking API as the destination URL.
 
 ### Local Development

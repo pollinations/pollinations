@@ -316,10 +316,13 @@ describe("prunaModel - p-video", () => {
 
 describe("prunaModel - output lost after a paid render", () => {
     const lostDownload = () => new Response("gone", { status: 404 });
-    const billedUsageOf = (promise: Promise<unknown>) =>
+    const billedUsageOf = (promise: Promise<unknown>, withInput = false) =>
         promise.then(
             () => undefined,
-            (error) => (error as UpstreamError).billedUsage,
+            ({ billedUsage, billedPricingInput }: UpstreamError) =>
+                withInput
+                    ? { usage: billedUsage, input: billedPricingInput }
+                    : billedUsage,
         );
 
     it("charges p-video's reported seconds when the download fails", async () => {
@@ -358,7 +361,7 @@ describe("prunaModel - output lost after a paid render", () => {
         expect(billed).toEqual({ completionVideoSeconds: 7 });
     });
 
-    it("charges an upscale whose output has no content length", async () => {
+    it("charges an upscale at the resolution Replicate rendered when its output has no content length", async () => {
         mockPrunaFetch([], {
             predict_time: 9,
             billing: {
@@ -372,10 +375,14 @@ describe("prunaModel - output lost after a paid render", () => {
                 model: "prunaai/p-video-upscale",
                 duration: undefined,
                 audio: undefined,
-                resolution: "4k",
+                resolution: "720p",
                 reference_videos: ["https://example.com/in.mp4"],
             } as ImageParams),
+            true,
         );
-        expect(billed).toEqual({ completionVideoSeconds: 4 });
+        expect(billed).toEqual({
+            usage: { completionVideoSeconds: 4 },
+            input: { resolution: "4k" },
+        });
     });
 });

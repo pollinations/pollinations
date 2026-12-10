@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { PricingInput } from "@shared/registry/cost-variants.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 
@@ -255,6 +256,7 @@ async function downloadOutput(
 async function chargedAfterGeneration<T>(
     seconds: number,
     step: () => Promise<T>,
+    pricingInput?: PricingInput,
 ): Promise<T> {
     try {
         return await step();
@@ -262,6 +264,7 @@ async function chargedAfterGeneration<T>(
         throw UpstreamError.fromProvider(502, {
             message: `${(error as Error).message} The video was generated, so this request was charged.`,
             billedUsage: { completionVideoSeconds: seconds },
+            billedPricingInput: pricingInput,
         });
     }
 }
@@ -663,6 +666,7 @@ export async function callPrunaUpscaleTurboAPI(
             }
             return { stream: response.body, length };
         },
+        { resolution },
     );
     return {
         stream,

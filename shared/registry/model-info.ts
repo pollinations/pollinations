@@ -48,6 +48,10 @@ export const ModelHealthSchema = z
             description:
                 "Number of eligible final responses in the health sample (at most 50 for community proxies).",
         }),
+        listed: z.boolean().meta({
+            description:
+                "Whether default model lists include this model. Public community models need more than 80% success; once hidden, they return above 85%. Always true for official and private models.",
+        }),
     })
     .meta({
         description:

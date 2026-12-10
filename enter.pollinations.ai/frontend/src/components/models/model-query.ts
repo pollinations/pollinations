@@ -1,5 +1,4 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
-import { isModelReliable } from "@shared/model-health.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
 import type { ModelPrice } from "./types.ts";
 
@@ -342,10 +341,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
         case "status":
             if (filter.value === "all") return true;
             if (filter.value === "reliable" && model.community)
-                return isModelReliable(
-                    model.health?.success_rate,
-                    model.health?.requests,
-                );
+                return model.health?.listed !== false;
             return model.health?.status === "healthy";
         case "success": {
             // Match the API: the cutoff applies to community models and

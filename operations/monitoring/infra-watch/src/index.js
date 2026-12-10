@@ -968,7 +968,7 @@ export class Watch extends DurableObject {
         if (before?.day === day) return null;
         const shown = await getJson(`${gen}/models?community=true`);
         const list = Array.isArray(shown) ? shown : shown.data;
-        const filtered = filteredModels(catalog, list);
+        const filtered = filteredModels(catalog);
         if (!filtered) return null;
         return {
             changes: before && listingChanges(before.filtered, filtered, list),

@@ -131,43 +131,47 @@ describe("model query defaults", () => {
     });
 });
 
-it("filters only community models at the API cutoff, keeps unknown and permits show all", () => {
-    for (const successRate of [0, 70, 80, 82, 90, 100, null]) {
+it("filters community models by the catalog's listing verdict and permits show all", () => {
+    // A hidden model stays hidden at 83% until it is back above 85%, so the
+    // verdict comes from gen, not from the rate.
+    for (const [successRate, listed] of [
+        [0, false],
+        [83, false],
+        [83, true],
+        [null, true],
+    ] as const) {
         const candidate = model({
             community: true,
             health: {
                 status: successRate == null ? "unknown" : "degraded",
                 requests: successRate == null ? 0 : 50,
                 success_rate: successRate,
+                listed,
             },
         });
-        const visible = successRate == null || successRate > 80;
         expect(matches(candidate, "source:community status:reliable")).toBe(
-            visible,
+            listed,
         );
-        expect(matches(candidate, "status:reliable")).toBe(visible);
+        expect(matches(candidate, "status:reliable")).toBe(listed);
         expect(matches(candidate, "status:all")).toBe(true);
     }
-    // Models with fewer than 5 requests remain visible even with low success rate
-    const fewRequestsModel = model({
-        community: true,
-        health: {
-            status: "degraded",
-            requests: 3,
-            success_rate: 66.67,
-        },
-    });
-    expect(matches(fewRequestsModel, "source:community status:reliable")).toBe(
-        true,
-    );
-    expect(matches(fewRequestsModel, "status:reliable")).toBe(true);
     const official = model({
-        health: { status: "down", requests: 50, success_rate: 0 },
+        health: { status: "down", requests: 50, success_rate: 0, listed: true },
     });
     expect(matches(official, "status:reliable")).toBe(false);
     expect(
         matches(
-            { ...official, community: true, agent: true },
+            {
+                ...official,
+                community: true,
+                agent: true,
+                health: {
+                    status: "down",
+                    requests: 0,
+                    success_rate: 0,
+                    listed: false,
+                },
+            },
             "status:reliable",
         ),
     ).toBe(false);
@@ -177,7 +181,12 @@ it("filters only community models at the API cutoff, keeps unknown and permits s
     expect(
         matches(
             model({
-                health: { status: "healthy", requests: 50, success_rate: 99 },
+                health: {
+                    status: "healthy",
+                    requests: 50,
+                    success_rate: 99,
+                    listed: true,
+                },
             }),
             ensureModelQueryDefaults(""),
         ),

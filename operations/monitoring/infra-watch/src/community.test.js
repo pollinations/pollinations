@@ -1071,29 +1071,29 @@ test("a post carries no link of the agent's own", () => {
     assert.doesNotMatch(plan.maintainers[0].text, /My Models/);
 });
 
-const listed = (name, success_rate) =>
+const listed = (name, success_rate, shown = !(success_rate <= 80)) =>
     model(name, {
-        health: success_rate == null ? null : { success_rate },
+        health: success_rate == null ? null : { success_rate, listed: shown },
     });
 
-test("filtered: in the full list, not the default one, at 80% or less", () => {
+test("filtered: the community models gen's verdict leaves out of listings", () => {
     const all = [
         listed("community/a/hidden", 46),
         listed("community/a/edge", 80),
         listed("community/a/shown", 95),
-        listed("community/a/private-soon", 81),
+        // Hidden earlier and not yet back above 85%.
+        listed("community/a/recovering", 83, false),
         listed("community/a/unknown", null),
         listed("community/a/agent", 10),
-        { name: "openai", health: { success_rate: 10 } },
+        { name: "openai", health: { success_rate: 10, listed: true } },
     ];
     all[5].agent = true;
-    const shown = [listed("community/a/shown", 95)];
     assert.deepEqual(
-        filteredModels(all, shown).map((m) => m.name),
-        ["community/a/hidden", "community/a/edge"],
+        filteredModels(all).map((m) => m.name),
+        ["community/a/hidden", "community/a/edge", "community/a/recovering"],
     );
     // No community rate known: nothing to judge yet.
-    assert.equal(filteredModels([listed("community/a/x", null)], []), null);
+    assert.equal(filteredModels([listed("community/a/x", null)]), null);
 });
 
 test("a big listing change names 5 models a list and still fits a post at the longest ids", () => {

@@ -67,7 +67,10 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             });
         };
 
-        if (field === "completionImageTokens" && declared?.unit === "megapixel") {
+        if (
+            field === "completionImageTokens" &&
+            declared?.unit === "megapixel"
+        ) {
             // The server picks the model default or an edit's source aspect
             // when no size is sent, so only a requested size is quotable.
             if (
@@ -80,7 +83,8 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             )
                 unpriced.push(field);
             else add((req.width * req.height) / 1_000_000, "megapixel");
-        } else if (field === "completionImageTokens" && perImage) add(1, "image");
+        } else if (field === "completionImageTokens" && perImage)
+            add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)
             continue;
         else if (field === "promptImageTokens" && perImage && !declared)

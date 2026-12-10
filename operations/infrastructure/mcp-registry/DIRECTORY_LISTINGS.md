@@ -3,7 +3,7 @@
 Generate listings from `shared/registry/mcp.ts`; do not maintain separate copies
 of the server catalog. Each endpoint uses Streamable HTTP and requires
 `Authorization: Bearer <key>`. Users get their own key at
-https://enter.pollinations.ai/keys. Setup docs: https://gen.pollinations.ai/docs#tag/mcp-servers.
+https://enter.pollinations.ai/keys. Setup docs: https://gen.pollinations.ai/docs/tag/mcp-servers.
 
 ## Official registry
 

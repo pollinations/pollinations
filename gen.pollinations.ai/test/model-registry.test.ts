@@ -116,7 +116,6 @@ describe("getGenerationModelRegistry", () => {
             "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",
-            "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
         ]);
@@ -163,6 +162,9 @@ describe("getGenerationModelRegistry", () => {
             ["openai/gpt-5.4-mini", "parallel_tool_calls", false],
             ["openai/gpt-6-astra", "verbosity", false],
             ["openai/gpt-oss-20b", "top_p", true],
+            ["meta/llama-3.3-70b-instruct", "tools", true],
+            ["meta/llama-4-maverick", "tool_choice", true],
+            ["mistralai/mistral-large-3", "tools", true],
             ["openai/gpt-audio-mini", "stream", true],
             ["openai/gpt-audio-1.5", "max_completion_tokens", true],
             ["x-ai/grok-4.3", "max_tokens", true],
@@ -172,6 +174,8 @@ describe("getGenerationModelRegistry", () => {
             ["anthropic/claude-sonnet-5", "temperature", false],
             ["anthropic/claude-sonnet-5", "response_format", false],
             ["anthropic/claude-fable-5.1", "tool_choice", false],
+            ["google/gemini-2.5-flash-lite:search", "tools", false],
+            ["google/gemini-2.5-flash-lite:search", "reasoning_effort", true],
             ["google/gemini-3.7-flash", "temperature", false],
             ["google/gemini-3.7-flash", "stop", true],
             ["google/gemini-3.7-flash:openrouter:vertex-global", "stop", true],
@@ -210,18 +214,35 @@ describe("getGenerationModelRegistry", () => {
             // OVH answers top_logprobs above 1 with a 400.
             ["qwen/qwen3guard-gen-8b", "logprobs", true],
             ["qwen/qwen3guard-gen-8b", "top_logprobs", false],
-            // Azure's Fireworks deployments and GLM-5.3-Flash reject prediction;
-            // GLM-5.3 and MiniMax M3.1 Flash on Fireworks honor it.
+            // Azure's Fireworks and Baseten deployments reject prediction;
+            // MiniMax M3.1 Flash on Fireworks honors it.
             ["nvidia/nemotron-3-ultra", "prediction", false],
             ["nvidia/nemotron-3.5-lightning", "prediction", false],
             ["z-ai/glm-5.3-flash", "prediction", false],
-            ["z-ai/glm-5.3", "prediction", true],
+            ["z-ai/glm-5.3", "prediction", false],
+            // Azure Baseten GLM-5.3-Flash returns no logprobs.
+            ["z-ai/glm-5.3-flash", "logprobs", false],
             ["minimax/minimax-m3.1-flash", "prediction", true],
+            // Bedrock rejects any Ergo temperature other than 1.
+            ["amazon/ergo-1.0", "temperature", false],
+            ["amazon/ergo-1.0", "reasoning_effort", true],
+            ["moonshotai/kimi-k3", "temperature", true],
         ] as const) {
             const parameters = registry.resolve(id)?.info.supported_parameters;
             expect(parameters?.includes(parameter), `${id}: ${parameter}`).toBe(
                 supported,
             );
+        }
+    });
+
+    it("adapts Responses to Chat for the Azure Llama deployments", async () => {
+        // Azure's Responses API ignores their instructions and answers in
+        // Llama's tool format, so Responses must go through Chat.
+        for (const id of [
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-4-maverick",
+        ]) {
+            expect(supportsDirectResponses(id), id).toBe(false);
         }
     });
 

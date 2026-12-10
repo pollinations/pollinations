@@ -50,6 +50,7 @@ This works without an App Key. To show your app's name and earn from usage, add 
 | `models` | Comma-separated, as `models` below |
 | `permissions` | Comma-separated scopes: `profile`, `usage` |
 | `hide-buy-pollen` | Hides the top-up menu item; the balance and Disconnect remain available (UI 0.1.0-alpha.20+) |
+| `label` | Text of the signed-out button; defaults to "Connect your Pollinations account" (UI 0.1.0-alpha.54+) |
 | `menu-links` | JSON array of `{ "label": "Dashboard", "href": "https://example.com" }` links shown in the signed-in menu; optional `icon`: `app`, `discord`, or `bug`; only HTTP(S) links are accepted (UI 0.1.0-alpha.20+) |
 
 For custom menu links, use UI `0.1.0-alpha.20` or later and single quotes around the JSON attribute:

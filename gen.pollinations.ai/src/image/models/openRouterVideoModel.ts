@@ -11,6 +11,10 @@ import {
     closestRatioLogSpace,
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import {
+    FLUX31_ASPECT_RATIOS,
+    fluxVideoAspectRatio,
+} from "./fluxMaxVideoModel.ts";
 
 const logOps = debug("pollinations:openrouter-video:ops");
 const logError = debug("pollinations:openrouter-video:error");
@@ -28,6 +32,8 @@ const SEEDANCE25_FLASH_ASPECT_RATIOS = [
     "9:16",
     "21:9",
 ] as const;
+const FLUX31_OPENROUTER_MODEL = "black-forest-labs/flux-3-1-video";
+const FLUX31_POLL_TIMEOUT_MS = 5 * 60 * 1000;
 const GROK_VIDEO_15_LITE_MODEL = "x-ai/grok-imagine-video-1.5-lite";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_DELAY_MS = 30000;
@@ -250,20 +256,7 @@ export async function callOpenRouterSeedance25FlashAPI(
             frame_type: index === 0 ? "first_frame" : "last_frame",
         }));
     }
-    const references = [
-        ...(safeParams.reference_images ?? []).map((url) => ({
-            type: "image_url",
-            image_url: { url },
-        })),
-        ...(safeParams.reference_videos ?? []).map((url) => ({
-            type: "video_url",
-            video_url: { url },
-        })),
-        ...(safeParams.reference_audios ?? []).map((url) => ({
-            type: "audio_url",
-            audio_url: { url },
-        })),
-    ];
+    const references = openRouterInputReferences(safeParams);
     if (references.length > 0) {
         requestBody.input_references = references;
     }
@@ -297,6 +290,83 @@ export async function callOpenRouterSeedance25FlashAPI(
                         completionVideoTokens: completionTokens,
                     }),
             },
+            providerBilling: { units: providerCost, unitCost: 1.055 },
+        },
+    };
+}
+
+function openRouterInputReferences(safeParams: ImageParams) {
+    return [
+        ...(safeParams.reference_images ?? []).map((url) => ({
+            type: "image_url",
+            image_url: { url },
+        })),
+        ...(safeParams.reference_videos ?? []).map((url) => ({
+            type: "video_url",
+            video_url: { url },
+        })),
+        ...(safeParams.reference_audios ?? []).map((url) => ({
+            type: "audio_url",
+            audio_url: { url },
+        })),
+    ];
+}
+
+/** FLUX 3.1 Video through OpenRouter's Black Forest Labs endpoint. */
+export async function callOpenRouterFlux31VideoAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<VideoGenerationResult> {
+    const duration = safeParams.duration ?? 5;
+    const startImage = safeParams.image?.[0];
+    const references = openRouterInputReferences(safeParams);
+    const aspectRatio = fluxVideoAspectRatio(
+        safeParams,
+        Boolean(startImage) || references.length > 0,
+        FLUX31_ASPECT_RATIOS,
+        "FLUX 3.1 Video",
+    );
+    const requestBody: Record<string, unknown> = {
+        model: FLUX31_OPENROUTER_MODEL,
+        prompt,
+        resolution: safeParams.resolution ?? "720p",
+        // fal serves the high tier; keep the fallback on the same output.
+        quality: "high",
+        duration,
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        provider: { only: ["black-forest-labs"], allow_fallbacks: false },
+    };
+    if (startImage) {
+        requestBody.frame_images = [
+            {
+                type: "image_url",
+                image_url: { url: startImage },
+                frame_type: "first_frame",
+            },
+        ];
+    }
+    if (references.length > 0) requestBody.input_references = references;
+
+    const { buffer, providerCost } = await generateOpenRouterVideo(
+        requestBody,
+        FLUX31_POLL_TIMEOUT_MS,
+    );
+    if (
+        typeof providerCost !== "number" ||
+        !Number.isFinite(providerCost) ||
+        providerCost <= 0
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "OpenRouter FLUX 3.1 Video returned invalid billing cost",
+        });
+    }
+    return {
+        buffer,
+        mimeType: "video/mp4",
+        durationSeconds: duration,
+        trackingData: {
+            actualModel: safeParams.model,
+            usage: { completionVideoSeconds: duration },
             providerBilling: { units: providerCost, unitCost: 1.055 },
         },
     };

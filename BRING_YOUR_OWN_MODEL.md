@@ -2,7 +2,7 @@
 
 Publishing a model lets you connect an endpoint to Pollinations and call it through `gen.pollinations.ai` under an `community/owner/model` id. Pollinations handles authentication, billing, model discovery, and routing; the model continues to run on infrastructure you control.
 
-Model publishing and [Pollinations Pay](./BRING_YOUR_OWN_POLLEN.md) solve different problems. Model publishing supplies a model to the Pollinations catalog. Pollinations Pay lets each user authorize an app to spend from their own balance. An app can use either or both.
+Model publishing and [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) solve different problems. Model publishing supplies a model to the Pollinations catalog. Pollinations Pay lets each user authorize an app to spend from their own balance. An app can use either or both.
 
 ## Supported Models
 
@@ -130,7 +130,7 @@ Public models support these owner controls in the dashboard or Account API:
 - The provider profile at `POST /account/my-models/provider` sets the public provider name and service URL shared by your models.
 - Owners can make a model private without deleting it. Its prices and fallbacks are saved for later publication.
 
-Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs#tag/community-models) for the exact fields.
+Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
 
 ## Call Your Model
 
@@ -172,4 +172,4 @@ The monitor helps diagnose issues and selectively probes text/image models, norm
 
 Community models run on the owner's infrastructure, not Pollinations infrastructure. Prompts, input media, and other request content are sent to that upstream provider. Do not send credentials or sensitive information to a community model unless you trust its owner and data handling.
 
-For complete `/account/my-models` request and response schemas, use the [Community Models API reference](https://gen.pollinations.ai/docs#tag/community-models).
+For complete `/account/my-models` request and response schemas, use the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models).

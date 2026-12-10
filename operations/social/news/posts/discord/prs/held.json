@@ -3,11 +3,14 @@
     "20663": {
       "merge_sha": "35aa9cc7145a42796f6475501dd7d92115fd8477",
       "merged_at": "2026-11-27T01:04:05Z",
-      "required": [
-        "deploy-legacy-caches.yml:deploy (image)"
-      ]
+      "required": []
+    },
+    "21716": {
+      "merge_sha": "2e217c1e511f70686dffa0f9eb2f639012c36e1f",
+      "merged_at": "2026-12-10T02:01:40Z",
+      "required": []
     }
   },
   "production": "8b772db6dc655c4995059da83a9e78edbfa5e0f5",
-  "master": "dbe66c06f3609fe8c7193aae8b2e78989f5e7ce4"
+  "master": "2e217c1e511f70686dffa0f9eb2f639012c36e1f"
 }

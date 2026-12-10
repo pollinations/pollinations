@@ -3240,6 +3240,68 @@ describe("tracking observability", () => {
         });
     });
 
+    it("keeps video input and image output tokens reported by a Chat stream", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const model = "anthropic/claude-haiku-4.5";
+        const usage = {
+            prompt_tokens: 1_000,
+            prompt_tokens_details: { video_tokens: 900 },
+            completion_tokens: 600,
+            completion_tokens_details: { image_tokens: 500 },
+            total_tokens: 1_600,
+        };
+        const ctx = createExecutionContext();
+        await createTrackedResponseApp(
+            "generate.text",
+            new Response(
+                `data: ${JSON.stringify({ model, choices: [], usage })}\n\ndata: [DONE]\n\n`,
+                {
+                    headers: {
+                        "content-type": "text/event-stream",
+                        "x-model-used": model,
+                    },
+                },
+            ),
+            model,
+        ).fetch(
+            new Request("https://gen.pollinations.ai/upstream", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: "test" }],
+                    stream: true,
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "debug",
+                LOG_FORMAT: "text",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(tinybirdRequests).toHaveLength(1);
+        expect(await tinybirdRequests[0].json()).toMatchObject({
+            tokenCountPromptText: 100,
+            tokenCountPromptVideo: 900,
+            tokenCountCompletionText: 100,
+            tokenCountCompletionImage: 500,
+        });
+    });
+
     it("bills direct Responses stream terminal usage exactly once", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -3463,6 +3525,51 @@ function candidateFixture(
         definition: getRegistryModelDefinition(model),
     };
 }
+
+describe("trackResponse provider-charged failures", () => {
+    it("bills a failed Vercel search at the charge Vercel reported", async () => {
+        const model = await resolveModelDefinition(
+            "gemini-search",
+            "generate.text",
+            env,
+        );
+        const candidate = fallbackCandidates(model).find(
+            (entry) => entry.definition?.provider === "vercel",
+        );
+        if (!candidate?.definition) throw new Error("Missing Vercel route");
+        const search = {
+            choices: [{ message: { role: "assistant", content: "" } }],
+            usage: {
+                prompt_tokens: 100,
+                completion_tokens: 20,
+                total_tokens: 120,
+                cost: 0.007,
+            },
+        };
+        const tracking = await trackResponse(
+            "generate.text",
+            {
+                ...requestTrackingFixture(
+                    false,
+                    "google/gemini-2.5-flash-lite:search",
+                ),
+                modelRequested: model.requested,
+            },
+            new Response(null, { status: 502 }),
+            candidate,
+            undefined,
+            new UpstreamError(502, {
+                message: "Vercel search returned no answer to format",
+                billedUsage: openaiUsageToUsage(search.usage),
+                billedOutput: search,
+            }),
+        );
+        expect(tracking.isBilledUsage).toBe(true);
+        expect(tracking.cost?.totalCost).toBeCloseTo(0.007, 12);
+        // The listing marks up the reported charge by OpenRouter's 5.5% fee.
+        expect(tracking.price?.totalPrice).toBeCloseTo(0.007 * 1.055, 12);
+    });
+});
 
 describe("trackResponse modelUsed", () => {
     it("bills the caller-selected model at its own price, not the first model's", async () => {

@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -27,6 +28,7 @@ interface XaiVideoStatus {
 async function pollXaiVideo(
     requestId: string,
     apiKey: string,
+    requestedUsage: Usage,
 ): Promise<XaiVideoStatus> {
     const url = `${XAI_VIDEO_URL}/${requestId}`;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -52,10 +54,16 @@ async function pollXaiVideo(
             response.status < 500
         ) {
             const body = await response.text();
+            // xAI renders the requested duration before moderating it.
+            const charged = chargedModerationRejection(body);
             throw UpstreamError.fromProvider(response.status, {
-                message: `xAI video poll failed: ${body}`,
+                message: charged
+                    ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
+                    : `xAI video poll failed: ${body}`,
+                errorCode: charged ? "content_policy_violation" : undefined,
                 responseBody: body,
                 requestUrl: new URL(url),
+                billedUsage: charged ? requestedUsage : undefined,
             });
         }
         await sleep(Math.min(POLL_INTERVAL_MS, deadline - Date.now()));
@@ -65,6 +73,23 @@ async function pollXaiVideo(
         message: "xAI video generation timed out",
         requestUrl: new URL(url),
     });
+}
+
+// xAI rejects some rendered videos on the poll itself, as a 4xx that
+// reports the charge but no duration.
+function chargedModerationRejection(body: string): boolean {
+    try {
+        const result = JSON.parse(body) as {
+            code?: string;
+            usage?: { cost_in_usd_ticks?: number };
+        };
+        return (
+            result.code === "imagine:content-moderated" &&
+            (result.usage?.cost_in_usd_ticks ?? 0) > 0
+        );
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -119,7 +144,10 @@ export async function callXaiVideoAPI(
         });
     }
 
-    const completed = await pollXaiVideo(submitted.request_id, apiKey);
+    const completed = await pollXaiVideo(submitted.request_id, apiKey, {
+        ...(startFrame ? { promptImageTokens: 1 } : {}),
+        completionVideoSeconds: duration,
+    });
     const video = completed.video;
     // Bill the duration xAI reports for the finished video.
     const billedSeconds =

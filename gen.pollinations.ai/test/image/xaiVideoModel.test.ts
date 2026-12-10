@@ -26,7 +26,7 @@ const baseParams: ImageParams = {
 
 function mockXai(
     requests: Record<string, unknown>[],
-    done: Record<string, unknown> = {
+    done: Record<string, unknown> | Response = {
         status: "done",
         video: { url: VIDEO_URL, duration: 5, respect_moderation: true },
     },
@@ -43,7 +43,9 @@ function mockXai(
                 headers.push(new Headers(init?.headers).get("Authorization"));
                 return Response.json({ request_id: "req-lite-test" });
             }
-            if (href === POLL_URL) return Response.json(done);
+            if (href === POLL_URL) {
+                return done instanceof Response ? done : Response.json(done);
+            }
             if (href === VIDEO_URL) {
                 return new Response(new Uint8Array([0, 0, 0, 24]), {
                     headers: { "Content-Type": "video/mp4" },
@@ -206,6 +208,51 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
             video: { url: "", respect_moderation: false },
             usage: { cost_in_usd_ticks: 3_200_000_000 },
         });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
+    it("bills a render xAI charged for when the poll reports moderation", async () => {
+        setXaiEnv();
+        mockXai(
+            [],
+            Response.json(
+                {
+                    code: "imagine:content-moderated",
+                    error: "Generated video rejected by content moderation.",
+                    usage: { cost_in_usd_ticks: 200_000_000 },
+                },
+                { status: 400 },
+            ),
+        );
+
+        await expect(
+            createAndReturnVideo("a calm ocean", {
+                ...baseParams,
+                duration: 1,
+                resolution: "480p",
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            billedUsage: { completionVideoSeconds: 1 },
+        });
+    });
+
+    it("does not bill a charged poll failure that is not moderation", async () => {
+        setXaiEnv();
+        mockXai(
+            [],
+            Response.json(
+                {
+                    code: "invalid_argument",
+                    error: "bad request",
+                    usage: { cost_in_usd_ticks: 200_000_000 },
+                },
+                { status: 400 },
+            ),
+        );
 
         await expect(
             createAndReturnVideo("a calm ocean", baseParams),

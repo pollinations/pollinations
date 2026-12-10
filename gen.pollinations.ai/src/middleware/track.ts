@@ -830,8 +830,8 @@ export async function trackResponse(
     if (!response.ok) {
         // A failure is billed only when the provider charged for it, which the
         // handler reports on the error (an xAI video rejected after generation).
-        const usage =
-            error instanceof UpstreamError ? error.billedUsage : undefined;
+        const billed = error instanceof UpstreamError ? error : undefined;
+        const usage = billed?.billedUsage;
         if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
             return notBilled({
                 modelUsed,
@@ -855,6 +855,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
+                output: billed?.billedOutput,
                 input: pricingInput,
             }),
             modelUsed,

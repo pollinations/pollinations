@@ -54,10 +54,8 @@ async function pollXaiVideo(
             response.status < 500
         ) {
             const body = await response.text();
-            // A render that moderation rejects comes back as a 4xx poll
-            // ("imagine:content-moderated") that reports what xAI charged,
-            // but no duration: xAI renders the requested one.
-            const charged = reportedCostTicks(body) > 0;
+            // xAI renders the requested duration before moderating it.
+            const charged = chargedModerationRejection(body);
             throw UpstreamError.fromProvider(response.status, {
                 message: charged
                     ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
@@ -77,13 +75,20 @@ async function pollXaiVideo(
     });
 }
 
-function reportedCostTicks(body: string): number {
+// xAI rejects some rendered videos on the poll itself, as a 4xx that
+// reports the charge but no duration.
+function chargedModerationRejection(body: string): boolean {
     try {
+        const result = JSON.parse(body) as {
+            code?: string;
+            usage?: { cost_in_usd_ticks?: number };
+        };
         return (
-            (JSON.parse(body) as XaiVideoStatus).usage?.cost_in_usd_ticks ?? 0
+            result.code === "imagine:content-moderated" &&
+            (result.usage?.cost_in_usd_ticks ?? 0) > 0
         );
     } catch {
-        return 0;
+        return false;
     }
 }
 

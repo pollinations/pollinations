@@ -232,6 +232,7 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
             createAndReturnVideo("a calm ocean", {
                 ...baseParams,
                 duration: 1,
+                resolution: "480p",
             }),
         ).rejects.toMatchObject({
             status: 400,
@@ -239,9 +240,19 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
         });
     });
 
-    it("does not bill a failed poll without a reported charge", async () => {
+    it("does not bill a charged poll failure that is not moderation", async () => {
         setXaiEnv();
-        mockXai([], Response.json({ error: "bad request" }, { status: 400 }));
+        mockXai(
+            [],
+            Response.json(
+                {
+                    code: "invalid_argument",
+                    error: "bad request",
+                    usage: { cost_in_usd_ticks: 200_000_000 },
+                },
+                { status: 400 },
+            ),
+        );
 
         await expect(
             createAndReturnVideo("a calm ocean", baseParams),

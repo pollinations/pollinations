@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-09",
+  "period_start": "2026-12-09",
+  "period_end": "2026-12-09",
+  "generated_at": "2026-12-10T06:07:39.477055+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/396507b42be9534e6d76f0e42a7ac8add979063e9784f66459388488e24e7fee"
+    }
+  ],
+  "text": "Added FLUX 3.1 Video: make 5-20s clips from text or an opening frame, guided by up to 8 image, video, or audio references. Added Azure Foundry routes for GLM-5.3, GLM-5.3-Flash, Kimi K3, and Grok 4.7. Generation storage now cleans up after jobs."
+}

@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-09",
+  "period_start": "2026-12-09",
+  "period_end": "2026-12-09",
+  "title": "FLUX 3.1 Video adds reference-guided clips",
+  "summary": "FLUX 3.1 Video adds reference-guided clips, four text models get new routes, and generation cleanup moves off the response path.\n\nAdded paid-only `black-forest-labs/flux-3.1-video` for text-to-video, clips from an opening frame, and clips guided by up to eight image, video, or audio references. It supports sound, 5–20 second clips, 720p or 1080p output, and eight aspect ratios. The playground separates opening frames from references, and the video model list was updated.\n\nGLM-5.3, GLM-5.3-Flash, Kimi K3, and Grok 4.7 now route through Azure Foundry, with fallbacks. Grok 4.7 accepts Quest balance. These routes require base64 images instead of remote image URLs. GLM-5.3 no longer supports `prediction`, and GLM-5.3-Flash no longer exposes `logprobs`. Responses requests that the Chat adapter cannot express use a native fallback when one exists.\n\nGeneration coordinators now schedule storage cleanup after a job ends, once no job or unexpired async record remains. Cleanup stays off the response path, and sync runs preserve expiry alarms for async records.",
+  "pr_count": 4,
+  "prs": [
+    {
+      "number": 21656,
+      "date": "2026-12-09"
+    },
+    {
+      "number": 21704,
+      "date": "2026-12-09"
+    },
+    {
+      "number": 21720,
+      "date": "2026-12-09"
+    },
+    {
+      "number": 21724,
+      "date": "2026-12-09"
+    }
+  ],
+  "generated_at": "2026-12-10T06:07:39.477055+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "FLUX 3.1 Video",
+      "text": "Create 5–20 second videos with sound from text, an opening frame, or up to eight image, video, and audio references. Choose 720p or 1080p and an aspect ratio from 21:9 to 9:21. Paid balance is required, and an opening frame cannot be combined with references. [View the model](https://enter.pollinations.ai/models?q=black-forest-labs/flux-3.1-video).",
+      "prs": [
+        21720
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": []
+}

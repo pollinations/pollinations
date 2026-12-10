@@ -143,7 +143,8 @@ export async function filterCatalogEntries(
                     health.success_rate >= query.min_success_rate
                 );
             return (
-                reliability === "all" || isModelReliable(health?.success_rate)
+                reliability === "all" ||
+                isModelReliable(health?.success_rate, health?.requests)
             );
         });
     return query.limit === undefined

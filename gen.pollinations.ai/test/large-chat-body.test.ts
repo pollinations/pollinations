@@ -210,7 +210,7 @@ describe("large chat route", () => {
         const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
             .update("chat-input\0")
             .update(userId)
-            .update("\0application/pdf\0")
+            .update("\0\0application/pdf\0")
             .update(bytes)
             .digest("hex");
         expect(await env.MEDIA.has(id)).toBe(true);
@@ -236,7 +236,7 @@ describe("large chat route", () => {
         bytes.write("OggS");
         const base64 = bytes.toString("base64");
         const body = JSON.stringify({
-            model: "thinkingmachines/inkling",
+            model: "thinkingmachines/inkling-small",
             messages: [
                 {
                     role: "user",
@@ -326,7 +326,7 @@ describe("large chat route", () => {
             const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
                 .update("chat-input\0")
                 .update(userId)
-                .update(`\0${contentType}\0`)
+                .update(`\0\0${contentType}\0`)
                 .update(imageBytes)
                 .digest("hex");
             expect(await env.MEDIA.has(id)).toBe(true);

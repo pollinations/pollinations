@@ -52,7 +52,7 @@ export type AuthOptions = {
     allowSessionCookie: boolean;
     allowApiKey: boolean;
     /**
-     * Requests that may reuse a key lookup from the last 2 seconds. Only
+     * Requests that may reuse a key lookup from the last 10 seconds. Only
      * reads qualify: a revoked key must fail anything that writes at once.
      */
     rememberValidKey?: (c: Context) => boolean;

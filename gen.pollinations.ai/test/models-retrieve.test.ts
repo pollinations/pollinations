@@ -314,39 +314,42 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     await drizzle(env.DB)
         .insert(communityEndpoint)
         .values(
-            ["public", "passing", "private", "hidden"].map((name) => ({
-                id: crypto.randomUUID(),
-                ownerUserId,
-                name,
-                title: name,
-                type: "proxy" as const,
-                baseUrl: "https://provider.example/v1/chat/completions",
-                upstreamModel: "test",
-                visibility:
-                    name === "private"
-                        ? ("private" as const)
-                        : ("public" as const),
-                hiddenAt: name === "hidden" ? new Date() : null,
-                hiddenBy: name === "hidden" ? "owner" : null,
-                payload: JSON.stringify({
-                    paidOnly: false,
-                    bearerTokenCiphertext:
-                        "test-placeholder-not-used-for-generation",
-                    api: "chat_completions",
-                    modality: "text",
-                    imagePricing: "request",
-                    inputModalities: ["text"],
-                    perUserRpm: null,
-                    fallbacks: [],
-                    prices: {},
+            ["public", "passing", "private", "hidden", "few-requests"].map(
+                (name) => ({
+                    id: crypto.randomUUID(),
+                    ownerUserId,
+                    name,
+                    title: name,
+                    type: "proxy" as const,
+                    baseUrl: "https://provider.example/v1/chat/completions",
+                    upstreamModel: "test",
+                    visibility:
+                        name === "private"
+                            ? ("private" as const)
+                            : ("public" as const),
+                    hiddenAt: name === "hidden" ? new Date() : null,
+                    hiddenBy: name === "hidden" ? "owner" : null,
+                    payload: JSON.stringify({
+                        paidOnly: false,
+                        bearerTokenCiphertext:
+                            "test-placeholder-not-used-for-generation",
+                        api: "chat_completions",
+                        modality: "text",
+                        imagePricing: "request",
+                        inputModalities: ["text"],
+                        perUserRpm: null,
+                        fallbacks: [],
+                        prices: {},
+                    }),
                 }),
-            })),
+            ),
         );
     await resetGenerationModelRegistryCache(env);
     const id = `community/${owner}/public`;
     const passingId = `community/${owner}/passing`;
     const privateId = `community/${owner}/private`;
     const legacyHiddenId = `community/${owner}/hidden`;
+    const fewRequestsId = `community/${owner}/few-requests`;
     mockCatalogHealth([
         {
             model: id,
@@ -369,12 +372,22 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             status_2xx: 0,
             errors_5xx: 10,
         },
+        {
+            model: fewRequestsId,
+            event_type: "generate.text",
+            is_rollup: 1,
+            status_2xx: 2,
+            errors_5xx: 1,
+        },
     ]);
     const normal = await fetchWorker("/models?source=community");
     const normalModels = (await normal.json()) as { name: string }[];
     expect(normalModels.some((model) => model.name === id)).toBe(false);
     expect(normalModels.some((model) => model.name === passingId)).toBe(true);
     expect(normalModels.some((model) => model.name === legacyHiddenId)).toBe(
+        true,
+    );
+    expect(normalModels.some((model) => model.name === fewRequestsId)).toBe(
         true,
     );
     const ownerList = await fetchWorker("/models?source=community", {
@@ -393,7 +406,7 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             .filter((model) => model.name.startsWith(`community/${owner}/`))
             .map((model) => model.name)
             .sort(),
-    ).toEqual([passingId, id, legacyHiddenId].sort());
+    ).toEqual([passingId, id, legacyHiddenId, fewRequestsId].sort());
     // An explicit cutoff replaces the default 80% one and drops unmeasured
     // models, without needing reliability=all.
     const namesAt = async (min: number) =>
@@ -407,7 +420,7 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             .map((model) => model.name)
             .filter((name) => name.startsWith(`community/${owner}/`))
             .sort();
-    expect(await namesAt(50)).toEqual([passingId, id].sort());
+    expect(await namesAt(50)).toEqual([passingId, id, fewRequestsId].sort());
     expect(await namesAt(81)).toEqual([passingId]);
     expect(
         (await fetchWorker(`/v1/models/${encodeURIComponent(id)}`)).status,
@@ -725,6 +738,68 @@ test("model listings expose reference media limits on /v1/models", async () => {
         );
     }
     expect(list.data.some((model) => model.max_reference_images)).toBe(true);
+});
+
+test("lists and retrieves the same image output format contracts", async () => {
+    const textAndImage = ["text", "image"];
+    const svg = { svg: { mode: "native", input_modalities: textAndImage } };
+    const gif = {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+    const expected = [
+        ["recraft/recraft-v4.1-vector", svg],
+        ["ideogram-ai/ideogram-vector-1", svg],
+        ["quiverai/arrow-2", svg],
+        [
+            "recraft/recraft-v4.1-pro-vector",
+            { svg: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "hotshotco/hotshot-xl",
+            { gif: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "openai/gpt-image-2.6-flare",
+            {
+                png: { mode: "default", input_modalities: textAndImage },
+                webp: { mode: "selectable", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+        [
+            "openai/gpt-image-2.6-sunburst",
+            {
+                jpeg: { mode: "default", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+    ] as const;
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, formats] of expected) {
+            expect(
+                entries.find((m) => ("id" in m ? m.id : m.name) === id)
+                    ?.output_formats,
+                path,
+            ).toEqual(formats);
+        }
+    }
+    for (const [id, formats] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as ModelInfo).output_formats).toEqual(
+            formats,
+        );
+    }
 });
 
 test("retrieves a model by canonical ID", async () => {

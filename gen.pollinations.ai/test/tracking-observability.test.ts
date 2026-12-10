@@ -1612,7 +1612,14 @@ describe("tracking observability", () => {
         );
 
         const ctx = createExecutionContext();
-        const response = await createHeaderApp({}, trackingUser, 502).fetch(
+        // A provider failure: the fallback runner records the provider call.
+        const response = await createHeaderApp(
+            {},
+            trackingUser,
+            502,
+            "openai/gpt-5.4-nano",
+            createStaticEntry("openai/gpt-5.4-nano"),
+        ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -3065,7 +3072,10 @@ describe("tracking observability", () => {
             });
             if (usageKind === "recovered") {
                 bindings.GENERATION_COORDINATOR = {
-                    getByName: () => ({ startAndWait }),
+                    getByName: () => ({
+                        startAndWait,
+                        join: async () => null,
+                    }),
                 } as unknown as CloudflareBindings["GENERATION_COORDINATOR"];
             }
             const ctx = createExecutionContext();

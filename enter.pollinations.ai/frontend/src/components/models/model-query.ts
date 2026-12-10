@@ -342,7 +342,10 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
         case "status":
             if (filter.value === "all") return true;
             if (filter.value === "reliable" && model.community)
-                return isModelReliable(model.health?.success_rate);
+                return isModelReliable(
+                    model.health?.success_rate,
+                    model.health?.requests,
+                );
             return model.health?.status === "healthy";
         case "success": {
             // Match the API: the cutoff applies to community models and

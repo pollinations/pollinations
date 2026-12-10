@@ -2,6 +2,23 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.45] - 2026-12-10
+
+### Added
+
+- `ModelInfo.output_formats` lists an image model's default, native and
+  selectable output formats, the inputs each accepts, and suggested animation
+  parameters.
+
+## [5.1.0-alpha.44] - 2026-12-07
+
+### Fixed
+
+- `models(kind)` and `audioTransform({ operation })` URL-encode the kind and
+  operation like the SDK's other path segments, so an unchecked value from
+  plain JavaScript can no longer add `/`, `?` or `#` and send the key to a
+  different endpoint.
+
 ## [5.1.0-alpha.43] - 2026-12-05
 
 ### Removed

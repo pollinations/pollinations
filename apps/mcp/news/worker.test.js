@@ -328,6 +328,27 @@ test("feed_discover resolves declared links against the document base", async (t
     await c.close();
 });
 
+test("feed_discover does not rescan a page of unclosed base markers", async (t) => {
+    // A marker with no closing > must not make every later marker scan to the
+    // end of the page, which is quadratic.
+    const page = "<base ".repeat(80_000);
+    t.mock.method(globalThis, "fetch", async (input) => {
+        if (String(input) === "https://base-flood.example/")
+            return new Response(page);
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const started = performance.now();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://base-flood.example/" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, []);
+    assert.ok(performance.now() - started < 1000);
+    await c.close();
+});
+
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

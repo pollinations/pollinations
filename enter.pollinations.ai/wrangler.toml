@@ -245,7 +245,6 @@ dataset = "rate_limit_refusals"
 
 [env.production.vars]
 REFUSAL_SERVICE = "enter"
-KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
@@ -390,7 +389,6 @@ dataset = "rate_limit_refusals_staging"
 
 [env.staging.vars]
 REFUSAL_SERVICE = "enter"
-KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"

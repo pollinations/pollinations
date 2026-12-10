@@ -93,6 +93,18 @@ test("primary weak: the primary route fails but callers are fine", () => {
     assert.equal(found["model:a/model"].kind, "PRIMARY_WEAK");
 });
 
+test("our own failures before any provider call do not weaken the primary", () => {
+    const found = conditions(
+        quiet([
+            row("a/model", 92, 100),
+            route("a/model", "deepinfra", 20, 20),
+            route("a/model", "pollinations", 0, 8),
+            route("a/model", "aws", 72, 72, { fallback_used: true }),
+        ]),
+    );
+    assert.deepEqual(found, {});
+});
+
 test("a mostly healthy primary stays quiet, even with retried 503s", () => {
     // Live case: flux's primary at 94%, plus a primary too thin to judge.
     const found = conditions(
@@ -587,6 +599,33 @@ test("a rescued interval stays yellow while earlier customer impact keeps the ca
     assert.match(card(2).text, /🟡 <t:3600:t> · No customers hit/);
     assert.doesNotMatch(card(0).text, /accounts hit|0 accounts/);
     assert.match(card(2).text, /• Fallback 1 · aws/);
+});
+
+test("model cards show our own failures apart from the primary", () => {
+    const { text } = renderCard(
+        "model:a/model",
+        opened({
+            timeline: [
+                {
+                    ...sample,
+                    routes: [
+                        sample.routes[0],
+                        {
+                            provider: "pollinations",
+                            fallback: false,
+                            attempts: 3,
+                            failures: 3,
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    assert.match(text, /• Primary · azure · 15 out of 40 failed/);
+    assert.match(
+        text,
+        /• Pollinations · no provider called · 3 out of 3 failed/,
+    );
 });
 
 test("routes with exclusively excluded responses differ from unused routes", () => {

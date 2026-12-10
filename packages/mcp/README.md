@@ -41,7 +41,7 @@ Each run allows four tool calls, 100 ms of sandbox CPU, three minutes and a 32 K
 with no direct network access. Each account gets about ten runs per minute.
 
 For all Pollinations-hosted MCP servers, see the
-[MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).
+[MCP Servers documentation](https://gen.pollinations.ai/docs/tag/mcp-servers).
 
 ## Tools
 

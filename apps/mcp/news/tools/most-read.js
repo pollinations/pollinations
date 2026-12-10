@@ -23,11 +23,14 @@ const isoDay = z
         "UTC calendar day in YYYY-MM-DD format (defaults to yesterday UTC)",
     );
 
+// Wikimedia edition codes are a 2-3 letter language tag with optional
+// hyphen-separated variants; `simple` is the one content edition with a word
+// code, and `be-x-old` has a one-letter variant.
 const languageCode = z
     .string()
     .regex(
-        /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i,
-        "Use a Wikipedia language code such as en, de, fr, ja, or zh-yue.",
+        /^(?:[a-z]{2,3}(?:-[a-z0-9]{1,12})*|simple)$/i,
+        "Use a Wikipedia language code such as en, de, fr, ja, simple, or zh-min-nan.",
     )
     .default("en")
     .describe("Wikipedia language code (default: en, e.g. en, de, fr, es, ja)");

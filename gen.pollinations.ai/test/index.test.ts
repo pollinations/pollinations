@@ -72,6 +72,14 @@ async function optionsWorker(
 }
 
 describe("gen worker routing", () => {
+    it("redirects the old Connect script URL to the pinned CDN bundle", async () => {
+        const response = await fetchWorker("/connect.js");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+        );
+    });
+
     it("returns 401 for unauthenticated generation cache misses", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -366,7 +374,7 @@ describe("gen worker routing", () => {
         );
     });
 
-    it("serves a minimal sitemap for the public pages", async () => {
+    it("lists the docs home and every docs section in the sitemap", async () => {
         const response = await fetchWorker("/sitemap.xml");
 
         expect(response.status).toBe(200);
@@ -384,7 +392,13 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual(["https://staging.gen.pollinations.ai/docs"]);
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/pollinations-pay",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/image",
+        );
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {

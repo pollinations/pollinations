@@ -32,6 +32,10 @@ function modelHealth(rows) {
     return health;
 }
 
+// Gen records this provider when one of our own steps failed before any
+// provider was called. Those failures are ours, never the primary's.
+export const NO_PROVIDER = "pollinations";
+
 // Each model's backend routes (attempts per provider), primaries first.
 function modelRoutes(rows) {
     const routes = {};
@@ -51,7 +55,9 @@ function modelRoutes(rows) {
 }
 
 const primaryOf = (routes = []) => {
-    const primaries = routes.filter((r) => !r.fallback);
+    const primaries = routes.filter(
+        (r) => !r.fallback && r.provider !== NO_PROVIDER,
+    );
     const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
     const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
     return { attempts, success: attempts > 0 ? ok / attempts : 1 };
@@ -974,12 +980,16 @@ function sampleBlock(sample) {
     }
     let fallback = 0;
     for (const route of routes ?? []) {
-        const role = route.fallback ? `Fallback ${++fallback}` : "Primary";
         let count = `${route.failures} out of ${route.attempts} failed`;
         if (route.attempts === 0)
             count = route.excluded
                 ? `${route.excluded} excluded (4xx)`
                 : "No attempts";
+        if (route.provider === NO_PROVIDER) {
+            lines.push(`• Pollinations · no provider called · ${count}`);
+            continue;
+        }
+        const role = route.fallback ? `Fallback ${++fallback}` : "Primary";
         lines.push(`• ${role} · ${route.provider} · ${count}`);
     }
     return lines.join("\n");

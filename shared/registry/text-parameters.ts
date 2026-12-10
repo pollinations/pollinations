@@ -119,6 +119,15 @@ export const CHAT_PARAMETERS = {
         "verbosity",
     ],
     gemini25: [...SAMPLED_CHAT, ...OPENROUTER_REASONING, "seed"],
+    // The web search route rejects tools: "does not support tool calling".
+    gemini25Search: [
+        ...CHAT,
+        "response_format",
+        ...SAMPLING,
+        "stop",
+        ...OPENROUTER_REASONING,
+        "seed",
+    ],
     gemini3: [
         ...SAMPLED_CHAT,
         ...OPENROUTER_REASONING,
@@ -180,10 +189,17 @@ export const CHAT_PARAMETERS = {
     azureOpenReasoning: [...SAMPLED_CHAT, "reasoning_effort"],
     // Bedrock Qwen3 Coder rejects stop and has no seed/logprobs controls.
     bedrockQwenCoder: [...TOOL_CHAT, ...SAMPLING],
-    // Bedrock Kimi fixes top_p at 0.95, rejects penalties and omits logprobs.
+    // Bedrock and Azure Baseten Kimi fix top_p at 0.95 and reject penalties.
     bedrockKimi: [
         ...TOOL_CHAT,
         "temperature",
+        "stop",
+        "reasoning_effort",
+        "parallel_tool_calls",
+    ],
+    // Bedrock Ergo accepts temperature only at 1 and top_p only at 0.99.
+    bedrockErgo: [
+        ...TOOL_CHAT,
         "stop",
         "reasoning_effort",
         "parallel_tool_calls",
@@ -216,6 +232,16 @@ export const CHAT_PARAMETERS = {
     // ("prompt speculation is not supported with --session-aware-prompt-cache").
     fireworksReasoningNoPrediction: [
         ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "logit_bias",
+    ],
+    // Azure Baseten GLM-5.3-Flash accepts logprobs but returns none.
+    azureGlmFlash: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
         "reasoning_effort",
         "parallel_tool_calls",
         "logit_bias",
@@ -271,7 +297,7 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "structured_outputs",
     ],
-    inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
+    inkling2: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,
         ...SAMPLING,
@@ -305,16 +331,6 @@ export const CHAT_PARAMETERS = {
         ...LOGPROBS,
         ...OPENROUTER_REASONING,
         "structured_outputs",
-        "reasoning_effort",
-    ],
-    openRouterGlm53: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
         "reasoning_effort",
     ],
     llamaScout: [

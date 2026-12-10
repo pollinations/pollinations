@@ -80,6 +80,15 @@ test("selects direct and shared dependency changes", () => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
+test("selects visuals and machines when the shared MCP request parser changes", () => {
+    const apps = discover("apps");
+    const selected = new Set(
+        selectChanged(apps, ["shared/mcp-request.ts"]).map((app) => app.path),
+    );
+    assert.ok(selected.has("apps/mcp/machines"));
+    assert.ok(selected.has("apps/mcp/visuals"));
+});
+
 test("keeps the deployment IDs of grouped MCP servers", () => {
     const root = fixture();
     try {

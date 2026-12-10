@@ -376,6 +376,96 @@ describe("Device Authorization Flow", () => {
         }
     });
 
+    test("POST /api/device/code stores the models, budget and expiry to pre-fill", async () => {
+        type Info = {
+            models: string[] | null;
+            budget: number | null;
+            expiry: number | null;
+        };
+        const issue = async (init: RequestInit) => {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                ...init,
+            });
+            expect(res.status, await res.clone().text()).toBe(200);
+            const { user_code } = (await res.json()) as { user_code: string };
+            const info = await SELF.fetch(
+                `${BASE}/api/device/info?user_code=${user_code}`,
+            );
+            return (await info.json()) as Info;
+        };
+
+        // JSON clients send numbers and arrays.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    models: ["image", "text"],
+                    budget: 2.5,
+                    expiry: 30,
+                }),
+            }),
+        ).toMatchObject({ models: ["image", "text"], budget: 2.5, expiry: 30 });
+
+        // Forms send strings, like the /authorize query parameters.
+        expect(
+            await issue({
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: new URLSearchParams({
+                    models: "black-forest-labs/flux.1-schnell, text",
+                    budget: "0",
+                    expiry: "0.5",
+                }).toString(),
+            }),
+        ).toMatchObject({
+            models: ["black-forest-labs/flux.1-schnell", "text"],
+            budget: 0,
+            expiry: 0.5,
+        });
+
+        // Without them, the consent page keeps its own defaults.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            }),
+        ).toMatchObject({ models: null, budget: null, expiry: null });
+    });
+
+    test("POST /api/device/code rejects invalid models, budget or expiry", async () => {
+        for (const [field, value] of [
+            ["budget", -1],
+            ["budget", "ten"],
+            ["budget", false],
+            ["budget", []],
+            ["expiry", [null]],
+            ["expiry", { toString: null }],
+            ["expiry", 0],
+            ["expiry", "soon"],
+            ["expiry", {}],
+            // Key creation rejects these lifetimes (0 s, past year 275760).
+            ["expiry", 0.000001],
+            ["expiry", 1e308],
+            ["models", "text image"],
+            ["models", Array(51).fill("text").join(",")],
+        ] as const) {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [field]: value }),
+            });
+            expect(res.status, `${field}=${JSON.stringify(value)}`).toBe(400);
+            const body = (await res.json()) as {
+                error: string;
+                error_description: string;
+            };
+            expect(body.error).toBe("invalid_request");
+            expect(body.error_description).toContain(field);
+        }
+    });
+
     test("POST /api/device/code rejects an unknown client_id", async () => {
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
             method: "POST",

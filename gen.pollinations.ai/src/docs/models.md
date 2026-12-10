@@ -59,8 +59,8 @@ catalog header.
 Lists default to `reliability=reliable`: public community models and agents need more than
 80% success across the last 50 eligible final requests within seven days.
 Official models and owner-only private models are unaffected. An agent whose base
-model no longer exists is hidden. There is no minimum sample size.
-Models without observations remain listed. Successful fallbacks count as successes
+model no longer exists is hidden. Models with fewer than 5 recent requests,
+including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and
 monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,

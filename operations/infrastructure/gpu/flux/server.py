@@ -20,6 +20,9 @@ import io
 import base64
 from contextlib import asynccontextmanager
 
+from dimensions import nearest_valid_dimensions
+from threads import run_to_completion
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -47,7 +50,7 @@ gpu_semaphore = asyncio.Semaphore(1)  # Serialize GPU inference to prevent CUDA 
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 # Shed load instead of building unbounded backlog: beyond this many in-flight
 # requests, reply 503 so the gateway falls back to its secondary provider.
-QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "3"))
+QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 HEARTBEAT_ENABLED = os.getenv("HEARTBEAT_ENABLED", "true").lower() in {
     "1",
     "true",
@@ -163,52 +166,6 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
 
-def find_nearest_valid_dimensions(width: float, height: float) -> tuple[int, int]:
-    """Find the nearest dimensions that are multiples of 8 and their product is divisible by 65536.
-    Also enforces a maximum total pixel count to prevent CUDA OOM errors."""
-    # Validate input dimensions to prevent CUDA kernel crashes from malformed requests
-    # Max reasonable dimension is 8192 (8K resolution)
-    MAX_DIMENSION = 8192
-    MIN_DIMENSION = 64
-    
-    if width > MAX_DIMENSION or height > MAX_DIMENSION:
-        raise ValueError(f"Dimensions too large: {width}x{height}. Maximum allowed is {MAX_DIMENSION}x{MAX_DIMENSION}")
-    if width < MIN_DIMENSION or height < MIN_DIMENSION:
-        raise ValueError(f"Dimensions too small: {width}x{height}. Minimum allowed is {MIN_DIMENSION}x{MIN_DIMENSION}")
-    
-    start_w = round(width)
-    start_h = round(height)
-    
-    # Scale down proportionally if total pixels exceed limit
-    current_pixels = start_w * start_h
-    if current_pixels > MAX_PIXELS:
-        scale = (MAX_PIXELS / current_pixels) ** 0.5
-        start_w = round(start_w * scale)
-        start_h = round(start_h * scale)
-    
-    def is_valid(w: int, h: int) -> bool:
-        return w % 8 == 0 and h % 8 == 0 and (w * h) % 65536 == 0
-    
-    # Find nearest multiple of 8 for each dimension
-    nearest_w = round(start_w / 8) * 8
-    nearest_h = round(start_h / 8) * 8
-    
-    # Search in a spiral pattern from the nearest multiples of 8
-    offset = 0
-    while offset < 100:  # Limit search to reasonable range
-        for w in range(nearest_w - offset * 8, nearest_w + offset * 8 + 1, 8):
-            if w <= 0:
-                continue
-            for h in range(nearest_h - offset * 8, nearest_h + offset * 8 + 1, 8):
-                if h <= 0:
-                    continue
-                if is_valid(w, h):
-                    return w, h
-        offset += 1
-    
-    # If no valid dimensions found, return the nearest multiples of 8
-    return nearest_w, nearest_h
-
 app = FastAPI(title="FLUX Image Generation API", lifespan=lifespan)
 
 # Auth verification
@@ -239,6 +196,25 @@ async def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_t
         pending_requests -= 1
 
 
+def _render(request: ImageRequest, generator, width: int, height: int):
+    with torch.inference_mode():
+        output = pipe(
+            prompt=request.prompts[0],
+            generator=generator,
+            width=width,
+            height=height,
+            num_inference_steps=request.steps,
+        )
+
+    image = output.images[0]
+    concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
+
+    img_byte_arr = io.BytesIO()
+    image.save(img_byte_arr, format='JPEG', quality=95)
+    img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+    return img_base64, has_nsfw, concepts
+
+
 async def _generate(request: ImageRequest):
 
     seed = request.seed if request.seed is not None else int.from_bytes(os.urandom(2), "big")
@@ -248,7 +224,9 @@ async def _generate(request: ImageRequest):
     
     # Find nearest valid dimensions (with input validation)
     try:
-        width, height = find_nearest_valid_dimensions(request.width, request.height)
+        width, height = nearest_valid_dimensions(
+            request.width, request.height, MAX_PIXELS
+        )
     except ValueError as e:
         logger.error(f"Invalid dimensions: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e))
@@ -258,23 +236,11 @@ async def _generate(request: ImageRequest):
 
     try:
         async with gpu_semaphore:
-            with torch.inference_mode():
-                output = pipe(
-                    prompt=request.prompts[0],
-                    generator=generator,
-                    width=width,
-                    height=height,
-                    num_inference_steps=request.steps,
-                )
-
-            # Check for NSFW content
-            image = output.images[0]
-            concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
-
-            # Convert image to base64
-            img_byte_arr = io.BytesIO()
-            image.save(img_byte_arr, format='JPEG', quality=95)
-            img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+            # Run the blocking GPU call in a thread so the event loop keeps
+            # accepting, queueing and shedding requests while an image renders.
+            img_base64, has_nsfw, concepts = await run_to_completion(
+                _render, request, generator, width, height
+            )
 
         response_content = [{
             "image": img_base64,

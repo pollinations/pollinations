@@ -1,5 +1,5 @@
 import { Scalar } from "@scalar/hono-api-reference";
-import { getPublicUrl } from "@shared/public-origin.ts";
+import { getPublicOrigin, getPublicUrl } from "@shared/public-origin.ts";
 import { ELEVENLABS_VOICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { getImageModelIds, getVideoModelIds } from "@shared/registry/image.ts";
@@ -20,20 +20,31 @@ import {
     publicEnterPath,
 } from "@shared/utils/public-docs.ts";
 import type { Context } from "hono";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { generateSpecs } from "hono-openapi";
+import { micromark } from "micromark";
+import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { stringify as yamlStringify } from "yaml";
 import type { Env } from "@/env.ts";
 import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
-import BRAND_LOCKUP_SVG from "../../../packages/ui/src/brand/lockup-horizontal.svg?raw";
 import LOGO_WHITE_SVG from "../../../packages/ui/src/brand/lockup-horizontal-white.svg?raw";
+import BRAND_MARK_SVG from "../../../packages/ui/src/brand/mark.svg?raw";
 import { authenticateDocsRequest } from "../docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../docs-client/sign-in-return.ts";
 import { CODE_SAMPLES, RESPONSE_EXAMPLES } from "./docs-samples.ts";
 import {
     API_REFERENCE_CUSTOM_CSS,
     POLLINATIONS_DOCS_CSS,
 } from "./docs-styles.ts";
-import { injectDocsSocialHead, SEO_TITLE } from "./seo.ts";
+import {
+    injectDocsSocialHead,
+    SEO_DESCRIPTION,
+    SEO_PATH,
+    SEO_TITLE,
+} from "./seo.ts";
 
 // Same amber favicon as gen.pollinations.ai/public/favicon-32x32.png. Scalar
 // needs this as a data URI, while conventional browser/favicon URLs are served
@@ -42,7 +53,7 @@ const FAVICON_DATA_URI =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAEs0lEQVR4nM1Xa2hcVRBeH9Va37ZWxUfVKrWivyqCjx+KxHeLiFURoSo2pjkzmyY1FEWMtkqVoKL1WSvoD0H9U/FR8Fm1PqJGYpO9M7uJJTaCVqXU+raWfnLmnGx29+7GJGuLBy6cvefcM3Nmvu+b2UymjgFxZ0H5pnrOmPBAnk6A8PdQ+ht5vnj3Gu9pOQRCAuU1ULodQtug7vTdY3xdx94QfhPCn6O7cYq9U3oaSl8j13zkrndA6QEobSo1hu7GSVB6D0IfeQd3oXE+23JeoDNTa73ZI6C0GUKtdRqhzVBGxfMbxK2Hcg5Cz9T+1t0CoR+h/BaUtlY5B/+aJtgt2KGw+ET080xodg7UnQehR8Ih1AVxU1Pf5ZoPgNLrtkfoZYhrCN/aMws5PnXsDihflXqfZC+A0l+WZ+EvvMEyDAi9C6UeCPdC+LbU90Ot+9XngLrroDyEjY0HRwquHFnjuwyY4qZCeBWEH/7vHcjT9RAaDPPsuVDebmny4BP6HcJzbU34CSg9VD1FNRxAd+MUr2YQXgqlXyH8EhK+GYWW2SURmAfhn0oc7YLwnVDX4iNSfC+81kek+DvJngxtvhHKDwZ88L0QuqyYQgg/aUaVf4Hyx3FegPJARG4O6prstuEGJ8XvlkJ4HYRe8YcWRUppC/I0H0ILIbQhAtfT87M47zHlFP4DSs/6/K22jVFAoPwalFfYvEDHeEBB6AdzSuhPCC+PDswNEswFJHRNeOcuj05/F2l4v68ZIW18ta8dNsf8vUy4EvdiBrnscZZDdfPCIZSFUl85LtoPDLk1im1DsvgoCF9Y5LY3HG7fXULDMqoaOBN+PuLpHBM04dOG83m3oTjfNg0DTdMtPOIa0gB1TRDeGSjnLio6kKdLINQZQ3wHkNkjrZImZg0RjANQerQUhJMsn+rex+CCyXaYUB4FOijlhHBbNJSUKNyaePPO1H507GkR8eqY69gHSm9Yyr9csn/5Rn97z++EP0TfomMNNF5+823T0pGIBksfXyErb24G+TlPX1NDq6I06M+vPNMGcq2HQfkDazQCJT8JAKR2X+/Nyd5Fh9rc53DE+A6oO8PWvBjl6ZTAAlYIbQyMoUFT0ELr0ZnRBqy08q0Q+hlCX1nuqhWVsT4JfROFajkKtO+oxksH+vnw6PmnZbcN+d9SEf6dkaql73ZY0+JpPNA0PVPPgOWy5XgkzTOMkh7pJlzUHYuTF5V2S4EXLL9vcMHkuowODw+swFtmExafR288yV4K5Reg/JivHUFLDDP3WDn3HXMFKMc9YJrg1gddMCl9FcrLhlEcHAh8ti5ZeYUpadi7HcLveGBP3AGht+1WNUpojMDKqmtBYTd4DZiY8ULLbANXP8+suWcUB8J6do6dUYv3tUZUr8djGK+tnR5f7airlgEkdEVgCK8aHwXVo9x9G7sbn/8rUw4q9QVAUpdpe4UBKJ9v1TP8Z9hUTaZrO+DlWLgtHmRIT+XXRKZ5Rmi1vE5kZ5XtCWxYGy90g+8rxvvnoz/2elv9AWXrvvR6hQvOrfadUmmTOtIbWHOzzKKl9NTYHRiyW90XOiS3pBqffS2PVW5NtT8qMQoLY/XrrHTwfzP+AT7xZOU9QGoaAAAAAElFTkSuQmCC";
 
 import COMMUNITY_MODELS_MD from "../../../BRING_YOUR_OWN_MODEL.md?raw";
-import BYOP_MD from "../../../BRING_YOUR_OWN_POLLEN.md?raw";
+import POLLINATIONS_PAY_MD from "../../../BRING_YOUR_OWN_POLLEN.md?raw";
 import AGENTS_MD from "../../../BUILD_YOUR_OWN_AGENT.md?raw";
 import CODING_HARNESSES_MD from "../../../CODING_HARNESSES.md?raw";
 import CLI_README from "../../../packages/polli-cli/README.md?raw";
@@ -262,7 +273,7 @@ const stripLeadingHeading = (md: string) =>
 const MCP_DOCS = stripLeadingHeading(MCP_MD.trim());
 const SANDBOXES_DOCS = stripLeadingHeading(SANDBOXES_MD.trim());
 const SITES_DOCS = stripLeadingHeading(SITES_MD.trim());
-const USER_WALLETS_DOCS = stripLeadingHeading(BYOP_MD.trim());
+const USER_WALLETS_DOCS = stripLeadingHeading(POLLINATIONS_PAY_MD.trim());
 const PUBLISH_MODEL_DOCS = stripLeadingHeading(COMMUNITY_MODELS_MD.trim());
 const PUBLISH_AGENT_DOCS = stripLeadingHeading(AGENTS_MD.trim());
 const CODING_HARNESSES_DOCS = stripLeadingHeading(CODING_HARNESSES_MD.trim());
@@ -339,9 +350,15 @@ const REALTIME_DOCS = [
     `| \`GET /realtime\` | Pollinations Realtime session (\`model=${DEFAULT_REALTIME_MODEL}\`) |`,
     `| \`GET /v1/realtime\` | WebSocket Realtime session (\`model=${DEFAULT_REALTIME_MODEL}\`) |`,
     "",
-    "Use a secret key with positive balance. Server clients can use `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.",
+    "Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.",
     "",
-    "The WebSocket settles one billing event when the session closes. Selecting `elevenlabs/scribe-v2-realtime` or `elevenlabs/scribe-v3-live` creates a transcription session automatically; other realtime models create voice and multimodal sessions.",
+    "The handshake checks the account balance and key budget. For token-priced models, the estimate uses the model’s seven-day median price for successful billed sessions when available, plus any applicable app markup. A budgeted key reserves the estimate until the session closes. Only actual usage is charged.",
+    "",
+    "Selecting `elevenlabs/scribe-v2-realtime`, `elevenlabs/scribe-v3-live`, or `google/gemini-3.5-transcribe-live` opens a transcription session automatically.",
+    "",
+    "With `google/gemini-3.5-transcribe-live`, append mono PCM16 audio (24 kHz by default, or configure 16 kHz before streaming) and commit each utterance. The default language is en-US. Set `session.audio.input.transcription.languages` before the first append for other languages. Read interim transcription deltas and use the completed transcript as authoritative. Wait for the completed or failed event before starting the next utterance. Disconnecting after audio reaches the provider finalizes the pending utterance and settles reported usage. Only manual turn detection is supported.",
+    "",
+    "With `google/gemini-3.8-live`, send text, base64 JPEG frames, or mono 24 kHz PCM16 audio. Responses stream audio and a transcript. Manual audio turns use `input_audio_buffer.commit` followed by `response.create`. Only manual turn detection is supported. Configure instructions and function tools with `session.update` before the first `response.create`. Later changes return a client error and the socket stays open. Send `response.cancel` to interrupt generation. Cancelling before input reaches Vertex incurs no charge for that turn. After dispatch, the response includes usage incurred through the interruption. A response that finished first reports completion. Output arriving after cancellation is suppressed, so the client may receive only part of a completed response. Continue on the same socket. A text or camera turn immediately following an interruption includes 20 ms of silence in the provider input.",
     "",
     "Events sent and received over both routes use the OpenAI Realtime protocol. See OpenAI's [Realtime conversations guide](https://developers.openai.com/api/docs/guides/realtime-conversations).",
     "",
@@ -414,12 +431,14 @@ const LLM_DOC_TEXT = [
 
 const LLM_DOC_SECTIONS: Record<string, string> = {
     api: GEN_API_DOCS,
+    "pollinations-pay": USER_WALLETS_SECTION,
     byop: USER_WALLETS_SECTION,
     "publish-a-model": PUBLISH_MODEL_SECTION,
     "publish-an-agent": PUBLISH_AGENT_SECTION,
     cli: CLI_SECTION,
     "coding-harnesses": CODING_HARNESSES_SECTION,
     mcp: MCP_SECTION,
+    "media-storage": MEDIA_STORAGE_DOCS,
     sandboxes: SANDBOXES_SECTION,
     sites: SITES_SECTION,
     x402: X402_PREPAID_KEYS_DOCS,
@@ -436,6 +455,235 @@ export const LLMS_FULL_TEXT = [
     `## Polli CLI Tasks\n\n${stripLeadingHeading(CLI_TASKS)}`,
 ].join("\n\n");
 
+// Scalar's path routing gives every section its own URL, e.g.
+// /docs/tag/pollinations-pay, in the same docs screen. Its slugs are the tag
+// names lowercased with dashes.
+const sectionSlug = (name: string) =>
+    name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+type DocsPage = {
+    path: string;
+    // The OpenAPI tag whose endpoints belong to this page; none on the home page.
+    tag?: string;
+    title: string;
+    description: string;
+    markdown: string;
+    // Present once Scalar has rendered this page's own content.
+    renderedSelector: string;
+};
+
+let docsPages: Map<string, DocsPage> | undefined;
+let docsHomePage: DocsPage | undefined;
+
+// First sentence-sized paragraph of a guide, as plain text, for search snippets.
+const summarize = (markdown: string): string => {
+    const paragraph =
+        markdown
+            .split(/\n\s*\n/)
+            .map((block) => block.trim())
+            .find((block) => /^[A-Za-z*`[]/.test(block)) ?? "";
+    const text = paragraph
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[`*_]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    return text.length <= 160
+        ? text
+        : `${text.slice(0, 157).replace(/\s+\S*$/, "")}…`;
+};
+
+function getDocsPages(): { pages: Map<string, DocsPage>; home: DocsPage } {
+    if (!docsPages || !docsHomePage) {
+        const tags = (generationDocumentation().tags ?? []) as {
+            name: string;
+            description?: string;
+        }[];
+        docsPages = new Map(
+            tags.map(({ name, description = "" }) => {
+                const slug = sectionSlug(name);
+                return [
+                    slug,
+                    {
+                        path: `${SEO_PATH}/tag/${slug}`,
+                        tag: name,
+                        title: `${name} – Pollinations API Docs`,
+                        description: summarize(description) || SEO_DESCRIPTION,
+                        markdown: `# ${name}\n\n${description}`,
+                        renderedSelector: `[id="api/tag/${slug}"]`,
+                    },
+                ];
+            }),
+        );
+        // The home page links every section so crawlers find their URLs.
+        const sectionLinks = tags
+            .map(
+                ({ name }) =>
+                    `- [${name}](${SEO_PATH}/tag/${sectionSlug(name)})`,
+            )
+            .join("\n");
+        docsHomePage = {
+            path: SEO_PATH,
+            title: SEO_TITLE,
+            description: SEO_DESCRIPTION,
+            markdown: `# Pollinations API\n\n${INTRODUCTION_DOCS}\n\n## Sections\n\n${sectionLinks}`,
+            renderedSelector: `a[href="${SEO_PATH}/tag/quick-start"]`,
+        };
+    }
+    return { pages: docsPages, home: docsHomePage };
+}
+
+/** Every docs page's path, home first, for the sitemap. */
+export function docsPagePaths(): string[] {
+    const { pages, home } = getDocsPages();
+    return [home.path, ...[...pages.values()].map((page) => page.path)];
+}
+
+type DocsOperation = {
+    tags?: string[];
+    summary?: string;
+    description?: string;
+    parameters?: { name?: string; description?: string }[];
+};
+
+// A section's endpoints as Markdown, so an API section's first response
+// carries its reference text (summary, path, description, parameters) too.
+function endpointsMarkdown(schema: OpenApiSchema, tag: string): string {
+    const paths = (schema.paths ?? {}) as Record<
+        string,
+        Record<string, DocsOperation>
+    >;
+    return Object.entries(paths)
+        .flatMap(([path, item]) =>
+            Object.entries(item)
+                .filter(([, operation]) => operation?.tags?.includes(tag))
+                .map(([method, operation]) => {
+                    const endpoint = `${method.toUpperCase()} ${path}`;
+                    const parameters = (operation.parameters ?? [])
+                        .filter((parameter) => parameter.name)
+                        .map(
+                            ({ name, description }) =>
+                                `- \`${name}\`${description ? `: ${description}` : ""}`,
+                        )
+                        .join("\n");
+                    return [
+                        `## ${operation.summary ?? endpoint}`,
+                        `\`${endpoint}\``,
+                        operation.description,
+                        parameters,
+                    ]
+                        .filter(Boolean)
+                        .join("\n\n");
+                }),
+        )
+        .join("\n\n");
+}
+
+// Operations under a tag (/docs/tag/image/GET/...) share their tag's page;
+// tag groups and the introduction share the home page. An unknown tag has none.
+function docsPageFor(path: string): DocsPage | undefined {
+    const { pages, home } = getDocsPages();
+    const slug = path.match(/^\/docs\/tag\/([^/]+)/)?.[1];
+    return slug ? pages.get(slug) : home;
+}
+
+// The page's text as HTML in the first response, so crawlers read it without
+// running Scalar. It sits beside Scalar's mount point (Scalar would hydrate,
+// and keep, anything inside it) and stays until Scalar has rendered the same
+// section, so a failed schema load still leaves it readable. Guides embed
+// screenshots as <p><img></p> for GitHub: keep those as images while every
+// other raw HTML tag stays escaped.
+const fallbackHtmlCache = new Map<string, string>();
+function docsFallbackHtml(page: DocsPage, endpoints: string): string {
+    // Endpoints differ only when Enter was unavailable: don't keep that copy.
+    const key = `${page.path} ${endpoints.length}`;
+    let html = fallbackHtmlCache.get(key);
+    if (html === undefined) {
+        html = micromark(
+            [page.markdown, endpoints]
+                .filter(Boolean)
+                .join("\n\n")
+                .replace(
+                    /<p align="left"><img src="([^"]+)" alt="([^"]+)"[^>]*><\/p>/g,
+                    "![$2]($1)",
+                ),
+            { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
+        );
+        fallbackHtmlCache.set(key, html);
+    }
+    return html;
+}
+
+// Scalar's styles load with its script, so the fallback carries its own
+// docs-like look for the moment before Scalar renders (or if it fails).
+const DOCS_TEXT_CSS =
+    // Cover the screen while present: Scalar renders and scrolls underneath,
+    // so a failed schema load can't scroll the readable text out of view.
+    // Scalar's background and font, with the shared UI's text and link colours.
+    "#docs-text{position:fixed;inset:0;z-index:5;overflow:auto;box-sizing:border-box;padding:48px max(24px,calc((100% - 780px) / 2));background:#09090b;color:var(--polli-color-text-strong);font:16px/1.65 Inter,ui-sans-serif,system-ui,sans-serif}" +
+    "#docs-text a{color:var(--polli-color-text-soft)}#docs-text code,#docs-text pre{font:14px/1.5 ui-monospace,monospace}" +
+    "#docs-text pre{overflow-x:auto;padding:12px;border-radius:8px;background:var(--polli-color-surface-block)}" +
+    "#docs-text img{max-width:min(100%,560px);height:auto}#docs-text table{display:block;overflow-x:auto}" +
+    // Desktop keeps Scalar's drawer (288px) visible beside the text.
+    "@media (width >= 1000px){#docs-text{left:var(--refs-sidebar-width,288px)}}";
+
+const removeFallbackOnceRendered = (selector: string) => `(function () {
+  var text = document.getElementById('docs-text');
+  var app = document.getElementById('app');
+  if (!text || !app) return;
+  function check() {
+    if (!app.querySelector(${JSON.stringify(selector)})) return false;
+    text.remove();
+    return true;
+  }
+  if (check()) return;
+  var observer = new MutationObserver(function () { if (check()) observer.disconnect(); });
+  observer.observe(app, { childList: true, subtree: true });
+})();`;
+
+// Scalar switches sections with pushState and leaves the head alone, so
+// keep the title, description and canonical in step with the URL's section.
+let docsTitleScript: string | undefined;
+function getDocsTitleScript(): string {
+    if (docsTitleScript === undefined) {
+        const { pages, home } = getDocsPages();
+        const meta = ({ title, description, path }: DocsPage) => ({
+            title,
+            description,
+            path,
+        });
+        const sections = Object.fromEntries(
+            [...pages].map(([slug, page]) => [slug, meta(page)]),
+        );
+        docsTitleScript = `(function () {
+  var sections = ${JSON.stringify(sections)};
+  var home = ${JSON.stringify(meta(home))};
+  function set(selector, attribute, value) {
+    document.querySelectorAll(selector).forEach(function (el) { el.setAttribute(attribute, value); });
+  }
+  function sync() {
+    var parts = location.pathname.split('/');
+    var page = (parts[2] === 'tag' && sections[parts[3]]) || home;
+    document.title = page.title;
+    set('meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]', 'content', page.description);
+    set('meta[property="og:title"],meta[name="twitter:title"]', 'content', page.title);
+    var url = location.origin + page.path;
+    set('link[rel="canonical"]', 'href', url);
+    set('meta[property="og:url"]', 'content', url);
+  }
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var original = history[name];
+    history[name] = function () { var result = original.apply(this, arguments); sync(); return result; };
+  });
+  window.addEventListener('popstate', sync);
+  sync();
+})();`;
+    }
+    return docsTitleScript;
+}
+
 // Scalar tag anchors for the retired /docs/guides/:id pages.
 const GUIDE_REDIRECT_TAGS: Record<string, string> = {
     byop: "pollinations-pay",
@@ -449,8 +697,9 @@ const GUIDE_REDIRECT_TAGS: Record<string, string> = {
 
 function pollinationsDocsHtml(appKey: string): string {
     const navIcons = JSON.stringify(DOC_TAG_NAV_ICON_HTML);
+    const sectionSlugs = JSON.stringify([...getDocsPages().pages.keys()]);
     const sidebarBrand = JSON.stringify(
-        `<a href="/docs" class="ph-docs-brand" aria-label="Pollinations Docs"><span class="ph-docs-lockup" aria-hidden="true">${BRAND_LOCKUP_SVG}</span><span class="ph-docs-divider" aria-hidden="true"></span><span class="ph-docs-label">Docs</span></a>`,
+        `<a href="/docs" class="ph-docs-brand" aria-label="Pollinations Docs"><span class="ph-docs-mark" aria-hidden="true">${BRAND_MARK_SVG}</span><span class="ph-docs-divider" aria-hidden="true"></span><span class="ph-docs-label">Docs</span></a>`,
     );
     const sidebarLinks = JSON.stringify(DOCS_SUPPORT_LINKS_HTML);
     const menuLinks = JSON.stringify(DOCS_MENU_LINKS)
@@ -458,10 +707,7 @@ function pollinationsDocsHtml(appKey: string): string {
         .replaceAll('"', "&quot;");
     // Sign-in is the published <polli-connect> drop-in, pinned like Scalar.
     const connect = appKey
-        ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
-        : "";
-    const connectScript = appKey
-        ? `<script defer src="${CONNECT_CDN}" integrity="${CONNECT_INTEGRITY}" crossorigin="anonymous"></script>`
+        ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" label="Connect account" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
         : "";
     return `<style>${POLLINATIONS_DOCS_CSS}</style>
 <div class="ph-fab-cluster">
@@ -471,16 +717,30 @@ function pollinationsDocsHtml(appKey: string): string {
   </button>
 </div>
 ${connect}
-${connectScript}
 <script>
 (function () {
-  function normalizeLegacyHash() {
-    if (window.location.hash === '#tag/byop' || window.location.hash === '#tag/connect-user-wallets') {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#tag/pollinations-pay');
-    }
+  // Sections used to live at /docs#tag/...; they now have their own paths.
+  // Older links used renamed slugs or an emoji prefix (#tag/%EF%B8%8F-text,
+  // #tag/-audio); a tag that no longer exists opens the docs home.
+  var sections = ${sectionSlugs};
+  var renamed = { byop: 'pollinations-pay', 'connect-user-wallets': 'pollinations-pay', mcp: 'mcp-servers' };
+  function legacyHashPath() {
+    var match = window.location.hash.match(/^#(tag|tag-group|description)\\/([^/]*)(.*)$/);
+    if (!match) return null;
+    var slug = match[2];
+    try { slug = decodeURIComponent(slug); } catch (error) {}
+    slug = slug.toLowerCase().replace(/^[^a-z0-9]+/, '');
+    slug = renamed[slug] || slug;
+    if (match[1] === 'tag' && sections.indexOf(slug) < 0) return '/docs' + window.location.search;
+    return '/docs/' + match[1] + '/' + slug + match[3] + window.location.search;
   }
-  normalizeLegacyHash();
-  window.addEventListener('hashchange', normalizeLegacyHash);
+  // Load the section's own page, so its text is there if Scalar fails.
+  var initialPath = legacyHashPath();
+  if (initialPath) window.location.replace(initialPath);
+  window.addEventListener('hashchange', function () {
+    var path = legacyHashPath();
+    if (path) window.location.replace(path);
+  });
 
   // Copy for LLM — always copies the full doc (api + integrations).
   var copy = document.querySelector('.ph-fab-copy');
@@ -496,11 +756,31 @@ ${connectScript}
   // manually edited credentials are cleared on Disconnect too.
   var connect = document.querySelector('polli-connect');
   var account = document.querySelector('.ph-docs-account');
+  var connectStarted = false;
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
+    // The button sends the current page as its sign-in redirect, and only
+    // /docs is registered: sign in from /docs, then go back to the page the
+    // reader started on. This script runs before the button's.
+    var getStorage = function () { return window.sessionStorage; };
+    var docsReturn = (${takeDocsReturn})(getStorage, window.location.search);
+    if (docsReturn.returnNow) window.location.replace(docsReturn.returnNow);
+    var returnPath = docsReturn.returnAfterSignIn;
+    var saveReturn = (${saveDocsReturn});
+    connect.addEventListener('click', function () {
+      if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
+      // Without a saved page, stay put rather than strand the reader on /docs.
+      if (!saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash)) return;
+      history.replaceState(history.state, '', '${SEO_PATH}');
+    }, true);
     connect.addEventListener('change', function () {
       var apiKey = connect.apiKey;
+      if (apiKey && returnPath) {
+        window.location.replace(returnPath);
+        returnPath = null;
+        return;
+      }
       document.body.classList.toggle('ph-docs-connected', !!apiKey);
       // Moving the element into a rebuilt drawer rehydrates the same key.
       if (apiKey === docsKey) return;
@@ -553,6 +833,16 @@ ${connectScript}
     }) || sidebars[0];
     if (account && accountSidebar && account.parentElement !== accountSidebar) {
       accountSidebar.appendChild(account);
+    }
+    // Start the button only once it sits in the drawer. Moving a started
+    // button restarts it, and a restart while it redeems a sign-in drops the key.
+    if (account && account.parentElement === accountSidebar && !connectStarted) {
+      connectStarted = true;
+      var connectScript = document.createElement('script');
+      connectScript.src = '${CONNECT_CDN}';
+      connectScript.integrity = '${CONNECT_INTEGRITY}';
+      connectScript.crossOrigin = 'anonymous';
+      document.head.appendChild(connectScript);
     }
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < nodes.length; i++) {
@@ -1109,6 +1399,14 @@ export async function buildMergedOpenApiSpec(
         ...injectSamples(
             mergeSchemas(generationSchema, enterSchema, mediaSchema),
         ),
+        // Agents that only read the schema (SDK generators, API directories)
+        // never see llms.txt; externalDocs hands them the plain-text guide
+        // with auth, the first call, and the error taxonomy.
+        externalDocs: {
+            description:
+                "Agent guide: authentication, first call, errors and retries",
+            url: `${getPublicOrigin(c)}/docs/llm.txt`,
+        },
         // Keep contributor identity after merging so publication can reject a
         // partial reference without changing the live endpoint's availability.
         "x-schema-sources": {
@@ -1124,90 +1422,116 @@ const SCALAR_CDN =
 const SCALAR_INTEGRITY =
     "sha384-VXnKAz61Xwc3tbw1P+KKrUP7YbcsSl1Ik4is5UnogJyw9XEYZ5Ay/T1i0zPYtSZH";
 const CONNECT_CDN =
-    "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js";
+    "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.54/dist/connect.js";
 const CONNECT_INTEGRITY =
-    "sha384-9e0ucXSJrvLUvlRtPQ2N/j41OJx/5ob+9qk9CaJK9PaY477QIQiQFWE+l/RofoSi";
+    "sha384-Ev1Nx8uT/e/5L9upusMJ+20ATltDt8miXK2x+USvs8vrsXEft8DUJWY2bYB5QU7F";
 
 export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
-    const routes = new Hono<Env>()
-        .get("/", async (c, next) => {
-            const publicUrl = getPublicUrl(c);
-            if (publicUrl.hostname === "gen.myceli.ai") {
-                publicUrl.hostname = "gen.pollinations.ai";
-                return c.redirect(publicUrl.href, 302);
-            }
-            c.header("Vary", "Accept", { append: true });
-            if (acceptsMarkdown(c.req.header("accept") ?? "")) {
-                // Cloudflare ignores Vary on cached responses: keep it private.
-                c.header("Cache-Control", "private, max-age=3600");
-                return c.body(LLM_DOC_TEXT, 200, {
-                    "Content-Type": "text/markdown; charset=utf-8",
+    const docsPage: MiddlewareHandler<Env> = async (c, next) => {
+        const publicUrl = getPublicUrl(c);
+        if (publicUrl.hostname === "gen.myceli.ai") {
+            publicUrl.hostname = "gen.pollinations.ai";
+            return c.redirect(publicUrl.href, 302);
+        }
+        const found = docsPageFor(publicUrl.pathname);
+        const page = found ?? getDocsPages().home;
+        const status = found ? 200 : 404;
+        c.header("Vary", "Accept", { append: true });
+        if (acceptsMarkdown(c.req.header("accept") ?? "")) {
+            // Cloudflare ignores Vary on cached responses: keep it private.
+            c.header("Cache-Control", "private, max-age=3600");
+            return c.body(LLM_DOC_TEXT, status, {
+                "Content-Type": "text/markdown; charset=utf-8",
+            });
+        }
+        // The same merged schema Scalar renders (Gen, Enter, Media). If Enter
+        // is unavailable, Gen's own endpoints still fill the page.
+        const endpoints = page.tag
+            ? endpointsMarkdown(
+                  await buildMergedOpenApiSpec(c, genApp).catch(() =>
+                      getGenerationSchema(genApp),
+                  ),
+                  page.tag,
+              )
+            : "";
+        const response = await Scalar<Env>({
+            // Pin the CDN bundle so sidebar changes are verified before upgrading.
+            cdn: SCALAR_CDN,
+            pageTitle: page.title,
+            title: page.title,
+            favicon: FAVICON_DATA_URI,
+            theme: "saturn",
+            darkMode: true,
+            forceDarkModeState: "dark",
+            hideDarkModeToggle: true,
+            showDeveloperTools: "never",
+            customCss: API_REFERENCE_CUSTOM_CSS,
+            hideModels: true,
+            hideClientButton: true,
+            // One URL per section (/docs/tag/...) in the same screen.
+            pathRouting: { basePath: SEO_PATH },
+            persistAuth: false,
+            telemetry: false,
+            onSidebarClick: () => {
+                // Let Scalar finish navigation before closing a guide's drawer.
+                requestAnimationFrame(() => {
+                    const close = document.querySelector<HTMLButtonElement>(
+                        '.references-sidebar-mobile-open .t-doc__header button[aria-label="Close Menu"]',
+                    );
+                    close?.click();
+                    close?.focus({ preventScroll: true });
                 });
-            }
-            const response = await Scalar<Env>({
-                // Pin the CDN bundle so sidebar changes are verified before upgrading.
-                cdn: SCALAR_CDN,
-                pageTitle: SEO_TITLE,
-                title: SEO_TITLE,
-                favicon: FAVICON_DATA_URI,
-                theme: "saturn",
-                darkMode: true,
-                forceDarkModeState: "dark",
-                hideDarkModeToggle: true,
-                showDeveloperTools: "never",
-                customCss: API_REFERENCE_CUSTOM_CSS,
-                hideModels: true,
-                hideClientButton: true,
-                persistAuth: false,
-                telemetry: false,
-                onSidebarClick: () => {
-                    // Let Scalar finish navigation before closing a guide's drawer.
-                    requestAnimationFrame(() => {
-                        const close = document.querySelector<HTMLButtonElement>(
-                            '.references-sidebar-mobile-open .t-doc__header button[aria-label="Close Menu"]',
-                        );
-                        close?.click();
-                        close?.focus({ preventScroll: true });
-                    });
-                },
-                sources: [
-                    { url: "/docs/open-api/generate-schema", title: "API" },
-                ],
-                authentication: {
-                    preferredSecurityScheme: "bearerAuth",
-                    securitySchemes: {
-                        bearerAuth: {
-                            token: "",
-                        },
+            },
+            sources: [{ url: "/docs/open-api/generate-schema", title: "API" }],
+            authentication: {
+                preferredSecurityScheme: "bearerAuth",
+                securitySchemes: {
+                    bearerAuth: {
+                        token: "",
                     },
                 },
-            })(c, next);
-            if (!response) return;
-            // Expose the reference and its config so sign-in can rebuild it.
-            const html = (await response.text())
-                .replace(
-                    `<script src="${SCALAR_CDN}">`,
-                    `<script src="${SCALAR_CDN}" integrity="${SCALAR_INTEGRITY}" crossorigin="anonymous">`,
-                )
-                .replace(
-                    "Scalar.createApiReference('#app',",
-                    "window.pollinationsDocsReference = Scalar.createApiReference('#app', window.pollinationsDocsConfiguration =",
-                );
-            const htmlWithMeta = withHtmlClass(
-                injectDocsSocialHead(html, c),
-                "dark",
+            },
+        })(c, next);
+        if (!response) return;
+        // Expose the reference and its config so sign-in can rebuild it.
+        const html = (await response.text())
+            .replace(
+                `<script src="${SCALAR_CDN}">`,
+                `<script src="${SCALAR_CDN}" integrity="${SCALAR_INTEGRITY}" crossorigin="anonymous">`,
+            )
+            .replace(
+                '<div id="app"></div>',
+                `<style>${DOCS_TEXT_CSS}</style><div id="docs-text">${docsFallbackHtml(page, endpoints)}</div><div id="app"></div>`,
+            )
+            .replace(
+                "</body>",
+                `<script>${removeFallbackOnceRendered(page.renderedSelector)}${getDocsTitleScript()}</script></body>`,
+            )
+            .replace(
+                "Scalar.createApiReference('#app',",
+                "window.pollinationsDocsReference = Scalar.createApiReference('#app', window.pollinationsDocsConfiguration =",
             );
-            const bodyOpenMatch = htmlWithMeta.match(/<body[^>]*>/);
-            if (!bodyOpenMatch || bodyOpenMatch.index === undefined) {
-                return c.html(htmlWithMeta);
-            }
-            const insertAt = bodyOpenMatch.index + bodyOpenMatch[0].length;
-            return c.html(
-                htmlWithMeta.slice(0, insertAt) +
-                    pollinationsDocsHtml(c.env.DOCS_APP_KEY ?? "") +
-                    htmlWithMeta.slice(insertAt),
-            );
-        })
+        const htmlWithMeta = withHtmlClass(
+            injectDocsSocialHead(html, c, page),
+            "dark",
+        );
+        const bodyOpenMatch = htmlWithMeta.match(/<body[^>]*>/);
+        if (!bodyOpenMatch || bodyOpenMatch.index === undefined) {
+            return c.html(htmlWithMeta, status);
+        }
+        const insertAt = bodyOpenMatch.index + bodyOpenMatch[0].length;
+        return c.html(
+            htmlWithMeta.slice(0, insertAt) +
+                pollinationsDocsHtml(c.env.DOCS_APP_KEY ?? "") +
+                htmlWithMeta.slice(insertAt),
+            status,
+        );
+    };
+    const routes = new Hono<Env>()
+        .get("/", docsPage)
+        .get("/tag/*", docsPage)
+        .get("/tag-group/*", docsPage)
+        .get("/description/*", docsPage)
         .get("/logo.svg", (c) => {
             c.header("Content-Type", "image/svg+xml");
             c.header("Cache-Control", "public, max-age=86400");
@@ -1237,7 +1561,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
     routes.get("/guides/:id", (c) => {
         const tag = GUIDE_REDIRECT_TAGS[c.req.param("id")];
         if (!tag) return c.text("Guide not found", 404);
-        return c.redirect(`/docs#tag/${tag}`, 301);
+        return c.redirect(`/docs/tag/${tag}`, 301);
     });
     return routes;
 }

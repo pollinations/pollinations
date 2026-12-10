@@ -11,6 +11,7 @@ import {
 } from "@shared/schemas/openai.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import { createFactory } from "hono/factory";
 import { z } from "zod";
 import type { Env } from "@/env.ts";
@@ -23,6 +24,7 @@ import {
 import { resolveModel } from "@/middleware/model.ts";
 import { textExecutionCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
+import { model3dRequestCost } from "@/model3d/handler.ts";
 import { CreateEmbeddingRequestSchema } from "@/schemas/embeddings.ts";
 import {
     GenerateImageRequestQueryParamsSchema,
@@ -36,7 +38,10 @@ import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
 import { apiKeyBudgetReservation } from "@/utils/generation-access.ts";
-import { handleStemSeparation } from "../audio/stem-separation.ts";
+import {
+    handleStemSeparation,
+    stemRequestCost,
+} from "../audio/stem-separation.ts";
 import {
     handleSimpleAudio,
     handleSpeech,
@@ -54,9 +59,11 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     handleImageGeneration,
+    mediaRequestPrice,
     prepareOpenAIImageEditReplay,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
@@ -66,6 +73,7 @@ const factory = createFactory<Env>();
 const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     generateImageVideo,
 );
@@ -74,7 +82,7 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dExecutionCache,
-    apiKeyBudgetReservation,
+    every(model3dRequestCost, apiKeyBudgetReservation),
     generateModel3d,
 );
 
@@ -87,6 +95,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateDecision,
 );
@@ -102,7 +111,7 @@ generationExecutorRoutes.post(
     track("generate.audio"),
     prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
+    every(stemRequestCost, apiKeyBudgetReservation),
     handleStemSeparation,
 );
 
@@ -115,6 +124,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
@@ -132,6 +142,7 @@ generationExecutorRoutes.post(
     }),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -155,6 +166,7 @@ generationExecutorRoutes.post(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateTextContent,
 );
@@ -166,6 +178,7 @@ generationExecutorRoutes.get(
     resolveModel("generate.text"),
     track("generate.text"),
     textExecutionCache,
+    textRequestCost,
     apiKeyBudgetReservation,
     generateSimpleText,
 );
@@ -182,7 +195,7 @@ generationExecutorRoutes.post(
     track("generate.image"),
     prepareGenerationRequest,
     model3dExecutionCache,
-    apiKeyBudgetReservation,
+    every(model3dRequestCost, apiKeyBudgetReservation),
     generateModel3d,
 );
 
@@ -230,6 +243,7 @@ generationExecutorRoutes.post(
     prepareOpenAIImageGeneration,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );
@@ -241,6 +255,7 @@ generationExecutorRoutes.post(
     prepareOpenAIImageEditReplay,
     prepareGenerationRequest,
     imageExecutionCache,
+    mediaRequestPrice,
     apiKeyBudgetReservation,
     handleImageGeneration,
 );

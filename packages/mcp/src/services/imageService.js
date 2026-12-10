@@ -4,8 +4,8 @@ import {
     buildUrl,
     createMCPResponse,
     createTextContent,
-    fetchJsonWithAuth,
-    fetchMediaLink,
+    readMediaLink,
+    requestMedia,
 } from "../utils/coreUtils.js";
 import { validateImageModel, validateVideoModel } from "../utils/models.js";
 
@@ -36,7 +36,7 @@ async function generateImage(params, context) {
         transparent: params.transparent,
         guidance_scale: params.guidance_scale,
     };
-    const result = await fetchJsonWithAuth(
+    const { job, response } = await requestMedia(
         buildUrl("/v1/images/generations"),
         {
             method: "POST",
@@ -44,7 +44,10 @@ async function generateImage(params, context) {
             body: JSON.stringify(body),
         },
         context,
+        params.async,
     );
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const result = await response.json();
     const image = result.data?.[0];
     if (!image?.url) throw new Error("Image API returned no image URL");
 
@@ -100,10 +103,15 @@ async function generateVideo(params, context) {
         params,
         context,
     );
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(`/video/${encodedPrompt}`, queryParams),
+    const url = buildUrl(`/video/${encodedPrompt}`, queryParams);
+    const { job, response } = await requestMedia(
+        url,
+        {},
         context,
+        params.async,
     );
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -139,7 +147,7 @@ const imageParamsSchema = {
         .optional()
         .describe("Image size as WIDTHxHEIGHT, for example 1024x1024"),
     quality: z
-        .enum(["standard", "hd", "low", "medium", "high"])
+        .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
         .describe("Image quality"),
     user: z.string().optional().describe("End-user identifier"),
@@ -160,6 +168,12 @@ const imageParamsSchema = {
         .number()
         .optional()
         .describe("Guidance scale where supported"),
+    async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the image; poll getGenerationJob for the result",
+        ),
 };
 
 const videoParamsSchema = {
@@ -186,6 +200,12 @@ const videoParamsSchema = {
         .union([z.string(), z.boolean()])
         .optional()
         .describe("Pollinations safety options"),
+    async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the video; poll getGenerationJob for the result",
+        ),
 };
 
 export const imageTools = [

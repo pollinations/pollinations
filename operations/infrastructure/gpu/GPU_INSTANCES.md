@@ -1,6 +1,6 @@
 # GPU Instances
 
-Last updated: 2026-10-27
+Last updated: 2026-11-16
 
 ## Capacity Summary
 
@@ -9,12 +9,77 @@ Last updated: 2026-10-27
 | Flux (FP4) | 1 | RTX PRO 4000 Blackwell | Vast.ai + DeepInfra fallback | $0.230000/hr Vast fixed cost | **ACTIVE — one production GPU with metered spillover** |
 | Z-Image | 1 | RTX 5090 | Vast.ai | $0.540889/hr all-in | **ACTIVE — one production with Fal spillover** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
-| DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | 2× RTX 3060 | Vast.ai | $0.139259/hr all-in | **ACTIVE — burst-capacity regression; follow-up required** |
+| DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-At capture time, the five running Vast instances cost **$1.060148/hr** in total
-(**$763.31 per 30-day month**, 720 hours, excluding metered inference fallbacks).
-All five are production workers; there is no isolated canary left running.
+The five serving Vast workers cost **$1.129870/hr** in total
+(**$813.51 per 720 hours**). Stopped Matrix test instance `57109379` retains
+100 GB at **$0.027778/hr ($20.00/720h)**. Total retained Vast compute and
+storage is **$1.157648/hr ($833.51/720h)**, excluding bandwidth and metered
+fallbacks.
+
+### 2026-11-16 — DreamShaper Austria replacement
+
+Vast instance `60915225` (machine `44854`, Austria, RTX 3060 12 GB, 35 GiB
+disk) replaces Korea instance `51216212`. Korea lost its heartbeat at 00:11
+UTC and resumed after container restarts. The host logs available to us
+confirmed the restarts. The stop reason remains unknown.
+
+Austria reuses the named tunnel and registry URL
+`dreamshaper-canary-51216212.myceli.ai`. The contract expires **2027-01-31
+22:55 UTC**. The slot costs **$0.096204/hr** including storage, an increase of
+**$27.67 per 720 hours**. Together the two DreamShaper replicas cost
+**$0.208981/hr ($150.47/720h)**.
+
+The isolated load test completed **420/420 at 210 RPM**, **759/780 at 260
+RPM**, and **264/330 at 330 RPM**. All rejections were queue-full 503s.
+All 30 outbound checks reached Gen. After the Vast reboot, all three model
+processes restarted, and the fixed-seed image matched after 26 seconds.
+
+Korea's connector drained at **11:23:38 UTC**. Austria kept four tunnel
+connections and handled authenticated renders and live traffic on the existing
+hostname. In the next three minutes, Gen recorded **1 final 503 in 979
+requests (0.10%)** and successful-request p95 of **2.982s**. The nine-minute
+baseline had **1 final 503 in 3,365 requests (0.03%)** and p95 of **2.827s**.
+Vast confirmed Korea instance `51216212` and its local storage were removed
+by **11:30:43 UTC**. Both production replicas had fresh heartbeats, and an
+authenticated Gen image request returned 200 after retirement.
+
+### 2026-11-11 — DreamShaper US network-fault replacement
+
+Human-approved instance `60143951` (machine `68274`, Nevada, US, RTX 4070
+12 GB, 35 GB disk) replaced `52741049`, whose outbound network failures
+repeatedly expired its Gen registry entry. The old instance drained before
+its destruction at 10:16 CET (09:16 UTC); Vast confirmed no retained compute
+or storage.
+Korea `51216212` was the other production DreamShaper replica at that cutover.
+The replacement contract expires **2026-12-26 03:46:47 CET (02:46:47 UTC)**.
+
+The replacement reuses `dreamshaper-isolated-60134609.pollinations.ai`; its
+numeric suffix identifies a deleted predecessor, not the current instance.
+Its production label is `dreamshaper-vast-02-production`. The slot increased
+from **$0.081481/hr to $0.112778/hr** including storage, or **+$22.53/720h**.
+Both DreamShaper GPUs total **$0.170556/hr ($122.80/720h)**.
+
+Qualification passed 12 regression tests, authenticated direct/public image
+checks, dimensions, fixed-seed parity, child recovery, full-container recovery
+of all three model processes, and 34 periodic outbound probes. Public load
+passed **630/630 at 210 RPM** and **385/385 at 385 RPM** (0.979s p95). One
+valid 275-RPM run shed **11/275** requests with queue-full 503s; a later
+275-RPM run passed without a configuration change. These are backend admission
+measurements, not a zero-error guarantee. `WORKERS=3` and `QUEUE_LIMIT=2`
+remain unchanged. An authenticated Gen image passed after retirement.
+
+In the first ten minutes after drain (10:16–10:26 CET), final 5xx fell from
+**105/8,506 (1.234%)** in the 30-minute pre-promotion baseline to
+**4/2,888 (0.139%)**. Successful-request p95 improved from **2.872s to 2.248s**
+at comparable traffic (283.5 versus 288.8 requests/minute). This short window
+is early evidence of improvement, not a long-term availability guarantee.
+
+[PR #19478](https://github.com/pollinations/pollinations/pull/19478), deployed
+through [promotion #19483](https://github.com/pollinations/pollinations/pull/19483),
+adds a 10-second heartbeat timeout, working five-second retries, and an
+infra-watch alert using Gen's shared registry reader. Both GPUs run the fix.
 
 ### 2026-10-27 — cloudflared security upgrade
 
@@ -202,8 +267,8 @@ exists after the routing change deploys.
 
 | Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
 |--------|---------------|------------------|-----|-------------|--------|
-| dreamshaper-vast-01 | 51216212 | 130717 / South Korea, KR | RTX 3060 | $0.057778/hr | ACTIVE — named tunnel `dreamshaper-canary-51216212.myceli.ai` |
-| dreamshaper-vast-02 | 52741049 | 35285 / US | RTX 3060 | $0.081481/hr | ACTIVE — named tunnel `dreamshaper-canary-35285.myceli.ai` |
+| dreamshaper-vast-01 | 60915225 | 44854 / Austria, AT | RTX 3060 | $0.096204/hr | ACTIVE — named tunnel `dreamshaper-canary-51216212.myceli.ai` |
+| dreamshaper-vast-02 | 60143951 | 68274 / California, US | RTX 4070 | $0.112778/hr | ACTIVE — named tunnel `dreamshaper-isolated-60134609.pollinations.ai` |
 
 Config: `Lykon/dreamshaper-8` + fused `lcm-lora-sdv1-5`, `LCMScheduler`, TAESD
 tiny decoder, guidance 0.0, 3 steps, 512x512, `WORKERS=3`. Code in
@@ -250,8 +315,8 @@ Dropping 3 steps to 2 changed nothing, which proved it. With `WORKERS=3`, the
 validated RTX 4070 sustained the expected 200 RPM per-worker load with zero
 errors. The model is small enough for three copies on its 12 GB card.
 
-The two-card pool covers the measured 5.72 img/s peak and uses cross-worker 503
-retry for short bursts. **Never size this from a single-client benchmark** —
+The two-card pool uses cross-worker 503 retry for short bursts.
+**Never size this from a single-client benchmark** —
 the first rollout did, sized one card at 6.18 img/s, and produced a latency
 climb to 57s in production before emergency capacity was restored.
 
@@ -327,10 +392,11 @@ the replaced production worker, so it was recorded as existing Nunchaku
 behavior rather than a host regression.
 
 The replacement reconfirmed a queue caveat: the synchronous inference call
-blocks the FastAPI event loop, so `QUEUE_LIMIT=3` does not currently guarantee
-fast 503 shedding under concurrent load. DeepInfra handles retryable capacity
-failures from the single Vast worker; queue admission must still be hardened
-separately. There is no Replicate fallback.
+blocked the FastAPI event loop, so `QUEUE_LIMIT=3` did not guarantee fast 503
+shedding under concurrent load. In early December 2026, "queue full" 503s sent
+10–15% of successful Flux images (up to ~20% at peak hours) to DeepInfra. The
+threaded server with `QUEUE_LIMIT=5` was rolled out to `flux-vast-04` on
+2026-12-07. There is no Replicate fallback.
 
 A previous post-promotion audit found that `47259458` still had
 `HEARTBEAT_ENABLED=false` even though its named tunnel was healthy. That made
@@ -410,10 +476,32 @@ POLLINATIONS_API_KEY=... bash operations/infrastructure/gpu/flux/verify-vast.sh 
 ```
 
 **Key behavior:** FP4 nunchaku, 4 steps, full 1024x1024
-(`MAX_PIXELS=1048576`). `QUEUE_LIMIT=3` is configured, but the synchronous
-inference path currently prevents it from reliably shedding concurrent load.
-The single production worker must remain healthy; retryable failures spill to
-DeepInfra.
+(`MAX_PIXELS=1048576`). Inference runs in a worker thread with
+`QUEUE_LIMIT=5` (one running, four waiting); excess requests get a 503 in
+about 0.25s and spill to DeepInfra. The single production worker must remain
+healthy.
+
+`flux-vast-04` predates the repository move: it runs from
+`/workspace/pollinations/image.pollinations.ai/nunchaku` (shallow checkout at
+`9512c2f` with hand-copied `server.py`, `dimensions.py` and `threads.py`), not
+from `operations/infrastructure/gpu/flux`. Update it by copying those files and
+restarting the server; a `git checkout` would remove the running files.
+
+**2026-12-07 rollout:** copied `server.py` and `threads.py` from `main`
+(the previous `server.py` matched the pre-threading repo version), set
+`QUEUE_LIMIT=5` in `.env.flux`, and restarted the server. Backups are
+`server.py.bak-20261207` and `.env.flux.bak-20261207`. The server was healthy
+again after about 32 seconds; the 15 requests in that window succeeded on
+DeepInfra. A local burst of six while production traffic was live admitted
+four and returned 503 to two in 0.24–0.29s, with production holding the
+remaining slot. Bad-token requests got 403 and the hostname stayed in
+`/register`. In the first 50 minutes the worker served 471 images with six 503s
+(two from the burst test) and no CUDA or traceback errors. In the last 15
+minutes of that window, no Flux image used DeepInfra, including a
+22-per-minute spike, and Vast p50 was 2.6–3.0s. Roll back by restoring both
+backups and restarting. A temporary SSH key
+(`vast_flux_rollout`, Vast key id `2337347`) was attached for the rollout and
+detached afterwards; it no longer logs in.
 
 ## Provider: Vast.ai — Z-Image Turbo (RTX 5090)
 
@@ -778,19 +866,14 @@ account before assuming there is no remaining Lambda charge.
 The legacy `enter-services` box (`image-pollinations.service` port 16384 /
 `text-pollinations.service` port 16385) and its staging twin are
 decommissioned — image and text generation run inside the `gen.pollinations.ai`
-Cloudflare Worker. The monitoring host is:
+Cloudflare Worker.
 
-### monitoring-agents (community monitor + Discord bots)
-
-- **AWS account**: `myceli-prod` (514585225061), `us-east-1`
-- **Instance**: `i-083d9a4f2a60247ac`, `t4g.medium` (arm64, 4 GB RAM, 30 GB swap), 200 GB gp3
-- **Elastic IP**: `3.221.108.127`; security group `monitoring-agents` (SSH only)
-- **SSH**: `ssh -i ~/.ssh/thomashkey ubuntu@3.221.108.127` (alias `community-monitor`)
-- **Runs**: `community-monitor.service` + `rc-console` screen session
-  (`operations/community-monitor/README.md`) and the Discord bot units
-  (`apps/discord-bot-family/README.md`)
-- Sized to host additional monitoring agents; resize in place before adding
-  more than ~3 further Claude agents.
+The community monitoring and Discord bot host was decommissioned. Open WebUI
+uses Azure PostgreSQL. CatGPT and Opposite Prompt run on the
+[Azure bot sandbox](../../../apps/discord-bots/family/README.md).
+[Infra Watch](../../monitoring/infra-watch/) handles community alerts and the
+[leaderboard workflow](../../../.github/workflows/monitor-community-leaderboards.yml)
+posts the daily boards.
 
 ## Heartbeat Registration
 
@@ -819,4 +902,3 @@ Non-SOPS keys:
 | Key | Provider | Location |
 |-----|----------|----------|
 | `~/.ssh/id_ed25519` | Vast.ai | All five active Vast workers; query the current proxy host/port with `vastai show instance` |
-| `~/.ssh/thomashkey` | EC2 (myceli-prod) | `monitoring-agents` |

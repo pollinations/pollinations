@@ -6,6 +6,7 @@ import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
+import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import {
     type FallbackCandidate,
     fallbackCandidates,
@@ -35,6 +36,7 @@ import {
 import {
     createAndReturnVideo,
     isVideoModel,
+    type StreamedVideoGenerationResult,
     type VideoGenerationResult,
 } from "./createAndReturnVideos.ts";
 import { getImageEnv, syncImageEnv } from "./env.ts";
@@ -43,6 +45,7 @@ import {
     CommunityReferenceParamsSchema,
     type ImageParams,
     ImageParamsSchema,
+    pricingInputFromParams,
 } from "./params.ts";
 import { sanitizeString } from "./util.ts";
 import {
@@ -72,8 +75,6 @@ const IMAGE_ENV_KEYS = [
     "AWS_ACCESS_KEY_ID",
     "AWS_REGION",
     "AWS_SECRET_ACCESS_KEY",
-    "AZURE_CONTENT_SAFETY_API_KEY",
-    "AZURE_CONTENT_SAFETY_ENDPOINT",
     "AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY",
     "AZURE_MYCELI_PROD_IMG_15_WESTUS3_API_KEY",
     "AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY",
@@ -88,6 +89,8 @@ const IMAGE_ENV_KEYS = [
     "AZURE_MYCELI_PROD_WESTUS3_API_KEY",
     "DASHSCOPE_API_KEY",
     "DEEPINFRA_API_KEY",
+    "DEEPINFRA_TEAM_API_KEY",
+    "GEMINI_API_KEY",
     "GOOGLE_CLIENT_EMAIL",
     "GOOGLE_PRIVATE_KEY",
     "GOOGLE_PRIVATE_KEY_ID",
@@ -100,7 +103,9 @@ const IMAGE_ENV_KEYS = [
     "OPENROUTER_API_KEY",
     "AI_GATEWAY_API_KEY",
     "PLN_GPU_TOKEN",
+    "QUIVER_API_KEY",
     "REPLICATE_API_TOKEN",
+    "STABILITY_API_KEY",
     "XAI_API_KEY",
 ] as const satisfies readonly (keyof CloudflareBindings)[];
 
@@ -130,7 +135,7 @@ async function readJsonBody(c: ImageContext): Promise<Record<string, unknown>> {
     }
 }
 
-function parseImageParams(
+export function parseImageParams(
     c: ImageContext,
     body: Record<string, unknown>,
     model = c.var.model,
@@ -215,7 +220,10 @@ function contentDisposition(prompt: string, extension: string): string {
 function mediaHeaders(
     prompt: string,
     safeParams: RuntimeImageParams,
-    result: ImageGenerationResult | VideoGenerationResult,
+    result:
+        | ImageGenerationResult
+        | VideoGenerationResult
+        | StreamedVideoGenerationResult,
     contentType: string,
 ): Headers {
     const headers = new Headers({
@@ -300,6 +308,7 @@ async function generateImageResult(
         safeParams as ImageParams,
         originalPrompt,
         createAuthResult(c),
+        c.env.IMAGES,
     );
 }
 
@@ -310,7 +319,10 @@ async function generateMediaWithFallback(
     safeParams: RuntimeImageParams,
     body: Record<string, unknown>,
 ): Promise<{
-    result: ImageGenerationResult | VideoGenerationResult;
+    result:
+        | ImageGenerationResult
+        | VideoGenerationResult
+        | StreamedVideoGenerationResult;
     params: RuntimeImageParams;
     servedIndex: number;
 }> {
@@ -346,14 +358,7 @@ async function generateMediaWithFallback(
                         ? await resolveEditDimensionsForImage(parsed)
                         : parsed;
             }
-            c.var.track.setPricingInput({
-                resolution: params.resolution,
-                quality: params.quality,
-                hasImage: (params.image?.length ?? 0) > 0,
-                hasReferenceVideo: (params.reference_videos?.length ?? 0) > 0,
-                maxImageDimension: Math.max(params.width, params.height),
-                megapixels: (params.width * params.height) / 1_000_000,
-            });
+            c.var.track.setPricingInput(pricingInputFromParams(params));
             if (attempt.communityEndpoint) {
                 const isVideo = attempt.communityEndpoint.modality === "video";
                 const generated = isVideo
@@ -379,7 +384,9 @@ async function generateMediaWithFallback(
             }
             if (isVideoModel(params.model)) {
                 const generated = await generateVideoResult(prompt, params);
-                assertNonEmptyMedia(generated.buffer, "Video provider");
+                if ("buffer" in generated) {
+                    assertNonEmptyMedia(generated.buffer, "Video provider");
+                }
                 return { result: generated, params };
             }
             const generated = await generateImageResult(c, prompt, params);
@@ -399,7 +406,7 @@ async function generateMediaWithFallback(
 async function generateVideoResult(
     originalPrompt: string,
     safeParams: RuntimeImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
     return createAndReturnVideo(originalPrompt, safeParams as ImageParams);
 }
 
@@ -467,18 +474,47 @@ export async function generateImageOrVideoResponse(
         if (result.trackingData.pricingInput) {
             c.var.track.setPricingInput(result.trackingData.pricingInput);
         }
+        const contentType =
+            "stream" in result
+                ? result.mimeType
+                : result.mimeType || detectMimeType(result.buffer);
         const headers = mediaHeaders(
             originalPrompt,
             params,
             result,
-            result.mimeType || detectMimeType(result.buffer),
+            contentType,
         );
+        if (
+            "buffer" in result &&
+            c.var.model.resolved === "black-forest-labs/flux.1-schnell"
+        ) {
+            const size = readImageDimensions(result.buffer, contentType);
+            if (size) {
+                headers.set(
+                    IMAGE_DIMENSIONS_HEADER,
+                    `${size.width}x${size.height}`,
+                );
+            }
+        }
         if (servedIndex > 0) {
             // Same shape text emits, so tracking has one fallback marker.
             headers.set(
                 FALLBACK_TARGET_HEADER,
                 formatFallbackTarget(servedIndex),
             );
+        }
+        if ("stream" in result) {
+            if (!c.var.generationExecution) {
+                await result.stream.cancel();
+                throw new UpstreamError(503, {
+                    message: "Generation coordination is unavailable.",
+                });
+            }
+            c.set("generationMediaStream", {
+                body: result.stream,
+                length: result.length,
+            });
+            return new Response(null, { headers });
         }
         return new Response(bufferToUint8Array(result.buffer), { headers });
     } catch (error) {

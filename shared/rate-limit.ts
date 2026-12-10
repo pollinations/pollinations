@@ -1,13 +1,16 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { extractApiKey } from "./auth/api-key.ts";
 import { bytesToHex, getRealClientIp } from "./client-ip.ts";
+import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
 
 type RateLimitEnv = {
     Bindings: {
         EDGE_RATE_LIMITER?: RateLimit;
         EDGE_IP_RATE_LIMITER?: RateLimit;
+        ACTION_RATE_LIMITER?: RateLimit;
     };
 };
 
@@ -25,38 +28,70 @@ type RateLimitEnv = {
  * location, so this caps floods rather than enforcing an exact quota.
  */
 export function rateLimit({ byIp }: { byIp: boolean }) {
+    return edgeLimit(byIp, "EDGE_RATE_LIMITER", 10);
+}
+
+/** Apply an independent burst limit to an expensive action before authentication. */
+export function actionRateLimit(action: string) {
+    return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
+}
+
+function edgeLimit(
+    byIp: boolean,
+    binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
+    period: number,
+    action?: string,
+) {
     return createMiddleware<RateLimitEnv>(async (c, next) => {
+        const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${getRealClientIp(c)}`;
         if (apiKey) {
-            const digest = await crypto.subtle.digest(
-                "SHA-256",
-                new TextEncoder().encode(apiKey),
-            );
-            await limit(
-                c,
-                c.env.EDGE_RATE_LIMITER,
-                `key:${bytesToHex(digest)}`,
-            );
-            if (byIp) await limit(c, c.env.EDGE_IP_RATE_LIMITER, ip);
+            const hash = await hashRateLimitKey(apiKey);
+            await limit(c, binding, `${prefix}key:${hash}`, period);
+            if (byIp) await limit(c, "EDGE_IP_RATE_LIMITER", ip);
         } else if (byIp) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, binding, ip, period);
         }
         if (!byIp && c.req.header("cf-connecting-ip")) {
-            await limit(c, c.env.EDGE_RATE_LIMITER, ip);
+            await limit(c, binding, ip, period);
         }
         await next();
     });
 }
 
-/** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */
-export async function limit(
+export async function hashRateLimitKey(value: string) {
+    return bytesToHex(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    );
+}
+
+export function recordRateLimitRefusal(
     c: Context,
-    limiter: RateLimit | undefined,
+    limiter: string,
+    route?: string,
+) {
+    if (c.env?.REFUSAL_METRICS) {
+        writeRateLimitRefusal(
+            c.env,
+            c.req.raw,
+            route ?? routePath(c, -1),
+            limiter,
+        );
+    }
+}
+
+/** A 429 once `key` is over `limiter`; `retryAfter` is its period in seconds. */
+export async function limit<E extends { Bindings: object }>(
+    c: Context<E>,
+    binding: keyof E["Bindings"] & `${string}_RATE_LIMITER`,
     key: string,
     retryAfter = 10,
+    route?: string,
 ) {
+    const limiter = c.env[binding] as RateLimit | undefined;
     if (limiter && !(await limiter.limit({ key })).success) {
+        recordRateLimitRefusal(c, binding, route);
         c.header("Retry-After", String(retryAfter));
         throw new HTTPException(429, {
             message: "Too many requests. Please slow down.",

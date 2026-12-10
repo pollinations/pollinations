@@ -188,23 +188,78 @@ it("submits, survives a disconnect, isolates accounts, caches the result, and ch
         },
         { timeout: 20_000 },
     );
+    // A finished download must start even while the receipt queue is stalled.
+    let rejectReceipt!: (error: Error) => void;
+    const stalled = new Promise<never>((_, reject) => {
+        rejectReceipt = reject;
+    });
+    const send = vi
+        .spyOn(env.MEDIA_LIBRARY_RECEIPTS, "send")
+        .mockImplementationOnce(() => stalled);
+    const resultCtx = createExecutionContext();
     const result = await worker.fetch(
         statusRequest(`${path}/result`, owner.key),
         env,
-        createExecutionContext(),
+        resultCtx,
     );
     expect(result.status).toBe(200);
     expect(result.headers.get("cache-control")).toBe("private, no-store");
     expect(new Uint8Array(await result.arrayBuffer())).toEqual(output);
 
-    const cached = await worker.fetch(
-        request(owner.key, false),
+    expect(send).toHaveBeenCalledTimes(1);
+    rejectReceipt(new Error("queue unavailable"));
+    await waitOnExecutionContext(resultCtx);
+
+    // The download URL is also a media player's source, so it must answer
+    // byte ranges itself.
+    const ranged = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${path}/result`, {
+            headers: {
+                authorization: `Bearer ${owner.key}`,
+                range: "bytes=0-3",
+            },
+        }),
         env,
         createExecutionContext(),
     );
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toBe(
+        `bytes 0-3/${output.byteLength}`,
+    );
+    expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(
+        output.slice(0, 4),
+    );
+
+    const metadata = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${path}/result`, {
+            method: "HEAD",
+            headers: {
+                authorization: `Bearer ${owner.key}`,
+                range: "bytes=0-3",
+            },
+        }),
+        env,
+        createExecutionContext(),
+    );
+    expect(metadata.status).toBe(200);
+    expect(metadata.headers.get("content-range")).toBeNull();
+    expect(metadata.headers.get("content-length")).toBe(
+        String(output.byteLength),
+    );
+    expect(metadata.headers.get("cache-control")).toBe("private, no-store");
+    expect(await metadata.text()).toBe("");
+
+    send.mockRejectedValueOnce(new Error("queue unavailable"));
+    const cachedCtx = createExecutionContext();
+    const cached = await worker.fetch(
+        request(owner.key, false),
+        env,
+        cachedCtx,
+    );
     expect(cached.status).toBe(200);
     expect(cached.headers.get("x-cache")).toBe("HIT");
-    await cached.arrayBuffer();
+    expect(new Uint8Array(await cached.arrayBuffer())).toEqual(output);
+    await waitOnExecutionContext(cachedCtx);
     await vi.waitFor(() =>
         expect(
             tinybird.state.events.filter((event) => event.isBilledUsage),

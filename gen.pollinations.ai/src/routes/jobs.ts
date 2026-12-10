@@ -9,6 +9,7 @@ import type { Env } from "@/env.ts";
 import { auth } from "@/middleware/auth.ts";
 import type { AsyncJobRecord } from "@/middleware/generation-deduplication.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
+import { recordMediaDelivery } from "../media/library-receipts.ts";
 
 const idSchema = z
     .string()
@@ -44,7 +45,13 @@ function jobBody(c: Context<Env>, id: string, record: AsyncJobRecord) {
 
 async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
     const userId = c.var.auth.requireUser().id;
-    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(userId);
+    // Records written before GenerationCoordinatorV2 live in the old
+    // namespace until they expire, 24 hours after completion.
+    const job =
+        (await c.env.GENERATION_COORDINATOR.getByName(id).status(userId)) ??
+        (await c.env.GENERATION_COORDINATOR_LEGACY?.getByName(id).status(
+            userId,
+        ));
     if (!job) throw new HTTPException(404, { message: "Job not found" });
     return job;
 }
@@ -88,6 +95,14 @@ export const jobRoutes = new Hono<Env>()
                 200: {
                     description: "Generated image, video, audio or 3D file",
                 },
+                206: {
+                    description:
+                        "The requested byte range of the file, so video and audio players can seek",
+                },
+                416: {
+                    description:
+                        "The Range header named a byte range past the end of the file",
+                },
                 ...errorResponseDescriptions(400, 401, 404, 409),
             },
         }),
@@ -101,11 +116,16 @@ export const jobRoutes = new Hono<Env>()
                     ...(job.status === "pending" && { "Retry-After": "5" }),
                 });
             }
-            const result = await c.env.MEDIA.get(job.cache.key);
+            const result = await c.env.MEDIA.get(
+                job.cache.key,
+                c.req.header("range"),
+                c.req.method,
+            );
             if (!result)
                 throw new HTTPException(404, {
                     message: "Job result is no longer available",
                 });
+            recordMediaDelivery(c, job.cache.key, result);
             // The R2 object may be public-cacheable; its authenticated job URL is not.
             result.headers.set("Cache-Control", "private, no-store");
             result.headers.set("Vary", "Authorization");

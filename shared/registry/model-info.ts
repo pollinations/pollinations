@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     type BillingAdjustmentRule,
@@ -66,8 +67,10 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     verified: "True for agents published by an official Pollinations account.",
     base_model:
         "Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls.",
+    mcp_servers:
+        "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:
-        "Pollen rates per billed unit. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.",
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
 export const ModelInfoSchema = z.object({
@@ -95,6 +98,10 @@ export const ModelInfoSchema = z.object({
         .string()
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
+    mcp_servers: z
+        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .optional()
+        .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),
     pricing: z
         .record(z.string(), z.string())
@@ -156,6 +163,33 @@ export const ModelInfoSchema = z.object({
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
+    output_formats: z
+        .record(
+            z.string(),
+            z.object({
+                mode: z
+                    .enum(["default", "native", "selectable"])
+                    .describe(
+                        "Default is returned when output_format is omitted. Native means the model always returns this format and callers omit output_format. For selectable formats, send the format key as output_format.",
+                    ),
+                input_modalities: z
+                    .array(z.enum(MODEL_INPUT_MODALITIES))
+                    .describe("Inputs accepted when generating this format."),
+                frame_defaults: z
+                    .object({
+                        frame_count: z.number().int().positive(),
+                        frame_duration_ms: z.number().int().positive(),
+                    })
+                    .optional()
+                    .describe(
+                        "Suggested values for the required animation request parameters.",
+                    ),
+            }),
+        )
+        .optional()
+        .describe(
+            "Verified format-specific generation options, keyed by output format. Omission means unspecified. Other formats may be available.",
+        ),
     output_modalities: z.array(z.enum(MODEL_OUTPUT_MODALITIES)).optional(),
     required_safety: z.array(z.enum(SAFETY_FEATURES)).optional(),
     supported_endpoints: z.array(z.string()).optional(),
@@ -225,7 +259,7 @@ export const ModelInfoSchema = z.object({
         )
         .optional()
         .describe(
-            "Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is 0.02 Pollen per megapixel.",
+            "Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel.",
         ),
     added_date: z.number().optional(),
     health: ModelHealthSchema.optional(),
@@ -310,6 +344,7 @@ export function modelInfoFromDefinition(
         title: service.title,
         description: service.description,
         input_modalities: service.inputModalities,
+        output_formats: service.outputFormats,
         output_modalities: service.outputModalities,
         required_safety: service.requiredSafetyFeatures,
         supported_endpoints: service.supportedEndpoints,

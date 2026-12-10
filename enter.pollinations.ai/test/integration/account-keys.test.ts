@@ -1,19 +1,165 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { signGrantAgent } from "@shared/auth/agent-run-token.ts";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { communityModelId } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import {
     initialKeyEditValues,
     keyEditUpdates,
 } from "../../frontend/src/components/keys/key-edit-values.ts";
 import type { ApiKey } from "../../frontend/src/components/keys/types.ts";
-import { createApiKeyViaApi, test } from "../fixtures.ts";
+import worker from "../../src/index.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "../fixtures.ts";
 
 describe("Account Key Management API", () => {
     describe("POST /api/account/keys (create)", () => {
+        test("the general API flood limit still runs before key creation auth", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Rejected requests must not reach D1");
+            });
+            const limit = vi.fn(async () => ({ success: false }));
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/keys", {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_test_key_creation_limit",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ name: "test", type: "secret" }),
+                }),
+                {
+                    ...env,
+                    DB: { prepare } as unknown as D1Database,
+                    EDGE_RATE_LIMITER: { limit },
+                },
+                createExecutionContext(),
+            );
+
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("10");
+            expect(limit).toHaveBeenCalledWith({
+                key: expect.stringMatching(/^key:[a-f0-9]{64}$/),
+            });
+            expect(prepare).not.toHaveBeenCalled();
+        });
+
+        test("session-only mode refuses delegated and invalid session credentials before D1", async () => {
+            const prepare = vi.fn(() => {
+                throw new Error("Unexpected D1 access");
+            });
+            for (const [path, token, status] of [
+                ["/keys", "sk_test_key", 403],
+                ["/keys/", "sk_test_key", 403],
+                ["/keys", "sess_invalid", 401],
+            ] as const) {
+                const response = await worker.fetch(
+                    new Request(`http://localhost:3000/api/account${path}`, {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "test" }),
+                    }),
+                    {
+                        ...env,
+                        KEY_CREATION_SESSION_ONLY: "on",
+                        DB: { prepare } as unknown as D1Database,
+                    },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+                expect(prepare).not.toHaveBeenCalled();
+            }
+        });
+
+        test("session-only mode admits a signed account token and enforces its cooldown", async ({
+            accountToken,
+        }) => {
+            for (const status of [200, 429]) {
+                const response = await worker.fetch(
+                    new Request("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${accountToken}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "dashboard" }),
+                    }),
+                    { ...env, KEY_CREATION_SESSION_ONLY: "on" },
+                    createExecutionContext(),
+                );
+                expect(response.status).toBe(status);
+            }
+        });
+
+        test("concurrent dashboard and delegated creation share one cooldown", async ({
+            accountToken,
+        }) => {
+            const parent = await createApiKeyViaApi(accountToken, {
+                name: "parent",
+                accountPermissions: ["keys"],
+            });
+            const responses = await Promise.all(
+                [accountToken, parent.key].map((token) =>
+                    SELF.fetch("http://localhost:3000/api/account/keys", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "concurrent" }),
+                    }),
+                ),
+            );
+            expect(responses.map((r) => r.status).sort()).toEqual([200, 429]);
+            expect(
+                responses
+                    .find((r) => r.status === 429)
+                    ?.headers.get("Retry-After"),
+            ).toBe("10");
+            expect(
+                await drizzle(env.DB)
+                    .select({ id: schema.apikey.id })
+                    .from(schema.apikey)
+                    .where(eq(schema.apikey.name, "concurrent")),
+            ).toHaveLength(1);
+        });
+
+        test("another account can create a key during the first account's cooldown", async ({
+            accountToken,
+        }) => {
+            const id = "other-key-owner";
+            await drizzle(env.DB)
+                .insert(schema.user)
+                .values({ id, name: "Other", email: "other@example.test" });
+            const otherToken = await signSessionToken({
+                secret: env.BETTER_AUTH_SECRET,
+                userId: id,
+            });
+            for (const token of [accountToken, otherToken]) {
+                const response = await SELF.fetch(
+                    "http://localhost:3000/api/account/keys",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ name: "independent" }),
+                    },
+                );
+                expect(response.status).toBe(200);
+            }
+        });
+
         test("should create a secret key via session auth", async ({
             accountToken,
         }) => {
@@ -78,6 +224,7 @@ describe("Account Key Management API", () => {
                 "file://localhost/tmp/callback",
                 "http://app.example/callback",
             ]) {
+                await expireKeyCreationCooldown();
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
                     {
@@ -165,7 +312,8 @@ describe("Account Key Management API", () => {
             ]);
             expect(child.metadata.createdByApiKeyId).toBe(parentKey.id);
 
-            // The child can mint its own key in turn.
+            await expireKeyCreationCooldown();
+            // The child can mint its own key once the cooldown expires.
             const createGrandchild = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -523,13 +671,15 @@ describe("Account Key Management API", () => {
     });
 
     describe("keys managed with an API key stay within it", () => {
-        const call = (
+        const call = async (
             key: string,
             path: string,
             method: string,
             body?: unknown,
-        ) =>
-            SELF.fetch(`http://localhost:3000/api/account${path}`, {
+        ) => {
+            if (method === "POST" && path === "/keys")
+                await expireKeyCreationCooldown();
+            return SELF.fetch(`http://localhost:3000/api/account${path}`, {
                 method,
                 headers: {
                     "Content-Type": "application/json",
@@ -537,6 +687,7 @@ describe("Account Key Management API", () => {
                 },
                 body: body === undefined ? undefined : JSON.stringify(body),
             });
+        };
         const budgetOf = async (key: string) =>
             (
                 await (
@@ -733,24 +884,180 @@ describe("Account Key Management API", () => {
             );
             expect(extend.status).toBe(403);
 
-            // An unlimited key is within a budgeted one only once it gets a
-            // budget, taken from the caller's.
+            // An unlimited key isn't within a budgeted one, which can't cut
+            // it down to its own limits either.
             const unlimited = await createApiKeyViaApi(accountToken, {
                 name: "unlimited",
             });
             const url = `/keys/${unlimited.id}`;
-            expect(
-                (await call(caller.key, url, "PATCH", { expiresAt })).status,
-            ).toBe(403);
-            expect(
-                (
-                    await call(caller.key, url, "PATCH", {
-                        expiresAt,
-                        pollenBudget: 1,
+            for (const body of [
+                { expiresAt },
+                { expiresAt, pollenBudget: 1 },
+            ]) {
+                expect(
+                    (await call(caller.key, url, "PATCH", body)).status,
+                ).toBe(403);
+            }
+            expect(await budgetOf(caller.key)).toBe(5);
+            expect(await budgetOf(unlimited.key)).toBeNull();
+        });
+
+        test("a key can only edit or revoke keys already within its own limits", async ({
+            accountToken,
+        }) => {
+            const caller = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "limited",
+                    accountPermissions: ["keys"],
+                    allowedModels: ["text"],
+                    pollenBudget: 5,
+                    expiresIn: 3600,
+                })
+            ).json();
+            const limits = {
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+                pollenBudget: 1,
+                expiresIn: 60,
+            };
+
+            for (const stronger of [
+                {},
+                { ...limits, accountPermissions: ["keys", "profile"] },
+                { ...limits, allowedModels: ["text", "image"] },
+                { ...limits, pollenBudget: null },
+                { ...limits, expiresIn: 7200 },
+            ]) {
+                const target = await (
+                    await call(accountToken, "/keys", "POST", {
+                        name: "stronger",
+                        ...stronger,
                     })
-                ).status,
+                ).json();
+                const url = `/keys/${target.id}`;
+                for (const [method, body] of [
+                    ["PATCH", { name: "renamed" }],
+                    ["PATCH", { pollenBudget: 0 }],
+                    ["DELETE"],
+                ] as const) {
+                    const refused = await call(caller.key, url, method, body);
+                    expect(refused.status).toBe(403);
+                    // The owner fixes it on that key's page.
+                    expect(
+                        new URL((await refused.json()).error.fixUrl),
+                    ).toMatchObject({
+                        pathname: "/edit-key",
+                        search: `?id=${target.id}`,
+                    });
+                }
+                // The key still works, and its owner can still revoke it.
+                expect((await call(target.key, "/key", "GET")).status).toBe(
+                    200,
+                );
+                expect((await call(accountToken, url, "DELETE")).status).toBe(
+                    200,
+                );
+            }
+
+            // A key within the caller's limits, such as one it created.
+            const child = await (
+                await call(caller.key, "/keys", "POST", {
+                    name: "child",
+                    pollenBudget: 1,
+                })
+            ).json();
+            const url = `/keys/${child.id}`;
+            expect(
+                (await call(caller.key, url, "PATCH", { name: "renamed" }))
+                    .status,
             ).toBe(200);
-            expect(await budgetOf(caller.key)).toBe(4);
+            expect((await call(caller.key, url, "DELETE")).status).toBe(200);
+            expect((await call(child.key, "/key", "GET")).status).toBe(401);
+        });
+
+        test("a Quest Pollen only key can't revoke a key that spends paid Pollen", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "quest-only",
+                accountPermissions: ["keys"],
+                questPollenOnly: true,
+            });
+            const paid = await createApiKeyViaApi(accountToken, {
+                name: "paid",
+            });
+
+            const response = await call(
+                caller.key,
+                `/keys/${paid.id}`,
+                "DELETE",
+            );
+            expect(response.status).toBe(403);
+        });
+
+        test("a budgeted key can revoke an app key", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "five",
+                accountPermissions: ["keys"],
+                pollenBudget: 5,
+            });
+            const app = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "app",
+                    type: "publishable",
+                    redirectUris: ["https://app.example/callback"],
+                })
+            ).json();
+
+            const response = await call(
+                caller.key,
+                `/keys/${app.id}`,
+                "DELETE",
+            );
+            expect(response.status).toBe(200);
+        });
+
+        test("only the account owner changes an app key's redirect URLs", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "unlimited-admin",
+                accountPermissions: ["keys"],
+            });
+            const app = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "app",
+                    type: "publishable",
+                    redirectUris: ["https://app.example/callback"],
+                })
+            ).json();
+            const url = `/keys/${app.id}`;
+            const redirectUris = ["https://elsewhere.example/callback"];
+
+            const byKey = await call(caller.key, url, "PATCH", {
+                redirectUris,
+            });
+            expect(byKey.status).toBe(403);
+            expect((await byKey.json()).error.fixUrl).toMatch(
+                new RegExp(`/edit-key\\?id=${app.id}$`),
+            );
+            const renamed = await call(caller.key, url, "PATCH", {
+                name: "renamed",
+            });
+            expect(renamed.status).toBe(200);
+            expect((await renamed.json()).metadata.redirectUris).toEqual([
+                "https://app.example/callback",
+            ]);
+
+            const byOwner = await call(accountToken, url, "PATCH", {
+                redirectUris,
+            });
+            expect(byOwner.status).toBe(200);
+            expect((await byOwner.json()).metadata.redirectUris).toEqual(
+                redirectUris,
+            );
         });
 
         test("a key can't renew a budget beyond its allowance", async ({
@@ -869,23 +1176,21 @@ describe("Account Key Management API", () => {
                     ),
                 );
 
-            // A key without budget and an unlimited key.
-            for (const pollenBudget of [0, null]) {
-                const target = await (
-                    await call(accountToken, "/keys", "POST", {
-                        name: "target",
-                        pollenBudget,
-                    })
-                ).json();
-                const responses = await patchConcurrently(target.id, {
-                    pollenBudget: 10,
-                });
-                for (const response of responses) {
-                    expect(response.status).toBe(200);
-                }
-                expect(await budgetOf(target.key)).toBe(10);
+            // A key without budget.
+            const target = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "target",
+                    pollenBudget: 0,
+                })
+            ).json();
+            const responses = await patchConcurrently(target.id, {
+                pollenBudget: 10,
+            });
+            for (const response of responses) {
+                expect(response.status).toBe(200);
             }
-            expect(await budgetOf(caller.key)).toBe(180);
+            expect(await budgetOf(target.key)).toBe(10);
+            expect(await budgetOf(caller.key)).toBe(190);
 
             // Renewing to the same expiry pays for the remaining budget once.
             const renewed = await (
@@ -899,7 +1204,7 @@ describe("Account Key Management API", () => {
                 Math.floor(Date.now() / 1000) * 1000 + 1800_000,
             ).toISOString();
             await patchConcurrently(renewed.id, { expiresAt });
-            expect(await budgetOf(caller.key)).toBe(175);
+            expect(await budgetOf(caller.key)).toBe(185);
         });
 
         test("a budget update doesn't refill what the key loses meanwhile", async ({

@@ -30,7 +30,10 @@ export function createVideoCommand() {
             "Reference frame URL(s) for start/end frames (repeatable)",
         )
         .option("--output <path>", "Save to file", "video.mp4")
-        .option("--estimate", "Show the estimated Pollen cost; don't generate")
+        .option(
+            "--estimate",
+            "Show the estimated cost in dollars; don't generate",
+        )
         .action(async (prompt, opts) => {
             const isHuman = getOutputMode() === "human";
 
@@ -60,7 +63,7 @@ export function createVideoCommand() {
                     kind: "video",
                     width: Number(opts.width),
                     height: Number(opts.height),
-                    references: opts.image ? 1 : 0,
+                    references: opts.image?.length ?? 0,
                     duration: opts.duration ? Number(opts.duration) : undefined,
                     audio: !!opts.audio,
                 });

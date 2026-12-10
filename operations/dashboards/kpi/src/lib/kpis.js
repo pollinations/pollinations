@@ -1,6 +1,6 @@
 import { OFFICIAL_APP_VIEWS } from "./officialApps";
 
-// Pollen revenue against compute cost: same traffic, same week, so the ratio is
+// Usage revenue against compute cost: same traffic, same week, so the ratio is
 // a unit economic. Stripe cash is a different question — see coverage().
 const margin = (week) =>
     week.pollenRevenue > 0

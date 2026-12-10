@@ -32,8 +32,8 @@ SQL >
                 'iQ0EmWh1CY5VIVXfZT5S9tGpOazwOQmF' -- PROD__POLLI_COMMUNITY_MODEL_PROXY
             ), 'operations',
             user_id IN (
-                -- Quest Pollen overdraft, 29-30 Nov 2026: new accounts drained
-                -- ~15,200 Quest Pollen in seconds each, then never returned
+                -- quest credit overdraft, 29-30 Nov 2026: new accounts drained
+                -- ~$15,200 in quest credit in seconds each, then never returned
                 'UtM5NDEpvMmpPZJqvcWXcrSaR9SijDoZ',
                 '7uaxiM5jnuBBUEeI4WKgEcY9CYTIZWxV',
                 'CUpAC0QEWBQJVteUb7Ly6MxNmJxHfMPj',

@@ -34,8 +34,11 @@ jobs:
 
       - name: Install mcp-publisher
         working-directory: ${{ runner.temp }}
+        # Pinned release; the hash is from its registry_1.8.23_checksums.txt.
         run: |
-          curl -fL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          curl -fLo mcp-publisher.tar.gz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/mcp-publisher_linux_amd64.tar.gz
+          echo "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Validate every entry before publishing any
         working-directory: ${{ runner.temp }}

@@ -1887,6 +1887,21 @@ describe("Pollinations model discovery", () => {
             "https://example.test/video/models",
         );
     });
+
+    it("keeps an untyped kind or operation inside one path segment", async () => {
+        const client = newClient();
+        const value = "account/keys?" as never;
+        fetchMock.mockResolvedValue(makeResponse([]));
+
+        await client.models(value);
+        await client.audioTransform(new File(["a"], "a.wav"), {
+            operation: value,
+        });
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "https://example.test/account%2Fkeys%3F/models",
+            "https://example.test/v1/audio/account%2Fkeys%3F",
+        ]);
+    });
 });
 
 describe("Pollinations.authorizeDevice", () => {

@@ -315,6 +315,7 @@ export function classifyReplicatePredictionError(message: string): number {
     if (/\bE005\b|flagged as sensitive/i.test(message)) return 400;
     if (/^Input validation error:/i.test(message)) return 400;
     if (/cannot identify image file/i.test(message)) return 400;
+    if (/no face found/i.test(message)) return 400;
     if (/\bE00[34]\b|unavailable due to high demand/i.test(message)) return 503;
     if (/\bdeadline\b|\btimed?\s*out\b|\btimeout\b/i.test(message)) return 504;
     return 500;

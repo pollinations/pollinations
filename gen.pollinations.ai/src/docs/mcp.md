@@ -177,7 +177,7 @@ song stems, and inspect model health, usage, earnings, quests, and API keys.
 | `listQuests` | List quests with their amount and claim state; requires `account:usage` permission |
 | `getProfile` | Show the account profile: linked GitHub username, image, community model access; name and email require `account:profile` permission |
 | `listKeys` | List API keys; requires `account:keys` permission |
-| `createKey` | Create a secret or publishable app key; requires `account:keys` permission and a sign-in session, so API keys get `session_required` |
+| `createKey` | Create a secret or publishable app key; requires `account:keys` permission; the new key stays within the calling key's permissions, models, expiry and budget |
 | `revokeKey` | Revoke an API key by id; requires `account:keys` permission |
 | `listSites` | List the account's static sites and their limits; requires `account:machines` permission |
 | `deploySite` | Publish a static site at `https://<name>.pollinations.app` from inline files; requires `account:machines` permission |

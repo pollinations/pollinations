@@ -277,5 +277,5 @@ needs a positive balance and returns 402 otherwise; `initialize` and
 An MCP server can only use models and account features allowed by the caller's
 key. The key budget is checked before a call. Final usage can cost more than the estimate. Configure permissions and budget in
 [API key settings](https://enter.pollinations.ai/keys). See
-[Authentication](https://gen.pollinations.ai/docs#tag/authentication) for key
+[Authentication](https://gen.pollinations.ai/docs/tag/authentication) for key
 types and security guidance.

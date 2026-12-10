@@ -1,6 +1,7 @@
 import base64
 import io
 import unittest
+import unittest.mock
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -68,6 +69,20 @@ class MossServerTest(unittest.TestCase):
         self.assertEqual(raw[-2:], b"\xff\xd9")
         with Image.open(io.BytesIO(raw)) as img:
             self.assertEqual(img.size, (992, 992))
+
+    def test_cuda_oom_exits_the_process(self) -> None:
+        def oom(*_args, **_kwargs):
+            raise server.cuda_oom_error("CUDA out of memory")
+
+        server.generate_fn = oom
+        with unittest.mock.patch.object(server.os, "_exit", side_effect=SystemExit) as exit_mock:
+            with self.assertRaises(SystemExit):
+                self.client.post(
+                    "/generate",
+                    headers={"x-backend-token": "test-token"},
+                    json={"prompts": ["cat"]},
+                )
+        exit_mock.assert_called_once_with(1)
 
     def test_align_dimensions_enforces_max_pixels(self) -> None:
         self.assertEqual(server.align_dimensions(1920, 1080, max_pixels=2048 * 1024), (1920, 1088))

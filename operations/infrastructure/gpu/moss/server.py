@@ -5,7 +5,6 @@ import hmac
 import io
 import logging
 import os
-import sys
 import threading
 import time
 import warnings
@@ -248,8 +247,10 @@ def generate(
             ]
         )
     except cuda_oom_error as exc:
+        # sys.exit in this request thread would only raise SystemExit, which
+        # Uvicorn catches; exit the whole process so the run loop restarts it.
         logger.error("CUDA OOM Error: %s - Exiting to trigger restart", exc)
-        sys.exit(1)
+        os._exit(1)
 
 
 @app.get("/health")

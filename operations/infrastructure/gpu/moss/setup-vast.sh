@@ -23,6 +23,7 @@ MODEL_CACHE="${MODEL_CACHE:-/workspace/moss-cache}"
 SERVICE_TYPE="${SERVICE_TYPE:-moss}"
 PORT="${PORT:-10002}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
+REGISTER_URL="${REGISTER_URL:-https://gen.pollinations.ai/register}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 QUEUE_LIMIT="${QUEUE_LIMIT:-8}"
 TEXT_ENCODER_QUANT="${TEXT_ENCODER_QUANT:-w4a8_gptq}"
@@ -205,6 +206,7 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export PUBLIC_IP=%q\n' "$PUBLIC_HOSTNAME"
     printf 'export SERVICE_TYPE=%q\n' "$SERVICE_TYPE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
+    printf 'export REGISTER_URL=%q\n' "$REGISTER_URL"
     printf 'export VENV=%q\n' "$VENV"
     printf 'export MODEL_CACHE=%q\n' "$MODEL_CACHE"
     printf 'export HF_HUB_CACHE=%q\n' "$MODEL_CACHE/hub"
@@ -282,5 +284,5 @@ chmod 700 /root/onstart.sh
 
 /root/onstart.sh
 
-log "MOSS-Image is starting with heartbeat=$HEARTBEAT_ENABLED (text_encoder=$TEXT_ENCODER_QUANT)"
+log "MOSS-Image is starting with heartbeat=$HEARTBEAT_ENABLED register=$REGISTER_URL (text_encoder=$TEXT_ENCODER_QUANT)"
 log "Model logs: tail -f /root/moss.log"

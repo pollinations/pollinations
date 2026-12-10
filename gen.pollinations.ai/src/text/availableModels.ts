@@ -1324,6 +1324,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inferenceport-ai/ipai-3-max"],
     },
     {
+        name: "inferenceport-ai/ipai-3-ultra",
+        config: portkeyConfig["inferenceport-ai/ipai-3-ultra"],
+    },
+    {
         name: "inferenceport-ai/lightning-text-v2.1",
         config: portkeyConfig["inferenceport-lightning-text-v2.1"],
     },

@@ -1765,6 +1765,8 @@ export const portkeyConfig: PortkeyConfigMap = {
         createInferencePortModelConfig({ model: "ipai-3-pro" }),
     "inferenceport-ai/ipai-3-max": () =>
         createInferencePortModelConfig({ model: "ipai-3-max" }),
+    "inferenceport-ai/ipai-3-ultra": () =>
+        createInferencePortModelConfig({ model: "ipai-3-ultra" }),
     "inferenceport-lightning-text-v2": () =>
         createInferencePortModelConfig({ model: "lightning" }),
     "inferenceport-lightning-text-v2.1": () =>

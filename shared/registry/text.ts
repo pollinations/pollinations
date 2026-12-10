@@ -2156,7 +2156,7 @@ const TEXT_BASE_SERVICES = {
         billing: { resolveTotalCost: reportedInferencePortCost },
         title: "IPAI-3 Max",
         description:
-            "Frontier escalation with cross-family experts, execution-verified code and multi-agent orchestration",
+            "Multi-step coding and technical analysis with specialist cross-checking",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,

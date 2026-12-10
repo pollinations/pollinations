@@ -63,7 +63,9 @@ export function createVideoCommand() {
                     kind: "video",
                     width: Number(opts.width),
                     height: Number(opts.height),
-                    references: opts.image ? 1 : 0,
+                    // A start and an end frame are two input images, and models
+                    // that price input images charge for each one.
+                    references: opts.image?.length ?? 0,
                     duration: opts.duration ? Number(opts.duration) : undefined,
                     audio: !!opts.audio,
                 });

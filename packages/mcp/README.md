@@ -20,8 +20,28 @@ Authorization: Bearer YOUR_KEY
 Get a key from [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 Calls use your account balance and follow the key’s permissions and spending limit.
 
+### Code Mode for external agents
+
+Connect a Streamable HTTP client to `https://gen.pollinations.ai/mcp/pollinations-code`
+with a funded [API key](https://enter.pollinations.ai/keys). Pass an async JavaScript
+function to the `code` tool. For example, look up three image models and their prices:
+
+```js
+async () => {
+    const models = await pollinations.listModels({ type: "image", limit: 3 });
+    return models.map(({ name, pricing }) => ({ name, pricing }));
+}
+```
+
+To generate an image, call `pollinations.generateImage({ model, prompt, seed })` and read
+`data[0].url`. Keep the model, prompt, seed and options identical when retrying to rejoin
+a generation or fetch its cached image. Completed generations are billed even if the script fails.
+
+Each run allows four tool calls, 100 ms of sandbox CPU, three minutes and a 32 KB JSON result,
+with no direct network access. Each account gets about ten runs per minute.
+
 For all Pollinations-hosted MCP servers, see the
-[MCP Servers documentation](https://gen.pollinations.ai/docs#tag/mcp-servers).
+[MCP Servers documentation](https://gen.pollinations.ai/docs/tag/mcp-servers).
 
 ## Tools
 

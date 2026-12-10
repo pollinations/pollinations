@@ -1298,8 +1298,7 @@ function Dashboard({ accountUser, planningDocument }: DashboardProps) {
                         intent="neutral"
                         icon={<DownloadIcon />}
                         className="polli:min-h-11 polli:w-full polli:justify-start polli:px-3"
-                        disabled={downloading}
-                        aria-busy={downloading}
+                        loading={downloading}
                     >
                         <span className="flex-1 text-left">
                             {downloading

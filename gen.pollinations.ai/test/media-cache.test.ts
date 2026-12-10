@@ -2,12 +2,13 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { GenerationCacheVariables } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
@@ -76,9 +77,11 @@ function createMediaCacheEnv(
     return {
         MEDIA: new MediaUpload(mediaCtx, {
             MEDIA_BUCKET: bucket,
+            DB: env.DB,
             MAX_FILE_SIZE: "104857600",
         }),
         mediaCtx,
+        MEDIA_LIBRARY_RECEIPTS: { send: vi.fn() },
     } as unknown as CloudflareBindings;
 }
 

@@ -110,10 +110,13 @@ test("rejects private audio URLs before fetching", async (t) => {
     for (const source of [
         "https://127.0.0.1/audio.mp3",
         "http://cdn.example.com/audio.mp3",
+        "https://localhost./audio.mp3",
+        "https://a.localhost./audio.mp3",
     ]) {
         await assert.rejects(
             transcribeAudio({ source }, CONTEXT),
             /public HTTPS URL/,
+            source,
         );
     }
     assert.equal(calls, 0);

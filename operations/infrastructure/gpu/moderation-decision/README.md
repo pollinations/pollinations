@@ -4,7 +4,7 @@ Stage-2 multimodal policy decision server exposing authenticated `POST /v1/syste
 
 ## Backends (`DECISION_BACKEND`)
 
-- `qev_local` (default in `setup-vast.sh`): runs `baselabs/elephant-1` in-process via `qev.engine.DecisionEngine` (installed by the model repo's official `setup.sh` + `OneJev` `serve.patch`) so Elephant-1 uses its native block-bidirectional single-pass prefill and calibrated probabilities.
+- `qev_local` (default in `setup-vast.sh`): runs `baselabs/elephant-1` in-process via OneJev (`MMDecisionEngine` when `config.json` includes `vision_config`, else `DecisionEngine`; installed by the model repo's official `setup.sh` + `OneJev` `serve.patch`) so Elephant-1 uses its native block-bidirectional single-pass prefill and calibrated probabilities. Automatically enables `fp8` linear quantisation on SM89+ 24 GB GPUs (RTX 4090 / RTX PRO 4000, ~14.3 GiB VRAM) and adapts OpenAI `image_url` `state` parts into OneJev `<image:N>` + `media[]`.
 - `systemone_http` (default in `server.py`): forwards native `/v1/systemone` JSON payloads to a local OneJev/Flide server at `UPSTREAM_BASE_URL` (`http://127.0.0.1:8001`).
 - `vllm`: optional fallback adapter translating `/v1/systemone` questions to OpenAI `/v1/chat/completions` single-token logprobs for generic VLMs.
 

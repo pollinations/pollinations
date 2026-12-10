@@ -16,12 +16,15 @@ Supported backends (DECISION_BACKEND):
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import math
 import os
 import secrets
+import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 import httpx
@@ -61,9 +64,10 @@ class QuestionSpec(BaseModel):
 
 
 class SystemOneRequest(BaseModel):
-    model_config = {"extra": "ignore"}
+    model_config = {"extra": "allow"}
     model: str | None = None
     state: Any
+    media: list[dict[str, Any]] | None = None
     questions: dict[str, QuestionSpec] = Field(min_length=1)
 
     @field_validator("questions")
@@ -84,6 +88,122 @@ class SystemOneBackend(Protocol):
 
     async def evaluate(self, request: SystemOneRequest) -> dict[str, Any]:
         ...
+
+
+def _adapt_qev_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Translate OpenAI-style state parts into OneJev's <image:N> + media[] contract."""
+    state = payload.get("state")
+    if payload.get("media") is not None or not isinstance(state, list):
+        return payload
+    if not any(isinstance(p, dict) and p.get("type") in {"text", "image_url"} for p in state):
+        return payload
+
+    chunks: list[str] = []
+    media_items: list[dict[str, Any]] = []
+    for part in state:
+        if not isinstance(part, dict):
+            chunks.append(_stringify(part))
+            continue
+        ptype = part.get("type")
+        if ptype == "text":
+            text = str(part.get("text") or "")
+            if text:
+                chunks.append(text)
+        elif ptype == "image_url":
+            image_obj = part.get("image_url")
+            url = image_obj.get("url") if isinstance(image_obj, dict) else image_obj
+            if isinstance(url, str) and url:
+                media_items.append(
+                    {"type": "image", "data": url}
+                    if url.startswith("data:")
+                    else {"type": "image", "url": url}
+                )
+                chunks.append(f"<image:{len(media_items)}>")
+        else:
+            chunks.append(_stringify(part))
+
+    adapted = dict(payload)
+    adapted["state"] = "\n".join(chunks)
+    if media_items:
+        adapted["media"] = media_items
+    return adapted
+
+
+def _install_memory_safe_fp8_quantizer() -> None:
+    """Release converted BF16 weights per layer so 24 GB GPUs do not OOM during FP8 init."""
+    import qev.fp8 as qev_fp8
+    import torch
+
+    if getattr(qev_fp8, "_pollinations_safe_quantize", False):
+        return
+
+    def safe_quantize_linears(model: torch.nn.Module, stored=None) -> int:
+        targets: list[tuple[str, torch.nn.Linear] | None] = [
+            (name, module)
+            for name, module in model.named_modules()
+            if isinstance(module, torch.nn.Linear)
+            and qev_fp8.quantizable(name, tuple(module.weight.shape))
+        ]
+        total = len(targets)
+        for idx in range(total):
+            entry = targets[idx]
+            targets[idx] = None
+            assert entry is not None
+            name, module = entry
+            parent_name, _, child = name.rpartition(".")
+            parent = model.get_submodule(parent_name) if parent_name else model
+            pair = stored(name) if stored is not None else None
+            if pair is None:
+                new_layer = qev_fp8.Fp8Linear.from_linear(module)
+            else:
+                q, scale = pair
+                bias = None if module.bias is None else module.bias.data
+                new_layer = qev_fp8.Fp8Linear(
+                    q.to(module.weight.device),
+                    scale.to(module.weight.device),
+                    bias,
+                    module.weight.dtype,
+                )
+            setattr(parent, child, new_layer)
+            del module
+            if idx % 16 == 15:
+                torch.cuda.empty_cache()
+        gc.collect()
+        torch.cuda.empty_cache()
+        return total
+
+    qev_fp8.quantize_linears = safe_quantize_linears
+    qev_fp8._pollinations_safe_quantize = True
+
+
+def _resolve_mm_engine_options(device: str) -> dict[str, Any]:
+    import torch
+
+    quantize = os.getenv("DECISION_QUANTIZE", "auto").strip().lower()
+    head_dtype = os.getenv("DECISION_HEAD_DTYPE", "auto").strip().lower()
+    major, minor = (0, 0)
+    total_bytes = 0
+    if torch.cuda.is_available() and device.startswith("cuda"):
+        major, minor = torch.cuda.get_device_capability(device)
+        total_bytes = torch.cuda.get_device_properties(device).total_memory
+
+    if quantize == "auto":
+        quantize = "fp8" if (major, minor) >= (8, 9) else ""
+    if head_dtype == "auto":
+        head_dtype = "float32" if (quantize == "fp8" or total_bytes >= 26 * 1024**3) else "bfloat16"
+
+    cuda_graphs = os.getenv("DECISION_CUDA_GRAPHS", "false").strip().lower() in {"1", "true", "yes"}
+    gpu_preprocess = os.getenv("DECISION_GPU_PREPROCESS", "true").strip().lower() in {"1", "true", "yes"}
+    fork_tolerance = float(
+        os.getenv("DECISION_FORK_TOLERANCE", "0.10" if quantize == "fp8" else "0.05")
+    )
+    return {
+        "head_dtype": head_dtype,
+        "quantize": quantize or None,
+        "fork_tolerance": fork_tolerance,
+        "cuda_graphs": cuda_graphs,
+        "gpu_preprocess": gpu_preprocess,
+    }
 
 
 class NativeSystemOneHttpBackend:
@@ -110,7 +230,7 @@ class NativeSystemOneHttpBackend:
         return False
 
     async def evaluate(self, request: SystemOneRequest) -> dict[str, Any]:
-        payload = request.model_dump(exclude_none=True)
+        payload = _adapt_qev_payload(request.model_dump(exclude_none=True))
         payload.setdefault("model", self.model_label)
         try:
             res = await self.client.post(
@@ -139,30 +259,70 @@ class NativeSystemOneHttpBackend:
 
 
 class QevLocalBackend:
-    """Runs baselabs/elephant-1 in-process via qev.engine.DecisionEngine."""
+    """Runs baselabs/elephant-1 in-process via OneJev qev DecisionEngine / MMDecisionEngine."""
 
     backend_name = "qev_local"
 
     def __init__(self, model_id: str, model_label: str) -> None:
         from qev.engine import DecisionEngine
+        from qev.mm_engine import MMDecisionEngine, local_model_dir
         from qev.schema import SystemOneRequest as QevSystemOneRequest
 
         self.model_label = model_label
         self.request_cls = QevSystemOneRequest
+        self._lock = threading.Lock()
         device = os.getenv("DECISION_DEVICE", "cuda:0")
-        logger.info("Loading qev DecisionEngine %s on %s...", model_id, device)
-        self.engine = DecisionEngine(model_id, device=device)
+        resolved_dir = local_model_dir(model_id)
+        cfg_path = Path(resolved_dir) / "config.json"
+        has_vision = cfg_path.exists() and "vision_config" in json.loads(cfg_path.read_text())
+
+        if has_vision:
+            opts = _resolve_mm_engine_options(device)
+            if opts["quantize"] == "fp8":
+                _install_memory_safe_fp8_quantizer()
+            logger.info(
+                "Loading qev MMDecisionEngine %s on %s (quantize=%s, head_dtype=%s, cuda_graphs=%s)...",
+                resolved_dir,
+                device,
+                opts["quantize"] or "none",
+                opts["head_dtype"],
+                opts["cuda_graphs"],
+            )
+            self.engine: Any = MMDecisionEngine(
+                resolved_dir,
+                device=device,
+                allow_local_paths=False,
+                **opts,
+            )
+        else:
+            logger.info("Loading qev DecisionEngine %s on %s...", resolved_dir, device)
+            self.engine = DecisionEngine(resolved_dir, device=device)
 
     async def health(self) -> bool:
         return self.engine is not None
 
+    def _run_decide(self, qev_req: Any) -> Any:
+        with self._lock:
+            try:
+                out = self.engine.decide(qev_req)
+            except RuntimeError as exc:
+                if "32BitIndexMath" not in str(exc):
+                    raise
+                mode = self.engine.info.fork_mode
+                self.engine.info.fork_mode = "sequential"
+                try:
+                    out = self.engine.decide(qev_req)
+                finally:
+                    self.engine.info.fork_mode = mode
+            return out[0] if isinstance(out, tuple) else out
+
     async def evaluate(self, request: SystemOneRequest) -> dict[str, Any]:
-        payload = request.model_dump(exclude_none=True)
+        payload = _adapt_qev_payload(request.model_dump(exclude_none=True))
         payload.setdefault("model", self.model_label)
         qev_req = self.request_cls.model_validate(payload)
-        raw = await asyncio.to_thread(self.engine.decide, qev_req)
+        raw = await asyncio.to_thread(self._run_decide, qev_req)
         result = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
-        result.setdefault("model", payload["model"])
+        result["model"] = payload["model"]
         result.setdefault("usage", {"input_tokens": 0, "output_tokens": 0})
         return result
 

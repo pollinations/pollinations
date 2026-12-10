@@ -258,11 +258,6 @@ const OPENROUTER_ROUTES = [
         "coreweave/int4",
     ],
     [
-        "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        "deepseek/deepseek-v4-pro-0813",
-        "streamlake",
-    ],
-    [
         "nvidia/nemotron-3.5-super-vl:openrouter:together",
         "nvidia/nemotron-3.5-super-vl",
         "together",
@@ -311,16 +306,6 @@ const OPENROUTER_ROUTES = [
         "google/gemini-3.1-pro-preview:openrouter:vertex-global",
         "google/gemini-3.1-pro-preview",
         "google-vertex/global",
-    ],
-    [
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ],
-    [
-        "qwen/qwen3-coder-next:openrouter:streamlake",
-        "qwen/qwen3-coder-next",
-        "streamlake",
     ],
 ] as const;
 
@@ -534,6 +519,12 @@ describe("static provider fallbacks", () => {
                 `"${fallbackDeployment}"`,
             );
             expect(getVisibleTextModels()).not.toContain(route);
+            const service: ModelDefinition = TEXT_SERVICES[model];
+            const routeService: ModelDefinition = TEXT_SERVICES[route];
+            if (service.inputModalities?.includes("image")) {
+                expect(service.cost.promptImageTokens).toBeDefined();
+                expect(routeService.cost.promptImageTokens).toBeDefined();
+            }
         },
     );
 
@@ -551,6 +542,28 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.00295, 10);
         expect(billing.price.totalPrice).toBeCloseTo(0.00159, 10);
+    });
+
+    it("bills Kimi K3's image input tokens at the input rate on both Azure routes", () => {
+        const model = "moonshotai/kimi-k3";
+        const usage = {
+            promptTextTokens: 400,
+            promptImageTokens: 600,
+            completionTextTokens: 100,
+        };
+        for (const servedModel of [
+            model,
+            `${model}:azure:fireworks`,
+        ] as const) {
+            const billing = calculateUsageBilling({
+                model,
+                usage,
+                servedBy: TEXT_SERVICES[servedModel],
+                quotedBy: TEXT_SERVICES[model],
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(0.0045, 10);
+            expect(billing.price.totalPrice).toBeCloseTo(0.003375, 10);
+        }
     });
 
     it("records MiMo V2.6 Flash's standard backup cost and keeps the Novita quote", () => {
@@ -856,7 +869,7 @@ describe("static provider fallbacks", () => {
         ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
-        "keeps the same Pollen access when %s falls back to AWS",
+        "keeps the same credit eligibility when %s falls back to AWS",
         (model, paidOnly) => {
             expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
             expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);
@@ -1725,23 +1738,6 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.000546, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
-    });
-
-    it("updates StreamLake's DeepSeek Pro cost without changing the caller's quote", () => {
-        const billing = calculateUsageBilling({
-            model: "deepseek/deepseek-v4-pro",
-            servedBy:
-                TEXT_SERVICES["deepseek/deepseek-v4-pro:openrouter:streamlake"],
-            quotedBy: TEXT_SERVICES["deepseek/deepseek-v4-pro"],
-            usage: {
-                promptTextTokens: 1000,
-                promptCachedTokens: 1000,
-                completionTextTokens: 100,
-                completionReasoningTokens: 100,
-            },
-        });
-        expect(billing.cost.totalCost).toBeCloseTo(0.00113729, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00201231, 8);
     });
 
     it("keeps the Azure gpt-5.4-mini quote when OpenAI serves it", () => {

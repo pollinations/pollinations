@@ -16,6 +16,10 @@ import {
 } from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "./models/happyWanVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
 import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
@@ -70,7 +74,6 @@ export async function createAndReturnVideo(
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
-        case "google/gemini-omni-1.1-flash":
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;
@@ -123,6 +126,18 @@ export async function createAndReturnVideo(
             break;
         case "alibaba/wan-3.0:fal":
             result = await callWan3FalAPI(prompt, safeParams);
+            break;
+        case "alibaba/happywan":
+            result = await callHappyWanAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime":
+            result = await callHappyWanAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "prime");
             break;
         case "prunaai/p-video":
         case "prunaai/p-video:replicate":

@@ -130,7 +130,7 @@ Economics use:
   `expected_account_ids` in the sync receipt to the required account IDs. Record zero
   activity explicitly; a missing account/export is not a zero. Forecasts require
   complete coverage for every required account through the following month start.
-- Runway revenue separates Pollen/Ko-fi gross sales, fees, refunds and reversals.
+- Runway revenue separates API credit and Ko-fi gross sales, fees, refunds and reversals.
   Cash change and balance continue to use Wise payouts.
 - For an underlying-performance comparison, classify only explicitly fraudulent
   refunds/disputes of earlier-month charges and their dispute fees. Keep ordinary

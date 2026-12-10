@@ -2,8 +2,8 @@
 
 Pollinations.ai is an open-source AI API and application platform. It accepts
 untrusted requests, authenticates users and API keys, routes generation to
-providers, and charges a Pollen wallet. Applications also use its SDK and
-Bring Your Own Pollen authorization flow. See `/src/SECURITY.md` for the existing
+providers, and deducts API credits from a wallet. Applications also use its SDK and
+Pollinations Pay authorization flow. See `/src/SECURITY.md` for the existing
 security policy; the published security contact is hello@pollinations.ai.
 
 ## Priority components and boundaries

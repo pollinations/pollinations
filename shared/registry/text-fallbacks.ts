@@ -288,6 +288,35 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "reflection/beam-1.0": {
+        // Separate gateway for a Vercel outage. The pinned endpoints cost more
+        // than the Vercel route, so fallback traffic is an accepted loss.
+        "reflection/beam-1.0:openrouter": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
+    "inclusionai/lingsante-3.1-air-vl": {
+        // Covers a direct API outage. Both routes use DeepInfra; the 5.5%
+        // OpenRouter fee makes fallback traffic an accepted loss.
+        "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            cost: {
+                promptTextTokens: perMillion(0.12) * 1.055,
+                promptCachedTokens: perMillion(0.024) * 1.055,
+                promptImageTokens: perMillion(0.12) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",
@@ -626,17 +655,6 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.28),
                 promptCachedTokens: perMillion(0.056),
                 completionTextTokens: perMillion(1.1),
-            },
-        },
-    },
-    "qwen/qwen3.8-2.4t-a95b": {
-        // SiliconFlow FP8 rates include OpenRouter's 5.5% credit-purchase fee.
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-            provider: "openrouter",
-            cost: {
-                promptTextTokens: perMillion(2) * 1.055,
-                promptCachedTokens: perMillion(0.25) * 1.055,
-                completionTextTokens: perMillion(6) * 1.055,
             },
         },
     },
@@ -1449,19 +1467,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenVl,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.98) * 1.055,
-                promptImageTokens: perMillion(0.98) * 1.055,
-                completionTextTokens: perMillion(3.95) * 1.055,
-                completionReasoningTokens: perMillion(3.95) * 1.055,
-            },
-        },
-    },
     "z-ai/glm-5.4": {
         "z-ai/glm-5.4:openrouter:primeintellect": {
             supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
@@ -1512,33 +1517,6 @@ export const TEXT_FALLBACKS = {
                 promptCacheWriteTokens: perMillion(0.6) * 1.055,
                 promptImageTokens: perMillion(0.6) * 1.055,
                 completionTextTokens: perMillion(3) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-coder-next": {
-        "qwen/qwen3-coder-next:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenCoderNext,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.18) * 1.055,
-                promptCachedTokens: perMillion(0.036) * 1.055,
-                completionTextTokens: perMillion(0.9) * 1.055,
-            },
-        },
-    },
-    "deepseek/deepseek-v4-pro": {
-        "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterStreamLakeReasoning,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
-            cost: {
-                // OpenRouter StreamLake 50% promo rates (2026-10-12; list
-                // $1.32/$0.044/$3.96, no published end date), including the
-                // account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.66) * 1.055,
-                promptCachedTokens: perMillion(0.022) * 1.055,
-                completionTextTokens: perMillion(1.98) * 1.055,
             },
         },
     },

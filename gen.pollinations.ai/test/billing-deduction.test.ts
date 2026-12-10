@@ -553,10 +553,9 @@ describe("billing deduction", () => {
         });
     });
 
-    it("deducts an Azure paid-only model only from pack balance", async () => {
-        const modelResolved = "black-forest-labs/flux.2-pro";
+    it("deducts a paid-only model only from pack balance", async () => {
+        const modelResolved = "openai/gpt-4o-mini";
         const model = getRegistryModelDefinition(modelResolved);
-        expect(model.provider).toBe("azure");
         expect(model.paidOnly).toBe(true);
 
         const userId = await createUser({

@@ -287,7 +287,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2026-08-31").getTime(),
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         // Azure Global Standard pricing, verified 2026-08-31. Azure rounds
         // input and output megapixels up to whole billable units.
         cost: {
@@ -999,7 +999,7 @@ const IMAGE_BASE_SERVICES = {
         // Provider retires this route on 2027-04-07.
         priceMultiplier: 1,
         // Quest overflow spills onto the cash OpenAI fallback.
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             promptTextTokens: perMillion(2.0), // per 1M tokens
             promptCachedTokens: perMillion(0.2), // per 1M tokens
@@ -1023,7 +1023,7 @@ const IMAGE_BASE_SERVICES = {
         // Provider retires this route on 2026-12-16.
         priceMultiplier: 1,
         // Quest overflow spills onto the cash OpenAI fallback.
-        paidOnly: true,
+        paidOnly: false,
         cost: {
             // Official pricing: https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/introducing-openai%E2%80%99s-gpt-image-1-5-in-microsoft-foundry/4478139
             promptTextTokens: perMillion(5), // per 1M tokens
@@ -1048,7 +1048,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-04-22").getTime(),
         // Provider retires this route on 2027-10-21.
         // Quest overflow spills onto the cash OpenAI fallback.
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(5), // per 1M tokens
@@ -1071,7 +1071,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-08").getTime(),
         // Azure model catalog; the retirement schedule says 2027-09-09.
         // Provider retires this route on 2027-09-08.
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 0.75,
         cost: {
             // https://developers.openai.com/api/docs/models/gpt-image-2.5-flare
@@ -1096,7 +1096,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-08").getTime(),
         // Azure model catalog; the retirement schedule says 2027-09-09.
         // Provider retires this route on 2027-09-08.
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 0.75,
         cost: {
             // https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst

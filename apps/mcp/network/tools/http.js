@@ -12,7 +12,7 @@ export function publicUrl(value) {
         !checked.ok ||
         url.port ||
         !url.hostname.includes(".") ||
-        /\.(?:local|internal|localhost|test|invalid|example|onion|arpa)$/.test(
+        /\.(?:local|internal|localhost|test|invalid|example|onion|arpa|alt)$/.test(
             url.hostname,
         )
     )

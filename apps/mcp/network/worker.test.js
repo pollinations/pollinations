@@ -153,6 +153,8 @@ test("public URL validation handles normalized IPs, credentials, protocols and p
         "http://foo.onion",
         "http://router.home.arpa",
         "http://1.0.0.127.in-addr.arpa",
+        "http://foo.alt",
+        "http://example.alt/",
     ])
         assert.throws(() => publicUrl(url), url);
     assert.equal(

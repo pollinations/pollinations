@@ -1207,7 +1207,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "openmoss/moss-image": {
-        aliases: ["moss", "moss-image"],
+        aliases: [],
         provider: "vast",
         publisher: "OpenMOSS",
         category: "image",

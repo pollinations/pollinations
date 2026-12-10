@@ -22,12 +22,16 @@ from transformers import AutoConfig, AutoModel, AutoTokenizer
 
 logger = logging.getLogger(__name__)
 
+# Pin every Hub download: the base repo ships pipeline_moss_image.py, which we execute.
 BASE_REPO = "unsloth/MOSS-Image-SFT-FP8"
+BASE_REVISION = "8fb0d8c3a126cfd1406acaf96698dbfe9d99b680"
 TRANSFORMER_WEIGHTS = "MOSS-Image-SFT-INT8-ConvRot.safetensors"
 INT8_TE_WEIGHTS = "MOSS-Image-SFT-text_encoder-INT8-ConvRot.safetensors"
 W4A8_TE_REPO = "Comfy-Org/MOSS-Image"
+W4A8_TE_REVISION = "2929efe3cdd506c0a430bcfca70a9a8d805cc095"
 W4A8_TE_WEIGHTS = "text_encoders/qwen3.5_9b_w4a8_gptq.safetensors"
 LORA_REPO = "lvladikov/MOSS-SFT-Distill-4step-LoRA"
+LORA_REVISION = "a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c"
 LORA_WEIGHTS = "moss_sft_4step_rank_64_lora.safetensors"
 
 SUPPORTED_TE_QUANTS = ("int8_convrot", "w4a8_gptq")
@@ -231,6 +235,7 @@ def download_moss_assets(model_cache: str, te_quant: str) -> tuple[Path, Path, P
 
     snapshot_download(
         repo_id=BASE_REPO,
+        revision=BASE_REVISION,
         local_dir=str(base_dir),
         allow_patterns=allow_patterns,
     )
@@ -242,6 +247,7 @@ def download_moss_assets(model_cache: str, te_quant: str) -> tuple[Path, Path, P
         te_path = Path(
             hf_hub_download(
                 repo_id=W4A8_TE_REPO,
+                revision=W4A8_TE_REVISION,
                 filename=W4A8_TE_WEIGHTS,
                 local_dir=str(w4a8_dir),
             )
@@ -251,6 +257,7 @@ def download_moss_assets(model_cache: str, te_quant: str) -> tuple[Path, Path, P
     lora_path = Path(
         hf_hub_download(
             repo_id=LORA_REPO,
+            revision=LORA_REVISION,
             filename=LORA_WEIGHTS,
             local_dir=str(lora_dir),
         )

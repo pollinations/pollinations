@@ -639,6 +639,7 @@ const GUIDE_REDIRECT_TAGS: Record<string, string> = {
 
 function pollinationsDocsHtml(appKey: string): string {
     const navIcons = JSON.stringify(DOC_TAG_NAV_ICON_HTML);
+    const sectionSlugs = JSON.stringify([...getDocsPages().pages.keys()]);
     const sidebarBrand = JSON.stringify(
         `<a href="/docs" class="ph-docs-brand" aria-label="Pollinations Docs"><span class="ph-docs-mark" aria-hidden="true">${BRAND_MARK_SVG}</span><span class="ph-docs-divider" aria-hidden="true"></span><span class="ph-docs-label">Docs</span></a>`,
     );
@@ -665,10 +666,19 @@ ${connectScript}
 <script>
 (function () {
   // Sections used to live at /docs#tag/...; they now have their own paths.
+  // Older links used renamed slugs or an emoji prefix (#tag/%EF%B8%8F-text,
+  // #tag/-audio); a tag that no longer exists opens the docs home.
+  var sections = ${sectionSlugs};
+  var renamed = { byop: 'pollinations-pay', 'connect-user-wallets': 'pollinations-pay', mcp: 'mcp-servers' };
   function legacyHashPath() {
-    var hash = window.location.hash;
-    if (hash === '#tag/byop' || hash === '#tag/connect-user-wallets') hash = '#tag/pollinations-pay';
-    return /^#(tag|tag-group|description)\\//.test(hash) ? '/docs/' + hash.slice(1) + window.location.search : null;
+    var match = window.location.hash.match(/^#(tag|tag-group|description)\\/([^/]*)(.*)$/);
+    if (!match) return null;
+    var slug = match[2];
+    try { slug = decodeURIComponent(slug); } catch (error) {}
+    slug = slug.toLowerCase().replace(/^[^a-z0-9]+/, '');
+    slug = renamed[slug] || slug;
+    if (match[1] === 'tag' && sections.indexOf(slug) < 0) return '/docs' + window.location.search;
+    return '/docs/' + match[1] + '/' + slug + match[3] + window.location.search;
   }
   // Load the section's own page, so its text is there if Scalar fails.
   var initialPath = legacyHashPath();

@@ -782,9 +782,9 @@ describe("docs routes", () => {
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
-        expect(html).toContain(
-            "if (hash === '#tag/byop' || hash === '#tag/connect-user-wallets') hash = '#tag/pollinations-pay';",
-        );
+        // Old /docs#tag/... links: renamed slugs map to today's sections.
+        expect(html).toContain("mcp: 'mcp-servers'");
+        expect(html).toMatch(/var sections = \[[^\]]*"mcp-servers"/);
     });
 
     const docsHtml = async (path: string) => {

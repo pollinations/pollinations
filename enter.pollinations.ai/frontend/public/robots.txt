@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+# Public pages check the session first; blocked, they render only an error.
+Allow: /api/auth/get-session
 Disallow: /api/
 Disallow: /sign-in
 Disallow: /authorize

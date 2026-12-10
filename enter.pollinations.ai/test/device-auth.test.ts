@@ -180,6 +180,45 @@ describe("Device Authorization Flow", () => {
         },
     );
 
+    test("one visitor over its share of a public route leaves the total to others", async () => {
+        const flooder = "/api/app-lookup:ip:2001:0db8:0001:0002";
+        const ipLimit = vi.fn(async ({ key }: { key: string }) => ({
+            success: key !== flooder,
+        }));
+        const totalLimit = vi.fn(async () => ({ success: true }));
+        const lookup = (headers: Record<string, string>) =>
+            worker.fetch(
+                new Request(`${BASE}/api/app-lookup?client_id=pk_example`, {
+                    headers,
+                }),
+                {
+                    ...env,
+                    PUBLIC_ROUTE_IP_RATE_LIMITER: { limit: ipLimit },
+                    PUBLIC_ROUTE_RATE_LIMITER: { limit: totalLimit },
+                },
+                createExecutionContext(),
+            );
+
+        // Every address in one IPv6 /64 is one visitor, refused before the
+        // total counts it.
+        for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:ffff::2"])
+            expect((await lookup({ "CF-Connecting-IP": ip })).status).toBe(429);
+        expect(totalLimit).not.toHaveBeenCalled();
+
+        // Another visitor, and gen's internal calls without an address, still
+        // get through.
+        expect(
+            (await lookup({ "CF-Connecting-IP": "203.0.113.7" })).status,
+        ).toBe(200);
+        expect((await lookup({})).status).toBe(200);
+        expect(ipLimit.mock.calls.map(([call]) => call.key)).toEqual([
+            flooder,
+            flooder,
+            "/api/app-lookup:ip:203.0.113.7",
+        ]);
+        expect(totalLimit).toHaveBeenCalledTimes(2);
+    });
+
     test("one session has one allowance however its cookie is written", async ({
         sessionToken,
     }) => {
@@ -506,6 +545,14 @@ describe("Device Authorization Flow", () => {
     }) => {
         await mocks.enable("tinybird", "github");
         const device = await insertDeviceCode();
+
+        // Only the signed-in user who sees the code may deny it.
+        const anonymous = await SELF.fetch(`${BASE}/api/device/deny`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userCode: device.userCode }),
+        });
+        expect(anonymous.status).toBe(401);
 
         const denyRes = await SELF.fetch(`${BASE}/api/device/deny`, {
             method: "POST",

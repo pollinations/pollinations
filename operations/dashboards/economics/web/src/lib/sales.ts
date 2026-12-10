@@ -74,7 +74,7 @@ export function salesSourceIssues(
     );
     if (!current && unmatched)
         issues.push({
-            message: `${unmatched} recorded Pollen payment(s) have no matching Enter charge event. Financial amounts are included; check Enter event coverage.`,
+            message: `${unmatched} recorded API credit payment(s) have no matching Enter charge event. Financial amounts are included; check Enter event coverage.`,
             financial: false,
         });
     return issues;

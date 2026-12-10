@@ -222,6 +222,13 @@ name = "PUBLIC_ROUTE_RATE_LIMITER"
 namespace_id = "1030"
 simple = { limit = 300, period = 60 }
 
+# Each public route per address (IPv6 per /64), before the route's total
+# above, so one visitor cannot use that total up for everyone at a location.
+[[env.production.ratelimits]]
+name = "PUBLIC_ROUTE_IP_RATE_LIMITER"
+namespace_id = "1060"
+simple = { limit = 30, period = 60 }
+
 [[env.production.ratelimits]]
 name = "DEVICE_POLL_RATE_LIMITER"
 namespace_id = "1020"
@@ -238,7 +245,6 @@ dataset = "rate_limit_refusals"
 
 [env.production.vars]
 REFUSAL_SERVICE = "enter"
-KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "production"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "inFByWZoc0Cuwtj3Pau4Ae9d5VBvfxHp"
@@ -360,6 +366,13 @@ name = "PUBLIC_ROUTE_RATE_LIMITER"
 namespace_id = "1031"
 simple = { limit = 300, period = 60 }
 
+# Each public route per address (IPv6 per /64), before the route's total
+# above, so one visitor cannot use that total up for everyone at a location.
+[[env.staging.ratelimits]]
+name = "PUBLIC_ROUTE_IP_RATE_LIMITER"
+namespace_id = "1061"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "DEVICE_POLL_RATE_LIMITER"
 namespace_id = "1021"
@@ -376,7 +389,6 @@ dataset = "rate_limit_refusals_staging"
 
 [env.staging.vars]
 REFUSAL_SERVICE = "enter"
-KEY_CREATION_SESSION_ONLY = "on"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 X402_HOLDING_USER_ID = "x402-staging-holding-20260930"

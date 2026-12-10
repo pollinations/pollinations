@@ -307,11 +307,6 @@ const OPENROUTER_ROUTES = [
         "google/gemini-3.1-pro-preview",
         "google-vertex/global",
     ],
-    [
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ],
 ] as const;
 
 function fallbackRoutes(fallbacks: Record<string, Record<string, unknown>>) {
@@ -874,7 +869,7 @@ describe("static provider fallbacks", () => {
         ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
-        "keeps the same Pollen access when %s falls back to AWS",
+        "keeps the same credit eligibility when %s falls back to AWS",
         (model, paidOnly) => {
             expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
             expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);

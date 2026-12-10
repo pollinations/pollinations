@@ -8,8 +8,5 @@
     "packages/mcp/",
     "shared/mcp-request.ts",
     "shared/schemas/decisions.ts"
-  ],
-  "verify": [
-    "https://ask-jev-mcp.pollinations.ai/health"
   ]
 }

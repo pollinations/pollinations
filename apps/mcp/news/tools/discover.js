@@ -137,7 +137,7 @@ export const discoverTools = [
             if (direct) return { url: page.url, feeds: [direct] };
 
             const candidates = [
-                ...declaredFeeds(page.text, page.url),
+                ...declaredFeeds(page.text, documentBase(page.text, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post
                 // URL would probe /2024/01/post/feed instead of /feed.
                 ...CONVENTIONAL_PATHS.map(
@@ -169,3 +169,22 @@ export const discoverTools = [
         },
     ],
 ];
+
+// The first <base href> sets the document base for every relative URL, so a
+// declared feed link resolves against it rather than the page's own path.
+function documentBase(html, fallback) {
+    for (const match of html.matchAll(/<base\b[^>]*>/gi)) {
+        const found = attributes(match[0]);
+        if (!found.href) continue;
+        try {
+            const url = new URL(found.href.replaceAll("&amp;", "&"), fallback);
+            if (url.protocol === "http:" || url.protocol === "https:")
+                return url.href;
+        } catch {
+            // A malformed base leaves the page URL as the document base.
+        }
+        // Later base elements are ignored once one has an href.
+        return fallback;
+    }
+    return fallback;
+}

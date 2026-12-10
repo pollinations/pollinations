@@ -286,6 +286,48 @@ test("feed_discover reads a declared link and never forwards caller credentials"
     await c.close();
 });
 
+test("feed_discover resolves declared links against the document base", async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base href="/blog/"><link rel="alternate" type="application/rss+xml" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Base</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const data = JSON.parse(
+        (
+            await c.callTool({
+                name: "feed_discover",
+                arguments: { url: "https://example.com/post" },
+            })
+        ).content[0].text,
+    );
+    assert.deepEqual(data.feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Base",
+        },
+    ]);
+    // The declared link is read before the conventional paths, which still
+    // probe the site root.
+    assert.ok(
+        requests.indexOf("https://example.com/blog/feed.xml") <
+            requests.indexOf("https://example.com/feed.xml"),
+    );
+    await c.close();
+});
+
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

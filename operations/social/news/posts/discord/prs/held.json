@@ -10,8 +10,13 @@
         "deploy-cloudflare-production.yml:Deploy apps/news-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/research-mcp"
       ]
+    },
+    "21881": {
+      "merge_sha": "2ce02ec283747057a48b3689d7fb4e1a475c050a",
+      "merged_at": "2026-12-10T22:08:33Z",
+      "required": []
     }
   },
   "production": "357a197511f9df2c813aaab1a7d5fc3c69aa560d",
-  "master": "24ad90afcb4ea7c2cc8fc1defa5084f7e506337e"
+  "master": "2ce02ec283747057a48b3689d7fb4e1a475c050a"
 }

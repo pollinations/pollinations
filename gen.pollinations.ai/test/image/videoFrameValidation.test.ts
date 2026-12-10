@@ -110,7 +110,6 @@ describe("video frame capabilities", () => {
         ["minimax/minimax-h3", ["16:9"]],
         ["minimax/minimax-h3-max", H3_MAX],
         ["minimax/minimax-h3-max-turbo", H3_MAX],
-        ["google/gemini-omni-1.1-flash", ["16:9", "9:16"]],
         ["google/gemini-omni-1.2-flash", ["16:9", "9:16"]],
         [
             "black-forest-labs/flux-3-max",

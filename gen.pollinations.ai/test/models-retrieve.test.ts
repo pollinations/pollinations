@@ -805,7 +805,7 @@ test("lists and retrieves the same image output format contracts", async () => {
 test("lists and retrieves the same aspect ratio and size limits", async () => {
     const expected = [
         ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
-        ["google/gemini-omni-1.1-flash", { aspect_ratios: ["16:9", "9:16"] }],
+        ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
         ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
         ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
     ] as const;

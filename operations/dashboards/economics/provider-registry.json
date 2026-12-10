@@ -1067,7 +1067,8 @@
     "claude-airforce",
     "qwen-character",
     "openai-seraphyn",
-    "microsoft/mai-image-2.5-flash"
+    "microsoft/mai-image-2.5-flash",
+    "google/gemini-omni-1.1-flash"
   ],
   "pollenVendorOverrides": [
     {

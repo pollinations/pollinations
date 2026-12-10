@@ -122,10 +122,10 @@ describe("getGenerationModelRegistry", () => {
     it("requires paid Pollen outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
             "tongyi-mai/z-image-turbo",
+            "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
             "qwen/qwen3guard-gen-8b",
-            "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",
             "openai/whisper-large-v3",

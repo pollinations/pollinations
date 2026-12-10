@@ -1324,6 +1324,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["inferenceport-ai/ipai-3-max"],
     },
     {
+        name: "inferenceport-ai/ipai-3-ultra",
+        config: portkeyConfig["inferenceport-ai/ipai-3-ultra"],
+    },
+    {
         name: "inferenceport-ai/lightning-text-v2.1",
         config: portkeyConfig["inferenceport-lightning-text-v2.1"],
     },
@@ -1483,6 +1487,14 @@ const models: ModelDefinition[] = [
         name: "meituan/longcat-2.0",
         config: portkeyConfig["meituan/longcat-2.0"],
         transform: createReasoningEffortTransform("toggle"),
+    },
+    {
+        name: "reflection/beam-1.0",
+        config: portkeyConfig["reflection/beam-1.0"],
+    },
+    {
+        name: "reflection/beam-1.0:openrouter",
+        config: portkeyConfig["reflection/beam-1.0:openrouter"],
     },
     {
         name: "tencent/hy4-flash",
@@ -1660,6 +1672,16 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-air",
         config: portkeyConfig["inclusionai/ling-3.2-air"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl",
+        config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
     },
     {
         name: "inclusionai/ling-3.1-flash",

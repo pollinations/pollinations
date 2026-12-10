@@ -756,6 +756,15 @@ describe("Account Key Management API", () => {
             expect(Date.parse(inherited.expiresAt)).toBeLessThanOrEqual(
                 Date.parse(caller.expiresAt),
             );
+            // The stored expiry is the caller's, not one recounted later.
+            const [callerInfo, inheritedInfo] = await Promise.all(
+                [caller.key, inherited.key].map(async (key) =>
+                    (await call(key, "/key", "GET")).json<{
+                        expiresAt: string;
+                    }>(),
+                ),
+            );
+            expect(inheritedInfo.expiresAt).toBe(callerInfo.expiresAt);
             const narrower = await call(caller.key, "/keys", "POST", {
                 name: "one-text-model",
                 allowedModels: ["openai/gpt-5.4-nano"],

@@ -1233,6 +1233,7 @@ const CACHED_KEY_READS = new Set([
 ]);
 
 export const accountRoutes = new Hono<Env>()
+    .on("POST", "/keys", actionRateLimit("key-create"))
     .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
@@ -2103,20 +2104,16 @@ export const accountRoutes = new Hono<Env>()
                 allowedModels === undefined
                     ? callerKey?.permissions?.models
                     : allowedModels;
-            const keyExpiresIn =
-                expiresIn ??
-                (callerKey?.expiresAt
-                    ? Math.floor(
-                          (callerKey.expiresAt.getTime() - Date.now()) / 1000,
-                      )
-                    : undefined);
+            // The checked deadline is the one stored, so the time creation
+            // takes can't stretch it past the calling key's.
+            const keyExpiresAt =
+                expiresIn === undefined
+                    ? (callerKey?.expiresAt ?? null)
+                    : new Date(Date.now() + expiresIn * 1000);
             const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
                 accountPermissions,
                 allowedModels: keyModels ?? null,
-                expiresAt:
-                    keyExpiresIn === undefined
-                        ? null
-                        : new Date(Date.now() + keyExpiresIn * 1000),
+                expiresAt: keyExpiresAt,
                 // Publishable keys never have a budget.
                 pollenBudget:
                     type === "publishable" ? 0 : (pollenBudget ?? null),
@@ -2128,7 +2125,7 @@ export const accountRoutes = new Hono<Env>()
                 userId: user.id,
                 name,
                 type,
-                expiresIn: keyExpiresIn,
+                expiresAt: keyExpiresAt,
                 allowedModels: keyModels,
                 pollenBudget,
                 // A child key can't spend what its creator can't.

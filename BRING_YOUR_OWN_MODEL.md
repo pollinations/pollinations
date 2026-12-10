@@ -2,7 +2,7 @@
 
 Publishing a model lets you connect an endpoint to Pollinations and call it through `gen.pollinations.ai` under an `community/owner/model` id. Pollinations handles authentication, billing, model discovery, and routing; the model continues to run on infrastructure you control.
 
-Model publishing and [Pollinations Pay](./BRING_YOUR_OWN_POLLEN.md) solve different problems. Model publishing supplies a model to the Pollinations catalog. Pollinations Pay lets each user authorize an app to spend from their own balance. An app can use either or both.
+Model publishing and [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) solve different problems. Model publishing supplies a model to the Pollinations catalog. Pollinations Pay lets each user authorize an app to spend from their own balance. An app can use either or both.
 
 ## Supported Models
 
@@ -55,7 +55,7 @@ Realtime and 3D endpoints cannot currently be registered through this workflow.
 
 ## Private and Public Models
 
-Any signed-in user can register and call a private model. Private models are owner-only, do not appear in the public catalog, and are free at the Pollinations layer.
+Any signed-in user can register and call a private model. Private models are owner-only, do not appear in the public catalog, and have a $0 generation price. Optional prompt checks can still incur a scan fee.
 
 Publishing a model requires account-level community publisher access while community model publishing is in alpha. Submit a [publisher access request](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml); the request enables public publishing for the account but does not register a model for you.
 
@@ -63,14 +63,14 @@ Publishing a model or changing its public prices takes effect after 3 hours.
 
 Public models appear in the model catalog and can be called by other Pollinations users. Owners set public pricing:
 
-- Text models use the token categories reported by the upstream endpoint. A call that reports more than 2,000,000 prompt tokens or 200,000 completion tokens is not billed.
+- Text models use the token categories reported by the upstream endpoint. A call that reports more than 2,000,000 prompt tokens or 200,000 completion tokens incurs no generation charge.
 - Image models use per-token pricing when the registration test finds valid OpenAI image usage; otherwise they use a fixed price per generated image.
 - Video models are priced from reported generated seconds, falling back to the requested duration when usage is missing.
 - Transcription models are priced from reported audio duration.
 - Embedding models use the prompt-token count reported by the upstream endpoint.
-- A zero price makes the public model free.
+- A zero price makes generation free. The catalog shows the **Free** badge only when the whole request is free.
 
-Owners receive 75% of what is spent on their models. Earnings from paid and Quest balance go to the matching balance. Cash payouts are not currently available.
+Owners receive 75% of generation charges. Scan fees are excluded from publisher earnings. Earnings from paid and Quest balance go to the matching balance. Cash payouts are not currently available.
 
 ## Register in the Dashboard
 
@@ -82,6 +82,20 @@ Owners receive 75% of what is spent on their models. Earnings from paid and Ques
 6. If your account has publisher access, change visibility to public and set prices when it is ready for other users.
 
 <p align="left"><img src="https://media.pollinations.ai/9fca3b83-ecce-406f-867d-7883ec988e9f" alt="Create model dialog for a Chat Completions endpoint" width="560"></p>
+
+### Prompt safety
+
+In **My listings**, edit your model and open **Prompt safety**. Choose the checks you want on incoming text. The form shows their combined rate, and the model catalog shows it under **Prompt safety**. Platform rules apply to every listing and have no separate fee.
+
+| Filter | What it does |
+| --- | --- |
+| Redact personal data (`privacy`) | Masks detected personal details before the prompt reaches your endpoint. |
+| Block secrets (`secrets`) | Stops prompts containing detected credentials or financial details. |
+| Filter sexual themes (`sexual`) | Blocks prompts flagged for sexual content, including some non-explicit discussions. |
+| Filter violence, hate & insults (`violence`) | Blocks flagged prompts, which can include fictional violence. |
+| Block prompt attacks (`shield`) | Blocks detected attempts to override instructions and prompts flagged for misconduct. |
+
+The usual request payer covers the scan. For example, **Redact personal data** and **Block secrets** together cost $0.0001 per 1,000 checked characters, rounded up. At that rate a fresh 1,500-character scan costs $0.0002, even on a model with $0 generation. A blocked prompt incurs only the scan fee. A fully reused check costs $0. Checks required by a configured fallback also contribute to the displayed rate.
 
 ### Model names
 
@@ -116,6 +130,8 @@ npx @pollinations/cli my-models create \
 
 Use `polli my-models list`, `update`, and `delete` for the rest of the lifecycle. API keys used for model management require the `account:keys` permission.
 
+Set the filters on create or update with `--required-safety`. For example, `polli my-models update <id> --required-safety privacy,secrets` sets both, and `--required-safety none` clears the listing’s selection. In the Account API, send `"requiredSafetyFeatures": ["privacy", "secrets"]` or an empty array to clear it.
+
 Text models use `--api responses --url https://api.example.com/v1/responses` or `--api chat_completions --url https://api.example.com/v1/chat/completions` instead of `--base-url`. Supply both flags when changing an existing text target. The selected URL is used exactly, including query parameters. The text endpoint test checks JSON and streaming responses for valid usage. An endpoint that answers `stream: false` but has no SSE still passes: if it returns JSON to the streaming request, or rejects it with a 400 or 422, the test reports `streaming: false`. Register it with `--no-streaming` (the dashboard does this for you after the test). An endpoint that does send SSE must still report terminal usage.
 
 Embedding models use `--modality embedding`. For example, `--prompt-text-price 0.000001` charges $1 per 1M input tokens.
@@ -130,7 +146,7 @@ Public models support these owner controls in the dashboard or Account API:
 - The provider profile at `POST /account/my-models/provider` sets the public provider name and service URL shared by your models.
 - Owners can make a model private without deleting it. Its prices and fallbacks are saved for later publication.
 
-Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs#tag/community-models) for the exact fields.
+Token prices cannot exceed $50 per 1M tokens. Fixed image prices cannot exceed $0.25 per image, video prices cannot exceed $0.50 per generated second, and transcription prices cannot exceed $0.012 per minute. See the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models) for the exact fields.
 
 ## Call Your Model
 
@@ -148,13 +164,13 @@ curl https://gen.pollinations.ai/v1/chat/completions \
 
 Authenticated model-list requests include your own private models. Public discovery endpoints accept `community=true` to return only community models.
 
-Each text registration declares one upstream API with `{ "api": "responses" | "chat_completions", "url": "https://…" }`. A Responses model advertises both `/v1/responses` and `/v1/chat/completions` in `supported_endpoints`. Responses calls go to the registered URL; Chat Completions calls use that same upstream through Pollinations' stateless adapter. A Chat Completions registration also advertises both: Responses calls run through its Chat Completions URL and are translated back. Both paths require valid terminal usage for billing; missing or malformed usage fails the request and produces no charge for that model request.
+Each text registration declares one upstream API with `{ "api": "responses" | "chat_completions", "url": "https://…" }`. A Responses model advertises both `/v1/responses` and `/v1/chat/completions` in `supported_endpoints`. Responses calls go to the registered URL; Chat Completions calls use that same upstream through Pollinations' stateless adapter. A Chat Completions registration also advertises both: Responses calls run through its Chat Completions URL and are translated back. Both paths require valid terminal usage for billing; missing or malformed usage fails the request and produces no generation charge.
 
 ### Endpoints without streaming
 
 A model registered with `advertised.streaming: false` is listed in `/models` and `/v1/models` with `supports_streaming: false`. `stream: false` calls work and are billed like any other community model, from the usage your endpoint returns. Pollinations never sends `stream: true` to it. A `stream: true` call on Chat Completions or Responses is sent to your endpoint as `stream: false`, and the finished answer comes back to the caller as a valid event stream in one go, with the terminal usage billing needs. Clients that stream by default, such as Open WebUI, keep working without any setting; they just see the whole answer arrive at once instead of token by token.
 
-Endpoint agents also select one upstream API and exact URL. Managed prompt agents use Pollinations' Responses runtime and have no publisher-configured endpoint URL. Both kinds of agent use the outer request ID to group child model and tool calls: the outer wrapper is free, and each completed child operation is billed once even if a later step fails.
+Endpoint agents also select one upstream API and exact URL. Managed prompt agents use Pollinations' Responses runtime and have no publisher-configured endpoint URL. Both kinds of agent use the outer request ID to group child model and tool calls: the wrapper has no generation price of its own. Publisher-selected scans are billed separately, and each completed child operation is billed once even if a later step fails.
 
 Gen calls an endpoint agent with a short-lived `ag_` run token (up to 30 minutes) instead of the caller's key. The token carries that key's permissions and budget, so call third-party agents with a key limited to what they need. The agent's server can check the token with `GET /account/key`.
 
@@ -162,14 +178,16 @@ Gen calls an endpoint agent with a short-lived `ag_` run token (up to 30 minutes
 
 Public and private community models can nominate up to three compatible community fallbacks. Fallbacks are tried in order and must use the same model family. They must not cost more than the primary model; image fallbacks must also match its pricing mode and support image input when the primary model does. A fallback cannot require the paid balance unless the primary model does too.
 
-Public model lists show community proxies with more than 80% success across their last 50 eligible final requests within seven days. Fallback rescues, owner requests, and monitor probes count. Final 4xx are excluded. A text answer that reports prompt tokens but no output tokens counts as a failure. There is no minimum sample size, and models without recent data remain listed. Private models remain visible to their owners.
+Public model lists show community proxies with more than 80% success across their last 50 eligible final requests within seven days. Fallback rescues, owner requests, and monitor probes count. Final 4xx are excluded. A text answer that reports prompt tokens but no output tokens counts as a failure. Models with fewer than 5 requests and models without recent data remain listed. Private models remain visible to their owners.
 
 Models filtered for reliability still work by exact ID and can serve as fallbacks. Use `?reliability=all` on a model-list endpoint to include them. Private models remain owner-only; this option does not bypass access controls.
 
 The monitor helps diagnose issues and selectively probes text/image models, normally no more than once every four hours with longer gaps after repeated failures. It no longer hides or relists models. Listing visibility updates automatically as new requests change the sample. View time-windowed diagnostics at [model-monitor.pollinations.ai](https://model-monitor.pollinations.ai).
 
+The most common monitor alert is `usage_missing`: a text answer that ends without valid token usage. Every answer must report `usage`, streamed or not. Gen sends streaming Chat Completions requests with `stream_options: {"include_usage": true}`, so send a last chunk with `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`) before `data: [DONE]`. Responses endpoints include `usage` in `response.completed` or `response.incomplete`. A request that fails this way has no generation charge and counts as a failure. If your server reports usage only without streaming, register it without streaming (see [Endpoints without streaming](#endpoints-without-streaming)).
+
 ## Trust Boundary
 
 Community models run on the owner's infrastructure, not Pollinations infrastructure. Prompts, input media, and other request content are sent to that upstream provider. Do not send credentials or sensitive information to a community model unless you trust its owner and data handling.
 
-For complete `/account/my-models` request and response schemas, use the [Community Models API reference](https://gen.pollinations.ai/docs#tag/community-models).
+For complete `/account/my-models` request and response schemas, use the [Community Models API reference](https://gen.pollinations.ai/docs/tag/community-models).

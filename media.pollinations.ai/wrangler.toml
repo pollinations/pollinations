@@ -4,9 +4,20 @@ compatibility_date = "2025-11-12"
 compatibility_flags = ["nodejs_compat"]
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
+# Private listing and file extensions share an account budget across API keys and dashboard sessions.
+[[ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1058"
+simple = { limit = 60, period = 60 }
+
 # Local development server
 [env.development]
 name = "pollinations-media-dev"
+
+[[env.development.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1058"
+simple = { limit = 60, period = 60 }
 
 [env.development.vars]
 MAX_FILE_SIZE = "419430400"  # 400 MiB in bytes
@@ -26,17 +37,43 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 binding = "ENTER"
 service = "pollinations-enter"
 
-# Private staging Worker used through service bindings.
+[[env.development.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
+
+# Separate staging storage for upload and retention tests.
 [env.staging]
 name = "pollinations-media-staging"
 workers_dev = false
 
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
+[[env.staging.routes]]
+pattern = "staging.media.pollinations.ai"
+custom_domain = true
+
+[[env.staging.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1056"
+simple = { limit = 60, period = 60 }
+
+[env.staging.triggers]
+crons = ["* * * * *"]
+
 [env.staging.vars]
+MEDIA_ORIGIN = "https://staging.media.pollinations.ai"
+ENVIRONMENT = "staging"
+D1_CALL_TELEMETRY = "on"
+TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
+REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"
-bucket_name = "pollinations-media"
+bucket_name = "pollinations-media-staging"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -48,14 +85,62 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 binding = "ENTER"
 service = "pollinations-enter-staging"
 
+[[env.staging.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-staging"
+entrypoint = "LibraryReceipts"
+
+[[env.staging.ratelimits]]
+name = "EDGE_RATE_LIMITER"
+namespace_id = "1051"
+simple = { limit = 50, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "EDGE_IP_RATE_LIMITER"
+namespace_id = "1052"
+simple = { limit = 100, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "LIST_RATE_LIMITER"
+namespace_id = "1053"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "INVALID_KEY_RATE_LIMITER"
+namespace_id = "1054"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "UPLOAD_RATE_LIMITER"
+namespace_id = "1055"
+simple = { limit = 100, period = 60 }
+
 # Production environment
 # Single-request 400 MiB uploads require the pollinations.ai zone's maximum
 # upload setting to be at least 425 MB.
 [env.production]
 name = "pollinations-media-prod"
 
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
+[[env.production.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1057"
+simple = { limit = 60, period = 60 }
+
+[env.production.triggers]
+crons = ["* * * * *"]
+
 [env.production.vars]
+REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"  # 400 MiB in bytes
+# Records media's D1 calls in Tinybird d1_call_event (shared/d1-calls.ts).
+# TINYBIRD_INGEST_TOKEN comes from secrets/prod.vars.json.
+ENVIRONMENT = "production"
+D1_CALL_TELEMETRY = "on"
+TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 
 # Keeps media's own log lines, such as upload attribution, for 7 days.
 # Invocation logs stay off: they record request URLs, which can carry ?key=,
@@ -92,6 +177,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[env.production.services]]
 binding = "ENTER"
 service = "pollinations-enter-production"
+
+[[env.production.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-production"
+entrypoint = "LibraryReceipts"
 
 # Caps key checks before they reach Enter's D1; see shared/rate-limit.ts.
 # Media's own namespaces, far below gen's: the busiest normal uploader peaks
@@ -143,6 +233,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[services]]
 binding = "ENTER"
 service = "pollinations-enter"
+
+[[services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
 
 # Dev server settings
 [dev]

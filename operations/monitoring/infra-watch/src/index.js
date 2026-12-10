@@ -42,6 +42,7 @@ import {
     COMMUNITY_STUCK_MS,
     communityDown,
     conditions,
+    d1Health,
     duration,
     earlyErrors,
     GEN_HEARTBEATS,
@@ -56,6 +57,7 @@ import {
     paymentsFailing,
     pings,
     renderCard,
+    signInFailing,
     snapshot,
     step,
     waiting,
@@ -121,18 +123,22 @@ const isUp = (gen) =>
     }).catch(() => false);
 
 // Enter reads the key from its database (D1) to answer, so this fails when
-// API keys, sign-in and billing do. Why it failed, or null. Any answer under
-// 500 is Enter up: a refused probe key is the community monitor's card.
+// API keys, sign-in and billing do. A 429 means the probe is being throttled.
+// A refused credential (401/403) belongs to the community monitor.
 const ENTER_KEY_CHECK = "https://enter.pollinations.ai/api/account/key";
-const enterError = (key) =>
+const enterHealth = (key) =>
     withTimeout(20_000, async (signal) => {
         const res = await fetch(ENTER_KEY_CHECK, {
             signal,
             headers: { authorization: `Bearer ${key}` },
         });
         res.body?.cancel();
-        return res.status < 500 ? null : `HTTP ${res.status}`;
-    }).catch((error) => error.message);
+        if (res.status === 429)
+            return { kind: "ENTER_THROTTLED", error: "HTTP 429" };
+        return res.status < 500
+            ? null
+            : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
+    }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
 
 const show = (label, body) =>
     console.log(
@@ -252,18 +258,30 @@ export class Watch extends DurableObject {
         let data = { recent: [], last10: [], last60: [], official: new Set() };
         // gen's public catalog; null when it couldn't be read.
         let publicModels = null;
-        const [pub, up, enterDown, early, freshness, payments, gpuPools] =
-            await Promise.all([
-                isUp(PUBLIC),
-                isUp(UPSTREAM),
-                enterError(this.env.COMMUNITY_PROBE_KEY),
-                // Requests that failed before any model was known, per
-                // minute over the last 30 minutes.
-                this.tinybird("infra_watch_early_errors"),
-                this.freshness(now),
-                this.tinybird("infra_watch_payments"),
-                this.gpuPools(),
-            ]);
+        const [
+            pub,
+            up,
+            enter,
+            early,
+            d1,
+            freshness,
+            payments,
+            gpuPools,
+            signIn,
+        ] = await Promise.all([
+            isUp(PUBLIC),
+            isUp(UPSTREAM),
+            enterHealth(this.env.COMMUNITY_PROBE_KEY),
+            // Requests that failed before any model was known, per
+            // minute over the last 30 minutes.
+            this.tinybird("infra_watch_early_errors"),
+            this.tinybird("infra_watch_d1"),
+            this.freshness(now),
+            this.tinybird("infra_watch_payments"),
+            this.gpuPools(),
+            // GitHub and Google sign-ins over the last 30 minutes.
+            this.tinybird("infra_watch_sign_in"),
+        ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
         const gen = pub ? PUBLIC : UPSTREAM;
@@ -295,13 +313,17 @@ export class Watch extends DurableObject {
                 console.error(`check failed: ${error.message}`);
                 found = conditions({ hosts, analyticsDown: true });
             }
-        // Enter, early errors, analytics feeds, payments and GPU pools have
-        // independent checks, so they are judged whatever gen does.
-        if (enterDown) found.enter = { kind: "ENTER_DOWN", error: enterDown };
+        // Enter, early errors, analytics feeds, payments, GPU pools and
+        // sign-ins have independent checks, so they are judged whatever gen
+        // does.
+        if (enter) found.enter = enter;
+        const database = d1Health(d1);
+        if (database) Object.assign(found, database);
         if (early) Object.assign(found, earlyErrors(early));
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
+        if (signIn) Object.assign(found, signInFailing(signIn));
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -352,9 +374,11 @@ export class Watch extends DurableObject {
             signups === null && "signup:",
             legacy === null && "legacy:",
             early === null && "early",
+            database === null && "d1",
             freshness === null && "stale:",
             payments === null && "payments",
             gpuPools === null && "gpu:",
+            signIn === null && "signin",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))

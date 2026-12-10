@@ -18,6 +18,10 @@ import {
     isVisibleModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
+import {
+    pricePublisherScan,
+    publisherSafetyFeatures,
+} from "@shared/registry/safety-pricing.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { DEFAULT_DECISION_MODEL } from "@shared/schemas/decisions.ts";
 import type { EventType } from "@shared/schemas/generation-event.ts";
@@ -28,7 +32,7 @@ import {
 import {
     type CommunityModelEnv,
     type CommunityModelRegistryEntry,
-    getCommunityModelRegistryEntries,
+    getCommunityModelSnapshot,
     resetCommunityModelRegistryCache,
 } from "./community-models.ts";
 import { linkFallbackEntries } from "./fallback.ts";
@@ -36,7 +40,7 @@ import { mediaPromptRoute } from "./media/prompt-route.ts";
 
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
-// seconds after D1 recovers, instead of being missing for a full TTL.
+// seconds after the shared snapshot recovers, instead of being missing for a full TTL.
 const DEGRADED_REGISTRY_TTL_MS = 5_000;
 const TEXT_MODEL_ENDPOINTS = [
     "/v1/chat/completions",
@@ -263,6 +267,14 @@ function buildRegistry(
     }
     applyAgentMetadata(entries, byIdOrAlias);
     linkFallbackEntries(entries, byIdOrAlias);
+    for (const entry of entries) {
+        const features = publisherSafetyFeatures(entry);
+        if (!features.length) continue;
+        entry.info.pricing_adjustments = [
+            ...(entry.info.pricing_adjustments ?? []),
+            ...pricePublisherScan(features, 0).rates,
+        ];
+    }
     entries.sort(compareModelEntries);
 
     return {
@@ -283,13 +295,20 @@ function buildRegistry(
 
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
-): Promise<{ registry: GenerationModelRegistry; degraded: boolean }> {
+): Promise<{ registry: GenerationModelRegistry; expiresAt: number }> {
     let communityEntries: GenerationModelEntry[] = [];
-    let degraded = false;
+    let expiresAt: number | undefined;
     try {
-        communityEntries = (await getCommunityModelRegistryEntries(env)).map(
-            communityEntryToGenerationEntry,
-        );
+        const snapshot = await getCommunityModelSnapshot(env);
+        if (snapshot && snapshot.expiresAt > Date.now()) {
+            communityEntries = snapshot.entries.map(
+                communityEntryToGenerationEntry,
+            );
+            expiresAt = Math.min(
+                snapshot.expiresAt,
+                Date.now() + REGISTRY_TTL_MS,
+            );
+        }
     } catch (error) {
         // Community models are additive: every request that resolves a model
         // goes through this registry, so letting a D1 failure escape turns a
@@ -297,12 +316,11 @@ async function loadGenerationModelRegistry(
         // trigger is schema skew — a migration lands before the Worker that
         // understands it — which is exactly when the static models are still
         // perfectly servable.
-        degraded = true;
         console.error("Community model registry unavailable", error);
     }
     return {
         registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
-        degraded,
+        expiresAt: expiresAt ?? Date.now() + DEGRADED_REGISTRY_TTL_MS,
     };
 }
 
@@ -320,14 +338,12 @@ export async function getGenerationModelRegistry(
     // Deliberately no in-flight promise cache: sharing one pending promise
     // across requests hands request A's D1 I/O to requests B..N, and if A is
     // cancelled the promise can never settle, wedging the isolate for good.
-    // Racing a few cheap SELECTs on cache expiry is the better trade.
+    // The shared catalog refresh permit bounds D1 work across requests.
     const dbBinding = env.DB;
-    const { registry, degraded } = await loadGenerationModelRegistry(env);
+    const { registry, expiresAt } = await loadGenerationModelRegistry(env);
     cachedRegistry = {
         dbBinding,
-        expiresAt:
-            Date.now() +
-            (degraded ? DEGRADED_REGISTRY_TTL_MS : REGISTRY_TTL_MS),
+        expiresAt,
         registry,
     };
     return registry;

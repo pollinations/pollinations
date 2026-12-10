@@ -44,6 +44,8 @@ const VIDEO_FRAME_LIMITS = [
     ["lightricks/ltx-2.5-pro", 2],
     ["lightricks/ltx-2.5-pro:azure", 2],
     ["black-forest-labs/flux-3-max", 2],
+    ["black-forest-labs/flux-3.1-video", 1],
+    ["black-forest-labs/flux-3.1-video:openrouter", 1],
     ["heygen/heygen-avatar-6", 1],
     ["heygen/heygen-avatar-6:openrouter", 1],
     ["heygen/heygen-avatar-6-turbo", 1],
@@ -54,6 +56,7 @@ const VIDEO_FRAME_LIMITS = [
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
+    ["prunaai/p-video:replicate", 1],
     ["prunaai/p-video-2-pro-replace", 0, 2],
     ["prunaai/p-video-2-pro-lipsync", 0],
     ["prunaai/p-video-upscale", 0],
@@ -77,6 +80,39 @@ describe("video frame capabilities", () => {
             );
         },
     );
+
+    it("rejects a FLUX 3.1 Video start frame combined with references", () => {
+        const result = ImageParamsSchema.safeParse({
+            model: "black-forest-labs/flux-3.1-video",
+            image: ["https://example.com/frame.png"],
+            reference_videos: ["https://example.com/reference.mp4"],
+        });
+        expect(result.error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+        );
+    });
+
+    it("accepts 2:1 only for FLUX 3.1 Video", () => {
+        const parse = (model: string) =>
+            ImageParamsSchema.safeParse({ model, aspectRatio: "2:1" });
+        expect(parse("black-forest-labs/flux-3.1-video").success).toBe(true);
+        expect(parse("black-forest-labs/flux-3-max").success).toBe(false);
+    });
+
+    it("caps FLUX 3.1 Video at eight references in total", () => {
+        const urls = (n: number) =>
+            Array.from({ length: n }, (_, i) => `https://example.com/${i}`);
+        const parse = (audios: number) =>
+            ImageParamsSchema.safeParse({
+                model: "black-forest-labs/flux-3.1-video",
+                reference_images: urls(5),
+                reference_audios: urls(audios),
+            });
+        expect(parse(3).success).toBe(true);
+        expect(parse(4).error?.issues.map((issue) => issue.message)).toContain(
+            "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+        );
+    });
 
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(

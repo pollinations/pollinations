@@ -14,7 +14,7 @@ import {
     verifySessionToken,
 } from "@shared/auth/session-token.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
-import { limit } from "@shared/rate-limit.ts";
+import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -51,6 +51,11 @@ export type AuthEnv = {
 export type AuthOptions = {
     allowSessionCookie: boolean;
     allowApiKey: boolean;
+    /**
+     * Requests that may reuse a key lookup from the last 10 seconds. Only
+     * reads qualify: a revoked key must fail anything that writes at once.
+     */
+    rememberValidKey?: (c: Context) => boolean;
 };
 
 interface AuthResult {
@@ -95,6 +100,15 @@ export const auth = (options: AuthOptions) =>
             if (!options.allowApiKey) return null;
             try {
                 const result = await authenticateApiKeyRequest({
+                    rememberValid: options.rememberValidKey?.(c),
+                    onKeyGuessingBlock: () =>
+                        recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER"),
+                    // Shadow labels stay out of the refusal totals.
+                    onKeyLookupOverBudget: (outcome) =>
+                        recordRateLimitRefusal(
+                            c,
+                            `shadow:KEY_LOOKUP_BUDGET:${outcome}`,
+                        ),
                     request: c.req.raw,
                     env: c.env,
                     ctx: c.executionCtx,
@@ -160,7 +174,7 @@ export const auth = (options: AuthOptions) =>
 
 async function limitAccount(c: Context<Env & AuthEnv>, userId: string) {
     try {
-        await limit(c, c.env.ACCOUNT_RATE_LIMITER, userId, 60);
+        await limit(c, "ACCOUNT_RATE_LIMITER", userId, 60);
     } catch (error) {
         if (error instanceof HTTPException && error.status === 429) {
             c.var.log.info("Account request", {

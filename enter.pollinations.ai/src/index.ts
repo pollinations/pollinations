@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
@@ -12,10 +13,13 @@ import { HTTPException } from "hono/http-exception";
 import { api } from "./api.ts";
 import type { Env } from "./env.ts";
 import { logger } from "./middleware/logger.ts";
+import { deleteExpiredDeviceCodes } from "./routes/device.ts";
 import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+
+export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
 function stripTrailingSlash(path: string): string {
     return path.length > 1 ? path.replace(/\/+$/, "") : path;
@@ -52,6 +56,8 @@ const PUBLIC_D1_ROUTES = [
     "/api/auth/sign-in/social",
     "/api/auth/sign-out",
     "/api/auth/oauth2/",
+    // Also one Tinybird write per request, from a quota billing events share.
+    "/api/referral",
 ];
 
 const app = new Hono<Env>()
@@ -80,7 +86,8 @@ const app = new Hono<Env>()
         const route = PUBLIC_D1_ROUTES.find((prefix) =>
             c.req.path.startsWith(prefix),
         );
-        if (route) await limit(c, c.env.PUBLIC_ROUTE_RATE_LIMITER, route, 60);
+        if (route)
+            await limit(c, "PUBLIC_ROUTE_RATE_LIMITER", route, 60, route);
         // A signed-in session costs D1 two reads before its account is
         // known. Better Auth refuses a made-up cookie by its signature
         // without D1, so counting per session token bounds what one session
@@ -95,7 +102,7 @@ const app = new Hono<Env>()
         if (signed) {
             await limit(
                 c,
-                c.env.SESSION_COOKIE_RATE_LIMITER,
+                "SESSION_COOKIE_RATE_LIMITER",
                 await hashRateLimitKey(
                     signed.slice(0, signed.lastIndexOf(".")),
                 ),
@@ -109,18 +116,14 @@ const app = new Hono<Env>()
     .all("/api/docs/", redirectLegacyDocs)
     .all("/api/docs/*", redirectLegacyDocs)
     .all("/api/generate/*", (c) => {
-        const reqUrl = new URL(c.req.url);
-        const publicOrigin = new URL(getPublicOrigin(c));
-        const url = new URL(reqUrl.pathname + reqUrl.search, publicOrigin);
-        url.hostname = url.hostname.replace(/(^|\.)enter\./, "$1gen.");
-        url.protocol = "https:";
-        url.pathname = url.pathname.replace(/^\/api\/generate/, "");
+        const genOrigin = getCurrentGenOrigin(c);
+        const { pathname, search } = new URL(c.req.url);
         c.header("Deprecation", "true");
-        c.header(
-            "Link",
-            `<${getCurrentGenOrigin(c)}>; rel="successor-version"`,
+        c.header("Link", `<${genOrigin}>; rel="successor-version"`);
+        return c.redirect(
+            `${genOrigin}${pathname.replace(/^\/api\/generate/, "")}${search}`,
+            308,
         );
-        return c.redirect(url.toString(), 308);
     })
     .route("/.well-known", wellKnownRoutes)
     .route("/api", api);
@@ -152,6 +155,21 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
+                // Requests configure logging in middleware; a cron-only
+                // isolate would otherwise drop every log line.
+                await ensureConfigured({
+                    level: env.LOG_LEVEL || "debug",
+                    format: env.LOG_FORMAT || "text",
+                });
+                // Track each cleanup separately from the quest board refresh.
+                ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
+                ctx.waitUntil(
+                    env.DB.prepare(
+                        "DELETE FROM media_extension WHERE rowid IN (SELECT rowid FROM media_extension WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000)",
+                    )
+                        .bind(Date.now())
+                        .run(),
+                );
                 await refreshQuestBoards(env);
             },
         ),

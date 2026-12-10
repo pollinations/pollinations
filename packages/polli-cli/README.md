@@ -39,6 +39,12 @@ Every command is agent-friendly:
 printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token
 ```
 
+On Windows PowerShell:
+
+```powershell
+$env:POLLINATIONS_API_KEY | polli auth login --with-token
+```
+
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
 Set `POLLINATIONS_ENV=staging` to use the staging API, with a separate login stored in `~/.pollinations/credentials.staging.json`. `polli upload` has no staging.
@@ -107,6 +113,7 @@ polli keys create --name myapp --type publishable \
   --redirect-uri https://myapp.com/callback --earnings          # 3rd-party app key
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
+polli keys update <id> --all-models  # remove the model restriction
 polli keys revoke <id>
 ```
 
@@ -142,6 +149,8 @@ polli agents delete <id>
   "mcpServers": ["pollinations"]
 }
 ```
+
+For a community model, use `polli my-models update <id> --required-safety privacy,secrets` to select prompt checks or `--required-safety none` to clear them. For an agent, set `requiredSafetyFeatures` in the JSON passed to `--config`. Once scan billing rolls out, the usual request payer covers publisher-selected scans at the catalog rate.
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 

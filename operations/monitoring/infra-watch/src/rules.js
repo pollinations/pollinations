@@ -32,6 +32,10 @@ function modelHealth(rows) {
     return health;
 }
 
+// Gen records this provider when one of our own steps failed before any
+// provider was called. Those failures are ours, never the primary's.
+export const NO_PROVIDER = "pollinations";
+
 // Each model's backend routes (attempts per provider), primaries first.
 function modelRoutes(rows) {
     const routes = {};
@@ -51,7 +55,9 @@ function modelRoutes(rows) {
 }
 
 const primaryOf = (routes = []) => {
-    const primaries = routes.filter((r) => !r.fallback);
+    const primaries = routes.filter(
+        (r) => !r.fallback && r.provider !== NO_PROVIDER,
+    );
     const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
     const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
     return { attempts, success: attempts > 0 ? ok / attempts : 1 };
@@ -205,6 +211,22 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
+// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
+// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
+// session; normally about 96% do, and 80% at the worst half hour of a week.
+// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
+// checks before opening.
+const SIGN_IN_MIN_RETURNS = 10;
+const SIGN_IN_MIN_SHARE = 0.6;
+export function signInFailing([{ returned, completed } = {}]) {
+    if (
+        !(returned >= SIGN_IN_MIN_RETURNS) ||
+        completed >= SIGN_IN_MIN_SHARE * returned
+    )
+        return {};
+    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+}
+
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
 // bursts of seconds, and per-model health never sees them: the first bad
@@ -248,6 +270,27 @@ export function earlyErrors(minutes) {
             lastAt: minuteMs(bursts.at(-1).minute),
         },
     };
+}
+
+// A 250 ms minute-wide mean held for two consecutive minutes in the Dec 2, Dec 3
+// and Dec 4 morning incidents. The later device-code flood triggered overload
+// errors. The highest mean in the 330 quiet minutes on Dec 4 was 148 ms.
+// Explicit D1 overloads count on the first observation. Three completed minutes
+// allow a check to see a pair after delayed telemetry arrives.
+export function d1Health(minutes) {
+    if (!minutes) return null;
+    const overloads = total(minutes, "overloads");
+    const slow = minutes.some(
+        (row, i) =>
+            i > 0 &&
+            row.mean_ms >= 250 &&
+            minutes[i - 1].mean_ms >= 250 &&
+            minuteMs(row.minute) - minuteMs(minutes[i - 1].minute) === 60_000,
+    );
+    if (overloads || slow)
+        return { d1: { kind: "D1_PRESSURE", overloads, slow } };
+    // Missing telemetry cannot establish recovery.
+    return minutes.length === 3 ? {} : null;
 }
 
 // Background jobs and analytics feeds, each stale while its newest data is
@@ -314,6 +357,7 @@ const CONFIRMED = new Set([
     "enter",
     "analytics",
     "platform",
+    "signin",
 ]);
 const HOSTS = { gen: true, public: true, upstream: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
@@ -383,8 +427,8 @@ export function step(state, found, now) {
     for (const [key, incident] of Object.entries(open)) {
         if (found[key]) continue;
         const gpu = key.startsWith("gpu:");
-        if (found.gen && key !== "enter" && !gpu) continue;
-        if (found.analytics && !HOSTS[key] && !gpu) continue;
+        if (found.gen && key !== "enter" && key !== "d1" && !gpu) continue;
+        if (found.analytics && !HOSTS[key] && key !== "d1" && !gpu) continue;
         // Model incidents get a complete five-minute sample even after their
         // rolling detection condition clears. The sample decides recovery.
         if (modelOf(key)) {
@@ -530,6 +574,8 @@ const LABEL = {
     PUBLIC_DOWN: "DOWN",
     UPSTREAM_DOWN: "DOWN",
     ENTER_DOWN: "DOWN",
+    ENTER_THROTTLED: "DEGRADED",
+    D1_PRESSURE: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
     DEGRADED: "DEGRADED",
@@ -539,6 +585,7 @@ const LABEL = {
     LEGACY_DOWN: "DEGRADED",
     COMMUNITY_DOWN: "DOWN",
     PAYMENTS_FAILING: "FAILING",
+    SIGN_IN_FAILING: "FAILING",
     JOB_STALE: "STALE",
     GPU_MISSING: "CAPACITY REDUCED",
     EARLY_ERRORS: "ERROR BURST",
@@ -548,11 +595,13 @@ const SUBJECT = {
     public: "gen.pollinations.ai",
     upstream: "gen.myceli.ai",
     enter: "enter.pollinations.ai",
+    d1: "Enter database (D1)",
     analytics: "model status data",
     platform: "platform-wide",
     watch: "infra-watch",
     community: "community monitor",
     payments: "payments",
+    signin: "sign-in (GitHub, Google)",
 };
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
@@ -584,6 +633,8 @@ export const COLOR = {
     PUBLIC_DOWN: RED,
     UPSTREAM_DOWN: RED,
     ENTER_DOWN: RED,
+    ENTER_THROTTLED: 0xd85a30,
+    D1_PRESSURE: 0xd85a30,
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
     DEGRADED: 0xd85a30,
@@ -594,6 +645,7 @@ export const COLOR = {
     LEGACY_DOWN: 0xd85a30,
     COMMUNITY_DOWN: RED,
     PAYMENTS_FAILING: RED,
+    SIGN_IN_FAILING: RED,
     JOB_STALE: RED,
     GPU_MISSING: RED,
     EARLY_ERRORS: RED,
@@ -755,6 +807,28 @@ function openRows(incident) {
             ],
         ];
     }
+    if (kind === "ENTER_THROTTLED")
+        return [
+            ["WHY", "Enter key check rate-limited"],
+            ["LATEST", info.error],
+        ];
+    if (kind === "D1_PRESSURE")
+        return [
+            ["WINDOW", "last 3 completed minutes"],
+            ["OVERLOADS", `${info.overloads} D1 calls`],
+            ...(info.slow
+                ? [["LATENCY", "mean 250+ ms in consecutive minutes"]]
+                : []),
+        ];
+    if (kind === "SIGN_IN_FAILING")
+        return [
+            [
+                "SESSION",
+                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
+            ],
+            ["", "normally about 96% get one"],
+            ["", "back from GitHub/Google, no session"],
+        ];
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
@@ -906,12 +980,16 @@ function sampleBlock(sample) {
     }
     let fallback = 0;
     for (const route of routes ?? []) {
-        const role = route.fallback ? `Fallback ${++fallback}` : "Primary";
         let count = `${route.failures} out of ${route.attempts} failed`;
         if (route.attempts === 0)
             count = route.excluded
                 ? `${route.excluded} excluded (4xx)`
                 : "No attempts";
+        if (route.provider === NO_PROVIDER) {
+            lines.push(`• Pollinations · no provider called · ${count}`);
+            continue;
+        }
+        const role = route.fallback ? `Fallback ${++fallback}` : "Primary";
         lines.push(`• ${role} · ${route.provider} · ${count}`);
     }
     return lines.join("\n");
@@ -1014,11 +1092,14 @@ function closedStatus(incident) {
         PUBLIC_DOWN: "public hostname responds",
         UPSTREAM_DOWN: "upstream hostname responds",
         ENTER_DOWN: "API key check responds",
+        ENTER_THROTTLED: "API key check responds",
+        D1_PRESSURE: "D1 overload and latency thresholds cleared",
         ANALYTICS_DOWN: "model status data available",
         PLATFORM_DROP: "traffic alert threshold cleared",
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
+        SIGN_IN_FAILING: "sign-ins create sessions again",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };
 }

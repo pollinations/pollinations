@@ -23,6 +23,7 @@ services = [
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
     { binding = "ENTER", service = "pollinations-enter" },
     { binding = "POLLINATIONS_MCP", service = "pollinations-mcp" },
+    { binding = "POLLINATIONS_CODE_MCP", service = "pollinations-mcp-code-local" },
     { binding = "ASK_JEV_MCP", service = "ask-jev-mcp" },
     { binding = "FFMPEG_MCP", service = "pollinations-ffmpeg-mcp" },
     { binding = "EXA_MCP", service = "pollinations-exa-mcp" },
@@ -32,6 +33,18 @@ services = [
     { binding = "CALCULATORS_MCP", service = "pollinations-calculators-mcp" },
     { binding = "MEDIA", service = "pollinations-media", entrypoint = "MediaUpload" }
 ]
+
+[[queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-dev"
+
+[[queues.consumers]]
+queue = "pollinations-media-receipts-dev"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dev-dlq"
 
 [images]
 binding = "IMAGES"
@@ -55,11 +68,20 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[durable_objects.bindings]]
@@ -90,6 +112,15 @@ new_sqlite_classes = ["AzurePortWake"]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
 
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -119,6 +150,18 @@ run_worker_first = true
 
 # Production routes
 [env.production]
+
+[[env.production.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts"
+
+[[env.production.queues.consumers]]
+queue = "pollinations-media-receipts"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-dlq"
 
 [env.production.images]
 binding = "IMAGES"
@@ -157,6 +200,10 @@ binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
 
 [[env.production.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code"
+
+[[env.production.services]]
 binding = "ASK_JEV_MCP"
 service = "ask-jev-mcp"
 
@@ -189,7 +236,8 @@ binding = "CODE_AGENTS"
 namespace = "pollinations-code-agents-production"
 
 [env.production.dispatch_namespaces.outbound]
-service = "pollinations-enter-production"
+# With Enter as the outbound Worker, every Gen deploy unplugged the account API (#20954).
+service = "pollinations-code-agent-outbound-production"
 parameters = ["CODE_AGENT_CONTEXT"]
 
 # User sites (src/sites.ts): enter uploads them, gen serves their hosts.
@@ -271,11 +319,20 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.production.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.production.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.production.durable_objects.bindings]]
@@ -306,7 +363,21 @@ new_sqlite_classes = ["AzurePortWake"]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
 
+[[env.production.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.production.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+[[env.production.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals"
+
 [env.production.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
 BEDROCK_SENSITIVE_MESSAGE_CACHE = "on"
@@ -337,6 +408,18 @@ AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
 # Staging routes
 [env.staging]
 
+[[env.staging.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-staging"
+
+[[env.staging.queues.consumers]]
+queue = "pollinations-media-receipts-staging"
+max_batch_size = 100
+max_batch_timeout = 2
+retry_delay = 60
+max_retries = 10
+dead_letter_queue = "pollinations-media-receipts-staging-dlq"
+
 [env.staging.images]
 binding = "IMAGES"
 
@@ -366,6 +449,10 @@ service = "pollinations-enter-staging"
 [[env.staging.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp-staging"
+
+[[env.staging.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-staging"
 
 [[env.staging.services]]
 binding = "ASK_JEV_MCP"
@@ -449,7 +536,7 @@ simple = { limit = 10, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1042"
 simple = { limit = 600, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -458,12 +545,12 @@ simple = { limit = 600, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.staging.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1044"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
 
 [[env.staging.durable_objects.bindings]]
@@ -471,11 +558,20 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.staging.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.staging.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.staging.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.staging.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.staging.durable_objects.bindings]]
@@ -515,7 +611,22 @@ new_sqlite_classes = ["GenerationAuthAdmission"]
 tag = "v8"
 deleted_classes = ["GenerationAuthAdmission"]
 
+# Production adds the same class as v7; staging's v7 and v8 are taken.
+[[env.staging.migrations]]
+tag = "v9"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.staging.migrations]]
+tag = "v10"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+[[env.staging.analytics_engine_datasets]]
+binding = "REFUSAL_METRICS"
+dataset = "rate_limit_refusals_staging"
+
 [env.staging.vars]
+REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
 D1_CALL_TELEMETRY = "on"
@@ -538,8 +649,12 @@ AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
 # Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
 # Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
 STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.test]
+
+[[env.test.queues.producers]]
+binding = "MEDIA_LIBRARY_RECEIPTS"
+queue = "pollinations-media-receipts-test"
 
 [env.test.images]
 binding = "IMAGES"
@@ -551,6 +666,10 @@ service = "pollinations-enter"
 [[env.test.services]]
 binding = "POLLINATIONS_MCP"
 service = "pollinations-mcp"
+
+[[env.test.services]]
+binding = "POLLINATIONS_CODE_MCP"
+service = "pollinations-mcp-code-local"
 
 [[env.test.services]]
 binding = "ASK_JEV_MCP"
@@ -601,12 +720,12 @@ bucket_name = "pollinations-text-enter"
 
 [[env.test.ratelimits]]
 name = "ACTION_RATE_LIMITER"
-namespace_id = "1024"
+namespace_id = "1050"
 simple = { limit = 10, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_RATE_LIMITER"
-namespace_id = "1001"
+namespace_id = "1047"
 simple = { limit = 10000, period = 10 }
 
 # Per-IP cap on keyed requests, so rotating made-up keys can't dodge the
@@ -615,12 +734,12 @@ simple = { limit = 10000, period = 10 }
 # see the Repo check in src/routes/mcp.ts.
 [[env.test.ratelimits]]
 name = "REPO_SEARCH_RATE_LIMITER"
-namespace_id = "1008"
+namespace_id = "1049"
 simple = { limit = 3, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
-namespace_id = "1003"
+namespace_id = "1048"
 simple = { limit = 10000, period = 10 }
 
 [[env.test.durable_objects.bindings]]
@@ -628,11 +747,20 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.test.durable_objects.bindings]]
+name = "COMMUNITY_CATALOG"
+class_name = "CommunityCatalog"
+
+[[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
 [[env.test.durable_objects.bindings]]
 name = "GENERATION_COORDINATOR"
+class_name = "GenerationCoordinatorV2"
+
+# Read-only fallback for job records written before V2; removed with the class.
+[[env.test.durable_objects.bindings]]
+name = "GENERATION_COORDINATOR_LEGACY"
 class_name = "GenerationCoordinator"
 
 [[env.test.durable_objects.bindings]]
@@ -662,6 +790,15 @@ new_sqlite_classes = ["AzurePortWake"]
 [[env.test.migrations]]
 tag = "v6"
 new_sqlite_classes = ["SandboxCapacity"]
+
+[[env.test.migrations]]
+tag = "v7"
+new_sqlite_classes = ["CommunityCatalog"]
+
+# A fresh namespace for coordinators; the old one holds ~83M empty objects.
+[[env.test.migrations]]
+tag = "v8"
+new_sqlite_classes = ["GenerationCoordinatorV2"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

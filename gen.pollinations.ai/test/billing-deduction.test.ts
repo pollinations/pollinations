@@ -10,10 +10,16 @@ import {
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
 import {
+    balanceFromAuthenticatedUser,
     getFundedUserBalance,
     INTERNAL_AUTOMATION_USER_ID,
+    mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    reserveWalletHold,
+    settleWalletHold,
+} from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     rewards as rewardsTable,
@@ -58,6 +64,31 @@ async function getApiKeyBalance(apiKeyId: string) {
 }
 
 describe("billing deduction", () => {
+    it("settles the scan and finite key budget once, including when two requests compete for the last unit", async () => {
+        const userId = await createUser({ tierBalance: 1, packBalance: 0 });
+        const { id: key } = await createTestApiKey({
+            userId,
+            pollenBudget: 0.0001,
+        });
+        const holds = [crypto.randomUUID(), crypto.randomUUID()];
+        for (const id of holds) {
+            expect(
+                await reserveWalletHold(db, {
+                    id,
+                    userId,
+                    bucket: "tier",
+                    amount: 0.0001,
+                }),
+            ).toBe(true);
+        }
+        const settle = (id: string) =>
+            settleWalletHold(db, userId, id, 0.0001, key);
+        const settled = await Promise.all(holds.map(settle));
+        expect(settled.filter(Boolean)).toHaveLength(1);
+        for (const id of holds) expect(await settle(id)).toBeUndefined();
+        expect(await getApiKeyBalance(key)).toBe(0);
+        expect((await getUserBalance(db, userId)).tierBalance).toBe(0.9999);
+    });
     it("freezes previously earned Quest Pollen at preflight and settlement, preserving paid usage and manual clears", async () => {
         const userId = await createUser({ tierBalance: 35.5, packBalance: 2 });
         // The flag is applied after the wallet was funded, as in the backfill.
@@ -384,6 +415,46 @@ describe("billing deduction", () => {
         });
     });
 
+    it("reuses the internal account's loaded balance until a bucket can refill", () => {
+        const internal = (tierBalance: number, packBalance: number) =>
+            balanceFromAuthenticatedUser({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                tierBalance,
+                packBalance,
+                questPollenRestricted: false,
+            });
+        expect(internal(50, 15)).toEqual({
+            tierBalance: 50,
+            packBalance: 15,
+            questPollenRestricted: false,
+        });
+        // At the refill line the caller reads the wallet again and refills.
+        expect(internal(10, 15)).toBeUndefined();
+        expect(internal(50, 10)).toBeUndefined();
+    });
+
+    it("lets only the legacy keys overdraw, each on its own model", () => {
+        const image = "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz";
+        const text = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        expect(mayOverdraw(id, image, "lykon/dreamshaper-8-lcm")).toBe(true);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna:classic")).toBe(true);
+        expect(mayOverdraw(id, image, "openai/gpt-6-luna:classic")).toBe(false);
+        expect(mayOverdraw(id, text, "openai/gpt-6-luna")).toBe(false);
+        expect(mayOverdraw(id, "other-key", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(mayOverdraw(id, undefined, "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+        expect(
+            mayOverdraw("other-user", text, "openai/gpt-6-luna:classic"),
+        ).toBe(false);
+        expect(mayOverdraw(id, "toString", "lykon/dreamshaper-8-lcm")).toBe(
+            false,
+        );
+    });
+
     it("deducts regular generation charges from tier, then positive pack, with empty-pack overage on tier", async () => {
         const userId = await createUser({ tierBalance: 5, packBalance: 10 });
 
@@ -483,7 +554,7 @@ describe("billing deduction", () => {
     });
 
     it("deducts an Azure paid-only model only from pack balance", async () => {
-        const modelResolved = "meta/llama-4-maverick";
+        const modelResolved = "black-forest-labs/flux.2-pro";
         const model = getRegistryModelDefinition(modelResolved);
         expect(model.provider).toBe("azure");
         expect(model.paidOnly).toBe(true);

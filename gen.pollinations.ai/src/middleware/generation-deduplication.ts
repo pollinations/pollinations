@@ -46,6 +46,7 @@ export type GenerationJob = {
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
     apiKeyBudgetEstimate?: number;
+    publisherScanSettled?: boolean;
 };
 
 /**
@@ -82,6 +83,7 @@ type DeduplicationEnv = {
     Variables: GenerationCacheEnv["Variables"] &
         AuthVariables & {
             balance: BalanceVariables["balance"];
+            publisherScanSettled?: boolean;
             track?: {
                 streamRequested?: boolean;
                 detachedExecutionTracked?: boolean;
@@ -150,6 +152,7 @@ async function createJob(
             headers: [...headers.entries()],
         },
         auth: createAuthSnapshot(c.var.auth),
+        publisherScanSettled: c.var.publisherScanSettled,
         requestId: c.get("requestId"),
         balanceCheckResult,
         apiKeyBudgetEstimate: c.var.balance.apiKeyBudgetEstimate,
@@ -305,10 +308,26 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                     retryable: rpcError?.retryable,
                 },
             );
-            coordinationError = new HTTPException(503, {
-                message: "Generation coordination is unavailable",
-                cause: error,
-            });
+            // The run may still be going and will bill this request, so wait
+            // for it once. join() never starts a run; Cloudflare advises
+            // against calling again after an overload. A stub that threw
+            // stays broken, so join through a new one.
+            const joined = rpcError?.overloaded
+                ? null
+                : ((await c.env.GENERATION_COORDINATOR.getByName(name)
+                      .join(job.cache)
+                      .catch(() => null)) as GenerationOutcome | null);
+            if (
+                joined &&
+                !(joined.status === "failed" && joined.ranFor !== job.requestId)
+            ) {
+                outcome = joined;
+            } else {
+                coordinationError = new HTTPException(503, {
+                    message: "Generation coordination is unavailable",
+                    cause: error,
+                });
+            }
         }
         if (outcome?.status === "uncached") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;

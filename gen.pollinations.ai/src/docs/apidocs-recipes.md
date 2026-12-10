@@ -4,7 +4,7 @@ Pollinations recognises two prefixes. Only `sk_` keys authenticate requests; a `
 
 | Key type | Prefix | Where it goes | What it can do |
 |---|---|---|---|
-| Secret key | `sk_` | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay). | Secret keys have configurable model permissions, account permissions, and budgets. |
+| Secret key | `sk_` | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay). | Secret keys have configurable model permissions, account permissions, and budgets. |
 | App key | `pk_` | OAuth `client_id` for web/mobile/CLI consent | Users authorize your app; you receive a scoped user secret key (`sk_`). Create at [enter.pollinations.ai/keys](https://enter.pollinations.ai/keys). A `pk_` sent as a key gets `401`. |
 
 Authenticate generation requests with a secret key:
@@ -17,7 +17,7 @@ Authorization: Bearer <key>
 GET /image/cat?key=<key>
 ```
 
-The header is preferred for everything except browser flows that can't set custom headers (image/audio `GET` endpoints and WebSocket realtime sessions).
+Use the header whenever you can. `?key=` is for clients that can't set headers (image/audio `GET` URLs and WebSocket realtime sessions), and anyone who sees the URL can copy the key: page visitors, logs and search engines. Never publish a URL that contains your own secret key. Generate on your server and serve the saved file, or have each user authorize their own key with [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 
 **Endpoints with relaxed auth requirements**
 
@@ -41,7 +41,7 @@ Endpoints are discoverable via RFC 8414 metadata. Resolve them from there:
 GET https://enter.pollinations.ai/.well-known/oauth-authorization-server
 ```
 
-[Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) covers authorization requests, token exchange, device flow, userinfo, scopes, and revocation.
+[Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) covers authorization requests, token exchange, device flow, userinfo, scopes, and revocation.
 
 ## 🧪 Use any OpenAI SDK
 
@@ -221,7 +221,7 @@ curl -X POST "https://gen.pollinations.ai/v1/audio/transcriptions" \
   -F "temperature=0"
 ```
 
-`response_format` accepts `json` (default), `verbose_json` (adds segment timings), `text`, `srt`, `vtt`, depending on the model. `srt` and `vtt` are only supported by the `assemblyai/*` and `whisper` models; an unsupported combination returns 400 naming the formats that model accepts. Transcription models are the `GET /v1/models` entries whose `supported_endpoints` include `/v1/audio/transcriptions`. Max file size 25 MB.
+`response_format` accepts `json` (default), `verbose_json` (adds segment timings), `text`, `srt`, `vtt`, depending on the model. `srt` and `vtt` are only supported by the `assemblyai/*` and `whisper` models; an unsupported combination returns 400 naming the formats that model accepts. Transcription models are the `GET /v1/models` entries whose `supported_endpoints` include `/v1/audio/transcriptions`. Max file size 50 MB.
 
 **Edit an image with a prompt** (OpenAI Images Edits-compatible).
 
@@ -248,7 +248,7 @@ Each upload gets its own unique id. Re-uploading the same bytes yields a new URL
 
 ## 💡 Tips
 
-- **`pk_` keys don't authenticate requests.** For client apps, use [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) so users authorize a scoped `sk_`.
+- **`pk_` keys don't authenticate requests.** For client apps, use [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay) so users authorize a scoped `sk_`.
 - **One key per app.** Child keys have independent budgets and permissions. You can audit and revoke them without touching production.
 - **Retry the same request after a timeout.** Keep the endpoint, body, query parameters, and seed unchanged. Your retry waits for the generation already in progress or receives the completed cached result instead of starting another generation.
 - **Watch `429` and `503`.** A `Retry-After` header tells you how long to back off. `502` indicates an upstream provider error, which is usually transient.

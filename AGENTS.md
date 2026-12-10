@@ -117,7 +117,8 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 ## Production D1 Query Safety (CRITICAL)
 
 - Gen and Enter share the production D1 database. A slow query can delay requests that use D1. If the queue fills, D1 returns `D1_OVERLOADED` errors.
-- This policy applies to every manual query path, including the Cloudflare dashboard D1 console, Wrangler, and the D1 REST API. Query production D1 directly only for live support or incident checks. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
+- Agents never query production D1. A hook (`.claude/hooks/prod-d1-guard.mjs`, wired in `.claude/settings.json` and `.codex/hooks.json`) refuses remote `wrangler d1 execute`, `export` and `migrations apply` unless they target the staging or development environment or database, `migrate:production`, and the D1 REST query API. Use the Tinybird `d1_*` snapshots or staging D1 instead.
+- This policy applies to every manual query path, including the Cloudflare dashboard D1 console, Wrangler, and the D1 REST API. A maintainer queries production D1 directly only for live support or incident checks. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
 - Before a new query shape, run `EXPLAIN QUERY PLAN` for the exact SQL on staging. Use it on production only if the plan shows `SEARCH` on the lookup key. Any `SCAN`, including `SCAN … USING COVERING INDEX`, is prohibited. Recheck the plan after changing the query. A `LIMIT` or a small result can still read many rows.
 - Never run audits, backfill dry runs, or exploratory SQL against live production D1, even if read-only. Run counts, joins, `json_extract` filters, and other multi-account analysis on staging D1 or an existing snapshot with the required tables. Tinybird snapshots (`d1_user`, `d1_apikey`, `d1_account`, `d1_session`) lag production.
 - To find a slow query, use D1 Query Insights for timing (it is sampled) and the Cloudflare account audit log to see who sent it.
@@ -228,6 +229,7 @@ npx vitest run test/file.test.ts
 - For support email, use `.claude/skills/pollinations-support-triage/SKILL.md`.
 - Plan non-trivial work and re-plan when assumptions change.
 - Delegate only large, independent work; handle small tasks and self-verification locally.
+- Before fanning work out to other agents or models, or asking one for a second opinion, read `.claude/skills/multi-model-work/SKILL.md`.
 - For competing community quest implementations, read and follow `.claude/skills/quest-solution-review/SKILL.md`.
 - After a correction, check whether existing guidance already covers it. Propose a narrow update for a repeated pattern or material safety failure; keep one-off product decisions in the relevant issue/PR. Replace superseded guidance instead of adding another rule.
 - Fix reported bugs and failing CI; use logs, errors, or failing tests as evidence.
@@ -267,6 +269,8 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 - Code reviews: focus on what needs improving; link specific lines; don't praise fine code or repeat obvious things.
 
 ### Pollinations identity
+
+- Show prices and balances with a dollar sign before the amount (for example, `$0.0001`). Use this convention in user-facing copy, documentation, and replies.
 
 - Pollinations.ai is the product brand. Use `hello@pollinations.ai` for public support, privacy, legal, and general customer contact, and `billing@pollinations.ai` for billing contact.
 - Myceli.AI OÜ is the registered legal entity and data controller. Preserve its legal name, copyright and ownership attribution, contributor identities, provider-account identities, infrastructure hostnames, and entity-specific operational contacts.

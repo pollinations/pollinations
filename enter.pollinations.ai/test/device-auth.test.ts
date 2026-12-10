@@ -1,8 +1,10 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import worker from "../src/index.ts";
+import { deleteExpiredDeviceCodes } from "../src/routes/device.ts";
 import { test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
@@ -156,6 +158,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-in/social", "/api/auth/sign-in/social"],
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
+        ["POST", "/api/referral?ref=image", "/api/referral"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -235,7 +238,13 @@ describe("Device Authorization Flow", () => {
 
     test("a device poll over the shared allowance is told to slow down, then completes", async () => {
         const limit = vi.fn(async () => ({ success: false }));
-        const bindings = { ...env, PUBLIC_ROUTE_RATE_LIMITER: { limit } };
+        const writeDataPoint = vi.fn();
+        const bindings = {
+            ...env,
+            PUBLIC_ROUTE_RATE_LIMITER: { limit },
+            REFUSAL_METRICS: { writeDataPoint },
+            REFUSAL_SERVICE: "enter",
+        };
         const poll = () =>
             worker.fetch(
                 new Request(`${BASE}/api/device/token`, {
@@ -250,10 +259,21 @@ describe("Device Authorization Flow", () => {
         expect(refused.headers.get("Retry-After")).toBe("10");
         expect(await refused.json()).toEqual({ error: "slow_down" });
         expect(limit).toHaveBeenCalledWith({ key: "device-token-lookup" });
+        expect(writeDataPoint).toHaveBeenCalledExactlyOnceWith({
+            doubles: [1],
+            indexes: ["enter:PUBLIC_ROUTE_RATE_LIMITER"],
+            blobs: [
+                "enter",
+                "/api/device/token",
+                "PUBLIC_ROUTE_RATE_LIMITER",
+                expect.any(String),
+            ],
+        });
 
         limit.mockResolvedValue({ success: true });
         const later = await poll();
         expect(await later.json()).toMatchObject({ error: "invalid_grant" });
+        expect(writeDataPoint).toHaveBeenCalledTimes(1);
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
@@ -356,6 +376,96 @@ describe("Device Authorization Flow", () => {
         }
     });
 
+    test("POST /api/device/code stores the models, budget and expiry to pre-fill", async () => {
+        type Info = {
+            models: string[] | null;
+            budget: number | null;
+            expiry: number | null;
+        };
+        const issue = async (init: RequestInit) => {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                ...init,
+            });
+            expect(res.status, await res.clone().text()).toBe(200);
+            const { user_code } = (await res.json()) as { user_code: string };
+            const info = await SELF.fetch(
+                `${BASE}/api/device/info?user_code=${user_code}`,
+            );
+            return (await info.json()) as Info;
+        };
+
+        // JSON clients send numbers and arrays.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    models: ["image", "text"],
+                    budget: 2.5,
+                    expiry: 30,
+                }),
+            }),
+        ).toMatchObject({ models: ["image", "text"], budget: 2.5, expiry: 30 });
+
+        // Forms send strings, like the /authorize query parameters.
+        expect(
+            await issue({
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: new URLSearchParams({
+                    models: "black-forest-labs/flux.1-schnell, text",
+                    budget: "0",
+                    expiry: "0.5",
+                }).toString(),
+            }),
+        ).toMatchObject({
+            models: ["black-forest-labs/flux.1-schnell", "text"],
+            budget: 0,
+            expiry: 0.5,
+        });
+
+        // Without them, the consent page keeps its own defaults.
+        expect(
+            await issue({
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            }),
+        ).toMatchObject({ models: null, budget: null, expiry: null });
+    });
+
+    test("POST /api/device/code rejects invalid models, budget or expiry", async () => {
+        for (const [field, value] of [
+            ["budget", -1],
+            ["budget", "ten"],
+            ["budget", false],
+            ["budget", []],
+            ["expiry", [null]],
+            ["expiry", { toString: null }],
+            ["expiry", 0],
+            ["expiry", "soon"],
+            ["expiry", {}],
+            // Key creation rejects these lifetimes (0 s, past year 275760).
+            ["expiry", 0.000001],
+            ["expiry", 1e308],
+            ["models", "text image"],
+            ["models", Array(51).fill("text").join(",")],
+        ] as const) {
+            const res = await SELF.fetch(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [field]: value }),
+            });
+            expect(res.status, `${field}=${JSON.stringify(value)}`).toBe(400);
+            const body = (await res.json()) as {
+                error: string;
+                error_description: string;
+            };
+            expect(body.error).toBe("invalid_request");
+            expect(body.error_description).toContain(field);
+        }
+    });
+
     test("POST /api/device/code rejects an unknown client_id", async () => {
         const res = await SELF.fetch(`${BASE}/api/device/code`, {
             method: "POST",
@@ -450,6 +560,46 @@ describe("Device Authorization Flow", () => {
         expect(tokenRes.status).toBe(400);
         const tokenBody = (await tokenRes.json()) as { error: string };
         expect(tokenBody.error).toBe("expired_token");
+    });
+
+    test("an oversized device code request is refused before D1", async () => {
+        const prepare = vi.fn();
+        const response = await worker.fetch(
+            new Request(`${BASE}/api/device/code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ scope: "generate ".repeat(200) }),
+            }),
+            { ...env, DB: { prepare } as unknown as D1Database },
+            createExecutionContext(),
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: "invalid_request",
+        });
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    test("the cron deletes codes only an hour after they expire", async () => {
+        const hour = 3_600_000;
+        const old = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 2 * hour),
+        });
+        const recent = await insertDeviceCode({
+            expiresAt: new Date(Date.now() - 60_000),
+        });
+        const live = await insertDeviceCode();
+
+        await deleteExpiredDeviceCodes(env.DB);
+
+        const db = drizzle(env.DB, { schema });
+        const left = await db.query.deviceCode.findMany({
+            where: inArray(schema.deviceCode.id, [old.id, recent.id, live.id]),
+        });
+        expect(left.map((row) => row.id).sort()).toEqual(
+            [recent.id, live.id].sort(),
+        );
     });
 
     test("client_id mismatch returns invalid_client on token", async () => {

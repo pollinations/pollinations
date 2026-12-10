@@ -5,7 +5,7 @@ import { decodeEntities } from "./europe-pmc.js";
 // arXiv's public API is keyless and asks for at most one request every three
 // seconds, so each tool call makes exactly one upstream request.
 const API = "https://export.arxiv.org/api/query";
-const ID = /^(?:\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?$/;
+const ID = /^(?:\d{4}\.\d{4,5}|[A-Za-z][A-Za-z0-9.-]*\/\d{7})(?:v\d+)?$/;
 const SORTS = {
     relevance: "relevance",
     submitted: "submittedDate",

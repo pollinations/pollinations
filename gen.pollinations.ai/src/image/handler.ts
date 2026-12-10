@@ -89,6 +89,8 @@ const IMAGE_ENV_KEYS = [
     "AZURE_MYCELI_PROD_WESTUS3_API_KEY",
     "DASHSCOPE_API_KEY",
     "DEEPINFRA_API_KEY",
+    "DEEPINFRA_TEAM_API_KEY",
+    "GEMINI_API_KEY",
     "GOOGLE_CLIENT_EMAIL",
     "GOOGLE_PRIVATE_KEY",
     "GOOGLE_PRIVATE_KEY_ID",
@@ -538,8 +540,6 @@ function extractRegisterToken(
         const match = authz.match(/^Bearer\s+(.+)$/i);
         if (match) return match[1];
     }
-    const query = new URL(c.req.url).searchParams.get("token");
-    if (query) return query;
     if (typeof body.token === "string") return body.token;
     return null;
 }

@@ -3,7 +3,7 @@ import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
-import { apiErrorStatus } from "./errors.ts";
+import { classifyTextApiError, textProviderRejection } from "./errors.ts";
 import { prepareMessages } from "./textGenerationUtils.js";
 import type {
     ChatCompletion,
@@ -211,7 +211,7 @@ function responseBodyError(
         if (
             embedded.code !== 429 &&
             embedded.status !== 429 &&
-            apiErrorStatus(details, 502) >= 500
+            classifyTextApiError(details, 502).status === 502
         )
             continue;
 
@@ -252,14 +252,17 @@ function assertCompletionOk(
                 details.code <= 599
               ? details.code
               : undefined;
-    error.status = apiErrorStatus(details, upstreamStatus ?? 502);
     error.upstreamStatus = upstreamStatus;
     error.details = details.details ?? details;
     error.responseBody = responseBody;
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    throw error;
+    throw Object.assign(
+        error,
+        textProviderRejection(details.details) ??
+            classifyTextApiError(details, upstreamStatus ?? 502),
+    );
 }
 
 /** Catch an opening error while fallback is still possible; replay every byte. */
@@ -351,14 +354,13 @@ function createApiError(
     const error = new Error(
         detailMessage ? `${statusMessage}: ${detailMessage}` : statusMessage,
     ) as ServiceError;
-    error.status = apiErrorStatus(details, response.status);
     error.upstreamStatus = response.status;
     error.details = details;
     error.responseBody = responseBody;
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    return error;
+    return Object.assign(error, classifyTextApiError(details, response.status));
 }
 
 function parseJsonSafe(text: string): unknown {

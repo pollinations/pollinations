@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { user } from "../db/better-auth.ts";
+import { apikey, user } from "../db/better-auth.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
 
 const walletHold = sqliteTable("wallet_hold", {
@@ -16,7 +16,7 @@ export type HoldBucket = "tier" | "pack";
  * mid-request. After this long it stops counting, so that money is not locked
  * forever.
  */
-const HOLD_TTL_SECONDS = 3600;
+export const HOLD_TTL_SECONDS = 3600;
 
 /**
  * Requests an account that has never bought a pack can run at once, across
@@ -76,6 +76,33 @@ export async function reserveWalletHold(
     return row?.id === id;
 }
 
+/**
+ * Raises a running hold to `amount` if its bucket still has that much after
+ * every other hold, for a session that spends as it goes. Raising restarts the
+ * hold's hour, so a long session keeps counting.
+ */
+export async function raiseWalletHold(
+    db: DrizzleD1Database,
+    hold: { id: string; userId: string; bucket: HoldBucket; amount: number },
+): Promise<boolean> {
+    const { id, userId, bucket, amount } = hold;
+    if (!Number.isFinite(amount) || amount <= 0)
+        throw new RangeError(`Invalid wallet hold ${amount}`);
+    const row = await db.get<{ id: string }>(sql`
+        UPDATE wallet_hold SET amount = ${amount}, created_at = unixepoch()
+        WHERE id = ${id} AND user_id = ${userId} AND (
+            SELECT ROUND(COALESCE(${balanceColumn[bucket]}, 0) - COALESCE((
+                SELECT SUM(other.amount) FROM wallet_hold other
+                WHERE other.user_id = ${userId} AND other.bucket = ${bucket}
+                    AND other.id != ${id}
+                    AND other.created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            ), 0), ${POLLEN_BILLING_PRECISION})
+            FROM user WHERE user.id = ${userId}
+        ) >= ${amount}
+        RETURNING id`);
+    return row?.id === id;
+}
+
 /** Whether a refused hold hit the request limit rather than the balance. */
 export async function atRequestLimit(
     db: DrizzleD1Database,
@@ -118,6 +145,7 @@ export async function settleWalletHold(
     userId: string,
     id: string,
     actual: number,
+    cappedKeyId?: string,
 ): Promise<
     | {
           bucket: HoldBucket;
@@ -138,11 +166,18 @@ export async function settleWalletHold(
     ) => sql`CASE WHEN (${hold("bucket")}) = ${bucket}
         THEN ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${actual}, ${POLLEN_BILLING_PRECISION})
         ELSE ${balanceColumn[bucket]} END`;
+    // A scan is settled independently of the generation reservation. Check
+    // the live key budget and debit it in the same transaction as the wallet.
+    const exists = sql`EXISTS (${hold("bucket")})`;
+    const keyCanPay = cappedKeyId
+        ? sql`EXISTS (SELECT 1 FROM apikey WHERE id = ${cappedKeyId}
+                AND (pollen_balance IS NULL OR pollen_balance >= ${actual}))`
+        : undefined;
     const [debited] = await db.batch([
         db
             .update(user)
             .set({ tierBalance: debit("tier"), packBalance: debit("pack") })
-            .where(and(eq(user.id, userId), sql`EXISTS (${hold("bucket")})`))
+            .where(and(eq(user.id, userId), exists, keyCanPay))
             .returning({
                 bucket: sql<HoldBucket>`(${hold("bucket")})`,
                 held: sql<number>`(${hold("amount")})`,
@@ -150,6 +185,18 @@ export async function settleWalletHold(
                 packBalance: user.packBalance,
                 lastPackPollen: user.lastPackPollen,
             }),
+        ...(cappedKeyId
+            ? [
+                  db
+                      .update(apikey)
+                      .set({
+                          pollenBalance: sql`ROUND(pollen_balance - ${actual}, ${POLLEN_BILLING_PRECISION})`,
+                      })
+                      .where(
+                          and(eq(apikey.id, cappedKeyId), exists, keyCanPay),
+                      ),
+              ]
+            : []),
         db
             .delete(walletHold)
             .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId))),

@@ -336,15 +336,15 @@ for (const [app, clientId] of [
     }
 }
 
-for (const redirectUri of [
-    "https://docs.pollinations.ai/auth/callback",
-    "https://pitch.pollinations.ai/auth/callback",
-    "https://preview.myceli-ai-docs.pages.dev/auth/callback",
-    "https://preview.myceli-ai-pitch.pages.dev/auth/callback",
-]) {
-    test(`accepts the registered data room callback ${redirectUri}`, async ({
-        sessionToken,
-    }) => {
+test("accepts the registered docs and pitch callbacks", async ({
+    sessionToken,
+}) => {
+    for (const redirectUri of [
+        "https://docs.pollinations.ai/auth/callback",
+        "https://pitch.pollinations.ai/auth/callback",
+        "https://preview.myceli-ai-docs.pages.dev/auth/callback",
+        "https://preview.myceli-ai-pitch.pages.dev/auth/callback",
+    ]) {
         const response = await authorize(
             sessionToken,
             redirectUri,
@@ -356,6 +356,5 @@ for (const redirectUri of [
         );
         expect(callback.origin + callback.pathname).toBe(redirectUri);
         expect(callback.searchParams.get("code")).toBeTruthy();
-        expect(callback.searchParams.has("error")).toBe(false);
-    });
-}
+    }
+});

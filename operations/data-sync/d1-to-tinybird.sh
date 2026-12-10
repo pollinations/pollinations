@@ -34,6 +34,7 @@ page_file="$RUNNER_TEMP/$DATASOURCE-page.json"
 cursor=""
 total_rows=0
 pages=0
+page_pause_seconds=10
 : > "$snapshot"
 
 while true; do
@@ -49,10 +50,10 @@ while true; do
     '{datasource: $datasource}
      + if $cursor == "" then {} else {cursor: $cursor} end')
 
-  # A page takes about a second. curl retries a page that hangs or gets
-  # a 5xx (D1 has short error bursts), instead of keeping the old
-  # snapshot until the next run.
-  http_code=$(curl -sS --max-time 60 --retry 2 --retry-delay 5 -o "$page_file" -w "%{http_code}" \
+  # D1 reported overload across a 10-second window while this job paged.
+  # Space out all reads, including retries and the first page of each table.
+  sleep "$page_pause_seconds"
+  http_code=$(curl -sS --max-time 60 --retry 2 --retry-delay "$page_pause_seconds" -o "$page_file" -w "%{http_code}" \
     -X POST "https://enter.pollinations.ai/api/admin/trigger-d1-sync" \
     -H "Authorization: Bearer $EXPORT_TOKEN" \
     -H "Content-Type: application/json" \

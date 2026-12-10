@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseApiError } from "../src/utils/coreUtils.js";
+import {
+    parseApiError,
+    readMediaLink,
+    requestMedia,
+} from "../src/utils/coreUtils.js";
 
 test("parseApiError displays gateway 403 error message with editor link unchanged", () => {
     const errorJson = JSON.stringify({
@@ -55,14 +59,14 @@ test("parseApiError displays gateway 402 error message unchanged", () => {
     const errorJson = JSON.stringify({
         error: {
             message:
-                "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+                "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
             code: "KEY_BUDGET_EXHAUSTED",
         },
     });
     const message = parseApiError(402, errorJson);
     assert.equal(
         message,
-        "API key budget too low. This request costs ~0.0100 pollen, but this key has 0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
+        "API key budget too low. This request costs ~$0.0100, but this key has $0.0000. Increase the key budget at https://enter.pollinations.ai/edit-key?id=test-key-123; topping up the wallet does not increase this limit.",
     );
 });
 
@@ -128,4 +132,57 @@ test("parseApiError keeps the generic fallback for an HTML 502 page", () => {
         parseApiError(502, "<html><body>Cloudflare Bad Gateway</body></html>"),
         "Service temporarily unavailable. Please try again in a few moments.",
     );
+});
+
+test("requestMedia sends Prefer: respond-async and returns the 202 job", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let seenPrefer;
+    globalThis.fetch = async (_url, init) => {
+        seenPrefer = init.headers.Prefer;
+        return Response.json(
+            { id: "abc", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
+    };
+    const { job, response } = await requestMedia(
+        "https://gen.pollinations.ai/video/x",
+        {},
+        { http: { authInfo: { token: "sk_test" } } },
+        true,
+    );
+    assert.equal(seenPrefer, "respond-async");
+    assert.equal(job.id, "abc");
+    assert.equal(response, undefined);
+});
+
+test("requestMedia returns a cached 200 as the response, with one request", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let calls = 0;
+    globalThis.fetch = async () => {
+        calls += 1;
+        return new Response("media-bytes", {
+            headers: {
+                "Content-Type": "video/mp4",
+                Link: '<https://media.pollinations.ai/abc>; rel="enclosure"',
+            },
+        });
+    };
+    const { job, response } = await requestMedia(
+        "https://gen.pollinations.ai/video/x",
+        {},
+        { http: { authInfo: { token: "sk_test" } } },
+        true,
+    );
+    assert.equal(job, undefined);
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl: "https://media.pollinations.ai/abc",
+    });
+    assert.equal(calls, 1);
 });

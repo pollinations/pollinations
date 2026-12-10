@@ -154,8 +154,6 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
-node_modules/
-.DS_Store
 
 # Tmp folder
 tmp
@@ -380,7 +378,6 @@ agent-communication.md
 .claude/settings.local.json
 .claude/MAIN.md
 .claude/SETUP.md
-.claude/settings.json
 operations/finance/secrets/vendors.json
 operations/finance/secrets/update-live.err
 operations/finance/secrets/pool-history.json

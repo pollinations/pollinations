@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
     type PublicPriceInfo,
@@ -24,6 +25,7 @@ type McpServerDefinitionBase = {
     id: string;
     name: string;
     description: string;
+    catalogDescription?: string;
     /** Experimental server; uses the same maturity flag as model catalogs. */
     alpha?: boolean;
     /** Forward the caller key only when this server calls Gen on their behalf. */
@@ -34,6 +36,7 @@ type McpServerDefinitionBase = {
     /** Agents run code their author wrote, so their run tokens are refused. */
     agents?: false;
     accountPath?: string;
+    hasGuide?: true;
     /**
      * Cost to customer price multiplier, as for models. Required on every
      * server — there is no implicit default. Rates and usage receipts carry
@@ -61,6 +64,8 @@ type McpServerDefinitionBase = {
 type McpPricingDefinition = {
     description?: string;
     rates: readonly BillingRateDefinition[];
+    basis?: "model" | "sandbox";
+    defaultModel?: string;
 };
 
 export type McpPricingInfo = {
@@ -70,6 +75,7 @@ export type McpPricingInfo = {
 
 export type McpBindingName =
     | "POLLINATIONS_MCP"
+    | "POLLINATIONS_CODE_MCP"
     | "ASK_JEV_MCP"
     | "FFMPEG_MCP"
     | "EXA_MCP"
@@ -81,7 +87,8 @@ export type McpBindingName =
     | "PACKAGES_MCP"
     | "NEWS_MCP"
     | "RESEARCH_MCP"
-    | "REPO_MCP";
+    | "REPO_MCP"
+    | "VISUALS_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -96,7 +103,8 @@ export const FFMPEG_MCP_PRICE_PER_SECOND =
     0.25 * 0.00002 + 1 * 0.0000025 + 4 * 0.00000007;
 
 const EXA_SEARCH_PRICE_PER_REQUEST = 0.007;
-const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_CONTENTS_PRICE_PER_PAGE = 0.001;
+export const EXA_MAX_FETCH_URLS = 20;
 // What the Connectors and Computer Workers put in their receipts; Gen bills
 // from the registry rates below instead.
 export const COMPOSIO_TOOL_CALL_PRICE = 0.0002;
@@ -108,7 +116,7 @@ export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
 // allowance most actions cost nothing beyond the plan fee, but apps such as
 // Google Maps use credits from the first call, even on Hobby; actual spend
 // depends on the account terms.
-const COMPOSIO_TOOL_CALL_COST = 0.002;
+export const COMPOSIO_TOOL_CALL_COST = 0.002;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic
@@ -118,6 +126,9 @@ const COMPUTER_TOOL_CALL_COST = 0.0006;
 // it: the Repo server's multiplier is 0.
 export const REPO_SEARCH_COST = 0.00075;
 export const REPO_SEARCH_RATE = "repo.search.v1";
+// Cloudflare Browser Run beyond the 10 hours a month Workers Paid includes:
+// $0.09 per browser hour. The Visuals server reports measured browser time.
+export const VISUALS_BROWSER_PRICE_PER_SECOND = 0.09 / 3600;
 const COMPUTER_MCP_PRICING = {
     description: "Preview price",
     rates: [
@@ -156,15 +167,19 @@ const COMPOSIO_MCP_PRICING = {
 export const MCP_SERVERS = [
     {
         id: "pollinations",
+        hasGuide: true,
         alpha: true,
         forwardAuthorization: true,
         name: "Pollinations",
         description:
             "Access Pollinations models and API capabilities through agent tools.",
+        catalogDescription:
+            "Generate images, video, audio, and text. Discover models and check your credit balance.",
         binding: "POLLINATIONS_MCP",
         priceMultiplier: 1,
         billing: "downstream",
         pricing: {
+            basis: "model",
             description:
                 "Generation tools use each selected model's listed rate. Discovery and account tools are free.",
             rates: [],
@@ -172,15 +187,20 @@ export const MCP_SERVERS = [
     },
     {
         id: "ask-jev",
+        hasGuide: true,
         alpha: true,
         forwardAuthorization: true,
         name: "Ask Jev",
         description:
             "Evaluate state with typed choice, score, and probability questions.",
+        catalogDescription:
+            "Ask choice, scoring, and probability questions about a situation and get structured answers with confidence scores.",
         binding: "ASK_JEV_MCP",
         priceMultiplier: 1,
         billing: "downstream",
         pricing: {
+            basis: "model",
+            defaultModel: DEFAULT_DECISION_MODEL,
             description:
                 "Decision tools use the selected decision model's listed rate, Jev by default. No additional MCP fee.",
             rates: [],
@@ -188,10 +208,13 @@ export const MCP_SERVERS = [
     },
     {
         id: "ffmpeg",
+        hasGuide: true,
         alpha: true,
         name: "FFmpeg",
         description:
             "Trim, convert, resize, compress, and remix audio and video.",
+        catalogDescription:
+            "Trim, convert, resize, and remix audio or video. Inspect duration, dimensions, codecs, and streams.",
         binding: "FFMPEG_MCP",
         priceMultiplier: 1,
         costFromReceipt: true,
@@ -216,12 +239,17 @@ export const MCP_SERVERS = [
     },
     {
         id: "exa",
+        hasGuide: true,
         alpha: true,
         name: "Exa Search",
         description:
             "Search the live web and fetch clean content from source pages.",
+        catalogDescription:
+            "Search the live web with highlights, or fetch clean text from specific pages.",
         binding: "EXA_MCP",
         priceMultiplier: 1,
+        // Holds the list rate up front; Exa's reported cost settles the call.
+        toolCallCosts: { web_search_exa: EXA_SEARCH_PRICE_PER_REQUEST },
         costFromReceipt: true,
         billing: "usage_receipt",
         provider: "exa",
@@ -257,10 +285,13 @@ export const MCP_SERVERS = [
     },
     {
         id: "composio",
+        hasGuide: true,
         alpha: true,
         name: "Connectors",
         description:
             "Read Gmail, read and commit to GitHub, update Sheets, and post to Slack through Composio. Each user connects their own accounts when needed.",
+        catalogDescription:
+            "Connect your accounts to read Gmail, commit to GitHub, update Sheets, and post to Slack from your MCP client.",
         binding: "COMPOSIO_MCP",
         // Keeps the 0.0002 launch price, below the estimated cost.
         priceMultiplier: COMPOSIO_TOOL_CALL_PRICE / COMPOSIO_TOOL_CALL_COST,
@@ -273,6 +304,7 @@ export const MCP_SERVERS = [
     },
     {
         id: "computer",
+        hasGuide: true,
         alpha: true,
         name: "Computer",
         description:
@@ -287,6 +319,7 @@ export const MCP_SERVERS = [
     },
     {
         id: "machines",
+        hasGuide: true,
         alpha: true,
         forwardAuthorization: true,
         name: "Machines",
@@ -296,6 +329,7 @@ export const MCP_SERVERS = [
         priceMultiplier: 1,
         billing: "downstream",
         pricing: {
+            basis: "sandbox",
             description:
                 "Sandboxes bill per running second while active; paused sandboxes cost nothing. No additional MCP fee.",
             rates: [],
@@ -372,6 +406,23 @@ export const MCP_SERVERS = [
         },
     },
     {
+        id: "pollinations-code",
+        alpha: true,
+        forwardAuthorization: true,
+        agents: false,
+        name: "Pollinations Code",
+        description:
+            "Run JavaScript that combines Pollinations discovery and generation tools.",
+        binding: "POLLINATIONS_CODE_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description:
+                "Generation uses the selected model's listed rate. No additional execution fee.",
+            rates: [],
+        },
+    },
+    {
         id: "repo",
         alpha: true,
         name: "Pollinations Repo",
@@ -407,6 +458,34 @@ export const MCP_SERVERS = [
                         label: "Read file",
                         quantity: 1,
                         unit: "call",
+                    },
+                },
+            ],
+        },
+    },
+    {
+        id: "visuals",
+        alpha: true,
+        name: "Visuals",
+        description:
+            "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+        binding: "VISUALS_MCP",
+        priceMultiplier: 1,
+        costFromReceipt: true,
+        billing: "usage_receipt",
+        provider: "cloudflare",
+        pricing: {
+            rates: [
+                {
+                    id: "cloudflare.browser_run.v1",
+                    description: "Cloudflare Browser Run time",
+                    kind: "compute",
+                    unit: "second",
+                    unitCost: VISUALS_BROWSER_PRICE_PER_SECOND,
+                    publicPricing: {
+                        label: "Rendering",
+                        quantity: 1,
+                        unit: "second",
                     },
                 },
             ],

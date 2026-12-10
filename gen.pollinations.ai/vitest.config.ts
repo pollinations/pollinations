@@ -108,7 +108,8 @@ export default defineConfig(async ({ mode }) => {
         bundle: true,
         write: false,
         format: "esm",
-        external: ["cloudflare:workers"],
+        // node:async_hooks, for media's D1 call recording.
+        external: ["cloudflare:workers", "node:*"],
         tsconfig: path.join(
             __dirname,
             "../media.pollinations.ai/tsconfig.json",
@@ -131,6 +132,7 @@ export default defineConfig(async ({ mode }) => {
                             modules: true,
                             script: mediaScript,
                             compatibilityDate: "2025-11-12",
+                            compatibilityFlags: ["nodejs_compat"],
                             r2Buckets: ["MEDIA_BUCKET"],
                             bindings: { MAX_FILE_SIZE: "104857600" },
                         },
@@ -224,6 +226,11 @@ export default defineConfig(async ({ mode }) => {
                                 },
                             });
                         },
+                        POLLINATIONS_CODE_MCP: (request: Request) =>
+                            Response.json({
+                                authorization:
+                                    request.headers.get("authorization"),
+                            }),
                         ASK_JEV_MCP: async (request: Request) =>
                             Response.json({
                                 pathname: new URL(request.url).pathname,
@@ -290,6 +297,38 @@ export default defineConfig(async ({ mode }) => {
                                 { headers },
                             );
                         },
+                        // Reports browser time as the Visuals Worker does.
+                        VISUALS_MCP: async (request: Request) => {
+                            const payload = (await request.json()) as {
+                                id?: string | number;
+                            };
+                            return Response.json(
+                                {
+                                    jsonrpc: "2.0",
+                                    id: payload.id,
+                                    result: {
+                                        content: [
+                                            {
+                                                type: "text",
+                                                text: "visuals proxied",
+                                            },
+                                        ],
+                                    },
+                                },
+                                {
+                                    headers: {
+                                        "x-pollinations-mcp-cost": "0.125",
+                                        "x-pollinations-mcp-tool":
+                                            "renderChart",
+                                        "x-pollinations-mcp-status": "200",
+                                        "x-pollinations-mcp-adjustment-id":
+                                            "cloudflare.browser_run.v1",
+                                        "x-pollinations-mcp-adjustment-units":
+                                            "4",
+                                    },
+                                },
+                            );
+                        },
                         REPO_MCP: async (request: Request) => {
                             const url = new URL(request.url);
                             if (
@@ -342,24 +381,39 @@ export default defineConfig(async ({ mode }) => {
                                 jsonrpc: string;
                                 id?: string | number;
                                 method?: string;
+                                params?: {
+                                    name?: string;
+                                    arguments?: { urls?: string[] };
+                                };
                             };
                             const headers = new Headers({
                                 "Content-Type": "application/json",
                             });
                             if (payload.method === "tools/call") {
-                                headers.set("x-pollinations-mcp-cost", "0.007");
+                                // Exa's list rates: a search, or a page each.
+                                const pages =
+                                    payload.params?.name === "web_fetch_exa"
+                                        ? (payload.params.arguments?.urls
+                                              ?.length ?? 0)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(pages ? pages / 1000 : 0.007),
+                                );
                                 headers.set(
                                     "x-pollinations-mcp-tool",
-                                    "web_search_exa",
+                                    pages ? "web_fetch_exa" : "web_search_exa",
                                 );
                                 headers.set("x-pollinations-mcp-status", "200");
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-id",
-                                    "exa.search.v1",
+                                    pages
+                                        ? "exa.contents.text.v1"
+                                        : "exa.search.v1",
                                 );
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-units",
-                                    "1",
+                                    String(pages || 1),
                                 );
                             }
                             return Response.json(
@@ -498,6 +552,10 @@ export default defineConfig(async ({ mode }) => {
         ],
         resolve,
         test: {
+            // Prebundle the browser build so Workerd can load the URL reader.
+            deps: {
+                optimizer: { ssr: { include: ["mediabunny"], enabled: true } },
+            },
             // Vitest's console interception can deadlock the Workers pool when a
             // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
             disableConsoleIntercept: true,

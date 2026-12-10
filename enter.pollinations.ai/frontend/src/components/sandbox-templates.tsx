@@ -90,8 +90,6 @@ export const SandboxTemplateList: FC<{
                                 <BalanceAccessChip access="quest" />
                             </div>
                         </LedgerRow>
-                        {/* As on the Models list, the price in $ (1 pollen is
-                            about $1). */}
                         <LedgerRow Icon={ClockIcon} label="Price">
                             <span className="text-right text-sm font-semibold tabular-nums text-theme-text-strong">
                                 ${amount(prices[template.id])}

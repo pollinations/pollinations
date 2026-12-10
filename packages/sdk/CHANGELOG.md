@@ -2,6 +2,81 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.48] - 2026-12-10
+
+### Changed
+
+- Source comments use Pollinations Pay for the existing BYOP authorization flow.
+
+## [5.1.0-alpha.47] - 2026-12-10
+
+### Added
+
+- `ModelInfo.aspect_ratios` and `ModelInfo.sizes` list the only aspect ratios
+  and width×height values a media model accepts.
+
+## [5.1.0-alpha.46] - 2026-12-10
+
+### Fixed
+
+- `chat()` and `generateText(prompt, { raw: true })` return the refusal as
+  `text` for refusal-only completions, like `text()` already does.
+- `Retry-After` is read only as delay-seconds (digits) or an HTTP date.
+  Values such as `5e2`, `0x10`, `30.5` or `+9999` no longer set
+  `retryAfter`, and asctime dates are read as GMT instead of local time.
+- `connectRealtime()` rejects and closes the socket when the initial session
+  update cannot be sent, instead of never settling. JSON frames that are not
+  event objects are ignored.
+
+## [5.1.0-alpha.45] - 2026-12-10
+
+### Added
+
+- `ModelInfo.output_formats` lists an image model's default, native and
+  selectable output formats, the inputs each accepts, and suggested animation
+  parameters.
+
+## [5.1.0-alpha.44] - 2026-12-07
+
+### Fixed
+
+- `models(kind)` and `audioTransform({ operation })` URL-encode the kind and
+  operation like the SDK's other path segments, so an unchecked value from
+  plain JavaScript can no longer add `/`, `?` or `#` and send the key to a
+  different endpoint.
+
+## [5.1.0-alpha.43] - 2026-12-05
+
+### Removed
+
+- `private` from the `text()`, `textStream()` and `chat()` options. The API
+  never read it for text, so it did not keep a generation private; the image
+  option was removed earlier for the same reason.
+
+### Fixed
+
+- Generation hooks honor the caller's `AbortSignal` like `cancel()`: an
+  already-aborted signal sends nothing, and a later abort keeps the last result
+  without setting an error.
+- Changing `PolliProvider`'s `appKey` resets authentication to the new app's
+  storage namespace.
+- `Message` accepts assistant turns with `null` content and `tool_calls`, so
+  tool-use history can be passed back without casts.
+- The `AudioGenerateOptions.model` doc comment names the real server default,
+  `openai/tts-1`.
+
+## [5.1.0-alpha.42] - 2026-12-02
+
+### Changed
+
+- Document comma-separated model lists in the README.
+
+## [5.1.0-alpha.41] - 2026-11-29
+
+### Changed
+
+- Rebuild the SDK with the patched esbuild toolchain.
+
 ## [5.1.0-alpha.40] - 2026-11-28
 
 ### Changed

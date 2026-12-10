@@ -4,6 +4,8 @@ export type RunState<T> = {
     /** The tab whose run is in flight, or null when idle. */
     running: string | null;
     error: string | null;
+    /** Progress note for the run in flight, such as a reconnect attempt. */
+    notice?: string | null;
 };
 
 /**

@@ -12,7 +12,7 @@ import {
 } from "@/utils/text-cache.ts";
 import type { AuthVariables } from "./auth.ts";
 import {
-    callerCacheScope,
+    callerListCacheScope,
     createGenerationCache,
     createGenerationExecutionCache,
     type GenerationCacheAdapter,
@@ -62,7 +62,7 @@ const textCacheAdapter: GenerationCacheAdapter = {
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
               : variables.model?.requested?.includes(",")
-                ? `caller-list:${callerCacheScope(variables.auth)}`
+                ? `caller-list:${callerListCacheScope(variables.auth, variables.model)}`
                 : undefined;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,

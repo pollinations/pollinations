@@ -79,6 +79,11 @@ test("probes community text and image proxies at 80% health or less, without rea
     const catalog = [
         text("community/o/weak", 80),
         text("community/o/healthy", 81),
+        // Hidden earlier and not yet back above 85%.
+        {
+            ...text("community/o/recovering"),
+            health: { success_rate: 83, listed: false },
+        },
         text("community/o/quiet", 100),
         text("community/o/refused", 100),
         text("community/o/failing", 0),
@@ -104,6 +109,7 @@ test("probes community text and image proxies at 80% health or less, without rea
     const rows = [
         traffic("community/o/weak", 10),
         traffic("community/o/healthy", 10),
+        traffic("community/o/recovering", 10),
         // Only 4xx: callers refused, not real traffic for the model.
         traffic("community/o/refused", 0, 0, 30),
         traffic("community/o/failing", 0, 12),
@@ -126,6 +132,7 @@ test("probes community text and image proxies at 80% health or less, without rea
         dueProbes(catalog, rows, schedule, now).map((m) => m.name),
         [
             "community/o/weak",
+            "community/o/recovering",
             "community/o/quiet",
             "community/o/refused",
             "community/o/failing",

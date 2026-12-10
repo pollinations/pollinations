@@ -10,7 +10,10 @@ import {
     callFalFallbackVideo,
     callMireloSfxAPI,
 } from "./models/falFallbackMediaModel.ts";
-import { callFluxMaxVideoAPI } from "./models/fluxMaxVideoModel.ts";
+import {
+    callFlux31VideoAPI,
+    callFluxMaxVideoAPI,
+} from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
@@ -25,6 +28,7 @@ import {
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
+    callOpenRouterFlux31VideoAPI,
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
@@ -66,7 +70,6 @@ export async function createAndReturnVideo(
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
-        case "google/gemini-omni-1.1-flash":
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;
@@ -159,6 +162,12 @@ export async function createAndReturnVideo(
             break;
         case "black-forest-labs/flux-3-max":
             result = await callFluxMaxVideoAPI(prompt, safeParams);
+            break;
+        case "black-forest-labs/flux-3.1-video":
+            result = await callFlux31VideoAPI(prompt, safeParams);
+            break;
+        case "black-forest-labs/flux-3.1-video:openrouter":
+            result = await callOpenRouterFlux31VideoAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video-1.5":
             result = await callXaiVideoAPI(

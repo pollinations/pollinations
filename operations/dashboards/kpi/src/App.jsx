@@ -28,6 +28,11 @@ import { DEFAULT_WEEKS, WEEK_RANGES, weeksFromSearch } from "./lib/range";
 const EXPORT_COLUMNS = [
     ["week", "Week"],
     ["registrations", "Registrations"],
+    ["totalAccounts", "Total accounts"],
+    ["unbannedAccounts", "Total accounts excl. banned"],
+    ["discordMembers", "Discord members"],
+    ["discordMemberGrowth", "Discord net new members"],
+    ["discordOnline", "Discord online at snapshot"],
     ["githubStarGrowth", "GitHub stars net growth"],
     ["githubStars", "GitHub stars total"],
     ["activations", "Activations"],

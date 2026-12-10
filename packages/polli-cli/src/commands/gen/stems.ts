@@ -58,15 +58,18 @@ export function createStemsCommand() {
                 .choices(["2", "6"])
                 .default("2"),
         )
+        .option("--model <model>", "Stem-separation model")
         .option(
             "--output <dir>",
             "Folder for the stems (default: <file>-stems)",
         )
         .action(async (file, opts) => {
-            requireFile(file);
+            const isHuman = getOutputMode() === "human";
             const dir =
                 opts.output ??
                 join(dirname(file), `${basename(file, extname(file))}-stems`);
+
+            requireFile(file);
 
             const formData = new FormData();
             formData.append(
@@ -78,14 +81,15 @@ export function createStemsCommand() {
                 "stem_variation_id",
                 VARIATIONS[opts.stems as keyof typeof VARIATIONS],
             );
+            if (opts.model) formData.append("model", opts.model);
 
-            // Before the paid request, so a bad --output costs nothing.
+            // Before the paid request, so a bad --output folder costs nothing.
             try {
                 mkdirSync(dir, { recursive: true });
             } catch (error) {
                 fail(`Cannot write stems to ${dir}`, error);
             }
-            if (getOutputMode() === "human") printInfo("Separating stems...");
+            if (isHuman) printInfo("Separating stems...");
 
             try {
                 const res = await fetchGen("/alpha/audio/stem-separation", {
@@ -99,7 +103,11 @@ export function createStemsCommand() {
                         return path;
                     },
                 );
-                printMeta({ files, model: "elevenlabs/stem-separation" });
+                printMeta({
+                    path: dir,
+                    files,
+                    model: opts.model ?? "elevenlabs/stem-separation",
+                });
             } catch (error) {
                 exitWithError(error);
             }

@@ -80,11 +80,20 @@ describe("gen stems", () => {
             });
 
             await createStemsCommand().parseAsync(
-                ["song.mp3", "--stems", "6", "--output", "out/parts"],
+                [
+                    "song.mp3",
+                    "--stems",
+                    "6",
+                    "--model",
+                    "elevenlabs/stem-separation",
+                    "--output",
+                    "out/parts",
+                ],
                 { from: "user" },
             );
 
             expect(body?.get("stem_variation_id")).toBe("six_stems_v1");
+            expect(body?.get("model")).toBe("elevenlabs/stem-separation");
             expect(readFileSync("out/parts/instrumental.mp3", "utf8")).toBe(
                 "instrumental",
             );

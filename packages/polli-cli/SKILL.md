@@ -168,19 +168,13 @@ printf 'first\nsecond\n' | polli gen embeddings          # one input per stdin l
 ```
 Prints one JSON array per input, in input order, one per line (pipe/`jq`-friendly). `--dimensions <n>` (128-4096), `--task-type` (Gemini retrieval hint), and `--input-type query|document` (Cohere) are optional. `--json` prints the full response including `usage`.
 
-### Change or isolate a voice
+### Change, isolate or split audio
 ```bash
 polli gen voice-change talk.mp3 --voice nova --format wav
 polli gen isolate interview.mp4
+polli gen stems song.mp3 --stems 6
 ```
-`voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. Both upload the file as multipart form data; ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
-
-### Split a song into stems
-```bash
-polli gen stems song.mp3                    # vocals + instrumental
-polli gen stems song.mp3 --stems 6 --output parts/
-```
-Uploads a **local** audio file (up to 50 MB) and saves one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`). `--stems 6` gives vocals, drums, bass, guitar, piano and other; the default 2 is vocals and instrumental and costs less (`polli models stem-separation` shows the price). `--json` prints `{ "files": [...] }`.
+`voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. `stems` splits a **local** audio file (up to 50 MB) into one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`): the default `--stems 2` gives vocals and instrumental, `--stems 6` vocals, drums, bass, guitar, piano and other at twice the price (`polli models stem-separation`). `--json` lists the saved stems in `files`. All three upload the file as multipart form data; ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
 
 ### Speech with character-level timestamps
 ```bash

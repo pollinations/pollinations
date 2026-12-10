@@ -926,7 +926,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                         Choose a template and how long to run
                                         it.{" "}
                                         <InlineLink
-                                            href={genDocsUrl("#tag/sandboxes")}
+                                            href={genDocsUrl("/tag/sandboxes")}
                                         >
                                             Read the guide
                                         </InlineLink>

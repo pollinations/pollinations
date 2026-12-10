@@ -51,6 +51,7 @@ import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
 import logoOpenai from "../../brand/organizations/openai.svg";
+import logoOpenmoss from "../../brand/organizations/openmoss.svg";
 import logoOpenrouter from "../../brand/organizations/openrouter.svg";
 import logoOvhcloud from "../../brand/organizations/ovhcloud.svg";
 import logoPerplexity from "../../brand/organizations/perplexity.svg";
@@ -60,6 +61,7 @@ import logoPruna from "../../brand/organizations/pruna.svg";
 import logoQuiverai from "../../brand/organizations/quiverai.svg";
 import logoQwen from "../../brand/organizations/qwen.svg";
 import logoRecraft from "../../brand/organizations/recraft.svg";
+import logoReflection from "../../brand/organizations/reflection.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
@@ -137,6 +139,7 @@ const logos: Record<string, string> = {
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,
     "OpenAI": logoOpenai,
+    "OpenMOSS": logoOpenmoss,
     "OpenRouter": logoOpenrouter,
     "OVHcloud": logoOvhcloud,
     "Perplexity": logoPerplexity,
@@ -146,6 +149,7 @@ const logos: Record<string, string> = {
     "QuiverAI": logoQuiverai,
     "Qwen": logoQwen,
     "Recraft": logoRecraft,
+    "Reflection": logoReflection,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
     "Scaleway": logoScaleway,

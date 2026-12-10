@@ -66,7 +66,8 @@ jobs:
           GH_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
         run: |
           BRANCH="auto/app-metrics-$(date -u +%Y-%m-%d)"
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url --jq '.[0].url' || true)
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].url // empty' || true)
 
           if [ -n "$EXISTING_PR" ]; then
             echo "PR already exists: $EXISTING_PR"

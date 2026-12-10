@@ -288,6 +288,35 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "reflection/beam-1.0": {
+        // Separate gateway for a Vercel outage. The pinned endpoints cost more
+        // than the Vercel route, so fallback traffic is an accepted loss.
+        "reflection/beam-1.0:openrouter": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterBeam,
+            cost: {
+                promptTextTokens: perMillion(0.3) * 1.055,
+                promptCachedTokens: perMillion(0.05) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
+    "inclusionai/lingsante-3.1-air-vl": {
+        // Covers a direct API outage. Both routes use DeepInfra; the 5.5%
+        // OpenRouter fee makes fallback traffic an accepted loss.
+        "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4": {
+            provider: "openrouter",
+            supportedParameters: CHAT_PARAMETERS.openRouterLing32,
+            cost: {
+                promptTextTokens: perMillion(0.12) * 1.055,
+                promptCachedTokens: perMillion(0.024) * 1.055,
+                promptImageTokens: perMillion(0.12) * 1.055,
+                completionTextTokens: perMillion(0.36) * 1.055,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "inclusionai/ling-3.1-flash": {
         "inclusionai/ling-3.1-flash:vercel:novita": {
             provider: "vercel",
@@ -481,9 +510,39 @@ export const TEXT_FALLBACKS = {
         },
     },
     "x-ai/grok-4.7": {
+        // Azure US DataZone: 10% above Global, paid by Azure credits (2026-12-09).
+        "x-ai/grok-4.7:azure:datazone": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2.2),
+                promptCachedTokens: perMillion(0.55),
+                promptImageTokens: perMillion(2.2),
+                completionTextTokens: perMillion(6.6),
+            },
+            ...defineCostVariants(
+                {
+                    long_context: {
+                        promptTextTokens: perMillion(4.4),
+                        promptCachedTokens: perMillion(1.1),
+                        promptImageTokens: perMillion(4.4),
+                        completionTextTokens: perMillion(13.2),
+                    },
+                },
+                longContextAtLeast(200_000),
+                {
+                    long_context: {
+                        label: "Long context (≥200K)",
+                        description:
+                            "Azure doubles text, cached, and output rates for the whole request.",
+                    },
+                },
+                "<200K context",
+            ),
+        },
+        // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
-            priceMultiplierVariants: undefined,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {
@@ -596,17 +655,6 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.28),
                 promptCachedTokens: perMillion(0.056),
                 completionTextTokens: perMillion(1.1),
-            },
-        },
-    },
-    "qwen/qwen3.8-2.4t-a95b": {
-        // SiliconFlow FP8 rates include OpenRouter's 5.5% credit-purchase fee.
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-            provider: "openrouter",
-            cost: {
-                promptTextTokens: perMillion(2) * 1.055,
-                promptCachedTokens: perMillion(0.25) * 1.055,
-                completionTextTokens: perMillion(6) * 1.055,
             },
         },
     },
@@ -753,24 +801,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3": {
-        "moonshotai/kimi-k3:fireworks": {
-            supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
-            provider: "fireworks",
-            cost: {
-                promptTextTokens: perMillion(3),
-                promptCachedTokens: perMillion(0.3),
-                completionTextTokens: perMillion(15),
-            },
-        },
-        "moonshotai/kimi-k3:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            // https://deepinfra.com/moonshotai/Kimi-K3 (2026-10-07).
-            cost: {
-                promptTextTokens: perMillion(2.85),
-                promptCachedTokens: perMillion(0.285),
-                completionTextTokens: perMillion(14.25),
-            },
+        // Fireworks on Azure Foundry: its Global meters equal the Baseten
+        // primary's (2026-12-09), so the route keeps the primary's cost.
+        "moonshotai/kimi-k3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
         },
     },
     "meta/llama-3.3-70b-instruct": {
@@ -1432,19 +1467,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenVl,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.98) * 1.055,
-                promptImageTokens: perMillion(0.98) * 1.055,
-                completionTextTokens: perMillion(3.95) * 1.055,
-                completionReasoningTokens: perMillion(3.95) * 1.055,
-            },
-        },
-    },
     "z-ai/glm-5.4": {
         "z-ai/glm-5.4:openrouter:primeintellect": {
             supportedParameters: CHAT_PARAMETERS.openRouterGlm54,
@@ -1459,45 +1481,27 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.3": {
-        "z-ai/glm-5.3:deepinfra": {
-            supportedParameters: [
-                ...CHAT_PARAMETERS.deepinfraReasoning.filter(
-                    (parameter) =>
-                        parameter !== "logprobs" &&
-                        parameter !== "top_logprobs",
-                ),
-                "parallel_tool_calls",
-            ],
-            provider: "deepinfra",
+        // Fireworks on Azure Foundry, Global Standard rates checked 2026-12-09.
+        "z-ai/glm-5.3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Current 37.5% promotion; no announced end date or gateway fee.
-                promptTextTokens: perMillion(0.9) * 0.625,
-                promptCachedTokens: perMillion(0.2) * 0.625,
-                completionTextTokens: perMillion(4) * 0.625,
-            },
-        },
-        "z-ai/glm-5.3:openrouter:friendli": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(1.26) * 1.055,
-                promptCachedTokens: perMillion(0.234) * 1.055,
-                completionTextTokens: perMillion(3.96) * 1.055,
+                promptTextTokens: perMillion(1.75),
+                promptCachedTokens: perMillion(0.325),
+                completionTextTokens: perMillion(5.5),
             },
         },
     },
     "z-ai/glm-5.3-flash": {
-        "z-ai/glm-5.3-flash:openrouter": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            contextLength: 1048575,
+        // Fireworks on Azure Foundry, East US Global meters (2026-12-09).
+        "z-ai/glm-5.3-flash:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Same-priced OpenRouter routes, including its 5.5% credit fee.
-                promptTextTokens: perMillion(0.15) * 1.055,
-                promptCachedTokens: perMillion(0.03) * 1.055,
-                promptImageTokens: perMillion(0.15) * 1.055,
-                completionTextTokens: perMillion(0.5) * 1.055,
+                promptTextTokens: perMillion(0.188),
+                promptCachedTokens: perMillion(0.038),
+                promptImageTokens: perMillion(0.188),
+                completionTextTokens: perMillion(0.625),
             },
         },
     },
@@ -1513,33 +1517,6 @@ export const TEXT_FALLBACKS = {
                 promptCacheWriteTokens: perMillion(0.6) * 1.055,
                 promptImageTokens: perMillion(0.6) * 1.055,
                 completionTextTokens: perMillion(3) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-coder-next": {
-        "qwen/qwen3-coder-next:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenCoderNext,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.18) * 1.055,
-                promptCachedTokens: perMillion(0.036) * 1.055,
-                completionTextTokens: perMillion(0.9) * 1.055,
-            },
-        },
-    },
-    "deepseek/deepseek-v4-pro": {
-        "deepseek/deepseek-v4-pro:openrouter:streamlake": {
-            supportedParameters: CHAT_PARAMETERS.openRouterStreamLakeReasoning,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-23").getTime(),
-            cost: {
-                // OpenRouter StreamLake 50% promo rates (2026-10-12; list
-                // $1.32/$0.044/$3.96, no published end date), including the
-                // account's 5.5% credit-purchase fee.
-                promptTextTokens: perMillion(0.66) * 1.055,
-                promptCachedTokens: perMillion(0.022) * 1.055,
-                completionTextTokens: perMillion(1.98) * 1.055,
             },
         },
     },

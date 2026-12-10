@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { type D1Env, rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import {
     DELETABLE_CACHE_CONTROL,
     IMMUTABLE_CACHE_CONTROL,
@@ -401,15 +402,26 @@ function generationMediaOptions(id: string, headers: Headers) {
     };
 }
 
-export class MediaUpload extends WorkerEntrypoint<
-    MediaStorageEnv & { DB: D1Database }
-> {
+export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
     /**
      * An upload with a `userId` joins that account's library like its own
      * upload. A repair marker written first lets the cron record or delete
      * the file if this call stops between storing and recording it.
      */
-    async upload(
+    upload(
+        body: ReadableStream<Uint8Array>,
+        input: UnlistedMediaUpload,
+    ): Promise<UnlistedMediaUploadResult> {
+        return withD1Calls(
+            "media",
+            this.env,
+            this.ctx,
+            rpcCaller("MediaUpload.upload"),
+            () => this.recordedUpload(body, input),
+        );
+    }
+
+    private async recordedUpload(
         body: ReadableStream<Uint8Array>,
         input: UnlistedMediaUpload,
     ): Promise<UnlistedMediaUploadResult> {

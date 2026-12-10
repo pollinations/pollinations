@@ -5,6 +5,7 @@ import {
 import type { Logger } from "@logtape/logtape";
 import { type ErrorVariables, handleError } from "@shared/error.ts";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
@@ -605,6 +606,7 @@ describe("generation request deduplication", () => {
                     startAndWait: async () => {
                         throw new Error("rpc reset");
                     },
+                    join: async () => null,
                 }),
             },
         } as unknown as CloudflareBindings;
@@ -665,7 +667,10 @@ describe("generation request deduplication", () => {
                         "https://tinybird.test/v0/events?name=generation_event_v2",
                     TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
                     GENERATION_COORDINATOR: {
-                        getByName: () => ({ startAndWait }),
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
                     },
                 } as unknown as CloudflareBindings,
                 ctx,
@@ -718,7 +723,9 @@ describe("generation request deduplication", () => {
         const response = await generation.app.fetch(
             new Request("https://gen.pollinations.ai/generate"),
             {
-                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+                GENERATION_COORDINATOR: {
+                    getByName: () => ({ startAndWait, join: async () => null }),
+                },
             } as unknown as CloudflareBindings,
             executionContext(),
         );
@@ -729,5 +736,72 @@ describe("generation request deduplication", () => {
         expect(get).toHaveBeenCalledTimes(2);
         expect(capture).not.toHaveBeenCalled();
         expect(generation.originHits).toBe(0);
+    });
+
+    it.each([false, true])(
+        "rejoins a run that outlives its RPC once on a new stub, unless overloaded=%s",
+        async (overloaded) => {
+            const startAndWait = vi.fn(async () => {
+                throw Object.assign(new Error("rpc failed mid-run"), {
+                    overloaded,
+                });
+            });
+            // Cloudflare: a stub that threw keeps failing.
+            const brokenJoin = vi.fn(async () => {
+                throw new Error("stub is broken");
+            });
+            const join = vi.fn(async () => ({
+                status: "uncached",
+                body: "billed private result",
+                headers: [["content-type", "text/plain"]],
+            }));
+            const getByName = vi
+                .fn()
+                .mockReturnValueOnce({ startAndWait, join: brokenJoin })
+                .mockReturnValueOnce({ join });
+            const generation = createApp(createAdapter(new Map()));
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: { getByName },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(overloaded ? 503 : 200);
+            if (!overloaded) {
+                expect(await response.text()).toBe("billed private result");
+                expect(getByName.mock.calls[1]).toEqual(
+                    getByName.mock.calls[0],
+                );
+            }
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(brokenJoin).not.toHaveBeenCalled();
+            expect(join).toHaveBeenCalledTimes(overloaded ? 0 : 1);
+            expect(generation.originHits).toBe(0);
+        },
+    );
+
+    it("checks the key's model access before serving a cached result", async () => {
+        const cache = new Map([["same-request", "cached-output"]]);
+        const app = new Hono<TestEnv>()
+            .use("*", async (c, next) => {
+                c.set("log", testLog);
+                c.set("auth", {
+                    requireUser: () => ({ id: "user-1" }) as never,
+                    requireModelAccess: () => {
+                        throw new HTTPException(403, {
+                            message: "model not allowed",
+                        });
+                    },
+                });
+                await next();
+            })
+            .all(
+                "/generate",
+                createGenerationCache(createAdapter(cache)),
+                () => new Response("origin"),
+            );
+        const response = await app.request("/generate", {}, {});
+        expect(response.status).toBe(403);
     });
 });

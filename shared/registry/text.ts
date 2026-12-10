@@ -1798,15 +1798,14 @@ const TEXT_BASE_SERVICES = {
     "x-ai/grok-4.7": {
         supportedParameters: CHAT_PARAMETERS.grok47,
         aliases: [],
-        provider: "aws",
+        provider: "azure",
         publisher: "xAI",
         category: "text",
         addedDate: new Date("2026-09-21").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Preserve the existing customer tier while AWS's published cost is flat.
-        priceMultiplierVariants: { long_context: 2 },
-        // AWS global Standard card and price catalog, checked 2026-10-30.
+        paidOnly: false,
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(2),
             promptCachedTokens: perMillion(0.5),
@@ -1815,7 +1814,12 @@ const TEXT_BASE_SERVICES = {
         },
         ...defineCostVariants(
             {
-                long_context: {},
+                long_context: {
+                    promptTextTokens: perMillion(4),
+                    promptCachedTokens: perMillion(1),
+                    promptImageTokens: perMillion(4),
+                    completionTextTokens: perMillion(12),
+                },
             },
             longContextAtLeast(200_000),
             {
@@ -2133,6 +2137,110 @@ const TEXT_BASE_SERVICES = {
         reasoning: false,
         contextLength: 65536,
         isSpecialized: true,
+    },
+    "inferenceport-ai/ipai-3-flash": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.40 per
+            // million input and $1.60 per million output tokens.
+            promptTextTokens: perMillion(0.4),
+            completionTextTokens: perMillion(1.6),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Flash",
+        description:
+            "Fast, cost-efficient routing that escalates hard prompts to a verification pass",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-pro": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $2.00 per
+            // million input and $5.50 per million output tokens.
+            promptTextTokens: perMillion(2),
+            completionTextTokens: perMillion(5.5),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Pro",
+        description:
+            "Balanced specialist routing with cross-checked answers and weighted voting on maths",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-max": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $3.60 per
+            // million input and $12.00 per million output tokens.
+            promptTextTokens: perMillion(3.6),
+            completionTextTokens: perMillion(12),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Max",
+        description:
+            "Multi-step coding and technical analysis with specialist cross-checking",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
+    },
+    "inferenceport-ai/ipai-3-ultra": {
+        supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
+        aliases: [],
+        provider: "inferenceport",
+        publisher: "InferencePort",
+        category: "text",
+        addedDate: new Date("2026-12-10").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $5.50 per
+            // million input and $20.00 per million output tokens.
+            promptTextTokens: perMillion(5.5),
+            completionTextTokens: perMillion(20),
+        },
+        billing: { resolveTotalCost: reportedInferencePortCost },
+        title: "IPAI-3 Ultra",
+        description:
+            "Complex research and programming with multi-model evaluation and critical review",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: false,
+        contextLength: 256000,
+        isSpecialized: false,
     },
     "inferenceport-ai/lightning-text-v2.1": {
         supportedParameters: CHAT_PARAMETERS.inferenceportLightning,
@@ -2959,18 +3067,17 @@ const TEXT_BASE_SERVICES = {
     "moonshotai/kimi-k3": {
         supportedParameters: CHAT_PARAMETERS.bedrockKimi,
         aliases: ["kimi-k3"],
-        provider: "aws",
+        provider: "azure",
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-07-18").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Global Standard rates, including explicit 30-minute cache writes (2026-10-30).
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(3),
             promptCachedTokens: perMillion(0.3),
-            promptCacheWriteTokens: perMillion(3.75),
             completionTextTokens: perMillion(15),
         },
         title: "Kimi K3",
@@ -3020,6 +3127,8 @@ const TEXT_BASE_SERVICES = {
             "poolside-laguna-s-2.1",
             "laguna",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Poolside",
         category: "text",
@@ -3229,6 +3338,8 @@ const TEXT_BASE_SERVICES = {
     "meituan/longcat-2.0": {
         supportedParameters: CHAT_PARAMETERS.longcat,
         aliases: ["longcat-2.0", "longcat-2", "longcat"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Meituan",
         category: "text",
@@ -3448,6 +3559,8 @@ const TEXT_BASE_SERVICES = {
     "xiaomi/mimo-v2.5": {
         supportedParameters: CHAT_PARAMETERS.mimo,
         aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "Xiaomi",
         category: "text",
@@ -3717,7 +3830,7 @@ const TEXT_BASE_SERVICES = {
             "Analyze long documents at low cost or ask questions about images and videos.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["text"],
-        maxReferenceImages: 20, // Bedrock Converse image limit.
+        maxReferenceImages: 5, // Nova 2 Converse accepts at most 5 inline images per request (AWS Nova 2 user guide, multimodal limits).
         tools: true,
         reasoning: true,
         contextLength: 1048576,
@@ -3788,18 +3901,19 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
         aliases: ["glm-5.3"],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-19").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-08-29).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(1.4),
-            promptCachedTokens: perMillion(0.26),
+            promptCachedTokens: perMillion(0.14),
             completionTextTokens: perMillion(4.4),
         },
         title: "GLM-5.3",
@@ -3813,15 +3927,16 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "z-ai/glm-5.3-flash": {
-        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
+        supportedParameters: CHAT_PARAMETERS.azureGlmFlash,
         aliases: [],
-        provider: "fireworks",
+        provider: "azure",
         publisher: "Z.ai",
         category: "text",
         addedDate: new Date("2026-08-27").getTime(),
         paidOnly: false,
-        priceMultiplier: 1,
-        // Fireworks standard serverless rates (2026-10-12).
+        // Azure startup credits pay this route; users pay 75% of list price.
+        priceMultiplier: 0.75,
+        // Azure Foundry Baseten Global Standard rates, checked 2026-12-09.
         cost: {
             promptTextTokens: perMillion(0.15),
             promptCachedTokens: perMillion(0.03),
@@ -3920,7 +4035,7 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         contextLength: 1048576,
         isSpecialized: false,
-        paidOnly: true,
+        paidOnly: false,
     },
     "meta/llama-4-scout": {
         supportedParameters: CHAT_PARAMETERS.llamaScout,
@@ -4821,6 +4936,8 @@ const TEXT_BASE_SERVICES = {
             "qwen-vl-pro",
             "qwen-vision-pro",
         ],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "alibaba",
         publisher: "Qwen",
         addedDate: new Date("2026-05-15").getTime(),
@@ -4935,6 +5052,8 @@ const TEXT_BASE_SERVICES = {
     "stepfun/step-3.5-flash": {
         supportedParameters: CHAT_PARAMETERS.step35,
         aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
+        // Retired upstream (#21180): hidden from discovery, still callable.
+        hidden: true,
         provider: "openrouter",
         publisher: "StepFun",
         category: "text",

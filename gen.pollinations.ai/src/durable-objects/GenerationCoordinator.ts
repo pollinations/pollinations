@@ -148,6 +148,23 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         return wait;
     }
 
+    /**
+     * Waits on a run that is already admitted, never starting one: a caller
+     * whose RPC failed mid-run still receives the outcome it is billed for.
+     * Null means no run is left to join.
+     */
+    async join(
+        cache: GenerationCacheIdentity,
+    ): Promise<GenerationOutcome | null> {
+        if (await cacheExists(this.env, cache)) return { status: "cached" };
+        let wait: Promise<GenerationOutcome> | undefined;
+        await this.ctx.blockConcurrencyWhile(async () => {
+            if (!(await this.ctx.storage.get<PersistedJob>(JOB_KEY))) return;
+            wait = new Promise((resolve) => this.waiters.add(resolve));
+        });
+        return wait ?? null;
+    }
+
     /** Submit without waiting. The existing alarm owns execution and billing. */
     async submit(
         job: GenerationJobHead,

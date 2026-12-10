@@ -2,7 +2,7 @@
 
 Publishing an agent creates a reusable text model that Pollinations runs for you. A prompt agent combines instructions, a base model, and optional MCP tools. A code agent deploys one self-contained `agent.ts` file from a public GitHub repository.
 
-This is different from hosting your own OpenAI-compatible model endpoint. It is also different from [Pollinations Pay](./BRING_YOUR_OWN_POLLEN.md), which lets an app ask its users to pay for their own generations.
+This is different from hosting your own OpenAI-compatible model endpoint. It is also different from [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay), which lets an app ask its users to pay for their own generations.
 
 ## Create an agent in the dashboard
 
@@ -169,4 +169,4 @@ npx @pollinations/cli agents delete <agent-id>
 
 Deleting an agent also deletes its model listing. Prompt-agent updates can change its runtime configuration and listing. Code-agent updates can change visibility and safety policy; `sync` deploys new code and refreshes GitHub metadata.
 
-The Account API exposes the same operations under `/account/agents`. API keys need the `account:keys` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs#tag/community-agents) for request and response schemas.
+The Account API exposes the same operations under `/account/agents`. API keys need the `account:keys` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs/tag/community-agents) for request and response schemas.

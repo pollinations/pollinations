@@ -24,6 +24,14 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
+// GPT Image 2.6 returns a short GIF for text-only prompts with output_format=gif.
+const GPT_IMAGE_26_GIF: NonNullable<ModelDefinition["outputFormats"]>[string] =
+    {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+
 // The fal fallback reports its complete USD charge, without token counts.
 const GPT_IMAGE_26_BILLING: BillingRules = {
     adjustments: [
@@ -157,6 +165,7 @@ const IMAGE_BASE_SERVICES = {
                 },
             ],
         },
+        outputFormats: { gif: { mode: "native", input_modalities: ["text"] } },
         title: "Hotshot-XL",
         description:
             "Generate a short 512×512 animated GIF from a text prompt.",
@@ -692,6 +701,7 @@ const IMAGE_BASE_SERVICES = {
         description: "Generate and edit images at up to 4K resolution",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
+        maxReferenceImages: 14, // Gemini Nano Banana family provider limit.
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],
@@ -936,6 +946,9 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: { completionImageTokens: 0.01 }, // fal reports integer cents as billable units.
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
         title: "Ideogram Vector 1",
         description:
             "Create editable SVG artwork from a prompt and up to five reference images.",
@@ -1117,6 +1130,11 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            png: { mode: "default", input_modalities: ["text", "image"] },
+            webp: { mode: "selectable", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Flare",
         description:
             "Quickly generate or edit an image while keeping details from your reference pictures.",
@@ -1141,6 +1159,10 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            jpeg: { mode: "default", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Sunburst",
         description:
             "Arrange a detailed scene and refine individual elements while preserving details from your references.",
@@ -2058,6 +2080,7 @@ const IMAGE_BASE_SERVICES = {
         paidOnly: true,
         // Native, editable SVG; fal bills $0.30 per output vector.
         cost: { completionImageTokens: 0.3 },
+        outputFormats: { svg: { mode: "native", input_modalities: ["text"] } },
         title: "Recraft V4.1 Pro Vector",
         description:
             "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
@@ -2081,6 +2104,9 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.08 * 1.055, // fixed per output SVG
         },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
         title: "Recraft V4.1 Vector",
         description:
             "Turn text or a reference picture into an editable SVG that stays sharp at any size.",
@@ -2099,6 +2125,9 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             promptTextTokens: perMillion(4),
             completionTextTokens: perMillion(20),
+        },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
         },
         title: "Arrow 2",
         description:
@@ -2679,6 +2708,90 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        minDuration: 5,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "black-forest-labs/flux-3.1-video": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Black Forest Labs",
+        category: "video",
+        addedDate: new Date("2026-12-09").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal launch rates per output second (2026-12-09, end date not
+        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
+        // units per second. List is double. Charges use fal's reported units
+        // at its live unit price, so update these quotes when fal's changes.
+        cost: { completionVideoSeconds: 0.06 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.11 },
+                reference: { completionVideoSeconds: 0.065 },
+                "1080p_reference": { completionVideoSeconds: 0.1192 },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferences)
+                    return hd ? "1080p_reference" : "reference";
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                reference: {
+                    label: "720p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 720p.",
+                },
+                "1080p_reference": {
+                    label: "1080p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        reference: "720p",
+                        "1080p_reference": "1080p",
+                    },
+                },
+                {
+                    key: "references",
+                    label: "References",
+                    values: {
+                        "": "None",
+                        "1080p": "None",
+                        reference: "Included",
+                        "1080p_reference": "Included",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "FLUX 3.1 Video",
+        description:
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 1, // Opening frame only.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,

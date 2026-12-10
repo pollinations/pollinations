@@ -97,6 +97,12 @@ test("a told broken stream stays quiet for a day, per model and error", () => {
     // Another error told doesn't quiet this one.
     const other = streamKey("community/o/a", "stream contained invalid JSON");
     assert.equal(find({ ...input, quiet: { [other]: NOW } }).length, 1);
+    // Past its quiet day, it waits for a probe after the telling.
+    const stale = {
+        catalog: input.catalog,
+        schedule: { "community/o/a": twice({ lastAt: NOW - 3 * DAY }) },
+    };
+    assert.deepEqual(find({ ...stale, quiet: { [key]: NOW - 2 * DAY } }), []);
 });
 
 test("one broken stream on 3 owners' working models within 4 hours is the maintainers', and none of the owners'", () => {

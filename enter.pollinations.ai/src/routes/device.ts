@@ -2,6 +2,7 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import { findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
 import { getRealClientIp } from "@shared/client-ip.ts";
@@ -52,7 +53,8 @@ const ApproveDeviceSchema = z.object({
     scope: z.string().optional(),
 });
 
-// A code request carries a client id and a few space-separated scope words.
+// A code request carries a client id, a few space-separated scope words and
+// optional key defaults (models, budget, expiry).
 // Anyone can send one, and each is stored until it expires, so a large body
 // would make a large row.
 const DEVICE_CODE_MAX_BODY_BYTES = 1024;
@@ -164,6 +166,10 @@ function generateUserCode(length: number): string {
  */
 export async function parseFormOrJsonBody<TEnv extends Env>(
     c: Context<TEnv>,
+    // Fields read as text whatever JSON type they arrive as: a list of
+    // strings as "a,b", anything else as its JSON ("10", "false", "{}"), so
+    // the caller rejects what it can't read instead of never seeing it.
+    textFields: readonly string[] = [],
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
     const body = contentType.includes("form")
@@ -172,10 +178,81 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     // Valid JSON can still be null, a primitive or an array: no fields.
     if (!body || typeof body !== "object" || Array.isArray(body)) return {};
     return Object.fromEntries(
-        Object.entries(body).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
+        Object.entries(body).flatMap(([name, value]): [string, string][] => {
+            if (typeof value === "string") return [[name, value]];
+            if (value != null && textFields.includes(name))
+                return [
+                    [
+                        name,
+                        Array.isArray(value) &&
+                        value.length > 0 &&
+                        value.every((item) => typeof item === "string")
+                            ? value.join(",")
+                            : JSON.stringify(value),
+                    ],
+                ];
+            return [];
+        }),
     );
+}
+
+const MAX_DEVICE_MODELS = 50;
+const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+
+type DeviceKeyDefaults = {
+    models: string | null;
+    budget: number | null;
+    expiryDays: number | null;
+};
+
+/**
+ * The key defaults /authorize takes as query parameters: `models` (comma
+ * separated), `budget` (dollars) and `expiry` (days). The consent page
+ * pre-fills them, clamps the budget like a link, and the user can change them.
+ */
+export function parseDeviceKeyDefaults(
+    body: Record<string, string>,
+): DeviceKeyDefaults | { error: string } {
+    let models: string | null = null;
+    if (body.models) {
+        const list = body.models
+            .split(",")
+            .map((model) => model.trim())
+            .filter(Boolean);
+        if (
+            list.length > MAX_DEVICE_MODELS ||
+            !list.every((model) => DEVICE_MODEL_PATTERN.test(model))
+        )
+            return {
+                error: `models must be a comma-separated list of at most ${MAX_DEVICE_MODELS} model IDs or categories`,
+            };
+        models = list.length ? list.join(",") : null;
+    }
+    const readNumber = (
+        name: "budget" | "expiry",
+        isValid: (value: number) => boolean,
+    ) => {
+        const raw = body[name]?.trim();
+        if (!raw) return null;
+        const value = Number(raw);
+        return isValid(value) ? value : undefined;
+    };
+    const budget = readNumber(
+        "budget",
+        (dollars) => Number.isFinite(dollars) && dollars >= 0,
+    );
+    if (budget === undefined)
+        return { error: "budget must be a number of dollars, 0 or more" };
+    // Only lifetimes key creation accepts, so approving cannot fail later.
+    const expiryDays = readNumber(
+        "expiry",
+        (days) =>
+            apiKeyExpiresInSchema.safeParse(expiryDaysToExpiresIn(days))
+                .success,
+    );
+    if (expiryDays === undefined)
+        return { error: "expiry must be a positive number of days" };
+    return { models, budget, expiryDays };
 }
 
 /**
@@ -210,7 +287,11 @@ export const deviceRoutes = new Hono<Env>()
             `device-code:ip:${getRealClientIp(c)}`,
             60,
         );
-        const body = await parseFormOrJsonBody(c);
+        const body = await parseFormOrJsonBody(c, [
+            "models",
+            "budget",
+            "expiry",
+        ]);
         // Sign-ins arrive a few a minute. One app is capped far above that at
         // each location before D1; index.ts caps the route as a whole.
         await limit(
@@ -219,6 +300,16 @@ export const deviceRoutes = new Hono<Env>()
             `app:${await hashRateLimitKey(body.client_id ?? "")}`,
             60,
         );
+        const keyDefaults = parseDeviceKeyDefaults(body);
+        if ("error" in keyDefaults) {
+            return c.json(
+                {
+                    error: "invalid_request",
+                    error_description: keyDefaults.error,
+                },
+                400,
+            );
+        }
         if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
             return c.json(
                 {
@@ -243,6 +334,7 @@ export const deviceRoutes = new Hono<Env>()
             expiresAt,
             clientId: body.client_id || null,
             scope: body.scope || null,
+            ...keyDefaults,
         });
         captureFromRequest(c, "device_code_issued", "", {
             flow_id: id,
@@ -288,6 +380,9 @@ export const deviceRoutes = new Hono<Env>()
             status: device.status,
             scope: device.scope || "",
             clientId: device.clientId || null,
+            models: device.models ? device.models.split(",") : null,
+            budget: device.budget ?? null,
+            expiry: device.expiryDays ?? null,
         });
     })
     .post(

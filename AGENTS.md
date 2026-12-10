@@ -229,6 +229,7 @@ npx vitest run test/file.test.ts
 - For support email, use `.claude/skills/pollinations-support-triage/SKILL.md`.
 - Plan non-trivial work and re-plan when assumptions change.
 - Delegate only large, independent work; handle small tasks and self-verification locally.
+- Before fanning work out to other agents or models, or asking one for a second opinion, read `.claude/skills/multi-model-work/SKILL.md`.
 - For competing community quest implementations, read and follow `.claude/skills/quest-solution-review/SKILL.md`.
 - After a correction, check whether existing guidance already covers it. Propose a narrow update for a repeated pattern or material safety failure; keep one-off product decisions in the relevant issue/PR. Replace superseded guidance instead of adding another rule.
 - Fix reported bugs and failing CI; use logs, errors, or failing tests as evidence.

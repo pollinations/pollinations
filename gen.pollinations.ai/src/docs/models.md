@@ -59,8 +59,8 @@ catalog header.
 Lists default to `reliability=reliable`: public community models and agents need more than
 80% success across the last 50 eligible final requests within seven days.
 Official models and owner-only private models are unaffected. An agent whose base
-model no longer exists is hidden. There is no minimum sample size.
-Models without observations remain listed. Successful fallbacks count as successes
+model no longer exists is hidden. Models with fewer than 5 recent requests,
+including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and
 monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,
@@ -75,7 +75,7 @@ remain available. Authentication, key permissions, paid access and manual
 hiding still apply. Owners can manage all their models in My listings.
 
 Time-windowed traffic, latency and fallback breakdowns are served separately by
-`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs#tag/public-stats).
+`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs/tag/public-stats).
 
 Rich model endpoints include `capabilities` for agentic/model traits:
 `tool_calling`, `reasoning`, `web_search`, and `code_execution`.
@@ -123,7 +123,7 @@ for discovery. Source, access, and status filters combine with AND semantics.
 
 For a listing with publisher-selected filters, `required_safety` lists the checks and `pricing_adjustments` includes the paid scan policies with `kind: "safety"`. A model can have a $0 generation price and a paid scan.
 
-For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs#tag/community-models) under Resources.
+For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
 ## Pollinations-imposed limits
 

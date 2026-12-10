@@ -189,7 +189,7 @@ export const CHAT_PARAMETERS = {
     azureOpenReasoning: [...SAMPLED_CHAT, "reasoning_effort"],
     // Bedrock Qwen3 Coder rejects stop and has no seed/logprobs controls.
     bedrockQwenCoder: [...TOOL_CHAT, ...SAMPLING],
-    // Bedrock Kimi fixes top_p at 0.95, rejects penalties and omits logprobs.
+    // Bedrock and Azure Baseten Kimi fix top_p at 0.95 and reject penalties.
     bedrockKimi: [
         ...TOOL_CHAT,
         "temperature",
@@ -232,6 +232,16 @@ export const CHAT_PARAMETERS = {
     // ("prompt speculation is not supported with --session-aware-prompt-cache").
     fireworksReasoningNoPrediction: [
         ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "logit_bias",
+    ],
+    // Azure Baseten GLM-5.3-Flash accepts logprobs but returns none.
+    azureGlmFlash: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
         "reasoning_effort",
         "parallel_tool_calls",
         "logit_bias",
@@ -323,16 +333,6 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
         "reasoning_effort",
     ],
-    openRouterGlm53: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
-        "reasoning_effort",
-    ],
     llamaScout: [
         ...CHAT,
         ...SAMPLING,
@@ -370,12 +370,6 @@ export const CHAT_PARAMETERS = {
         "seed",
         "structured_outputs",
         "top_k",
-    ],
-    openRouterStreamLakeReasoning: [
-        ...SAMPLED_CHAT,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
     ],
     openRouterKimiMoonshot: [
         ...TOOL_CHAT,
@@ -560,7 +554,6 @@ export const CHAT_PARAMETERS = {
         "web_search_options",
     ],
     qwenCoderNext: [...EXTENDED_CHAT, "repetition_penalty", "logit_bias"],
-    openRouterQwenCoderNext: [...SAMPLED_CHAT, "presence_penalty"],
     qwen37: [...EXTENDED_CHAT, ...OPENROUTER_REASONING],
     qwen38: [
         ...SAMPLED_CHAT,

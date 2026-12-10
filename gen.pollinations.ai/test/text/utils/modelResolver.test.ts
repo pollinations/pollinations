@@ -1,3 +1,4 @@
+import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { describe, expect, it } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { resolveModelConfig } from "../../../src/text/utils/modelResolver.js";
@@ -131,7 +132,7 @@ describe("resolveModelConfig", () => {
                 { providerOptions: { gateway: { only: ["liquid"] } } },
             ],
             [
-                "liquid/d1:openrouter",
+                "liquid/d1.2:openrouter",
                 {
                     provider: {
                         only: ["liquid"],
@@ -242,12 +243,12 @@ describe("resolveModelConfig", () => {
         expect(findModelByName("moonshotai/kimi-k2.6:azure:sweden")).toBeNull();
     });
 
-    it("routes claude-large to the global Opus 5 profile", () => {
+    it("routes claude-large to direct Anthropic Opus 5", () => {
         const result = resolveModelConfig(messages, {
             model: "anthropic/claude-opus-5",
         });
 
-        expect(result.options.model).toBe("global.anthropic.claude-opus-5");
+        expect(result.options.model).toBe("claude-opus-5");
     });
 
     it("routes the Classic GPT-6 Luna to its own Azure deployment on Flex", () => {
@@ -262,7 +263,7 @@ describe("resolveModelConfig", () => {
         expect(result.options.service_tier).toBe("flex");
     });
 
-    it("routes GPT-OSS 20B to DeepInfra, then Bedrock Mantle", () => {
+    it("routes GPT-OSS 20B to DeepInfra, then Parasail through OpenRouter", () => {
         expect(
             resolveModelConfig(messages, { model: "openai/gpt-oss-20b" })
                 .options.modelConfig,
@@ -271,14 +272,13 @@ describe("resolveModelConfig", () => {
             model: "openai/gpt-oss-20b",
         });
         expect(
-            resolveModelConfig(messages, {
-                model: "openai/gpt-oss-20b:aws",
-            }).options.modelConfig,
+            findModelByName("openai/gpt-oss-20b:openrouter:parasail")?.config(),
         ).toMatchObject({
-            provider: "bedrock",
-            directEndpoint:
-                "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions",
-            model: "openai.gpt-oss-20b",
+            provider: "openrouter",
+            model: "openai/gpt-oss-20b",
+            defaultOptions: {
+                provider: { only: ["parasail"], allow_fallbacks: false },
+            },
         });
     });
 
@@ -845,8 +845,24 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("tries Grok 4.7's Azure DataZone route before cash-paid xAI", () => {
+        expect(TEXT_SERVICES["x-ai/grok-4.7"].fallbacks).toEqual([
+            "x-ai/grok-4.7:azure:datazone",
+            "x-ai/grok-4.7:xai",
+        ]);
+        expect(
+            resolveModelConfig(messages, {
+                model: "x-ai/grok-4.7:azure:datazone",
+            }).options.modelConfig,
+        ).toMatchObject({
+            directEndpoint:
+                "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7-datazone/chat/completions?api-version=2024-12-01-preview",
+            requiresBase64ImageUrls: true,
+        });
+    });
+
     it.each([undefined, "auto", "priority"])(
-        "routes Grok 4.7 to global AWS with Standard xAI recovery (%s)",
+        "routes Grok 4.7 to Azure with Standard xAI recovery (%s)",
         (service_tier) => {
             const primary = resolveModelConfig(messages, {
                 model: "x-ai/grok-4.7",
@@ -857,14 +873,15 @@ describe("resolveModelConfig", () => {
                 service_tier,
             });
 
-            expect(primary.options.model).toBe("global.xai.grok-4.7");
+            expect(primary.options.model).toBe("grok-4.7");
             expect(primary.options.provider).toBeUndefined();
             expect(primary.options.modelConfig).toMatchObject({
-                provider: "bedrock",
+                provider: "openai",
                 directEndpoint:
-                    "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+                    "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/grok-4.7/chat/completions?api-version=2024-12-01-preview",
+                directAuthHeader: "api-key",
+                requiresBase64ImageUrls: true,
             });
-            expect(primary.options.service_tier).toBe("default");
             expect(fallback.options.model).toBe("grok-4.7");
             expect(fallback.options.provider).toBeUndefined();
             expect(fallback.options.service_tier).toBe("default");
@@ -912,9 +929,9 @@ describe("resolveModelConfig", () => {
     it.each([
         ["anthropic/claude-haiku-5.5", "claude-haiku-5-5", "anthropic"],
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5", "anthropic"],
-        ["anthropic/claude-opus-5.5", "claude-opus-5-5", "bedrock"],
-        ["anthropic/claude-fable-5.1", "claude-fable-5-1", "bedrock"],
-        ["anthropic/claude-fable-5.2", "claude-fable-5-2", "bedrock"],
+        ["anthropic/claude-opus-5.5", "claude-opus-5-5", "anthropic"],
+        ["anthropic/claude-fable-5.1", "claude-fable-5-1", "anthropic"],
+        ["anthropic/claude-fable-5.2", "claude-fable-5-2", "anthropic"],
     ])(
         "resolves the configured primary and fallback for %s",
         (model, upstream, provider) => {
@@ -1348,35 +1365,32 @@ describe("resolveModelConfig", () => {
         expect(transformed?.options.reasoning_effort).toBe("high");
     });
 
-    it("routes Kimi K3 to global Bedrock Standard without filtering optional controls", () => {
+    it("routes Kimi K3 to Baseten on Azure without filtering optional controls", () => {
         const result = resolveModelConfig(messages, {
             model: "moonshotai/kimi-k3",
-            service_tier: "priority",
             presence_penalty: 0.1,
             logprobs: true,
         });
 
         expect(result.options).toMatchObject({
-            model: "global.moonshotai.kimi-k3",
-            service_tier: "default",
             presence_penalty: 0.1,
             logprobs: true,
         });
         expect(result.options.modelConfig).toMatchObject({
-            provider: "bedrock",
+            provider: "openai",
             directEndpoint:
-                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+                "https://polandcentral.api.cognitive.microsoft.com/openai/deployments/b10-kimi-k3-pilot/chat/completions?api-version=2024-12-01-preview",
+            directAuthHeader: "api-key",
+            requiresBase64ImageUrls: true,
         });
         expect(result.options.provider).toBeUndefined();
         const fallback = resolveModelConfig(messages, {
-            model: "moonshotai/kimi-k3:fireworks",
+            model: "moonshotai/kimi-k3:azure:fireworks",
         });
-        expect(fallback.options.model).toBe(
-            "accounts/fireworks/models/kimi-k3",
-        );
         expect(fallback.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
+            provider: "azure-openai",
+            "azure-resource-name": "myceli-prod-eastus",
+            "azure-deployment-id": "FW-Kimi-K3",
         });
     });
 
@@ -1526,42 +1540,28 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes GLM-5.3 directly to Fireworks without fallback", () => {
+    it("routes GLM-5.3 to Baseten on Azure Sweden", () => {
         const result = resolveModelConfig(messages, { model: "glm-5.3" });
 
-        expect(result.options.model).toBe("accounts/fireworks/models/glm-5p3");
         expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
+            provider: "azure-openai",
+            "azure-resource-name": "myceli-prod-swedencentral",
+            "azure-deployment-id": "b10-glm-5.3-pilot",
         });
         expect(result.options.provider).toBeUndefined();
         expect(result.options.max_tokens).toBe(64000);
     });
 
-    it("routes full Inkling directly to Fireworks without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "thinkingmachines/inkling",
-        });
-
-        expect(result.options.model).toBe("accounts/fireworks/models/inkling");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
-        });
-        expect(result.options.provider).toBeUndefined();
-    });
-
-    it("routes GLM-5.3 Flash directly to Fireworks without fallback", () => {
+    it("routes GLM-5.3 Flash to Baseten on Azure Poland", () => {
         const result = resolveModelConfig(messages, {
             model: "z-ai/glm-5.3-flash",
         });
 
-        expect(result.options.model).toBe(
-            "accounts/fireworks/models/glm-5p3-flash",
-        );
         expect(result.options.modelConfig).toMatchObject({
             provider: "openai",
-            "custom-host": "https://api.fireworks.ai/inference/v1",
+            directEndpoint:
+                "https://polandcentral.api.cognitive.microsoft.com/openai/deployments/b10-glm-5.3-flash-pilot/chat/completions?api-version=2024-12-01-preview",
+            requiresBase64ImageUrls: true,
         });
         expect(result.options.provider).toBeUndefined();
         expect(result.options.max_tokens).toBe(64000);

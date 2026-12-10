@@ -59,10 +59,9 @@ function keyBudgetLink(c: RefusalContext): string {
 
 type FundsOptions = {
     paidOnly?: boolean;
+    reservesFunds?: boolean;
     free?: boolean;
     realtimeMedian?: boolean;
-    /** Wallet shortfalls never refuse it; key limits and permissions still do. */
-    overdraft?: boolean;
 };
 
 /** "$0.0123", or "about $0.0123" when rounding hides digits. */
@@ -150,11 +149,10 @@ export async function requireFunds(
         throw keyBudgetRefusal(c, cost, budget, options);
 
     const balance = await loadBalance();
-    const questOnly = c.var.auth?.apiKey?.questPollenOnly;
-    if (options.overdraft && !(questOnly && options.paidOnly)) return balance;
-    const spendable = questOnly ? { ...balance, packBalance: 0 } : balance;
-    if (canCoverEstimatedCharge(spendable, cost, options.paidOnly))
-        return balance;
+    const spendable = c.var.auth?.apiKey?.questPollenOnly
+        ? { ...balance, packBalance: 0 }
+        : balance;
+    if (canCoverEstimatedCharge(spendable, cost, options)) return balance;
     throw balanceRefusal(c, cost, balance, options);
 }
 
@@ -290,7 +288,10 @@ export function walletHoldRefused(
     const spendable = c.var.auth?.apiKey?.questPollenOnly
         ? { ...balance, packBalance: 0 }
         : balance;
-    const running = canCoverEstimatedCharge(spendable, needed, paidOnly);
+    const running = canCoverEstimatedCharge(spendable, needed, {
+        paidOnly,
+        reservesFunds: true,
+    });
     return balanceRefusal(c, needed, balance, { paidOnly }, running);
 }
 

@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
@@ -308,7 +309,13 @@ describe("text balance notice", () => {
                 .update(user)
                 .set({ packBalance: 10 })
                 .where(eq(user.id, caller.userId));
-            await new Promise((resolve) => setTimeout(resolve, 2500));
+            // Evict the remembered key instead of waiting out its cache window.
+            await (await caches.open("valid-api-keys")).delete(
+                new URL(
+                    `/__valid-api-key/${await defaultKeyHasher(caller.key)}`,
+                    url,
+                ),
+            );
             const fundedCtx = createExecutionContext();
             const funded = await worker.fetch(request(), bindings, fundedCtx);
             expect(await funded.text()).not.toContain(

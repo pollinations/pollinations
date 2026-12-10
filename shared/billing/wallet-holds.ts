@@ -16,7 +16,7 @@ export type HoldBucket = "tier" | "pack";
  * mid-request. After this long it stops counting, so that money is not locked
  * forever.
  */
-const HOLD_TTL_SECONDS = 3600;
+export const HOLD_TTL_SECONDS = 3600;
 
 /**
  * Requests an account that has never bought a pack can run at once, across
@@ -57,8 +57,6 @@ const held = (userId: string, bucket: HoldBucket) => sql`COALESCE((
 export async function reserveWalletHold(
     db: DrizzleD1Database,
     hold: { id: string; userId: string; bucket: HoldBucket; amount: number },
-    /** False skips the balance check but keeps the request limit. */
-    funded = true,
 ): Promise<boolean> {
     const { id, userId, bucket, amount } = hold;
     if (!Number.isFinite(amount) || amount <= 0)
@@ -67,16 +65,40 @@ export async function reserveWalletHold(
         bucket === "tier"
             ? sql`AND COALESCE(quest_pollen_restricted, 0) = 0`
             : sql``;
-    const covered = funded
-        ? sql`AND ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${held(userId, bucket)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}`
-        : sql``;
     const row = await db.get<{ id: string }>(sql`
         INSERT INTO wallet_hold (id, user_id, bucket, amount)
         SELECT ${id}, id, ${bucket}, ${amount} FROM user
         WHERE id = ${userId} ${questAllowed}
-            ${covered}
+            AND ROUND(COALESCE(${balanceColumn[bucket]}, 0) - ${held(userId, bucket)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}
             AND ${withinRequestLimit(userId)}
         ON CONFLICT (id) DO NOTHING
+        RETURNING id`);
+    return row?.id === id;
+}
+
+/**
+ * Raises a running hold to `amount` if its bucket still has that much after
+ * every other hold, for a session that spends as it goes. Raising restarts the
+ * hold's hour, so a long session keeps counting.
+ */
+export async function raiseWalletHold(
+    db: DrizzleD1Database,
+    hold: { id: string; userId: string; bucket: HoldBucket; amount: number },
+): Promise<boolean> {
+    const { id, userId, bucket, amount } = hold;
+    if (!Number.isFinite(amount) || amount <= 0)
+        throw new RangeError(`Invalid wallet hold ${amount}`);
+    const row = await db.get<{ id: string }>(sql`
+        UPDATE wallet_hold SET amount = ${amount}, created_at = unixepoch()
+        WHERE id = ${id} AND user_id = ${userId} AND (
+            SELECT ROUND(COALESCE(${balanceColumn[bucket]}, 0) - COALESCE((
+                SELECT SUM(other.amount) FROM wallet_hold other
+                WHERE other.user_id = ${userId} AND other.bucket = ${bucket}
+                    AND other.id != ${id}
+                    AND other.created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            ), 0), ${POLLEN_BILLING_PRECISION})
+            FROM user WHERE user.id = ${userId}
+        ) >= ${amount}
         RETURNING id`);
     return row?.id === id;
 }

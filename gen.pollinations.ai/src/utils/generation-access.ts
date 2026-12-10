@@ -43,9 +43,9 @@ type GenerationAccessEnv = {
 };
 
 /**
- * The Quest balance pays only where money is set aside before the provider
- * runs, which every route does except live voice. Admission and settlement
- * must use the same policy.
+ * The Quest balance pays only where each attempt's cost is set aside before
+ * the provider runs. Live voice holds a running amount instead and stays
+ * paid-only. Admission and settlement must use the same policy.
  */
 export function requiresPaidBalance(
     modelPaidOnly = false,
@@ -71,10 +71,27 @@ export async function checkBalance(
         model.definition.paidOnly,
         reservesAttempts,
     );
+    const user = auth.user;
+    // A legacy API request on its own model skips wallet and key-budget
+    // admission: no balance read or refill, and no key budget reserved. The
+    // balance loaded at sign-in only labels the usage event's meter. An
+    // earlier model in a caller's list may have reserved key budget; this
+    // one is never charged against it, so that reservation goes back.
+    if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
+        balance.apiKeyBudgetEstimate = undefined;
+        await releaseApiKeyBudgetReservation(vars, env);
+        balance.balanceCheckResult = createBalanceCheckResult(
+            {
+                tierBalance: user.tierBalance ?? 0,
+                packBalance: user.packBalance ?? 0,
+            },
+            isPaidOnly,
+        );
+        return;
+    }
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
-    // hold still decides. Live voice holds nothing and checks the model's
-    // usual price instead.
+    // hold still decides. Live voice checks the model's usual price instead.
     const estimate = reservesAttempts
         ? vars.attemptCost?.({
               id: model.resolved,
@@ -97,7 +114,6 @@ export async function checkBalance(
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const user = auth.user;
     const loadedBalance = reservesAttempts
         ? balanceFromAuthenticatedUser(user)
         : undefined;
@@ -107,11 +123,11 @@ export async function checkBalance(
         async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
+            reservesFunds: reservesAttempts,
             free: isFreeModel(model.definition),
             realtimeMedian:
                 model.definition.category === "realtime" &&
                 !isFlatRateModel(model.definition),
-            overdraft: mayOverdraw(user.id, auth.apiKey?.id, model.resolved),
         },
     );
 

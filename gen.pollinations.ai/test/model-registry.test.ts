@@ -4,6 +4,7 @@ import {
     env,
     evictDurableObject,
     runInDurableObject,
+    SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -17,6 +18,7 @@ import {
     calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
+    getVisibleTextModels,
     isFreeModel,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
@@ -41,6 +43,16 @@ import {
     resetGenerationModelRegistryCache,
     startCatalogInterval,
 } from "./helpers/catalog-cache.ts";
+
+// Routes whose configured upstream stopped serving them: still callable for
+// pinned clients, but hidden from every discovery listing (#21180).
+const RETIRED_ROUTES = [
+    "meituan/longcat-2.0",
+    "poolside/laguna-s-2.1",
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "stepfun/step-3.5-flash",
+    "xiaomi/mimo-v2.5",
+] as const;
 
 afterEach(async () => {
     vi.restoreAllMocks();
@@ -116,7 +128,6 @@ describe("getGenerationModelRegistry", () => {
             "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",
-            "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
         ]);
@@ -130,6 +141,64 @@ describe("getGenerationModelRegistry", () => {
             if (!definition.paidOnly) questModels.push(id);
         }
         expect(new Set(questModels)).toEqual(exceptions);
+    });
+
+    it("keeps retired upstream routes out of discovery while still resolving them", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const listed = new Set(registry.visibleEntries().map((e) => e.id));
+        const text = new Set<string>(getVisibleTextModels());
+        for (const id of RETIRED_ROUTES) {
+            expect(listed.has(id), `${id} should not be listed`).toBe(false);
+            expect(
+                text.has(id),
+                `${id} should not be a visible text model`,
+            ).toBe(false);
+            expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
+                id,
+            );
+            expect(
+                getRegistryModelDefinition(id).hidden,
+                `${id} should stay hidden`,
+            ).toBe(true);
+        }
+    });
+
+    it("keeps retired routes out of the advertised catalogs", async () => {
+        const [openaiResponse, catalogResponse] = await Promise.all([
+            SELF.fetch("https://gen.pollinations.ai/v1/models?source=official"),
+            SELF.fetch("https://gen.pollinations.ai/models?source=official"),
+        ]);
+        expect(openaiResponse.status).toBe(200);
+        expect(catalogResponse.status).toBe(200);
+
+        const openaiBody = (await openaiResponse.json()) as {
+            data?: { id: string }[];
+        };
+        const catalog = (await catalogResponse.json()) as { name: string }[];
+        const openaiIds = new Set((openaiBody.data ?? []).map(({ id }) => id));
+        const catalogNames = new Set(catalog.map(({ name }) => name));
+
+        // A visible route must be present in both catalogs, otherwise the
+        // absence checks below pass vacuously.
+        const registry = await getGenerationModelRegistry(env);
+        const visibleId = registry.visibleEntries()[0]?.id ?? "";
+        expect(visibleId).not.toBe("");
+        expect(openaiIds.has(visibleId), `${visibleId} should be listed`).toBe(
+            true,
+        );
+        expect(
+            catalogNames.has(visibleId),
+            `${visibleId} should be listed`,
+        ).toBe(true);
+
+        for (const id of RETIRED_ROUTES) {
+            expect(openaiIds.has(id), `${id} should not be in /v1/models`).toBe(
+                false,
+            );
+            expect(catalogNames.has(id), `${id} should not be in /models`).toBe(
+                false,
+            );
+        }
     });
 
     it("declares unique Chat controls for every configured route", async () => {
@@ -163,6 +232,9 @@ describe("getGenerationModelRegistry", () => {
             ["openai/gpt-5.4-mini", "parallel_tool_calls", false],
             ["openai/gpt-6-astra", "verbosity", false],
             ["openai/gpt-oss-20b", "top_p", true],
+            ["meta/llama-3.3-70b-instruct", "tools", true],
+            ["meta/llama-4-maverick", "tool_choice", true],
+            ["mistralai/mistral-large-3", "tools", true],
             ["openai/gpt-audio-mini", "stream", true],
             ["openai/gpt-audio-1.5", "max_completion_tokens", true],
             ["x-ai/grok-4.3", "max_tokens", true],
@@ -172,6 +244,8 @@ describe("getGenerationModelRegistry", () => {
             ["anthropic/claude-sonnet-5", "temperature", false],
             ["anthropic/claude-sonnet-5", "response_format", false],
             ["anthropic/claude-fable-5.1", "tool_choice", false],
+            ["google/gemini-2.5-flash-lite:search", "tools", false],
+            ["google/gemini-2.5-flash-lite:search", "reasoning_effort", true],
             ["google/gemini-3.7-flash", "temperature", false],
             ["google/gemini-3.7-flash", "stop", true],
             ["google/gemini-3.7-flash:openrouter:vertex-global", "stop", true],
@@ -197,26 +271,48 @@ describe("getGenerationModelRegistry", () => {
             ["z-ai/glm-5.3", "n", false],
             ["minimax/minimax-m3", "n", false],
             ["nvidia/nemotron-3.5-lightning", "n", false],
-            // DeepInfra and OVH do honor n.
+            // DeepInfra does honor n.
             ["deepseek/deepseek-v4.1-flash", "n", true],
             ["openai/gpt-oss-20b", "n", true],
-            // OVH answers stop and parallel_tool_calls: false with a 400.
+            // Not verified since gpt-oss-20b moved from OVH to DeepInfra.
             ["openai/gpt-oss-20b", "stop", false],
             ["openai/gpt-oss-20b", "parallel_tool_calls", false],
             ["openai/gpt-oss-20b", "temperature", true],
-            ["openai/gpt-oss-20b", "logprobs", true],
-            // Azure's Fireworks deployments and GLM-5.3-Flash reject prediction;
-            // GLM-5.3 and MiniMax M3.1 Flash on Fireworks honor it.
+            // DeepInfra returns no logprobs for gpt-oss-20b.
+            ["openai/gpt-oss-20b", "logprobs", false],
+            ["openai/gpt-oss-20b", "top_logprobs", false],
+            // OVH answers top_logprobs above 1 with a 400.
+            ["qwen/qwen3guard-gen-8b", "logprobs", true],
+            ["qwen/qwen3guard-gen-8b", "top_logprobs", false],
+            // Azure's Fireworks and Baseten deployments reject prediction;
+            // MiniMax M3.1 Flash on Fireworks honors it.
             ["nvidia/nemotron-3-ultra", "prediction", false],
             ["nvidia/nemotron-3.5-lightning", "prediction", false],
             ["z-ai/glm-5.3-flash", "prediction", false],
-            ["z-ai/glm-5.3", "prediction", true],
+            ["z-ai/glm-5.3", "prediction", false],
+            // Azure Baseten GLM-5.3-Flash returns no logprobs.
+            ["z-ai/glm-5.3-flash", "logprobs", false],
             ["minimax/minimax-m3.1-flash", "prediction", true],
+            // Bedrock rejects any Ergo temperature other than 1.
+            ["amazon/ergo-1.0", "temperature", false],
+            ["amazon/ergo-1.0", "reasoning_effort", true],
+            ["moonshotai/kimi-k3", "temperature", true],
         ] as const) {
             const parameters = registry.resolve(id)?.info.supported_parameters;
             expect(parameters?.includes(parameter), `${id}: ${parameter}`).toBe(
                 supported,
             );
+        }
+    });
+
+    it("adapts Responses to Chat for the Azure Llama deployments", async () => {
+        // Azure's Responses API ignores their instructions and answers in
+        // Llama's tool format, so Responses must go through Chat.
+        for (const id of [
+            "meta/llama-3.3-70b-instruct",
+            "meta/llama-4-maverick",
+        ]) {
+            expect(supportsDirectResponses(id), id).toBe(false);
         }
     });
 

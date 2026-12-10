@@ -1227,7 +1227,7 @@ const usageResponseSchema = z.object({
  */
 /**
  * Reads that clients poll with a secret key. They may reuse a key lookup from
- * the last 2 seconds at one location. Everything else stays live, including
+ * the last 10 seconds at one location. Everything else stays live, including
  * GET /key (media checks it before every upload and deletion) and GET /balance
  * (it reads the wallet from the lookup, and must show changes at once).
  */
@@ -2729,6 +2729,12 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(401, {
                     message:
                         "API key required. This endpoint is authenticated by API key only.",
+                });
+            }
+            // An agent run holds a token for the caller's key, not their history.
+            if (c.var.auth.agentRun) {
+                throw new HTTPException(403, {
+                    message: "Agent runs can't read key usage",
                 });
             }
             const user = c.var.auth.requireUser();

@@ -44,7 +44,7 @@ test("manages connected apps through the authenticated account", async ({
     });
 
     const connectResponse = await SELF.fetch(
-        "http://localhost:3000/api/account/integrations",
+        "https://gen.pollinations.ai/api/account/integrations",
         {
             method: "POST",
             headers: {
@@ -56,7 +56,7 @@ test("manages connected apps through the authenticated account", async ({
     );
     expect(connectResponse.status).toBe(200);
     expect(await connectResponse.json()).toEqual({
-        redirectUrl: "https://connect.composio.test/link",
+        redirectUrl: "http://localhost:3000/account#connectors",
     });
 
     const deleteResponse = await SELF.fetch(

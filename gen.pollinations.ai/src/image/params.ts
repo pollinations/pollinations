@@ -150,6 +150,7 @@ export const ImageParamsSchema = z
                 "9:16",
                 "21:9",
                 "9:21",
+                "2:1",
                 "adaptive",
             ])
             .optional(),
@@ -311,6 +312,39 @@ export const ImageParamsSchema = z
                 capability: "reference_audios" as const,
             },
         ];
+        if (
+            data.model === "black-forest-labs/flux-3.1-video" &&
+            data.image?.length &&
+            references.some(({ values }) => values.length > 0)
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["image"],
+                message:
+                    "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
+            });
+        }
+        if (
+            data.aspectRatio === "2:1" &&
+            data.model !== "black-forest-labs/flux-3.1-video"
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["aspectRatio"],
+                message: `${data.model} does not support aspectRatio 2:1.`,
+            });
+        }
+        if (
+            data.model === "black-forest-labs/flux-3.1-video" &&
+            references.reduce((sum, { values }) => sum + values.length, 0) > 8
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["reference_images"],
+                message:
+                    "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+            });
+        }
         if (
             data.model === "bytedance/seedance-2.5-flash" &&
             data.image?.length &&
@@ -480,16 +514,28 @@ export const ImageParamsSchema = z
 
 export type ImageParams = z.infer<typeof ImageParamsSchema>;
 
+export type MediaQuoteParams = Omit<
+    Partial<Omit<ImageParams, "model">>,
+    "resolution"
+> & {
+    resolution?: string;
+};
+
 /** Request facts that select a model's rate sheet. Billing and price quotes share them. */
-export function pricingInputFromParams(
-    params: Omit<ImageParams, "model">,
-): PricingInput {
+export function pricingInputFromParams(params: MediaQuoteParams): PricingInput {
+    const width = params.width ?? 0;
+    const height = params.height ?? 0;
     return {
         resolution: params.resolution,
         quality: params.quality,
         hasImage: (params.image?.length ?? 0) > 0,
         hasReferenceVideo: (params.reference_videos?.length ?? 0) > 0,
-        maxImageDimension: Math.max(params.width, params.height),
-        megapixels: (params.width * params.height) / 1_000_000,
+        hasReferences: [
+            params.reference_images,
+            params.reference_videos,
+            params.reference_audios,
+        ].some((list) => (list?.length ?? 0) > 0),
+        maxImageDimension: Math.max(width, height),
+        megapixels: (width * height) / 1_000_000,
     };
 }

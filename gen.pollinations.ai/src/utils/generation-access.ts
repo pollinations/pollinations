@@ -195,7 +195,6 @@ export async function reserveApiKeyBudget(
 export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
-    beforeHold?: () => Promise<void>,
 ): Promise<void> {
     const model = c.var.model;
     const callerList = model?.requested.includes(",");
@@ -209,7 +208,6 @@ export async function requireModelAttemptAccess(
         await reserveApiKeyBudget(c.var, c.env);
     }
     await enforceModelRateLimit(c, candidate, callerList);
-    if (beforeHold) await beforeHold();
     // A provider switch serves the same purchase. Its hold stays in place,
     // including the concurrency slot and the key budget already reserved.
     if (!callerList && c.var.walletHold) return;

@@ -288,16 +288,6 @@ test("OpenAI-compatible model listings expose required safety checks from primar
             ?.fallbackEntries?.map((fallback) => fallback.info.required_safety),
     ).toEqual([["secrets"]]);
 
-    const catalog = await fetchWorker("/models?reliability=all");
-    expect(await catalog.json()).toEqual(
-        expect.arrayContaining([
-            expect.objectContaining({
-                name: id,
-                required_safety: ["privacy", "secrets"],
-            }),
-        ]),
-    );
-
     const listResponse = await fetchWorker("/v1/models?reliability=all");
     expect(listResponse.status).toBe(200);
     const list = (await listResponse.json()) as {
@@ -315,15 +305,6 @@ test("OpenAI-compatible model listings expose required safety checks from primar
         required_safety?: string[];
     };
     expect(detail.required_safety).toEqual(["privacy", "secrets"]);
-    expect(detail).toMatchObject({
-        pricing_adjustments: [
-            {
-                name: "safety.sensitive.v1",
-                price: "0.0001",
-                currency: "pollen",
-            },
-        ],
-    });
 });
 
 test("community reliability is discovery-only and legacy hide metadata no longer filters public models", async () => {

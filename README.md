@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Pitch Ladder](https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV) | Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Polli Pitch & Speak](https://oberoiraz-svg.github.io/polli-pitch-speak) | Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
 | [🖼️ poster](https://github.com/amerra2867/poster-skill) | An Agent Skill that turns a one-line brief into a poster: Pollinations generates the artwork and real HTML/CSS sets the type, so the words are spelled right and readable. | [@amerra2867](https://github.com/amerra2867) |
 | [🎮 Dream Game](https://scalyxapp-jpg.github.io/dream-game) | Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay from their own Pollen. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
@@ -30,7 +31,6 @@
 | [🎮 Recess](https://notsointresting.github.io/recess) | Four AI kids are left alone at recess. A decision model picks their moves, and each game they invent goes into a Rulebook. Visitors pay with their own Pollen. | [@notsointresting](https://github.com/notsointresting) |
 | [🎮 Machine Room](https://machine-room.pollinations.app) | ORACLE-84 is a 1984 mainframe played live by a Pollinations text model. Type commands, read its logs, and watch it insist it is a machine. Connect in one click and pay with your own Pollen. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [🛠️ AI Code Zero: Think, Build & Publish in Minutes.](https://aicodezero.com) | Describe what you want in plain English and watch it build in seconds. Create interactive apps like tools, dashboards and games, or full websites like landing pages and portfolios. | [@techmitten](https://github.com/techmitten) |
-| [🛠️ Towers — AI-Run Companies](https://mhmdrizki803-boop.github.io/towers) | A 3D tower where every floor is an AI company. Step into a floor, run its daily shift, and the app books the numbers; then take the result back to the owner for a reinvest / raise / hire decision. | [@mhmdrizki803-boop](https://github.com/mhmdrizki803-boop) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

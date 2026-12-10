@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Pitch Ladder",
+    "url": "https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV",
+    "description": "Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "baimoyan2005",
+    "githubUserId": "286565108",
+    "repositoryUrl": "https://github.com/baimoyan2005/pitch-ladder",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-04",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21271",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f3349dca-4765-48e3-a813-f2280c934cf7"
+  },
+  {
+    "emoji": "📚",
     "name": "Polli Pitch & Speak",
     "url": "https://oberoiraz-svg.github.io/polli-pitch-speak",
     "description": "Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations.",

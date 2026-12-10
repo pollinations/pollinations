@@ -1,8 +1,9 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { myMcpServer } from "@shared/db/my-mcp-servers.ts";
+import { readMcpResult } from "@shared/mcp-result.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import {
-    listMyMcpTools,
+    fetchMyMcp,
     MY_MCP_SERVER_LIMIT,
     MyMcpNameSchema,
     MyMcpServerInputSchema,
@@ -31,6 +32,67 @@ const MyMcpServerSchema = z.object({
     // Where the owner's keys and agents reach it.
     mcpUrl: z.string(),
 });
+
+type MyMcpTool = { name: string; description?: string };
+
+/** Check a server the way an MCP client starts: initialize, then list tools. */
+async function listMyMcpTools(
+    url: string,
+    savedHeaders: Headers,
+): Promise<MyMcpTool[]> {
+    const send = async (
+        message: Record<string, unknown>,
+        extra: Record<string, string> = {},
+    ) => {
+        const headers = new Headers(savedHeaders);
+        headers.set("content-type", "application/json");
+        headers.set("accept", "application/json, text/event-stream");
+        for (const [name, value] of Object.entries(extra)) {
+            headers.set(name, value);
+        }
+        const response = await fetchMyMcp(
+            url,
+            headers,
+            JSON.stringify({ jsonrpc: "2.0", ...message }),
+        );
+        if (!response.ok) {
+            await response.body?.cancel();
+            throw new Error(
+                `MCP server answered ${String(message.method)} with HTTP ${response.status}`,
+            );
+        }
+        return response;
+    };
+    const initialized = await send({
+        id: 1,
+        method: "initialize",
+        params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "pollinations", version: "1.0.0" },
+        },
+    });
+    const sessionId = initialized.headers.get("mcp-session-id");
+    const { protocolVersion } = await readMcpResult(initialized, 1);
+    const session: Record<string, string> = {
+        "mcp-protocol-version": String(protocolVersion),
+        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+    };
+    await (
+        await send({ method: "notifications/initialized" }, session)
+    ).body?.cancel();
+    const { tools } = await readMcpResult(
+        await send({ id: 2, method: "tools/list" }, session),
+        2,
+    );
+    if (!Array.isArray(tools)) {
+        throw new Error("MCP server returned no tool list");
+    }
+    return tools.map(({ name, description }) => ({
+        name: String(name),
+        ...(typeof description === "string" ? { description } : {}),
+    }));
+}
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);

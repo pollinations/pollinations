@@ -255,14 +255,17 @@ export function incidents({
             });
     }
 
-    // The same error twice in a row on the model's own answers.
+    // The same error twice in a row on the model's own answers, told again
+    // only once a probe after the last telling still finds it: probes back
+    // off for up to 6 days, so the quiet day alone would repeat stale ones.
     for (const [model, s] of streams) {
         const key = streamKey(model, s.protocolError);
         if (
             gens.has(model) ||
             !broken(model, s.before) ||
             s.before.protocolError !== s.protocolError ||
-            told(key, "stream")
+            told(key, "stream") ||
+            s.lastAt <= (quiet[key] ?? Number.NEGATIVE_INFINITY)
         )
             continue;
         add({

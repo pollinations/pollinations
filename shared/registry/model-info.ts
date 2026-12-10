@@ -4,6 +4,7 @@ import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
+    ASPECT_RATIOS,
     type BillingAdjustmentRule,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
@@ -160,6 +161,18 @@ export const ModelInfoSchema = z.object({
         )
         .optional(),
     resolutions: z.array(z.string()).optional(),
+    aspect_ratios: z
+        .array(z.enum(ASPECT_RATIOS))
+        .optional()
+        .describe(
+            "The only `aspectRatio` values the model accepts; others are rejected. Omitted when the model declares none.",
+        ),
+    sizes: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
+        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
@@ -340,6 +353,10 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
+        aspect_ratios: service.aspectRatios
+            ? [...service.aspectRatios]
+            : undefined,
+        sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,

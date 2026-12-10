@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.47] - 2026-12-10
+
+### Added
+
+- `ModelInfo.aspect_ratios` and `ModelInfo.sizes` list the only aspect ratios
+  and width×height values a media model accepts.
+
 ## [5.1.0-alpha.45] - 2026-12-10
 
 ### Added

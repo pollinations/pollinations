@@ -51,3 +51,11 @@ jobs:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
           BOARDS: ${{ inputs.boards || 'text image' }}
         run: sops exec-env ../infra-watch/secrets/secrets.vars.json "node post.mjs $BOARDS"
+      # A failed run alerts the maintainers' channel through infra-watch's own
+      # webhook: nothing else records that the leaderboards were posted.
+      - name: Alert on failure
+        if: failure()
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sops exec-env ../infra-watch/secrets/secrets.vars.json "node alert.mjs"

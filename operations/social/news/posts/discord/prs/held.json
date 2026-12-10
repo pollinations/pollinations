@@ -10,8 +10,106 @@
         "deploy-cloudflare-production.yml:Deploy apps/news-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/research-mcp"
       ]
+    },
+    "21679": {
+      "merge_sha": "1469297ae02d680a728fc6b026dd6777735aae66",
+      "merged_at": "2026-12-10T22:52:12Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21799": {
+      "merge_sha": "210d376be30d810759941e1a765e33da95e3a2c7",
+      "merged_at": "2026-12-10T21:29:08Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21837": {
+      "merge_sha": "33b81372959edc735ce159726621bcff454d42bf",
+      "merged_at": "2026-12-10T21:29:08Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21843": {
+      "merge_sha": "650c6260a2d18bf966f488fb88545de79569539b",
+      "merged_at": "2026-12-10T21:29:25Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21853": {
+      "merge_sha": "895c05b8b23aaf8c3007fe3e03c3f96c3cee778c",
+      "merged_at": "2026-12-10T22:35:50Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "21884": {
+      "merge_sha": "8b8cda8da7dd33ef559366e9dccc7f3d9c7f1fb7",
+      "merged_at": "2026-12-10T22:29:24Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp"
+      ]
+    },
+    "21886": {
+      "merge_sha": "31c89608f9104461be87802004e9919fc605956b",
+      "merged_at": "2026-12-10T22:46:03Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mama-barbara",
+        "deploy-applications.yml:Deploy apps/mcp",
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/ffmpeg-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/machines-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/network-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/packages-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/visuals-mcp",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "21889": {
+      "merge_sha": "82584fd4cbb07ac3a777686e1fd6f5261f5910e3",
+      "merged_at": "2026-12-10T22:46:55Z",
+      "required": []
     }
   },
-  "production": "357a197511f9df2c813aaab1a7d5fc3c69aa560d",
+  "production": "0622820b3e147f870d3cc35e41bd0f67f7bce896",
   "master": "2ce02ec283747057a48b3689d7fb4e1a475c050a"
 }

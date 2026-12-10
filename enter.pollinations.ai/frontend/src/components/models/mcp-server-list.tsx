@@ -34,7 +34,7 @@ const McpBalance: FC<{
         return defaultModel?.paid_only ? (
             <BalanceAccessChip
                 access="paid"
-                explanation="Jev requires Paid Pollen. Other decision models follow their own balance rules."
+                explanation="Jev requires a paid balance. Other decision models follow their own balance rules."
             />
         ) : (
             <span className="flex items-center gap-1.5 text-xs text-theme-text-muted">

@@ -57,7 +57,9 @@ export type ModelPriceVariant = {
     prices: ModelPriceLine[];
 };
 
-export type ModelPriceAdjustment = PublicPriceInfo;
+export type ModelPriceAdjustment = PublicPriceInfo & {
+    activeChecks?: string[];
+};
 
 export type ModelPrice = {
     name: string;
@@ -80,6 +82,7 @@ export type ModelPrice = {
     capabilities: ModelCapability[];
     paidOnly?: boolean;
     free?: boolean;
+    freeGeneration?: boolean;
     alpha?: boolean;
     addedDate?: number;
     inputSortPrice?: number;

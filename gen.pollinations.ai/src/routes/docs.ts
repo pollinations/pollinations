@@ -1339,17 +1339,17 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
             publicUrl.hostname = "gen.pollinations.ai";
             return c.redirect(publicUrl.href, 302);
         }
+        const found = docsPageFor(publicUrl.pathname);
+        const page = found ?? getDocsPages().home;
+        const status = found ? 200 : 404;
         c.header("Vary", "Accept", { append: true });
         if (acceptsMarkdown(c.req.header("accept") ?? "")) {
             // Cloudflare ignores Vary on cached responses: keep it private.
             c.header("Cache-Control", "private, max-age=3600");
-            return c.body(LLM_DOC_TEXT, 200, {
+            return c.body(LLM_DOC_TEXT, status, {
                 "Content-Type": "text/markdown; charset=utf-8",
             });
         }
-        const found = docsPageFor(publicUrl.pathname);
-        const page = found ?? getDocsPages().home;
-        const status = found ? 200 : 404;
         const response = await Scalar<Env>({
             // Pin the CDN bundle so sidebar changes are verified before upgrading.
             cdn: SCALAR_CDN,

@@ -843,6 +843,20 @@ describe("docs routes", () => {
         expect(html).toContain(
             '<link rel="canonical" href="https://gen.pollinations.ai/docs" />',
         );
+        const ctx = createExecutionContext();
+        const markdown = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/tag/no-such-section",
+                {
+                    headers: { accept: "text/markdown" },
+                },
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(markdown.status).toBe(404);
+        expect(markdown.headers.get("content-type")).toContain("text/markdown");
     });
 
     it("links every section from the docs home text and escapes raw HTML", async () => {

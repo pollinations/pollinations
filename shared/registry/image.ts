@@ -287,7 +287,7 @@ const IMAGE_BASE_SERVICES = {
         category: "image",
         addedDate: new Date("2026-08-31").getTime(),
         priceMultiplier: 0.75,
-        paidOnly: true,
+        paidOnly: false,
         // Azure Global Standard pricing, verified 2026-08-31. Azure rounds
         // input and output megapixels up to whole billable units.
         cost: {

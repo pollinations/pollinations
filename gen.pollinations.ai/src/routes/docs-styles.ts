@@ -93,19 +93,20 @@ ${POLLI_UI_TOKENS_CSS}
 .ph-docs-account polli-connect :is(img, [role="img"]) {
     width: 28px; height: 28px;
 }
-/* Bright brand amber with dark text: the page's one primary action, with the
-   contrast of Scalar's own "Test Request" button. Both faces share one grid
-   cell, so "Copied" never changes the button's width. */
+/* The shared UI's filled button (packages/ui Button): the honey fill with
+   dark on-fill text, one step deeper on hover, as on the website and the
+   dashboard. Both faces share one grid cell, so "Copied" never changes the
+   button's width. */
 .ph-fab {
     display: inline-grid; height: 38px; padding: 0 16px; border-radius: 999px;
-    border: 0; background: var(--polli-color-brand-accent); color: oklch(0.2 0.02 80);
-    font: 600 14px/1 var(--scalar-font, system-ui, sans-serif);
-    cursor: pointer; transition: filter .15s, transform .1s;
+    border: 0; background: var(--polli-color-fill); color: var(--polli-color-on-fill);
+    font: 500 14px/1 var(--scalar-font, system-ui, sans-serif);
+    cursor: pointer; transition: background-color .15s, transform .1s;
 }
-.ph-fab:hover { filter: brightness(1.06); }
+.ph-fab:hover { background: var(--polli-color-fill-hover); }
 .ph-fab:active { transform: translateY(1px); }
 .ph-fab:focus-visible {
-    outline: 2px solid var(--polli-color-brand-accent); outline-offset: 2px;
+    outline: 2px solid var(--polli-color-focus); outline-offset: 2px;
 }
 .ph-fab-face {
     grid-area: 1 / 1; display: inline-flex; align-items: center;
@@ -127,16 +128,16 @@ ${POLLI_UI_TOKENS_CSS}
         display: inline-flex; align-items: center; justify-content: center; gap: 8px;
         width: auto; height: 44px; flex-shrink: 0; margin: 0; padding: 0 14px;
         border: 0; border-radius: 999px; aspect-ratio: auto;
-        background: var(--polli-color-brand-accent); color: oklch(0.2 0.02 80);
-        font: 600 14px/1 var(--scalar-font, system-ui, sans-serif);
+        background: var(--polli-color-fill); color: var(--polli-color-on-fill);
+        font: 500 14px/1 var(--scalar-font, system-ui, sans-serif);
     }
     .scalar-app .t-doc__header > header > button svg { width: 20px; height: 20px; }
-    /* Scalar's hover turns the icon and label white; keep them dark on amber. */
+    /* Scalar's hover turns the icon and label white; keep the on-fill text. */
     .scalar-app .t-doc__header > header > button:hover {
-        color: oklch(0.2 0.02 80); filter: brightness(1.06);
+        background: var(--polli-color-fill-hover); color: var(--polli-color-on-fill);
     }
     .scalar-app .t-doc__header > header > button:focus-visible {
-        outline: 2px solid var(--polli-color-brand-accent); outline-offset: 2px;
+        outline: 2px solid var(--polli-color-focus); outline-offset: 2px;
     }
     .scalar-app:not(.references-sidebar-mobile-open) .t-doc__header > header > button::after { content: "Menu"; }
     .scalar-app .t-doc__header > header > span { overflow: hidden; text-overflow: ellipsis; }

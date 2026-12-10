@@ -563,10 +563,13 @@ function docsFallbackHtml(page: DocsPage): string {
 const DOCS_TEXT_CSS =
     // Cover the screen while present: Scalar renders and scrolls underneath,
     // so a failed schema load can't scroll the readable text out of view.
-    "#docs-text{position:fixed;inset:0;z-index:5;overflow:auto;box-sizing:border-box;padding:48px max(24px,calc((100% - 780px) / 2));background:#0f0f0f;color:#e7e5e4;font:16px/1.65 system-ui,-apple-system,sans-serif}" +
-    "#docs-text a{color:#fde68a}#docs-text code,#docs-text pre{font:14px/1.5 ui-monospace,monospace}" +
-    "#docs-text pre{overflow-x:auto;padding:12px;border-radius:8px;background:#1c1c1c}" +
-    "#docs-text img{max-width:min(100%,560px);height:auto}#docs-text table{display:block;overflow-x:auto}";
+    // Scalar's background and font, with the shared UI's text and link colours.
+    "#docs-text{position:fixed;inset:0;z-index:5;overflow:auto;box-sizing:border-box;padding:48px max(24px,calc((100% - 780px) / 2));background:#09090b;color:var(--polli-color-text-strong);font:16px/1.65 Inter,ui-sans-serif,system-ui,sans-serif}" +
+    "#docs-text a{color:var(--polli-color-text-soft)}#docs-text code,#docs-text pre{font:14px/1.5 ui-monospace,monospace}" +
+    "#docs-text pre{overflow-x:auto;padding:12px;border-radius:8px;background:var(--polli-color-surface-block)}" +
+    "#docs-text img{max-width:min(100%,560px);height:auto}#docs-text table{display:block;overflow-x:auto}" +
+    // Desktop keeps Scalar's drawer (288px) visible beside the text.
+    "@media (width >= 1000px){#docs-text{left:var(--refs-sidebar-width,288px)}}";
 
 const removeFallbackOnceRendered = (selector: string) => `(function () {
   var text = document.getElementById('docs-text');
@@ -581,6 +584,32 @@ const removeFallbackOnceRendered = (selector: string) => `(function () {
   var observer = new MutationObserver(function () { if (check()) observer.disconnect(); });
   observer.observe(app, { childList: true, subtree: true });
 })();`;
+
+// Scalar switches sections with pushState and leaves the tab title alone,
+// so keep it in step with the section the URL names.
+let docsTitleScript: string | undefined;
+function getDocsTitleScript(): string {
+    if (docsTitleScript === undefined) {
+        const { pages, home } = getDocsPages();
+        const titles = Object.fromEntries(
+            [...pages].map(([slug, page]) => [slug, page.title]),
+        );
+        docsTitleScript = `(function () {
+  var titles = ${JSON.stringify(titles)};
+  function sync() {
+    var parts = location.pathname.split('/');
+    document.title = (parts[2] === 'tag' && titles[parts[3]]) || ${JSON.stringify(home.title)};
+  }
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var original = history[name];
+    history[name] = function () { var result = original.apply(this, arguments); sync(); return result; };
+  });
+  window.addEventListener('popstate', sync);
+  sync();
+})();`;
+    }
+    return docsTitleScript;
+}
 
 // Scalar tag anchors for the retired /docs/guides/:id pages.
 const GUIDE_REDIRECT_TAGS: Record<string, string> = {
@@ -1354,7 +1383,7 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
             )
             .replace(
                 "</body>",
-                `<script>${removeFallbackOnceRendered(page.renderedSelector)}</script></body>`,
+                `<script>${removeFallbackOnceRendered(page.renderedSelector)}${getDocsTitleScript()}</script></body>`,
             )
             .replace(
                 "Scalar.createApiReference('#app',",

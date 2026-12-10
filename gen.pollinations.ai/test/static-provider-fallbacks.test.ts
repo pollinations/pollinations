@@ -2555,6 +2555,143 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("rejects video input only for models without video input", () => {
+        const chat = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "What happens in this clip?" },
+                        {
+                            type: "video_url",
+                            video_url: {
+                                url: "https://example.com/clip.mp4",
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+        const responses = {
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "video_url",
+                            video_url: {
+                                url: "https://example.com/clip.mp4",
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+        for (const request of [chat, responses]) {
+            expect(
+                textCapabilityError(
+                    TEXT_SERVICES["openai/gpt-oss-20b"],
+                    request,
+                ),
+            ).toBe("This model does not support video input");
+            expect(
+                textCapabilityError(
+                    TEXT_SERVICES["inclusionai/ling-3.0-flash-vl"],
+                    request,
+                ),
+            ).toBeUndefined();
+            expect(
+                supportsTextFallbackRequest(
+                    TEXT_SERVICES["openai/gpt-oss-20b"],
+                    request,
+                ),
+            ).toBe(false);
+            expect(
+                supportsTextFallbackRequest(
+                    TEXT_SERVICES["inclusionai/ling-3.0-flash-vl"],
+                    request,
+                ),
+            ).toBe(true);
+        }
+    });
+
+    it("rejects audio input only for models without audio input", () => {
+        const chat = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_audio",
+                            input_audio: { data: "AQID", format: "mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
+        const responses = {
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_audio",
+                            input_audio: { data: "AQID", format: "mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
+        const definitions: Record<string, ModelDefinition> = TEXT_SERVICES;
+        for (const request of [chat, responses]) {
+            for (const model of [
+                "openai/gpt-oss-20b",
+                "inclusionai/ling-3.0-flash-vl",
+            ]) {
+                expect(textCapabilityError(definitions[model], request)).toBe(
+                    "This model does not support audio input",
+                );
+                expect(
+                    supportsTextFallbackRequest(definitions[model], request),
+                ).toBe(false);
+            }
+            expect(
+                textCapabilityError(
+                    definitions["openai/gpt-audio-mini"],
+                    request,
+                ),
+            ).toBeUndefined();
+            expect(
+                supportsTextFallbackRequest(
+                    definitions["openai/gpt-audio-mini"],
+                    request,
+                ),
+            ).toBe(true);
+        }
+    });
+
+    it("enforces the declared reference-video limit", () => {
+        const request = (count: number) => ({
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: count }, (_, index) => ({
+                        type: "video_url",
+                        video_url: {
+                            url: `https://example.com/clip-${index}.mp4`,
+                        },
+                    })),
+                },
+            ],
+        });
+        const model = TEXT_SERVICES["google/gemini-3.8-flash"];
+        expect(model.maxReferenceVideos).toBe(10);
+        expect(textCapabilityError(model, request(10))).toBeUndefined();
+        expect(textCapabilityError(model, request(11))).toBe(
+            "This model supports at most 10 reference videos",
+        );
+    });
+
     it("keeps Qwen VL's direct quote when OpenRouter serves it", () => {
         const model = "qwen/qwen3-vl-30b-a3b-instruct";
         const billed = calculateUsageBilling({

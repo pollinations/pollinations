@@ -651,9 +651,6 @@ function pollinationsDocsHtml(appKey: string): string {
     const connect = appKey
         ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" label="Connect account" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
         : "";
-    const connectScript = appKey
-        ? `<script defer src="${CONNECT_CDN}" integrity="${CONNECT_INTEGRITY}" crossorigin="anonymous"></script>`
-        : "";
     return `<style>${POLLINATIONS_DOCS_CSS}</style>
 <div class="ph-fab-cluster">
   <button class="ph-fab ph-fab-copy" type="button" aria-label="Copy full docs as Markdown" title="Copy the full docs as Markdown">
@@ -662,7 +659,6 @@ function pollinationsDocsHtml(appKey: string): string {
   </button>
 </div>
 ${connect}
-${connectScript}
 <script>
 (function () {
   // Sections used to live at /docs#tag/...; they now have their own paths.
@@ -702,6 +698,7 @@ ${connectScript}
   // manually edited credentials are cleared on Disconnect too.
   var connect = document.querySelector('polli-connect');
   var account = document.querySelector('.ph-docs-account');
+  var connectStarted = false;
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
@@ -776,6 +773,16 @@ ${connectScript}
     }) || sidebars[0];
     if (account && accountSidebar && account.parentElement !== accountSidebar) {
       accountSidebar.appendChild(account);
+    }
+    // Start the button only once it sits in the drawer. Moving a started
+    // button restarts it, and a restart while it redeems a sign-in drops the key.
+    if (account && account.parentElement === accountSidebar && !connectStarted) {
+      connectStarted = true;
+      var connectScript = document.createElement('script');
+      connectScript.src = '${CONNECT_CDN}';
+      connectScript.integrity = '${CONNECT_INTEGRITY}';
+      connectScript.crossOrigin = 'anonymous';
+      document.head.appendChild(connectScript);
     }
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < nodes.length; i++) {

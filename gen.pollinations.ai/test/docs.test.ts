@@ -914,8 +914,9 @@ describe("docs routes", () => {
                 icon: "bug",
             },
         ]);
+        // The button's script loads once the button sits in the drawer.
         expect(html).toMatch(
-            /<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^"]+\/dist\/connect\.js" integrity="sha384-[^"]+" crossorigin="anonymous">/,
+            /connectScript\.src = 'https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^']+\/dist\/connect\.js';\s+connectScript\.integrity = 'sha384-[^']+';\s+connectScript\.crossOrigin = 'anonymous';/,
         );
         // The page runs the tested helper's own source.
         expect(html).toContain(String(authenticateDocsRequest));

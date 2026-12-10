@@ -29,6 +29,23 @@ export const KPIS = [
             "Count of new user accounts created during the week. Source: D1 database (user.created_at)",
     },
     {
+        key: "totalAccounts",
+        category: "Acquisition",
+        views: [
+            {
+                name: "Total accounts",
+                tooltip:
+                    "Accounts created up to the end of the week, all time. Counts accounts that exist in the latest D1 snapshot (4-hourly), so deleted accounts are not included. Source: D1 (user) via Tinybird (kpi_registrations).",
+            },
+            {
+                key: "unbannedAccounts",
+                name: "Total accounts · excl. banned",
+                tooltip:
+                    "Total accounts minus those banned now. Bans apply to the week the account was created, so earlier weeks also drop when an old account is banned.",
+            },
+        ],
+    },
+    {
         key: "googleSignups",
         category: "Acquisition",
         views: [
@@ -358,6 +375,29 @@ export const KPIS = [
                 name: "GitHub stars · total",
                 tooltip:
                     "Observed total at the next Monday snapshot; current week uses the latest daily snapshot. Collection runs daily near 00:17 UTC, subject to GitHub Actions scheduling delays.",
+            },
+        ],
+    },
+    {
+        key: "discordMemberGrowth",
+        category: "Community",
+        views: [
+            {
+                name: "Discord · net new members",
+                tooltip:
+                    "Net change in Discord server members between daily Monday snapshots (UTC), so leavers are subtracted. Current week compares Monday with the latest daily snapshot. Missing boundaries stay blank; history starts with the first snapshot (Dec 2026). Source: Discord's public invite counts, collected daily near 00:17 UTC.",
+            },
+            {
+                key: "discordMembers",
+                name: "Discord · members",
+                tooltip:
+                    "Approximate member count at the next Monday snapshot; current week uses the latest daily snapshot.",
+            },
+            {
+                key: "discordOnline",
+                name: "Discord · online at snapshot",
+                tooltip:
+                    "Members online when that closing snapshot was taken (Discord's approximate presence count). A single moment near 00:17 UTC, not a weekly active count.",
             },
         ],
     },

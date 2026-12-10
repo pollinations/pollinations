@@ -20,6 +20,7 @@ describe("gen image output", () => {
     it.each([
         [[], "image/jpeg", "image.jpg"],
         [[], "image/png; charset=binary", "image.png"],
+        [[], "image/gif", "image.gif"],
         [["--output", "out/fox.png"], "image/jpeg", "out/fox.png"],
     ])("args %j with %s saves %s", async (args, contentType, expected) => {
         const folder = mkdtempSync(join(tmpdir(), "polli-image-test-"));

@@ -30,6 +30,10 @@ import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import LOGO_WHITE_SVG from "../../../packages/ui/src/brand/lockup-horizontal-white.svg?raw";
 import BRAND_MARK_SVG from "../../../packages/ui/src/brand/mark.svg?raw";
 import { authenticateDocsRequest } from "../docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../docs-client/sign-in-return.ts";
 import { CODE_SAMPLES, RESPONSE_EXAMPLES } from "./docs-samples.ts";
 import {
     API_REFERENCE_CUSTOM_CSS,
@@ -705,9 +709,6 @@ function pollinationsDocsHtml(appKey: string): string {
     const connect = appKey
         ? `<div class="ph-docs-account"><polli-connect app-key="${appKey}" label="Connect account" budget="5" expiry="7" hide-buy-pollen menu-links="${menuLinks}"></polli-connect></div>`
         : "";
-    const connectScript = appKey
-        ? `<script defer src="${CONNECT_CDN}" integrity="${CONNECT_INTEGRITY}" crossorigin="anonymous"></script>`
-        : "";
     return `<style>${POLLINATIONS_DOCS_CSS}</style>
 <div class="ph-fab-cluster">
   <button class="ph-fab ph-fab-copy" type="button" aria-label="Copy full docs as Markdown" title="Copy the full docs as Markdown">
@@ -716,7 +717,6 @@ function pollinationsDocsHtml(appKey: string): string {
   </button>
 </div>
 ${connect}
-${connectScript}
 <script>
 (function () {
   // Sections used to live at /docs#tag/...; they now have their own paths.
@@ -756,11 +756,31 @@ ${connectScript}
   // manually edited credentials are cleared on Disconnect too.
   var connect = document.querySelector('polli-connect');
   var account = document.querySelector('.ph-docs-account');
+  var connectStarted = false;
   var docsKey = null;
   if (connect) {
     var authenticate = (${authenticateDocsRequest});
+    // The button sends the current page as its sign-in redirect, and only
+    // /docs is registered: sign in from /docs, then go back to the page the
+    // reader started on. This script runs before the button's.
+    var getStorage = function () { return window.sessionStorage; };
+    var docsReturn = (${takeDocsReturn})(getStorage, window.location.search);
+    if (docsReturn.returnNow) window.location.replace(docsReturn.returnNow);
+    var returnPath = docsReturn.returnAfterSignIn;
+    var saveReturn = (${saveDocsReturn});
+    connect.addEventListener('click', function () {
+      if (connect.apiKey || window.location.pathname === '${SEO_PATH}') return;
+      // Without a saved page, stay put rather than strand the reader on /docs.
+      if (!saveReturn(getStorage, window.location.pathname + window.location.search + window.location.hash)) return;
+      history.replaceState(history.state, '', '${SEO_PATH}');
+    }, true);
     connect.addEventListener('change', function () {
       var apiKey = connect.apiKey;
+      if (apiKey && returnPath) {
+        window.location.replace(returnPath);
+        returnPath = null;
+        return;
+      }
       document.body.classList.toggle('ph-docs-connected', !!apiKey);
       // Moving the element into a rebuilt drawer rehydrates the same key.
       if (apiKey === docsKey) return;
@@ -813,6 +833,16 @@ ${connectScript}
     }) || sidebars[0];
     if (account && accountSidebar && account.parentElement !== accountSidebar) {
       accountSidebar.appendChild(account);
+    }
+    // Start the button only once it sits in the drawer. Moving a started
+    // button restarts it, and a restart while it redeems a sign-in drops the key.
+    if (account && account.parentElement === accountSidebar && !connectStarted) {
+      connectStarted = true;
+      var connectScript = document.createElement('script');
+      connectScript.src = '${CONNECT_CDN}';
+      connectScript.integrity = '${CONNECT_INTEGRITY}';
+      connectScript.crossOrigin = 'anonymous';
+      document.head.appendChild(connectScript);
     }
     var nodes = document.querySelectorAll('button, a, [role="button"]');
     for (var i = 0; i < nodes.length; i++) {

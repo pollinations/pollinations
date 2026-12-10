@@ -12,6 +12,10 @@ import {
 } from "../scripts/generate-apidocs.ts";
 import { requestExampleErrors } from "../scripts/validate-request-examples.ts";
 import { authenticateDocsRequest } from "../src/docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../src/docs-client/sign-in-return.ts";
 import worker from "../src/index.ts";
 import { E2B_PATH, e2bRoutes } from "../src/routes/e2b.ts";
 
@@ -101,6 +105,54 @@ describe("docs routes", () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    const memoryStorage = () => {
+        const items = new Map<string, string>();
+        return {
+            getItem: (key: string) => items.get(key) ?? null,
+            setItem: (key: string, value: string) => items.set(key, value),
+            removeItem: (key: string) => items.delete(key),
+        } as unknown as Storage;
+    };
+    const page = "/docs/tag/sites?view=1#deploy";
+
+    it("returns to the starting page once sign-in brings a key", () => {
+        const storage = memoryStorage();
+        expect(saveDocsReturn(() => storage, page)).toBe(true);
+        expect(takeDocsReturn(() => storage, "?code=abc&state=xyz")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: page,
+        });
+        // The saved page is used once.
+        expect(takeDocsReturn(() => storage, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
+    });
+
+    it("returns to the starting page right away when access is denied", () => {
+        const storage = memoryStorage();
+        saveDocsReturn(() => storage, page);
+        expect(
+            takeDocsReturn(() => storage, "?error=access_denied&state=xyz"),
+        ).toEqual({ returnNow: page, returnAfterSignIn: null });
+    });
+
+    it("keeps the docs working when storage is blocked or full", () => {
+        const blocked = () => {
+            throw new DOMException("Storage is disabled", "SecurityError");
+        };
+        expect(saveDocsReturn(blocked, page)).toBe(false);
+        const full = memoryStorage();
+        full.setItem = () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError");
+        };
+        expect(saveDocsReturn(() => full, page)).toBe(false);
+        expect(takeDocsReturn(blocked, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
     });
 
     it("redirects the alternate docs hostname to the registered sign-in host", async () => {
@@ -946,11 +998,14 @@ describe("docs routes", () => {
                 icon: "bug",
             },
         ]);
+        // The button's script loads once the button sits in the drawer.
         expect(html).toMatch(
-            /<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^"]+\/dist\/connect\.js" integrity="sha384-[^"]+" crossorigin="anonymous">/,
+            /connectScript\.src = 'https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^']+\/dist\/connect\.js';\s+connectScript\.integrity = 'sha384-[^']+';\s+connectScript\.crossOrigin = 'anonymous';/,
         );
         // The page runs the tested helper's own source.
         expect(html).toContain(String(authenticateDocsRequest));
+        expect(html).toContain(String(takeDocsReturn));
+        expect(html).toContain(String(saveDocsReturn));
         expect(html).toContain(
             "window.pollinationsDocsReference = Scalar.createApiReference(",
         );

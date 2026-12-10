@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 
 const VIDEO_FRAME_LIMITS = [
-    ["google/gemini-omni-1.1-flash", 2],
     ["google/gemini-omni-1.2-flash", 2],
     ["google/veo-3.1-fast", 2],
     ["google/veo-3.1-fast:replicate", 2],

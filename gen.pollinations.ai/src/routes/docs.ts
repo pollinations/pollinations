@@ -62,6 +62,7 @@ import MEDIA_STORAGE_MD from "../docs/media-storage.md?raw";
 import MODELS_MD from "../docs/models.md?raw";
 import PUBLIC_STATS_MD from "../docs/public-stats.md?raw";
 import QUICK_START_MD from "../docs/quick-start.md?raw";
+import QUICK_START_ZH_MD from "../docs/quick-start.zh-CN.md?raw";
 import SAFETY_MD from "../docs/safety.md?raw";
 import SANDBOXES_MD from "../docs/sandboxes.md?raw";
 import SANDBOXES_API_MD from "../docs/sandboxes-api.md?raw";
@@ -74,6 +75,7 @@ type OpenApiSchema = Record<string, unknown>;
 
 const DOC_TAGS = {
     quickStart: "Quick Start",
+    quickStartZh: "快速开始（简体中文）",
     authentication: "Authentication",
     x402PrepaidKeys: "x402 Prepaid Keys",
     userWallets: "Pollinations Pay",
@@ -139,6 +141,9 @@ const DOC_TAG_ICON_HTML: Record<string, string> = {
     ),
     [DOC_TAGS.quickStart]: docsIcon(
         '<path d="M7 20h10" /><path d="M10 20c5.5-2.5.8-6.4 3-10" /><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z" /><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z" />',
+    ),
+    [DOC_TAGS.quickStartZh]: docsIcon(
+        '<circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18" />',
     ),
     [DOC_TAGS.authentication]: docsIcon(
         '<rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
@@ -275,6 +280,7 @@ const interpolate = (md: string, vars: Record<string, string>): string =>
 
 const INTRODUCTION_DOCS = INTRODUCTION_MD.trim();
 const QUICK_START_DOCS = QUICK_START_MD.trim();
+const QUICK_START_ZH_DOCS = QUICK_START_ZH_MD.trim();
 const AUTHENTICATION_DOCS = AUTHENTICATION_MD.trim();
 const X402_PREPAID_KEYS_DOCS = X402_PREPAID_KEYS_MD.trim();
 const MODELS_DOCS = MODELS_MD.trim();
@@ -420,6 +426,7 @@ const LLM_DOC_TEXT = [
 
 const LLM_DOC_SECTIONS: Record<string, string> = {
     api: GEN_API_DOCS,
+    "quick-start-zh": QUICK_START_ZH_DOCS,
     "pollinations-pay": USER_WALLETS_SECTION,
     byop: USER_WALLETS_SECTION,
     "publish-a-model": PUBLISH_MODEL_SECTION,
@@ -620,7 +627,11 @@ function generationDocumentation(): OpenApiSchema {
         "x-tagGroups": [
             {
                 name: "Get Started",
-                tags: [DOC_TAGS.quickStart, DOC_TAGS.authentication],
+                tags: [
+                    DOC_TAGS.quickStart,
+                    DOC_TAGS.quickStartZh,
+                    DOC_TAGS.authentication,
+                ],
             },
             {
                 name: "Guides",
@@ -669,6 +680,10 @@ function generationDocumentation(): OpenApiSchema {
             {
                 name: DOC_TAGS.quickStart,
                 description: stripLeadingHeading(QUICK_START_DOCS),
+            },
+            {
+                name: DOC_TAGS.quickStartZh,
+                description: stripLeadingHeading(QUICK_START_ZH_DOCS),
             },
             {
                 name: DOC_TAGS.authentication,

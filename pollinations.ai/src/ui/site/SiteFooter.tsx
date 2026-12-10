@@ -1,51 +1,64 @@
 import { BrandMark, Eyebrow, IconButton, InlineLink } from "@pollinations/ui";
 import { Link } from "@tanstack/react-router";
+import { type MessageKey, useT } from "../../i18n";
 import { DOCS_URL, SOCIAL } from "./links";
 
 const COLUMNS = [
     {
-        heading: "Build",
+        heading: "footer.build",
         links: [
-            { href: DOCS_URL, label: "Docs" },
-            { href: "https://enter.pollinations.ai/models", label: "Models" },
-            { href: "https://enter.pollinations.ai", label: "Dashboard" },
+            { href: DOCS_URL, key: "footer.docs" },
+            {
+                href: "https://enter.pollinations.ai/models",
+                key: "footer.models",
+            },
+            {
+                href: "https://enter.pollinations.ai",
+                key: "footer.dashboard",
+            },
         ],
     },
     {
-        heading: "Explore",
+        heading: "footer.explore",
         links: [
-            { to: "/", label: "Hello" },
-            { to: "/apps", label: "Apps" },
-            { to: "/play", label: "Play" },
-            { to: "/community", label: "Community" },
+            { to: "/", key: "footer.hello" },
+            { to: "/apps", key: "footer.apps" },
+            { to: "/play", key: "footer.play" },
+            { to: "/community", key: "footer.community" },
         ],
     },
     {
-        heading: "Project",
+        heading: "footer.project",
         links: [
-            { to: "/privacy", label: "Privacy" },
-            { to: "/terms", label: "Terms" },
+            { to: "/privacy", key: "footer.privacy" },
+            { to: "/terms", key: "footer.terms" },
             // Payment providers generally require this to be reachable.
-            { to: "/refunds", label: "Refunds" },
+            { to: "/refunds", key: "footer.refunds" },
         ],
     },
-] as const;
+] as const satisfies readonly {
+    heading: MessageKey;
+    links: readonly (
+        | { href: string; key: MessageKey }
+        | {
+              to: string;
+              key: MessageKey;
+          }
+    )[];
+}[];
 
 export function SiteFooter() {
+    const t = useT();
     return (
         <footer className="site-shell hidden min-[880px]:block">
             <div className="site-gutter flex flex-wrap justify-between gap-10 pt-11 pb-14">
                 <div className="flex max-w-xs flex-col gap-4">
                     <BrandMark className="size-11 text-theme-text-strong" />
                     <p className="text-sm text-theme-text-muted">
-                        <span className="block">
-                            Open infrastructure for AI builders
-                        </span>
-                        <span className="block">
-                            Built with the community, in the open
-                        </span>
+                        <span className="block">{t("footer.tagline1")}</span>
+                        <span className="block">{t("footer.tagline2")}</span>
                     </p>
-                    <nav aria-label="Social links" className="flex gap-1">
+                    <nav aria-label={t("footer.social")} className="flex gap-1">
                         {SOCIAL.map(({ href, label, Icon }) => (
                             <IconButton
                                 key={href}
@@ -66,7 +79,7 @@ export function SiteFooter() {
                             Estonia
                         </span>
                         <span className="block">
-                            Payments by Stripe ·{" "}
+                            {t("footer.payments")} ·{" "}
                             <InlineLink
                                 href="mailto:hello@pollinations.ai"
                                 tone="quiet"
@@ -82,12 +95,12 @@ export function SiteFooter() {
                             key={column.heading}
                             className="flex flex-col gap-2"
                         >
-                            <Eyebrow size="chrome">{column.heading}</Eyebrow>
+                            <Eyebrow size="chrome">{t(column.heading)}</Eyebrow>
                             {/* One quiet link style; ↗ marks only the ones that leave the site. */}
                             {column.links.map((link) =>
                                 "to" in link ? (
                                     <InlineLink
-                                        key={link.label}
+                                        key={link.key}
                                         as={Link}
                                         to={link.to}
                                         external={false}
@@ -95,17 +108,17 @@ export function SiteFooter() {
                                         size="footer"
                                         className="w-fit"
                                     >
-                                        {link.label}
+                                        {t(link.key)}
                                     </InlineLink>
                                 ) : (
                                     <InlineLink
-                                        key={link.label}
+                                        key={link.key}
                                         href={link.href}
                                         tone="quiet"
                                         size="footer"
                                         className="w-fit"
                                     >
-                                        {link.label}
+                                        {t(link.key)}
                                     </InlineLink>
                                 ),
                             )}

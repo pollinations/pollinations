@@ -8,6 +8,7 @@ import { AppUserMenu } from "@pollinations/ui/app-user-menu/sdk";
 import { createFileRoute } from "@tanstack/react-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { ENTER_URL, POLLI_APP_KEY } from "../config";
+import { useT } from "../i18n";
 import { routeHead } from "../routeMeta";
 import { type ConnectDrafts, takeConnectDraft } from "../ui/play/connect-draft";
 import { Playground } from "../ui/play/Playground";
@@ -58,6 +59,7 @@ type ConnectProps = { connect: RefObject<(() => void) | null> };
  * playground mounts only after that.
  */
 function HydratedPlayground({ connect }: ConnectProps) {
+    const t = useT();
     const { isHydrated } = useAuthState();
     const restore = useRef<Promise<ConnectDrafts | undefined> | null>(null);
     const [drafts, setDrafts] = useState<ConnectDrafts>();
@@ -85,9 +87,7 @@ function HydratedPlayground({ connect }: ConnectProps) {
         drafts && (
             <>
                 {restoreError && (
-                    <Alert intent="warning">
-                        Couldn’t restore the files saved before sign-in.
-                    </Alert>
+                    <Alert intent="warning">{t("play.restoreError")}</Alert>
                 )}
                 <Playground connectRef={connect} drafts={drafts} />
             </>
@@ -96,22 +96,23 @@ function HydratedPlayground({ connect }: ConnectProps) {
 }
 
 function PlayHero({ connect }: ConnectProps) {
+    const t = useT();
     const { login } = useAuthActions();
     const { isHydrated } = useAuthState();
     return (
         // The monitor robot, showing off something it just made.
         <HeroScene page="play" compactBottom>
             <ContentHeader
-                eyebrow="Models in the browser"
-                title="Try it out."
-                subtitle="Create images, video and audio with your own balance."
+                eyebrow={t("play.eyebrow")}
+                title={t("play.title")}
+                subtitle={t("play.subtitle")}
                 variant="page"
             />
             <div className="self-start" inert={!isHydrated}>
                 <AppUserMenu
                     connectSize="lg"
                     onConnect={() => (connect.current ?? login)()}
-                    labels={{ logout: "Disconnect app" }}
+                    labels={{ logout: t("play.disconnect") }}
                 />
             </div>
         </HeroScene>

@@ -79,6 +79,7 @@ import {
     playgroundAudioMetadata,
     playgroundModelOverride,
 } from "../../data/playground-model-overrides";
+import { type MessageKey, useT } from "../../i18n";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
@@ -124,6 +125,7 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
+import { VoiceDictation } from "./VoiceDictation";
 import { videoOptions } from "./video-options";
 
 function errorMessage(error: unknown): string {
@@ -154,29 +156,39 @@ type PlaygroundModel = MediaModelMetadata & {
 const WORKSPACES = [
     {
         label: "Image",
+        labelKey: "play.workspace.image",
         icon: ImageIcon,
         category: "image",
         operations: ["image"],
     },
     {
         label: "Video",
+        labelKey: "play.workspace.video",
         icon: VideoIcon,
         category: "video",
         operations: ["video"],
     },
     {
         label: "Audio",
+        labelKey: "play.workspace.audio",
         icon: AudioIcon,
         category: "audio",
         operations: audioTaskIds,
     },
     {
         label: "Decide",
+        labelKey: "play.workspace.decide",
         icon: GitBranchIcon,
         category: "decision",
         operations: ["decide"],
     },
-] as const;
+] as const satisfies readonly {
+    label: string;
+    labelKey: MessageKey;
+    icon: typeof ImageIcon;
+    category: ModelCategory;
+    operations: readonly string[];
+}[];
 type Workspace = (typeof WORKSPACES)[number];
 const TASKS = WORKSPACES.flatMap((workspace) =>
     workspace.operations.map((id) => ({
@@ -1170,6 +1182,7 @@ export function Playground({
     drafts: ConnectDrafts;
 }) {
     const dimensionsLabelId = useId();
+    const t = useT();
     const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
     const session = useMemo(
@@ -2297,7 +2310,7 @@ export function Playground({
     return (
         <div className="relative z-10 flex w-full flex-col pb-12 text-theme-text-base sm:pb-16">
             <fieldset
-                aria-label="Playground task"
+                aria-label={t("play.task")}
                 className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
             >
                 {WORKSPACES.map((item) => (
@@ -2321,7 +2334,7 @@ export function Playground({
                             if (next) selectTask(next);
                         }}
                     >
-                        {item.label}
+                        {t(item.labelKey)}
                     </ModalityTab>
                 ))}
             </fieldset>
@@ -2453,6 +2466,18 @@ export function Playground({
                                                 ? "min-h-24"
                                                 : "min-h-44",
                                         )}
+                                    />
+                                    <VoiceDictation
+                                        client={session?.client ?? null}
+                                        disabled={isGenerating || recording}
+                                        onTranscript={(text) =>
+                                            setParam(
+                                                "prompt",
+                                                [prompt.trim(), text]
+                                                    .filter(Boolean)
+                                                    .join(" "),
+                                            )
+                                        }
                                     />
                                 </FieldStack>
                             )}
@@ -2986,11 +3011,11 @@ export function Playground({
                                 intent="brand"
                                 icon={<GitHubIcon />}
                             >
-                                Sign in with GitHub
+                                {t("play.signInGitHub")}
                             </Button>
                         )}
                         <InlineLink href={`${API_BASE_URL}/docs`} tone="quiet">
-                            Read the API docs
+                            {t("play.readDocs")}
                         </InlineLink>
                     </div>
                 </div>

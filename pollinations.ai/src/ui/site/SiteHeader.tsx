@@ -23,34 +23,47 @@ import polliLockupWhite from "@pollinations/ui/brand/polli/polli-lockup-horizont
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { useDiscordPresence, useRepoStars } from "../../data/community";
+import { type MessageKey, useT } from "../../i18n";
+import { LanguageToggle } from "./LanguageToggle";
 import { DOCS_URL, SOCIAL } from "./links";
 import { useHideOnScroll, useScrolled } from "./useHideOnScroll";
+import { VoiceCommandButton } from "./VoiceCommandButton";
 
 const NAV = [
-    { to: "/", label: "Hello" },
-    { to: "/play", label: "Play" },
-    { to: "/apps", label: "Apps" },
-    { to: "/community", label: "Community" },
-] as const;
+    { to: "/", key: "nav.hello" },
+    { to: "/play", key: "nav.play" },
+    { to: "/apps", key: "nav.apps" },
+    { to: "/community", key: "nav.community" },
+] as const satisfies readonly { to: string; key: MessageKey }[];
 
 const LEGAL = [
-    { to: "/terms", label: "Terms" },
-    { to: "/privacy", label: "Privacy" },
-] as const;
+    { to: "/terms", key: "nav.terms" },
+    { to: "/privacy", key: "nav.privacy" },
+] as const satisfies readonly { to: string; key: MessageKey }[];
 
 const [GITHUB, DISCORD, ...OTHER_SOCIAL] = SOCIAL;
 
 // Docs is read beside the site, so it opens a new tab; Sign in moves you
 // into your account, so it stays in this one.
 const ACCOUNT_ACTIONS = [
-    { href: DOCS_URL, label: "Docs", Icon: BookIcon, external: true },
+    {
+        href: DOCS_URL,
+        key: "nav.docs",
+        Icon: BookIcon,
+        external: true,
+    },
     {
         href: "https://enter.pollinations.ai",
-        label: "Sign in",
+        key: "nav.signIn",
         Icon: LogInIcon,
         external: false,
     },
-] as const;
+] as const satisfies readonly {
+    href: string;
+    key: MessageKey;
+    Icon: typeof BookIcon;
+    external: boolean;
+}[];
 
 const isCurrent = (to: string, pathname: string) =>
     to === "/" ? pathname === "/" : pathname.startsWith(to);
@@ -64,6 +77,7 @@ function MenuUtilities({
     displayedRepoStars: string | null;
     discordOnline: number | null;
 }) {
+    const t = useT();
     return (
         <>
             <DropdownItem
@@ -78,7 +92,7 @@ function MenuUtilities({
                 <span className="site-drawer-social-label">{GITHUB.label}</span>
                 {displayedRepoStars !== null && (
                     <Chip intent="neutral" size="sm">
-                        {displayedRepoStars} stars
+                        {t("nav.starsLabel", { count: displayedRepoStars })}
                     </Chip>
                 )}
             </DropdownItem>
@@ -91,7 +105,9 @@ function MenuUtilities({
                 aria-label={
                     discordOnline === null
                         ? "Discord"
-                        : `Discord: ${discordOnline.toLocaleString()} users online now`
+                        : `${DISCORD.label}: ${t("nav.usersOnline", {
+                              count: discordOnline.toLocaleString(),
+                          })}`
                 }
                 className="site-drawer-social-link"
             >
@@ -101,7 +117,9 @@ function MenuUtilities({
                 </span>
                 {discordOnline !== null && (
                     <SocialCount as="span" network="discord" showIcon={false}>
-                        {formatCount(discordOnline)} online
+                        {t("nav.online", {
+                            count: formatCount(discordOnline),
+                        })}
                         <LiveDot />
                     </SocialCount>
                 )}
@@ -127,10 +145,11 @@ function MenuUtilities({
 }
 
 function GitHubStarsButton({ stars }: { stars: number | null }) {
+    const t = useT();
     if (stars === null) return null;
 
     const displayedStars = formatCount(stars);
-    const label = `Star us on GitHub (${stars.toLocaleString()} stars)`;
+    const label = t("nav.star", { count: stars.toLocaleString() });
 
     return (
         <SocialCount
@@ -148,9 +167,10 @@ function GitHubStarsButton({ stars }: { stars: number | null }) {
 }
 
 function DiscordLiveButton({ online }: { online: number | null }) {
+    const t = useT();
     if (online === null) return null;
 
-    const label = `Join the Discord (${online.toLocaleString()} users online now)`;
+    const label = t("nav.discord", { count: online.toLocaleString() });
 
     return (
         <SocialCount
@@ -161,13 +181,14 @@ function DiscordLiveButton({ online }: { online: number | null }) {
             aria-label={label}
             title={label}
         >
-            {formatCount(online)} online
+            {t("nav.online", { count: formatCount(online) })}
             <LiveDot />
         </SocialCount>
     );
 }
 
 export function SiteHeader() {
+    const t = useT();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const { data: repoStars } = useRepoStars();
     const displayedRepoStars =
@@ -202,7 +223,7 @@ export function SiteHeader() {
                         <Link
                             to="/"
                             className="site-home-logo hidden items-center rounded-md text-theme-text-strong transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-theme-border min-[880px]:flex motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-                            aria-label="pollinations.ai home"
+                            aria-label={t("nav.home")}
                         >
                             <BrandMark className="size-8" />
                         </Link>
@@ -221,7 +242,7 @@ export function SiteHeader() {
                                             : undefined
                                     }
                                 >
-                                    {item.label}
+                                    {t(item.key)}
                                 </TabButton>
                             ))}
                             {/* Its own small group, at the colour toggle's height. */}
@@ -233,7 +254,7 @@ export function SiteHeader() {
                     </div>
                     <div className="pointer-events-auto flex items-center gap-2">
                         {ACCOUNT_ACTIONS.map(
-                            ({ href, label, Icon, external }) => (
+                            ({ href, key, Icon, external }) => (
                                 <ExternalLinkButton
                                     key={href}
                                     href={href}
@@ -242,15 +263,17 @@ export function SiteHeader() {
                                     icon={<Icon className="h-4 w-4" />}
                                     className="hidden shrink-0 min-[880px]:inline-flex"
                                 >
-                                    {label}
+                                    {t(key)}
                                 </ExternalLinkButton>
                             ),
                         )}
-                        <div className="hidden h-9 items-center min-[880px]:flex">
+                        <div className="hidden items-center gap-2 min-[880px]:flex">
+                            <VoiceCommandButton />
+                            <LanguageToggle />
                             <ColorModeToggle />
                         </div>
                         <Button
-                            aria-label="Open menu"
+                            aria-label={t("nav.menu")}
                             aria-expanded={mobileMenuOpen}
                             aria-controls="mobile-site-menu"
                             onClick={() => setMobileMenuOpen(true)}
@@ -263,7 +286,7 @@ export function SiteHeader() {
                         <Drawer
                             open={mobileMenuOpen}
                             onOpenChange={setMobileMenuOpen}
-                            ariaLabel="Site navigation"
+                            ariaLabel={t("nav.navigation")}
                             side="right"
                             contentClassName="w-[min(18.75rem,78vw)]"
                         >
@@ -274,7 +297,7 @@ export function SiteHeader() {
                                 <Link
                                     to="/"
                                     onClick={() => setMobileMenuOpen(false)}
-                                    aria-label="pollinations.ai home"
+                                    aria-label={t("nav.home")}
                                     className="flex shrink-0 px-2"
                                 >
                                     <img
@@ -318,7 +341,7 @@ export function SiteHeader() {
                                                     }
                                                     className="w-full justify-start px-4"
                                                 >
-                                                    {item.label}
+                                                    {t(item.key)}
                                                 </TabButton>
                                             );
                                         })}
@@ -333,12 +356,7 @@ export function SiteHeader() {
                                         }`}
                                     >
                                         {ACCOUNT_ACTIONS.map(
-                                            ({
-                                                href,
-                                                label,
-                                                Icon,
-                                                external,
-                                            }) => (
+                                            ({ href, key, Icon, external }) => (
                                                 <ExternalLinkButton
                                                     key={href}
                                                     href={href}
@@ -352,7 +370,7 @@ export function SiteHeader() {
                                                     }
                                                     className="w-full px-3"
                                                 >
-                                                    {label}
+                                                    {t(key)}
                                                 </ExternalLinkButton>
                                             ),
                                         )}
@@ -377,6 +395,10 @@ export function SiteHeader() {
                                     {/* One line signs off the drawer, as on
                                         Enter: the logo, the small print, the
                                         colour toggle. */}
+                                    <div className="flex items-center justify-between gap-2 px-1.5">
+                                        <LanguageToggle />
+                                        <VoiceCommandButton />
+                                    </div>
                                     <div className="flex shrink-0 items-center gap-3 px-1.5 pt-0.5 text-xs text-theme-text-muted">
                                         <BrandMark className="size-6 shrink-0 text-theme-text-strong" />
                                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -399,7 +421,7 @@ export function SiteHeader() {
                                                         }
                                                         className="transition-colors hover:text-theme-text-strong"
                                                     >
-                                                        {item.label}
+                                                        {t(item.key)}
                                                     </Link>
                                                 </span>
                                             ))}

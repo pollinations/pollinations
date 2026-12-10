@@ -4,6 +4,7 @@ import {
     stringifySearchWith,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { I18nProvider } from "./i18n";
 import { routeTree } from "./routeTree.gen";
 import "./styles.css";
 
@@ -30,4 +31,8 @@ for (const tag of document.head.querySelectorAll("[data-route-meta]")) {
     tag.remove();
 }
 
-createRoot(rootElement).render(<RouterProvider router={router} />);
+createRoot(rootElement).render(
+    <I18nProvider>
+        <RouterProvider router={router} />
+    </I18nProvider>,
+);

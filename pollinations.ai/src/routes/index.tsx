@@ -10,6 +10,7 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useRequestsLastHour } from "../data/publicStats";
+import { useT } from "../i18n";
 import { routeHead } from "../routeMeta";
 import { DevKit } from "../ui/home/DevKit";
 import { LiveApps } from "../ui/home/LiveApps";
@@ -24,14 +25,15 @@ export const Route = createFileRoute("/")({
 });
 
 function HelloPage() {
+    const t = useT();
     return (
         <>
             {/* Polli herself opens the site — the one the brand already had. */}
             <HeroScene page="home" wide>
                 <ContentHeader
-                    eyebrow="Open infrastructure for AI-natives"
-                    title="Models. Agents. Tools. One API."
-                    subtitle="The AI-native builder community. Generate images, video, speech, music and text. Build agents and apps."
+                    eyebrow={t("home.eyebrow")}
+                    title={t("home.title")}
+                    subtitle={t("home.subtitle")}
                     variant="page"
                     className="[&_h1]:text-balance sm:[&_h1]:max-w-[18ch]"
                 />
@@ -42,7 +44,7 @@ function HelloPage() {
                         size="lg"
                         icon={<RocketIcon className="size-4 shrink-0" />}
                     >
-                        Get an API key
+                        {t("home.getKey")}
                     </ExternalLinkButton>
                     <InlineLink
                         href="https://gen.pollinations.ai/docs#tag/quick-start"
@@ -52,7 +54,7 @@ function HelloPage() {
                             aria-hidden="true"
                             className="size-4 shrink-0"
                         />
-                        Quick start
+                        {t("home.quickStart")}
                     </InlineLink>
                 </div>
                 <RequestsLastHour />
@@ -73,6 +75,7 @@ function HelloPage() {
  * screen readers get the final value straight away.
  */
 function RequestsLastHour() {
+    const t = useT();
     const { data: requests } = useRequestsLastHour();
     const shown = useCountUp(requests);
 
@@ -93,7 +96,7 @@ function RequestsLastHour() {
                     }
                     label={
                         <>
-                            successful API requests in the last hour
+                            {t("home.requests")}
                             <LiveDot />
                         </>
                     }

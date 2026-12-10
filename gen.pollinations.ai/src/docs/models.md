@@ -68,7 +68,7 @@ monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,
 `success_rate` (null without observations), `requests` (at most 50 for
 community models and agents) and `listed`, whether default lists include it. Other models keep their 24-hour health window. Health
-refreshes roughly every 60 seconds; unavailable analytics fails open.
+refreshes roughly every 60 seconds and `listed` every 5 minutes; unavailable analytics fails open.
 
 Use `?reliability=all` or `Pollinations-Model-Reliability: all` to see all
 otherwise accessible models. The query takes precedence over the header.

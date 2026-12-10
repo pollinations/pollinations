@@ -477,10 +477,17 @@ test("a hidden community model is listed again only above 85%", async () => {
         [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
     );
 
-    // The cron remembers what the previous check hid.
+    // Once the cron has saved a set, lists follow it until its next run.
     await env.KV.put(
         HIDDEN_COMMUNITY_MODELS_KEY,
         JSON.stringify([id("hidden-83"), id("hidden-86")]),
+    );
+    expect(await listed()).toEqual([id("listed-79"), id("listed-83")].sort());
+
+    // The cron keeps 83% hidden, relists 86% and hides 79%.
+    await updateHiddenCommunityModels(env);
+    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
+        [id("hidden-83"), id("listed-79")].sort(),
     );
     expect(await listed()).toEqual([id("hidden-86"), id("listed-83")].sort());
     const retrieved = (await (
@@ -488,10 +495,17 @@ test("a hidden community model is listed again only above 85%", async () => {
     ).json()) as { health: { listed: boolean } };
     expect(retrieved.health.listed).toBe(false);
 
-    await updateHiddenCommunityModels(env);
-    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
-        [id("hidden-83"), id("listed-79")].sort(),
-    );
+    // A value that is not a string array fails open and the cron replaces it.
+    for (const bad of ["{}", "42", "not json"]) {
+        await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, bad);
+        expect(await listed()).toEqual(
+            [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+        );
+        await updateHiddenCommunityModels(env);
+        expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual([
+            id("listed-79"),
+        ]);
+    }
 });
 
 test("agents follow the community reliability rule and a missing base model counts as down", async () => {

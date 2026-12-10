@@ -22,20 +22,33 @@ type HealthLookup = (
 ) => ModelHealth & { listed: boolean };
 const isCommunity = (entry: GenerationModelEntry) => entry.info.community;
 
-// Listing memory: the community models hidden at the last check, so a hidden
-// model returns only above RELIST_PERCENT instead of flipping daily on sample
-// noise. Without it every model is judged as if it were listed.
+// The public community models the 5-minute cron decided to hide. The cron is
+// the one place that applies the relist rule, since it alone knows what was
+// hidden before; lists read its verdict and fall back to the stateless rule
+// only while the key is missing or unreadable.
 export const HIDDEN_COMMUNITY_MODELS_KEY = "community-models:hidden";
 
-function readHiddenModels(env: Pick<CloudflareBindings, "KV">) {
-    return env.KV.get<string[]>(HIDDEN_COMMUNITY_MODELS_KEY, {
-        type: "json",
+// Null for a missing key or a value that is not a string array, so a bad
+// value fails open and the cron overwrites it. A failed KV read throws.
+async function readHiddenModels(
+    env: Pick<CloudflareBindings, "KV">,
+): Promise<string[] | null> {
+    const text = await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, {
         cacheTtl: 60,
     });
+    try {
+        const value = JSON.parse(text ?? "null");
+        return Array.isArray(value) &&
+            value.every((id) => typeof id === "string")
+            ? value
+            : null;
+    } catch {
+        return null;
+    }
 }
 
-// Run by the 5-minute cron. Writes only when the hidden set changes. A failed
-// read throws instead of resetting the memory.
+// Writes when the hidden set changes or the stored one is missing or bad. A
+// failed read throws instead of resetting the memory.
 export async function updateHiddenCommunityModels(
     env: Pick<CloudflareBindings, "KV">,
 ): Promise<void> {
@@ -56,7 +69,7 @@ export async function updateHiddenCommunityModels(
         })
         .map((row) => row.model as string)
         .sort();
-    if (hidden.join("\n") !== [...wasHidden].sort().join("\n"))
+    if (!before || hidden.join("\n") !== [...wasHidden].sort().join("\n"))
         await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, JSON.stringify(hidden));
 }
 
@@ -90,7 +103,7 @@ export async function getModelHealthLookup(
     ]);
     const communityHealth = modelHealthLookup(catalogRows);
     const officialHealth = modelHealthLookup(officialRows);
-    const wasHidden = new Set(hiddenModels);
+    const hidden = hiddenModels && new Set(hiddenModels);
     return (entry) => {
         const health: ModelHealth = entry.baseModelMissing
             ? { status: "down", requests: 0, successRate: 0 }
@@ -98,15 +111,14 @@ export async function getModelHealthLookup(
                   entry.id,
                   entry.eventType.replace("generate.", ""),
               );
-        // Official and owner-only private models are never filtered.
+        // Official and owner-only private models are never filtered. An agent
+        // whose base model is gone has no rows for the cron to judge.
         const listed =
             !isCommunity(entry) ||
             entry.communityEndpoint?.visibility === "private" ||
-            isModelReliable(
-                health.successRate,
-                health.requests,
-                wasHidden.has(entry.id),
-            );
+            (hidden
+                ? !entry.baseModelMissing && !hidden.has(entry.id)
+                : isModelReliable(health.successRate, health.requests));
         return { ...health, listed };
     };
 }

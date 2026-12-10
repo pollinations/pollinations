@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "VoiceCraft Coach",
+    "url": "https://ericbatistasilva.github.io/voicecraft-coach",
+    "description": "Frontend-only vocal and public speaking coach with real-time Web Audio pitch tracking, reference piano tones, WPM & filler metrics, and AI coaching via Pollinations Pay.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "ericbatistasilva",
+    "githubUserId": "188717109",
+    "repositoryUrl": "https://github.com/ericbatistasilva/voicecraft-coach",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21226",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/0ce683d0-ef31-4da4-9ecd-f0ce9ef4d44c"
+  },
+  {
+    "emoji": "📚",
     "name": "Pitch Ladder",
     "url": "https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV",
     "description": "Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance.",

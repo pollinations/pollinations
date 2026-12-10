@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Polli Pitch & Speak",
+    "url": "https://oberoiraz-svg.github.io/polli-pitch-speak",
+    "description": "Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "oberoiraz-svg",
+    "githubUserId": "252615316",
+    "repositoryUrl": "https://github.com/oberoiraz-svg/polli-pitch-speak",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-03",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21141",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7f0a8ad6-b4ad-4cc5-9c80-3f7117d37577"
+  },
+  {
     "emoji": "🖼️",
     "name": "poster",
     "url": null,

@@ -23,13 +23,17 @@ const DOWN_5XX_PERCENT = 20;
 
 export const MIN_RELIABILITY_REQUESTS = 5;
 
-/** Discovery is fail-open when there are no recent observations or fewer than MIN_RELIABILITY_REQUESTS requests. */
+/**
+ * Discovery is fail-open without recent observations or with fewer than
+ * MIN_RELIABILITY_REQUESTS of them. A rate with zero requests is the marker
+ * for an agent whose base model is gone, which stays hidden.
+ */
 export function isModelReliable(
     successRate: number | null | undefined,
     requests?: number | null,
 ): boolean {
     if (successRate == null) return true;
-    if (requests != null && requests < MIN_RELIABILITY_REQUESTS) return true;
+    if (requests && requests < MIN_RELIABILITY_REQUESTS) return true;
     return successRate > 80;
 }
 

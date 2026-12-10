@@ -67,11 +67,11 @@ function nudge(
         const first = byReward[0];
         return first ? (
             <>
-                Complete a quest to join the race. {questName(first)} earns{" "}
+                Claim a quest reward to join the race. {questName(first)} earns{" "}
                 <Amount value={first.reward} />.
             </>
         ) : (
-            "Complete a quest to join the race."
+            "Claim a quest reward to join the race."
         );
     }
     if (rank === 1) return `You're leading ${monthName(standings.month)}.`;
@@ -239,7 +239,7 @@ export function QuestStandings({
             </div>
             {standings.rows.length === 0 ? (
                 <Text size="sm" tone="muted">
-                    Nobody has earned a quest this month yet.
+                    No quest rewards have been claimed this month yet.
                 </Text>
             ) : (
                 <ol className="flex flex-col">

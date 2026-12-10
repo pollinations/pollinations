@@ -31,6 +31,7 @@ export type MockTinybirdState = {
     referralEvents: Record<string, unknown>[];
     productEvents: Record<string, unknown>[];
     stripeEvents: Record<string, unknown>[];
+    questRewardEvents: Record<string, unknown>[];
     dailyResponse: UsageRow[];
     usageResponse: UsageRow[];
     earningsResponse: UsageRow[];
@@ -41,6 +42,7 @@ export type MockTinybirdState = {
     agentUsageResponse: UsageRow[];
     modelHealthResponse: UsageRow[];
     modelRunsResponse: UsageRow[];
+    questBoardRowsResponse: UsageRow[];
     pipeCalls: PipeCall[];
 };
 
@@ -51,6 +53,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         referralEvents: [],
         productEvents: [],
         stripeEvents: [],
+        questRewardEvents: [],
         dailyResponse: [],
         usageResponse: [],
         earningsResponse: [],
@@ -61,6 +64,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         agentUsageResponse: [],
         modelHealthResponse: [],
         modelRunsResponse: [],
+        questBoardRowsResponse: [],
         pipeCalls: [],
     };
 
@@ -88,6 +92,20 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
             }
 
             const rows = parseNdjson<Record<string, unknown>>(body);
+
+            if (eventName === "quest_reward") {
+                const rejected = rows.filter((row) =>
+                    String(row.id).includes("simulate_tinybird_error"),
+                ).length;
+                if (rejected === 0) state.questRewardEvents.push(...rows);
+                return c.json(
+                    {
+                        successful_rows: rows.length - rejected,
+                        quarantined_rows: rejected,
+                    },
+                    200,
+                );
+            }
 
             if (eventName === "error_event") {
                 state.errorEvents.push(...rows);
@@ -144,6 +162,10 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
             state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
             return c.json({ data: state.modelRunsResponse }, 200);
         })
+        .get("/v0/pipes/quest_board_rows.json", (c) => {
+            state.pipeCalls.push({ url: c.req.url, query: c.req.query() });
+            return c.json({ data: state.questBoardRowsResponse }, 200);
+        })
         .post("/v0/datasources/:datasource/delete", (c) => {
             return c.json({ delete_id: "mock-delete" }, 200);
         });
@@ -161,6 +183,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         state.referralEvents = [];
         state.productEvents = [];
         state.stripeEvents = [];
+        state.questRewardEvents = [];
         state.dailyResponse = [];
         state.usageResponse = [];
         state.earningsResponse = [];
@@ -171,6 +194,7 @@ export function createMockTinybird(): MockAPI<MockTinybirdState> {
         state.agentUsageResponse = [];
         state.modelHealthResponse = [];
         state.modelRunsResponse = [];
+        state.questBoardRowsResponse = [];
         state.pipeCalls = [];
     };
 

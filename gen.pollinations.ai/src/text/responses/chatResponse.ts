@@ -17,6 +17,7 @@ import {
     formatMcpCall,
     McpCallSchema,
 } from "../agents/mcp.ts";
+import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
 
 type JsonObject = Record<string, unknown>;
@@ -252,10 +253,13 @@ export function responsesToChatCompletion(
     }
     const data = value as ResponsesData;
     if (data.status === "failed" || data.error) {
-        throw serviceError(
-            data.error?.message ?? "Responses provider failed the request",
-            requestUrl,
-            data.error ?? data,
+        throw Object.assign(
+            serviceError(
+                data.error?.message ?? "Responses provider failed the request",
+                requestUrl,
+                data.error ?? data,
+            ),
+            textProviderRejection(data.error),
         );
     }
     if (

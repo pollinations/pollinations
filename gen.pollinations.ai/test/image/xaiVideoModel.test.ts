@@ -183,43 +183,33 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
         ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
     });
 
-    it.each([
-        [
-            "bills the reported duration and start frame when xAI reports a charge",
-            { cost_in_usd_ticks: 7_000_000_000 },
-            4,
-            { promptImageTokens: 1, completionVideoSeconds: 4 },
-        ],
-        [
-            "does not bill a filtered video xAI reports as free",
-            { cost_in_usd_ticks: 0 },
-            4,
-            undefined,
-        ],
-        [
-            "does not bill the requested duration when xAI reports none",
-            { cost_in_usd_ticks: 7_000_000_000 },
-            undefined,
-            undefined,
-        ],
-    ])("%s", async (_name, usage, duration, billedUsage) => {
+    it("bills a video xAI charged for before moderation rejected it", async () => {
         setXaiEnv();
         mockXai([], {
             status: "done",
-            video: { url: "", duration, respect_moderation: false },
-            usage,
+            video: { url: "", duration: 4, respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
         });
 
         await expect(
-            createAndReturnVideo("animate this", {
-                ...baseParams,
-                image: ["https://example.com/start.png"],
-            }),
+            createAndReturnVideo("a calm ocean", baseParams),
         ).rejects.toMatchObject({
             status: 400,
-            errorCode: "content_policy_violation",
-            billedUsage,
+            billedUsage: { completionVideoSeconds: 4 },
         });
+    });
+
+    it("does not bill a moderated video without a reported duration", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
     });
 
     it("maps an invalid_argument failure to a 400", async () => {

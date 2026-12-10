@@ -57,7 +57,7 @@ Cloudflare Workers test pool, local bindings/migrations, and synthetic fixtures.
 Run the focused security regression suites from `/src`:
 
 ```sh
-npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.test.ts
+npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.unit.test.ts
 npm test --workspace pollinations-gen -- test/billing-deduction.test.ts test/generation-deduplication.test.ts test/media-cache.test.ts
 npm test --workspace @pollinations/auth
 npm test --workspace @pollinations/sdk

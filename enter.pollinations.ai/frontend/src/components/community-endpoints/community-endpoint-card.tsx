@@ -57,7 +57,7 @@ export function CommunityEndpointCard({
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
     const filteredByReliability =
-        isPublic && !isModelReliable(health?.success_rate);
+        isPublic && !isModelReliable(health?.success_rate, health?.requests);
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
     const priceGroups =

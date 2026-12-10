@@ -45,6 +45,7 @@ import {
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
@@ -783,12 +784,24 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
     await next();
 }
 
+// readJson and forward buffer the body into the shared isolate, so cap it.
+// The largest real body is a create with envVars; 8 MiB leaves room for a
+// full process environment even after JSON escaping.
+const sandboxBodyLimit = bodyLimit({
+    maxSize: 8 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Request body exceeds the 8 MiB limit",
+        });
+    },
+});
+
 // E2B's API under a Pollinations key: a caller's own, or for the keeper the
 // key that set a kept sandbox's timeout. The keeper's own renewals and pauses
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess)
+        .use("*", ...authenticate, requireSandboxAccess, sandboxBodyLimit)
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)
@@ -1186,7 +1199,10 @@ export const e2bRoutes = new Hono<Env>()
         ["/sandboxes", "/v2/sandboxes"],
         actionRateLimit("sandbox-create"),
     )
-    .route("/", sandboxApi(false, edgeRateLimit, auth()));
+    .route(
+        "/",
+        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+    );
 
 // Read again for every renewal, so deleting the key, letting it expire,
 // removing its machines permission or banning the account ends them. A keep

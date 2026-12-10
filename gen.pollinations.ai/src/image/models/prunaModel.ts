@@ -167,6 +167,20 @@ async function generateDeepInfraImage(
     };
 }
 
+// Same pixel budget as the self-hosted FLUX worker, so a size it serves also
+// works when the request spills to DeepInfra (128-1920 px per side).
+const FLUX_SCHNELL_MAX_PIXELS = 1024 * 1024;
+
+function fluxSchnellDeepInfraSize(width: number, height: number) {
+    const scale = Math.min(
+        1,
+        Math.sqrt(FLUX_SCHNELL_MAX_PIXELS / (width * height)),
+    );
+    const fit = (side: number) =>
+        Math.min(1920, Math.max(128, Math.round(side * scale)));
+    return { width: fit(width), height: fit(height) };
+}
+
 /** Exact FLUX.1 Schnell fallback served by DeepInfra. */
 export async function callFluxSchnellDeepInfraAPI(
     prompt: string,
@@ -174,8 +188,7 @@ export async function callFluxSchnellDeepInfraAPI(
 ): Promise<ImageGenerationResult> {
     const input: FluxSchnellInput = {
         prompt,
-        width: safeParams.width,
-        height: safeParams.height,
+        ...fluxSchnellDeepInfraSize(safeParams.width, safeParams.height),
         num_images: 1,
     };
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;

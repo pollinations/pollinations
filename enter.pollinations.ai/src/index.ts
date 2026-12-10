@@ -1,5 +1,6 @@
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
+import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import { hashRateLimitKey, limit, rateLimit } from "@shared/rate-limit.ts";
@@ -17,6 +18,8 @@ import { createDocsRoutes } from "./routes/docs.ts";
 import { refreshQuestBoards } from "./routes/quest-leaderboard.ts";
 import { getCurrentGenOrigin, wellKnownRoutes } from "./routes/well-known.ts";
 import { handleCodeAgentOutbound } from "./services/code-agent-outbound.ts";
+
+export { LibraryReceipts } from "./services/media-library-receipts.ts";
 
 function stripTrailingSlash(path: string): string {
     return path.length > 1 ? path.replace(/\/+$/, "") : path;
@@ -156,9 +159,21 @@ export default {
             ctx,
             () => ({ route_path: controller.cron, method: "CRON" }),
             async () => {
-                // Tracked separately, so a failed cleanup cannot end the
-                // handler while the quest boards are still refreshing.
+                // Requests configure logging in middleware; a cron-only
+                // isolate would otherwise drop every log line.
+                await ensureConfigured({
+                    level: env.LOG_LEVEL || "debug",
+                    format: env.LOG_FORMAT || "text",
+                });
+                // Track each cleanup separately from the quest board refresh.
                 ctx.waitUntil(deleteExpiredDeviceCodes(env.DB));
+                ctx.waitUntil(
+                    env.DB.prepare(
+                        "DELETE FROM media_extension WHERE rowid IN (SELECT rowid FROM media_extension WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000)",
+                    )
+                        .bind(Date.now())
+                        .run(),
+                );
                 await refreshQuestBoards(env);
             },
         ),

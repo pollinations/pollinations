@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { atomicCreditUserBalance } from "@shared/billing/deduction.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import {
     byopClientAllowsMarkup,
     computeDevCredit,
@@ -447,12 +448,12 @@ describe("BYOP markup", () => {
                     packBalance: 100,
                 }),
             },
-            model: testModel("meta/llama-4-maverick"),
+            model: testModel("openai/gpt-4o-mini"),
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
         await expect(
-            checkBalance(vars, fakeStatsEnv(0.01, "meta/llama-4-maverick")),
+            checkBalance(vars, fakeStatsEnv(0.01, "openai/gpt-4o-mini")),
         ).rejects.toMatchObject({
             status: 402,
             errorCode: "QUEST_POLLEN_ONLY",
@@ -560,12 +561,12 @@ describe("BYOP markup", () => {
                     packBalance: 1,
                 }),
             },
-            model: testModel("meta/llama-4-maverick"),
+            model: testModel("openai/gpt-4o-mini"),
             log: fakeLog(),
         } as unknown as Parameters<typeof checkBalance>[0];
 
         await expect(
-            checkBalance(vars, fakeStatsEnv(1, "meta/llama-4-maverick")),
+            checkBalance(vars, fakeStatsEnv(1, "openai/gpt-4o-mini")),
         ).rejects.toMatchObject({
             status: 402,
         });
@@ -1173,5 +1174,90 @@ describe("BYOP markup", () => {
         expect(billedPrice).toBe(0);
         expect(communityModelReward).toBeNull();
         expect((await getUserBalance(db, ownerId)).tierBalance).toBe(2);
+    });
+
+    it("bills the legacy text key like any account, and admits only it through a shortfall", async () => {
+        const { payerId, devId, pkId } = await setupPayerAndDev();
+        await db
+            .insert(userTable)
+            .values({
+                id: INTERNAL_AUTOMATION_USER_ID,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        const accounts = [INTERNAL_AUTOMATION_USER_ID, payerId];
+        const signedIn = { tierBalance: 50, packBalance: 15 };
+        await db
+            .update(userTable)
+            .set(signedIn)
+            .where(sql`${userTable.id} in (${accounts[0]}, ${accounts[1]})`);
+        const LEGACY_TEXT_KEY = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
+        const admit = async (
+            id: string,
+            price: number,
+            apiKeyId = LEGACY_TEXT_KEY,
+        ) => {
+            const getBalance = vi.fn((userId: string) =>
+                getUserBalance(db, userId),
+            );
+            const vars = {
+                auth: {
+                    user: { id, ...signedIn, questPollenRestricted: false },
+                    apiKey: { id: apiKeyId },
+                },
+                balance: { getBalance },
+                attemptCost: () => price,
+                model: testModel("openai/gpt-6-luna:classic"),
+                log: fakeLog(),
+            } as unknown as Parameters<typeof checkBalance>[0];
+            await checkBalance(
+                vars,
+                fakeStatsEnv(price, vars.model.resolved),
+                vars.model,
+                true,
+            );
+            expect(getBalance).not.toHaveBeenCalled();
+            return vars.balance.balanceCheckResult;
+        };
+
+        // Admission and settlement match an ordinary account's.
+        const [internal, ordinary] = await Promise.all(
+            accounts.map((id) => admit(id, 1)),
+        );
+        expect(internal).toEqual(ordinary);
+        const settle = async (userId: string) => {
+            const { payerBucket, billedPrice, markup } =
+                await handleBalanceDeduction({
+                    db,
+                    isBilledUsage: true,
+                    totalPrice: 1,
+                    userId,
+                    byopClientKeyId: pkId,
+                });
+            return {
+                payerBucket,
+                billedPrice,
+                devCredit: markup?.devCredit,
+                balance: await getUserBalance(db, userId),
+            };
+        };
+        expect(await settle(accounts[0])).toEqual(await settle(accounts[1]));
+        expect((await getUserBalance(db, devId)).tierBalance).toBeCloseTo(
+            2 * MARKUP_PCT,
+            10,
+        );
+
+        // Only a shortfall differs: the legacy key is admitted anyway, and
+        // another key on the same account is refused like any account.
+        await expect(admit(accounts[0], 1000)).resolves.toBeDefined();
+        await expect(
+            admit(accounts[0], 1000, "another-internal-key"),
+        ).rejects.toMatchObject({ status: 402 });
+        await expect(admit(accounts[1], 1000)).rejects.toMatchObject({
+            status: 402,
+        });
     });
 });

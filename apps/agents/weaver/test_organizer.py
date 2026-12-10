@@ -130,6 +130,34 @@ class ClassificationTest(unittest.TestCase):
                     manager.ask_ai("user")
         post.assert_called_once()
 
+    def test_bad_request_reports_safe_code_and_request_id(self):
+        request_id = "a1b2c3d4-1234-4abc-8def-0123456789ab"
+        for code in ("output_token_limit_exceeded", "unsupported_parameter", "BAD_REQUEST"):
+            with self.subTest(code=code):
+                response = Mock(status_code=400, headers={"x-request-id": request_id})
+                response.json.return_value = {
+                    "error": {"code": code, "message": "secret-message", "details": {"upstreamBody": "secret-body"}}
+                }
+                with patch.object(manager.requests, "post", return_value=response) as post, self.assertRaises(SystemExit) as error:
+                    manager.ask_ai("facts")
+                self.assertEqual(str(error.exception), f"AI rejected request: HTTP 400 ({code}, request_id={request_id})")
+                post.assert_called_once()
+
+    def test_bad_request_ignores_untrusted_diagnostics(self):
+        for body in (None, [], {"error": None}, {"error": {"code": "secret-token\n::warning::injected"}}, {"error": {"code": []}}):
+            with self.subTest(body=body):
+                response = Mock(status_code=400, headers={"x-request-id": "secret-token"})
+                response.json.return_value = body
+                with patch.object(manager.requests, "post", return_value=response) as post, self.assertRaises(SystemExit) as error:
+                    manager.ask_ai("facts")
+                self.assertEqual(str(error.exception), "AI rejected request: HTTP 400")
+                post.assert_called_once()
+        response = Mock(status_code=400, headers={})
+        response.json.side_effect = ValueError("secret-body")
+        with patch.object(manager.requests, "post", return_value=response), self.assertRaises(SystemExit) as error:
+            manager.ask_ai("facts")
+        self.assertEqual(str(error.exception), "AI rejected request: HTTP 400")
+
     def test_missing_linked_issue_node_fails_and_is_not_cached(self):
         manager.closing_issues.cache_clear()
         linked = {"node": {"closingIssuesReferences": {"nodes": []}}}

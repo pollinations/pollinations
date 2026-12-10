@@ -9,13 +9,19 @@ compatibility_flags = [
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
 [[services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media"
+entrypoint = "MediaLibrary"
+
+[[services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
 [dev]
 port = 3000
 
-# Never add a `binding` here. Production Gen uses Enter as its outbound Worker:
+# Never add a `binding` here while Enter can still serve as Gen's outbound Worker
+# (the rollback path for #20954):
 # with an assets binding Cloudflare rejects POST /deployments (10013) and live
 # /api/* returns 503 (1105). See #18189 and #18552; checked by
 # scripts/assets-binding.test.mjs.
@@ -68,6 +74,11 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 name = "pollinations-enter"
 
 [[env.local.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media"
+entrypoint = "MediaLibrary"
+
+[[env.local.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
 
@@ -114,6 +125,11 @@ STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 
 [env.production]
+
+[[env.production.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-prod"
+entrypoint = "MediaLibrary"
 
 [[env.production.services]]
 binding = "COMPOSIO_MCP"
@@ -243,12 +259,19 @@ GEN_BASE_URL = "https://gen.pollinations.ai"
 CODE_AGENT_DISPATCH_NAMESPACE = "pollinations-code-agents-production"
 SITES_DISPATCH_NAMESPACE = "pollinations-hosting"
 SITES_HOST_SUFFIX = ".pollinations.app"
+# Official Pollinations Sites (polli@pollinations.ai).
+SITES_UNLIMITED_USER_ID = "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt"
 # Stripe Payment Method Configurations (live)
 STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TVU4T7rcjS3l7trqtBuve71"
 # Single broad checkout PMC; Stripe filters methods by buyer currency/country.
 STRIPE_PMC = "pmc_1SrY4O7rcjS3l7trnGXDTuat"
 STRIPE_PUBLISHABLE_KEY = "pk_live_51SrY3q7rcjS3l7trHGtfzyEb63kpEdfwZJQQifMVcLVS75PHDAbCXMXuem6MyUz89SaF8rXsBopXEOMGz6HVxwAa009lrHccxE"
 [env.staging]
+
+[[env.staging.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-staging"
+entrypoint = "MediaLibrary"
 
 [[env.staging.services]]
 binding = "COMPOSIO_MCP"
@@ -381,8 +404,13 @@ STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUG
 # Staging OAuth lockdown — GitHub IDs are immutable; emails allow one-off
 # team access when the exact GitHub account is unknown. Issue #11137.
 STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,x402-holding-staging-20260930@pollinations.invalid,polli@pollinations.ai"
+STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
 [env.dev]
+
+[[env.dev.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-dev"
+entrypoint = "MediaLibrary"
 
 [[env.dev.services]]
 binding = "COMPOSIO_MCP"
@@ -434,6 +462,11 @@ STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TUpob6O03AauPe8EgmA4mvg"
 STRIPE_PMC = "pmc_1SrYT96O03AauPe8ijLy6sZU"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51SrYSy6O03AauPe86YtzDRq37x49b3XS0D8Mbg8oeooUGgUdV2Rl8YPNW25UOy4Oj7I3tMnHqwZmncIu9vSMKa3V00munj0lUE"
 [env.test]
+
+[[env.test.services]]
+binding = "MEDIA_LIBRARY"
+service = "pollinations-media-dev"
+entrypoint = "MediaLibrary"
 
 [[env.test.services]]
 binding = "COMPOSIO_MCP"
@@ -493,6 +526,7 @@ GEN_BASE_URL = "https://gen.pollinations.ai"
 CODE_AGENT_DISPATCH_NAMESPACE = "pollinations-code-agents-production"
 SITES_DISPATCH_NAMESPACE = "pollinations-hosting-test"
 SITES_HOST_SUFFIX = ".pollinations.app"
+SITES_UNLIMITED_USER_ID = "test-unlimited-sites-user"
 CODE_AGENT_DEPLOY_API_TOKEN = "test-deploy-token-not-a-secret"
 STRIPE_AUTO_TOP_UP_PMC_ID = "pmc_1TUpob6O03AauPe8EgmA4mvg"
 # Single broad checkout PMC; Stripe filters methods by buyer currency/country.

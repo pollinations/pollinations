@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { Command } from "commander";
 import { afterEach, describe, expect, it } from "vitest";
-import { configureHelp } from "./output.js";
+import { configureHelp, formatDollars } from "./output.js";
 
 const originalLevel = chalk.level;
 afterEach(() => {
@@ -42,4 +42,17 @@ describe("configureHelp", () => {
             expect(pi.helpInformation()).toContain(chalk.cyan("--model <id>"));
         },
     );
+});
+
+describe("formatDollars", () => {
+    it.each([
+        [2.5, "$2.50"],
+        [-0.3, "-$0.30"],
+        [0.004, "$0.004"],
+        [0, "$0.00"],
+        [1e-15, "$0.00"],
+        [-1e-15, "$0.00"],
+    ])("formats %d as %s", (amount, text) => {
+        expect(formatDollars(amount)).toBe(text);
+    });
 });

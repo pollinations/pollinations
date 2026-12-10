@@ -94,6 +94,7 @@ async function run(
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
 ): Promise<CallToolResult> {
+    let started = false;
     try {
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
@@ -104,6 +105,7 @@ async function run(
             encoding: "utf8",
             timeoutMs: COMMAND_TIMEOUT_MS,
         });
+        started = true;
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
         try {
@@ -111,6 +113,10 @@ async function run(
             return {
                 isError: result.exitCode !== 0,
                 content: [{ type: "text", text: formatOutput(result) }],
+                // Billing marker: the command started and consumed the
+                // sandbox. The caller controls the exit code, so execution —
+                // not the exit code — is the billable fact.
+                structuredContent: { executed: true },
             };
         } finally {
             signal.removeEventListener("abort", onAbort);
@@ -129,6 +135,8 @@ async function run(
                         error instanceof Error ? error.message : String(error),
                 },
             ],
+            // A call that started before failing still consumed the sandbox.
+            ...(started && { structuredContent: { executed: true } }),
         };
     }
 }

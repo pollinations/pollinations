@@ -215,7 +215,10 @@ type JsonRpcPayloadOrBatch = JsonRpcPayload | JsonRpcPayload[];
 type JsonRpcReply = {
     id?: string | number | null;
     error?: unknown;
-    result?: { isError?: boolean };
+    result?: {
+        isError?: boolean;
+        structuredContent?: { executed?: boolean };
+    };
 };
 
 function parseJsonRpc(text: string): JsonRpcPayloadOrBatch {
@@ -244,8 +247,10 @@ function toolCalls(payload: JsonRpcPayloadOrBatch): JsonRpcPayload[] {
     return messages.filter((message) => message?.method === "tools/call");
 }
 
-// Flat rate per successful tool call; discovery requests are free. A batch
-// request runs every tools/call in it, so bill the successful ones together.
+// Flat rate per executed tool call; discovery requests are free. A batch
+// request runs every tools/call in it, so bill the executed ones together.
+// Invalid arguments and sandbox failures before the command starts are free;
+// a non-zero exit code is caller-chosen, so it never zeroes an executed call.
 async function toolCallUsage(
     payload: JsonRpcPayloadOrBatch,
     response: Response,
@@ -258,7 +263,12 @@ async function toolCallUsage(
         if (call.id === undefined || call.id === null) continue;
         const reply = replies?.find((candidate) => candidate.id === call.id);
         if (!reply || reply.error) continue;
-        if (reply.result?.isError === true) continue;
+        const result = reply.result;
+        if (
+            result?.isError === true &&
+            result.structuredContent?.executed !== true
+        )
+            continue;
         units += 1;
     }
     return {

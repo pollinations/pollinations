@@ -841,6 +841,34 @@ describe("docs routes", () => {
         expect(fallback).not.toContain("<code>GET /video/{prompt}</code>");
     });
 
+    it("includes Enter endpoints in their section's first response", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs/tag/quests"),
+            envWithEnterSchema({
+                openapi: "3.1.0",
+                info: { title: "Enter", version: "0.0.0" },
+                paths: {
+                    "/api/quests/catalog": {
+                        get: {
+                            tags: ["✨ Quests"],
+                            summary: "List open quests",
+                        },
+                    },
+                },
+            }),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        const html = await response.text();
+        const fallback = html.slice(
+            html.indexOf('<div id="docs-text">'),
+            html.indexOf('<div id="app"></div>'),
+        );
+        expect(fallback).toContain("<h2>List open quests</h2>");
+        expect(fallback).toContain("<code>GET /quests/catalog</code>");
+    });
+
     it("answers an unknown section with 404", async () => {
         const { response, html } = await docsHtml("/docs/tag/no-such-section");
         expect(response.status).toBe(404);

@@ -593,7 +593,9 @@ function docsPageFor(path: string): DocsPage | undefined {
 // other raw HTML tag stays escaped.
 const fallbackHtmlCache = new Map<string, string>();
 function docsFallbackHtml(page: DocsPage, endpoints: string): string {
-    let html = fallbackHtmlCache.get(page.path);
+    // Endpoints differ only when Enter was unavailable: don't keep that copy.
+    const key = `${page.path} ${endpoints.length}`;
+    let html = fallbackHtmlCache.get(key);
     if (html === undefined) {
         html = micromark(
             [page.markdown, endpoints]
@@ -605,7 +607,7 @@ function docsFallbackHtml(page: DocsPage, endpoints: string): string {
                 ),
             { extensions: [gfm()], htmlExtensions: [gfmHtml()] },
         );
-        fallbackHtmlCache.set(page.path, html);
+        fallbackHtmlCache.set(key, html);
     }
     return html;
 }
@@ -1412,8 +1414,15 @@ export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
                 "Content-Type": "text/markdown; charset=utf-8",
             });
         }
+        // The same merged schema Scalar renders (Gen, Enter, Media). If Enter
+        // is unavailable, Gen's own endpoints still fill the page.
         const endpoints = page.tag
-            ? endpointsMarkdown(await getGenerationSchema(genApp), page.tag)
+            ? endpointsMarkdown(
+                  await buildMergedOpenApiSpec(c, genApp).catch(() =>
+                      getGenerationSchema(genApp),
+                  ),
+                  page.tag,
+              )
             : "";
         const response = await Scalar<Env>({
             // Pin the CDN bundle so sidebar changes are verified before upgrading.

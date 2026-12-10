@@ -165,7 +165,7 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     totalAccounts: row.total_accounts,
                     unbannedAccounts: row.unbanned_accounts,
                 }));
-                // WAU counts users we actually served. A 402 is an out-of-Pollen
+                // WAU counts users we actually served. A 402 is an out-of-credit
                 // rejection — no provider ran, nothing was billed — so counting it
                 // as an active user overstated WAU by roughly half and hid the
                 // served base shrinking. The raw figure stays as wauAll, and
@@ -183,7 +183,7 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     textRequests: row.served_text_requests,
                     imageRequests: row.served_image_requests,
                     costUsd: row.cost_usd,
-                    // Pollen actually spent, in USD. Unlike Stripe cash this is
+                    // Credits actually spent, in USD. Unlike Stripe cash this is
                     // matched to the week's traffic, so it is the revenue side of
                     // gross margin.
                     pollenRevenue: row.revenue_usd,

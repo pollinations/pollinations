@@ -47,7 +47,7 @@ export const ModelListQueryParamsSchema = z.object({
     }),
     free: z.enum(["true", "false", "1", "0"]).optional().meta({
         description:
-            "`true`/`1` returns only models that cost no Pollen: every price is zero, no surcharge applies and paid balance is not required. Agents are excluded because the generations they make are billed to the caller. `false`/`0` returns the rest. Prices can change before a request is made.",
+            "`true`/`1` returns only free models. Every price must be zero, with no surcharge or paid credit requirement. Agents are excluded because the generations they make are billed to the caller. `false`/`0` returns the rest. Prices can change before a request is made.",
     }),
     min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
         description:

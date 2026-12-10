@@ -23,8 +23,9 @@ export type D1Env = {
     // "on" in the deployed production and staging Workers only. Local runs
     // and tests record nothing: tests assert on every outgoing request.
     D1_CALL_TELEMETRY?: string;
-    TINYBIRD_INGEST_URL: string;
-    TINYBIRD_INGEST_TOKEN: string;
+    // Unset in test envs that construct a Worker entrypoint by hand.
+    TINYBIRD_INGEST_URL?: string;
+    TINYBIRD_INGEST_TOKEN?: string;
 };
 
 export type D1Caller = { route_path: string; method: string };
@@ -90,7 +91,12 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
-    if (env.D1_CALL_TELEMETRY !== "on") return run();
+    if (
+        env.D1_CALL_TELEMETRY !== "on" ||
+        !env.TINYBIRD_INGEST_URL ||
+        !env.TINYBIRD_INGEST_TOKEN
+    )
+        return run();
     timeDatabase(env.DB);
     const current: Scope = {
         service,
@@ -353,14 +359,16 @@ async function ingest(
     datasource: string,
     rows: object[],
 ): Promise<boolean> {
-    const { env } = current;
+    // Both are set: withD1Calls records nothing otherwise.
+    const { TINYBIRD_INGEST_URL: url = "", TINYBIRD_INGEST_TOKEN: token } =
+        current.env;
     try {
         const response = await fetch(
-            getTinybirdDatasourceIngestUrl(env.TINYBIRD_INGEST_URL, datasource),
+            getTinybirdDatasourceIngestUrl(url, datasource),
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
+                    Authorization: `Bearer ${token}`,
                     "Content-Type": "application/x-ndjson",
                 },
                 body: rows.map((row) => JSON.stringify(row)).join("\n"),

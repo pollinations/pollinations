@@ -159,6 +159,14 @@ function generateUserCode(length: number): string {
     return Array.from(bytes, (b) => chars[b % chars.length]).join("");
 }
 
+/** A list field arrived as a JSON type that cannot name a list of strings. */
+export class InvalidListFieldError extends Error {
+    constructor(readonly field: string) {
+        super(`${field} must be a string or a list of strings`);
+        this.name = "InvalidListFieldError";
+    }
+}
+
 /**
  * OAuth-style requests are form-encoded on the wire (RFC 6749 §3.2,
  * RFC 8628 §3.1); JSON is accepted for the pre-discovery clients that have
@@ -170,6 +178,9 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     // strings as "a,b", anything else as its JSON ("10", "false", "{}"), so
     // the caller rejects what it can't read instead of never seeing it.
     textFields: readonly string[] = [],
+    // Fields that name a list: only a string or an array of strings can name
+    // one. Other JSON types throw, so they never reach the caller as an ID.
+    listFields: readonly string[] = [],
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
     const body = contentType.includes("form")
@@ -180,24 +191,28 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     return Object.fromEntries(
         Object.entries(body).flatMap(([name, value]): [string, string][] => {
             if (typeof value === "string") return [[name, value]];
-            if (value != null && textFields.includes(name))
-                return [
-                    [
-                        name,
-                        Array.isArray(value) &&
-                        value.length > 0 &&
-                        value.every((item) => typeof item === "string")
-                            ? value.join(",")
-                            : JSON.stringify(value),
-                    ],
-                ];
+            if (value == null) return [];
+            if (listFields.includes(name)) {
+                if (
+                    !Array.isArray(value) ||
+                    !value.every((item) => typeof item === "string")
+                ) {
+                    throw new InvalidListFieldError(name);
+                }
+                return [[name, value.join(",")]];
+            }
+            if (textFields.includes(name))
+                return [[name, JSON.stringify(value)]];
             return [];
         }),
     );
 }
 
 const MAX_DEVICE_MODELS = 50;
-const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+// A model category or ID: registry IDs, aliases and community names all use
+// letters, digits, dots, underscores, colons, hyphens and slashes. JSON text
+// for an object, array or other unreadable type does not.
+const DEVICE_MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,200}$/;
 
 type DeviceKeyDefaults = {
     models: string | null;
@@ -287,11 +302,25 @@ export const deviceRoutes = new Hono<Env>()
             `device-code:ip:${getRealClientIp(c)}`,
             60,
         );
-        const body = await parseFormOrJsonBody(c, [
-            "models",
-            "budget",
-            "expiry",
-        ]);
+        let body: Record<string, string>;
+        try {
+            body = await parseFormOrJsonBody(
+                c,
+                ["models", "budget", "expiry"],
+                ["models"],
+            );
+        } catch (error) {
+            if (error instanceof InvalidListFieldError) {
+                return c.json(
+                    {
+                        error: "invalid_request",
+                        error_description: error.message,
+                    },
+                    400,
+                );
+            }
+            throw error;
+        }
         // Sign-ins arrive a few a minute. One app is capped far above that at
         // each location before D1; index.ts caps the route as a whole.
         await limit(

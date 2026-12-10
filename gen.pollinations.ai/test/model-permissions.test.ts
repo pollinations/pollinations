@@ -505,7 +505,7 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         fetchWorker("/v1/models", {
             headers: { Authorization: `Bearer ${paidApiKey}` },
         }),
-        fetchWorker("/text/paid-only-check?model=mistral", {
+        fetchWorker("/text/paid-only-check?model=qwen-safety", {
             headers: { Authorization: `Bearer ${apiKey}` },
         }),
     ]);
@@ -521,7 +521,6 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     };
     // Approved Quest Pollen exceptions outside Azure and Fireworks.
     const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
         "openai/gpt-oss-20b",
         "respan/span-01-lite",
         "vllm-sr/d3",

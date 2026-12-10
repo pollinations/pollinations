@@ -112,7 +112,6 @@ describe("getGenerationModelRegistry", () => {
             "tongyi-mai/z-image-turbo",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
-            "qwen/qwen3guard-gen-8b",
             "openai/gpt-oss-20b",
             "respan/span-01-lite",
             "vllm-sr/d3",

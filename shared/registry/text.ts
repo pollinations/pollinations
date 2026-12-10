@@ -4970,11 +4970,13 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         cost: {
-            // OVHcloud lists this moderation endpoint as free (2026-10-12).
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
+            // OVHcloud's customer notice announces EUR 0.10/M tokens from 2026-12-10.
+            // Provisional USD conversion: ECB 2026-11-10, EUR/USD 1.1214.
+            // Confirm input/output rates and billing currency before release.
+            promptTextTokens: perMillion(0.11214),
+            completionTextTokens: perMillion(0.11214),
         },
         title: "Qwen3Guard 8B",
         description:

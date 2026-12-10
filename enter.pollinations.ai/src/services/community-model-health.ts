@@ -86,11 +86,14 @@ export function callSamples(rows: ModelHealthRow[]): Map<string, CallSample> {
 /**
  * The rule, for public proxy listings, over the last seven days: warn a dead
  * model, clear the warning on any success, and unpublish a warned model a
- * grace period later when nothing has succeeded since. A model without
- * eligible calls (402-only, or no traffic) is never warned, but an empty
- * window during the grace period neither clears the warning nor delays the
- * unpublish: only a success does. Runs daily, so the window covers every day
- * of the grace period.
+ * grace period later when nothing has succeeded since and the grace window
+ * itself still carried eligible failing calls. A model without eligible
+ * calls (402-only, or no traffic) is never warned, and an empty grace window
+ * no longer unpublishes either: without failing calls there is no evidence
+ * the model is still dead. The monitor keeps probing hidden models (its
+ * backoff tops out at six days), so a genuinely dead endpoint still
+ * accumulates grace-window calls, while a model whose failures were
+ * manufactured recovers as soon as a probe succeeds.
  */
 export function noSuccessActions(
     listings: NoSuccessListing[],
@@ -115,7 +118,12 @@ export function noSuccessActions(
                 actions.warn.push(listing.id);
         } else if (sample.ok > 0) {
             actions.clear.push(listing.id);
-        } else if (now - listing.warnedAt.getTime() >= NO_SUCCESS_GRACE_MS) {
+        } else if (
+            now - listing.warnedAt.getTime() >= NO_SUCCESS_GRACE_MS &&
+            // The grace window must itself show the model still failing;
+            // unpublishing a model on no evidence is not the rule's job.
+            sample.calls > 0
+        ) {
             actions.unpublish.push(listing.id);
         }
     }

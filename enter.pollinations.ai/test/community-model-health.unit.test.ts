@@ -87,15 +87,22 @@ describe("community model no-success rule", () => {
         expect(act(null, [])).toEqual(none);
     });
 
-    test("an empty week during the grace period neither clears nor delays", () => {
+    test("an empty grace week does not unpublish: failing calls do", () => {
         const warnedAt = new Date(NOW - NO_SUCCESS_GRACE_MS);
-        for (const rows of [[], [row(0, 0)], [row(0, 3)]]) {
+        // Nothing eligible in the grace window — no traffic at all, or only
+        // caller 402s — is not evidence that the model is still dead, so the
+        // warning stays instead of unpublishing on no evidence.
+        for (const rows of [[], [row(0, 0)]]) {
             expect(act(warnedAt, rows, NOW - DAY)).toEqual(none);
-            expect(act(warnedAt, rows)).toEqual({
-                ...none,
-                unpublish: ["endpoint-1"],
-            });
+            expect(act(warnedAt, rows)).toEqual(none);
         }
+        // Eligible failing calls during the grace period are the evidence:
+        // the monitor keeps probing hidden models (backing off to six
+        // days), so a genuinely dead endpoint still accumulates them.
+        expect(act(warnedAt, [row(0, 3)])).toEqual({
+            ...none,
+            unpublish: ["endpoint-1"],
+        });
     });
 
     test("a model still dead a grace period after its warning is unpublished", () => {

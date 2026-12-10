@@ -19,6 +19,7 @@ import {
 } from "@shared/client-ip.ts";
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { redactCredentialQueryParams } from "@shared/observability/request-inputs.ts";
 import {
     type BillingAdjustment,
@@ -54,6 +55,7 @@ import {
     requireGenerationAccess,
     requiresPaidBalance,
     reserveApiKeyBudget,
+    reserveKeyBudgetForHold,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
 import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
@@ -146,6 +148,8 @@ type RealtimeBillingContext = {
     deductionAttempted: boolean;
     walletHold?: WalletHold & { renewedAt: number };
     funding: boolean;
+    /** The hold raise in flight; settlement waits for it. */
+    funded?: Promise<void>;
     /** Ends the session when its hold cannot grow; set by each adapter. */
     stop?: () => void;
 };
@@ -861,6 +865,8 @@ async function settleRealtimeSession(
     tracking: RealtimeBillingContext,
 ): Promise<void> {
     if (tracking.settled) return;
+    // Settle what the session reserved, including a raise still in flight.
+    if (tracking.funding) await tracking.funded;
     tracking.settlementAttempts += 1;
 
     const usage = positiveEntries(tracking.usage);
@@ -960,9 +966,10 @@ const UNFUNDED_MESSAGE = "Session ended: the balance cannot cover more usage.";
 const HOLD_RENEW_MS = (HOLD_TTL_SECONDS / 2) * 1000;
 
 /**
- * A session's hold covers what it has spent plus one more UNSIZED_HOLD. When
- * the balance cannot cover that, or the hold cannot be checked, the session
- * ends, so it overruns its funds by at most the last usage report.
+ * A session's hold covers what it has spent plus one more UNSIZED_HOLD, and a
+ * key with a budget reserves the same, down to what was spent. When the
+ * balance or the key cannot cover that, or the hold cannot be checked, the
+ * session ends, so it overruns its funds by at most the last usage report.
  */
 async function fundSession(
     c: Context<Env>,
@@ -993,13 +1000,19 @@ async function fundSession(
             if (!raised) return stopSession(tracking);
             hold.amount = amount;
             hold.renewedAt = Date.now();
+            await reserveKeyBudgetForHold(c, hold, spent);
+            tracking.apiKeyReservedAmount =
+                c.var.balance.apiKeyReservation?.amount;
         }
     } catch (error) {
-        c.get("log")
-            .getChild("realtime")
-            .error("Realtime wallet hold not raised: {error}", {
-                error: error instanceof Error ? error.message : String(error),
-            });
+        // A key out of budget ends the session like an empty wallet.
+        if (!(error instanceof PaymentRequiredError))
+            c.get("log")
+                .getChild("realtime")
+                .error("Realtime wallet hold not raised: {error}", {
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                });
         stopSession(tracking);
     } finally {
         tracking.funding = false;
@@ -1017,7 +1030,9 @@ function addSessionUsage(
     usage: Usage,
 ): Promise<void> {
     addUsage(tracking.usage, usage);
+    const raising = tracking.funding;
     const funded = fundSession(c, tracking);
+    if (!raising && tracking.funding) tracking.funded = funded;
     c.executionCtx.waitUntil(funded);
     return funded;
 }
@@ -1633,6 +1648,7 @@ async function reserveSessionFunds(
     tracking.walletHold = hold && { ...hold, renewedAt: Date.now() };
     try {
         await reserveApiKeyBudget(c.var, c.env);
+        if (hold) await reserveKeyBudgetForHold(c, hold, 0);
     } catch (error) {
         await releaseSessionFunds(c, tracking);
         throw error;

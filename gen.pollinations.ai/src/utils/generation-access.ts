@@ -213,50 +213,47 @@ export async function requireModelAttemptAccess(
     if (!callerList && c.var.walletHold) return;
     const quote = callerList ? candidate : fallbackCandidates(model)[0];
     await reserveAttemptFunds(c, quote);
-    await reserveKeyBudgetForHold(c, quote);
-}
-
-/**
- * A key with a budget reserves what its wallet just set aside. For an attempt
- * priced only after it runs, a key with less left gives what it has, down to
- * the attempt's least cost: the key budget limits the user's spending, the
- * wallet hold limits ours. If the key cannot cover it, the wallet hold goes
- * back before the refusal.
- */
-async function reserveKeyBudgetForHold(
-    c: Context<Env>,
-    candidate: FallbackCandidate,
-): Promise<void> {
     const hold = c.var.walletHold;
     const userId = hold && c.var.auth?.user?.id;
-    if (
-        !hold ||
-        !userId ||
-        typeof c.var.auth.apiKey?.pollenBalance !== "number"
-    )
-        return;
-    const cost = c.var.attemptCost?.(candidate);
-    const keyLeft = c.var.auth.apiKey.pollenBalance;
-    c.var.balance.apiKeyBudgetEstimate =
-        typeof cost === "number"
-            ? hold.amount
-            : Math.min(
-                  hold.amount,
-                  Math.max(
-                      keyLeft,
-                      withByopMarkup(
-                          cost?.atLeast ?? 0,
-                          Boolean(c.var.auth.apiKey.byopMarkupApplies),
-                      ),
-                  ),
-              );
+    if (!hold || !userId) return;
+    const cost = c.var.attemptCost?.(quote);
     try {
-        await reserveApiKeyBudget(c.var, c.env);
+        await reserveKeyBudgetForHold(
+            c,
+            hold,
+            typeof cost === "number"
+                ? hold.amount
+                : withByopMarkup(
+                      cost?.atLeast ?? 0,
+                      Boolean(c.var.auth.apiKey?.byopMarkupApplies),
+                  ),
+        );
     } catch (error) {
+        // The wallet hold goes back before the key's refusal.
         await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
         c.set("walletHold", undefined);
         throw error;
     }
+}
+
+/**
+ * A key with a budget reserves what its wallet set aside. For usage priced
+ * only after it runs, a key with less left gives what it has, down to the
+ * least the usage costs: the key budget limits the user's spending, the
+ * wallet hold limits ours. Throws when the key cannot cover that.
+ */
+export async function reserveKeyBudgetForHold(
+    c: Context<Env>,
+    hold: Pick<WalletHold, "amount">,
+    atLeast: number,
+): Promise<void> {
+    const keyLeft = c.var.auth.apiKey?.pollenBalance;
+    if (typeof keyLeft !== "number") return;
+    c.var.balance.apiKeyBudgetEstimate = Math.min(
+        hold.amount,
+        Math.max(keyLeft, atLeast),
+    );
+    await reserveApiKeyBudget(c.var, c.env);
 }
 
 export async function releaseApiKeyBudgetReservation(

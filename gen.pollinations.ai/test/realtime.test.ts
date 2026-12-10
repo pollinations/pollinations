@@ -1480,7 +1480,7 @@ test("holds funds for each open realtime session, so the balance bounds parallel
 });
 
 test("grows a realtime session's hold with its usage and ends the session when the balance runs out", async () => {
-    const { key, userId } = await createTestApiKey({
+    const { key, id, userId } = await createTestApiKey({
         name: "realtime-growing-hold-key",
         user: { tierBalance: 0, packBalance: 1 },
     });
@@ -1522,6 +1522,98 @@ test("grows a realtime session's hold with its usage and ends the session when t
     const user = await waitForPackBalanceBelow(userId, 0.5);
     expect(user?.packBalance).toBeCloseTo(1 - 0.96, 8);
     expect(await waitForWalletHolds(userId, [])).toEqual([]);
+    // A key without a budget reserves nothing as the hold grows.
+    expect(await getApiKeyBalance(id)).toBeNull();
+});
+
+// 10,000 output audio tokens: $0.48 price.
+const audioUsageEvent = JSON.stringify({
+    type: "response.done",
+    response: {
+        usage: {
+            output_tokens: 10_000,
+            output_token_details: { audio_tokens: 10_000 },
+        },
+    },
+});
+
+async function openBudgetedRealtimeSession(pollenBudget: number) {
+    const { key, id, userId } = await createTestApiKey({
+        pollenBudget,
+        user: { tierBalance: 0, packBalance: 2 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await openRealtimeSocket(key);
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    return { apiKeyId: id, userId, client, ctx, upstream };
+}
+
+async function waitForApiKeyBalance(apiKeyId: string, expected: number) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const balance = await getApiKeyBalance(apiKeyId);
+        if (balance != null && Math.abs(balance - expected) < 1e-8)
+            return balance;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return getApiKeyBalance(apiKeyId);
+}
+
+test("grows a realtime session's key budget reservation with its hold and settles it exactly", async () => {
+    const session = await openBudgetedRealtimeSession(5);
+    expect(await walletHoldAmounts(session.userId)).toEqual([0.25]);
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(4.75, 8);
+
+    session.upstream.server.send(audioUsageEvent);
+    expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([0.73]);
+    expect(await waitForApiKeyBalance(session.apiKeyId, 4.27)).toBeCloseTo(
+        4.27,
+        8,
+    );
+
+    await closeRealtimeSession(session);
+    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+    expect(await waitForApiKeyBalance(session.apiKeyId, 4.52)).toBeCloseTo(
+        5 - 0.48,
+        8,
+    );
+    expect((await getUserBalances(session.userId))?.packBalance).toBeCloseTo(
+        2 - 0.48,
+        8,
+    );
+});
+
+test("ends a realtime session when its key budget runs out, like an empty wallet", async () => {
+    const session = await openBudgetedRealtimeSession(0.6);
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.35, 8);
+
+    // $0.48 spent: the hold grows to $0.73 and the key gives all it has.
+    session.upstream.server.send(audioUsageEvent);
+    expect(await waitForWalletHolds(session.userId, [0.73])).toEqual([0.73]);
+    expect(await waitForApiKeyBalance(session.apiKeyId, 0)).toBeCloseTo(0, 8);
+
+    const messages: { type?: string; error?: { code?: string } }[] = [];
+    session.client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") messages.push(JSON.parse(data));
+    });
+    const closed = nextClose(session.client);
+    // $0.96 spent is more than the $0.60 key budget, though the wallet has $2.
+    session.upstream.server.send(audioUsageEvent);
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(messages.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "insufficient_balance" },
+    });
+    await waitOnExecutionContext(session.ctx);
+
+    expect(await waitForWalletHolds(session.userId, [])).toEqual([]);
+    const user = await waitForPackBalanceBelow(session.userId, 1.5);
+    expect(user?.packBalance).toBeCloseTo(2 - 0.96, 8);
+    // The last usage report overran the key by what it had not reserved.
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.6 - 0.96, 8);
 });
 
 test("releases a realtime API key reservation when the session has no usage", async () => {
@@ -1530,7 +1622,8 @@ test("releases a realtime API key reservation when the session has no usage", as
         estimatedCost: 0.2,
     });
 
-    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.8, 8);
+    // The key sets aside the $0.25 wallet hold, more than the $0.20 estimate.
+    expect(await getApiKeyBalance(session.apiKeyId)).toBeCloseTo(0.75, 8);
     await closeRealtimeSession(session);
 
     expect(await waitForApiKeyBalanceAbove(session.apiKeyId, 0.9)).toBeCloseTo(

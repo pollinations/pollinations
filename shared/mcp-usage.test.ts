@@ -40,4 +40,12 @@ describe("withMcpUsageHeaders", () => {
         expect(tool).toBe(`bash caf?${"x".repeat(119)}`);
         expect(tool).toHaveLength(128);
     });
+
+    it("accepts a tool name that is not a string", () => {
+        const response = withMcpUsageHeaders(new Response("body"), {
+            ...receipt,
+            tool: 42 as unknown as string,
+        });
+        expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("42");
+    });
 });

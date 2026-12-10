@@ -42,9 +42,10 @@ export function parseMcpUsageHeaders(
 // Header values are ByteStrings and cannot contain line breaks. Tool names and
 // errors can be caller-controlled text with non-ASCII characters or emoji, so
 // replace them before Headers.set throws. Bound the value so a hostile name
-// cannot create an oversized header.
+// cannot create an oversized header. The tool name comes from the caller's
+// JSON-RPC body and need not be a string at runtime.
 function headerValue(value: string, maxLength: number): string {
-    return value
+    return String(value)
         .replace(/[\r\n]+/g, " ")
         .replace(/[^\t\x20-\x7e]/gu, "?")
         .slice(0, maxLength);

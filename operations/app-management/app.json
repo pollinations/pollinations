@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "idea-to-video",
+    "url": null,
+    "description": "An Agent Skill that turns one idea into a short narrated video with subtitles. Free-tier image and speech models by default; paid video and music are optional. Sign in with polli auth login .",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "isalpeyem98-ux",
+    "githubUserId": "271428815",
+    "repositoryUrl": "https://github.com/isalpeyem98-ux/idea-to-video",
+    "repositoryStars": null,
+    "discordUsername": "isal.peyem",
+    "other": null,
+    "submittedDate": "2026-12-04",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21233",
+    "approvedDate": "2026-12-10",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3705b8ca-1595-4ff2-a56d-7fa6be122937"
+  },
+  {
     "emoji": "📚",
     "name": "VoiceCraft Coach",
     "url": "https://ericbatistasilva.github.io/voicecraft-coach",

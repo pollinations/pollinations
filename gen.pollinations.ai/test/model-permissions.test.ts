@@ -19,7 +19,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { expect } from "vitest";
 import { type AuthEnv, authFromSnapshot } from "../src/middleware/auth.ts";
-import { resolveModelDefinition } from "../src/middleware/model.ts";
+import {
+    resolveModel,
+    resolveModelDefinition,
+} from "../src/middleware/model.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
@@ -143,21 +146,31 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
-test("the Classic GPT-6 Luna route exists only for its owner", async ({
-    apiKey,
-}) => {
-    const model = "openai/gpt-6-luna:classic";
-    const { ownerUserId } = getRegistryModelDefinition(model);
-    expect(ownerUserId).toBeDefined();
-    await expect(
-        resolveModelDefinition(model, "generate.text", env, ownerUserId),
-    ).resolves.toMatchObject({ resolved: model });
-    const denied = await fetchWorker(`/text/owner-check?model=${model}`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    expect(denied.status).toBe(400);
-    expect(await denied.text()).toContain("Invalid model or alias");
-});
+test.for([
+    ["openai/gpt-6-luna:classic", "openai/gpt-6-luna:classic", "text"],
+    // The Classic image API asks for DreamShaper by this alias
+    ["lykon/dreamshaper-8-lcm", "sana", "image"],
+] as const)(
+    "the Classic model %s exists only for its owner",
+    async ([model, requested, kind], { apiKey }) => {
+        const { ownerUserId } = getRegistryModelDefinition(model);
+        expect(ownerUserId).toBeDefined();
+        await expect(
+            resolveModelDefinition(
+                requested,
+                `generate.${kind}`,
+                env,
+                ownerUserId,
+            ),
+        ).resolves.toMatchObject({ resolved: model });
+        const denied = await fetchWorker(
+            `/${kind}/owner-check?model=${requested}`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+        );
+        expect(denied.status).toBe(400);
+        expect(await denied.text()).toContain("Invalid model or alias");
+    },
+);
 
 test("HEAD and GET validate the same query model before generation", async ({
     apiKey,
@@ -463,6 +476,24 @@ test("media routes own their endpoint-specific model defaults", async () => {
     expect(videoResponse.status).toBe(403);
 });
 
+// #17703: a key with only Quest balance gets a JSON 402, not a raw TypeError.
+test("paid-only video models refuse Quest-only balances with a JSON 402", async ({
+    apiKey,
+}) => {
+    const response = await fetchWorker(
+        "/video/a%20lighthouse?model=alibaba/wan-2.2-fast",
+        { headers: { Authorization: `Bearer ${apiKey}` } },
+    );
+
+    expect(response.status).toBe(402);
+    const body = (await response.json()) as {
+        error: { code: string; message: string };
+    };
+    expect(body.error.code).toBe("INSUFFICIENT_BALANCE");
+    expect(body.error.message).toContain("paid balance");
+    expect(JSON.stringify(body)).not.toContain("TypeError");
+});
+
 test("filters non-Azure and non-Fireworks text models by paid balance", async ({
     apiKey,
     paidApiKey,
@@ -494,7 +525,6 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         "openai/gpt-oss-20b",
         "respan/span-01-lite",
         "vllm-sr/d3",
-        "moonshotai/kimi-k3", // Retains Quest access after the AWS move.
     ];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
@@ -744,4 +774,27 @@ test("MAI transcription is not paid-only and hides its fallback route", async ({
             expect(body.error.message).toContain("response_format");
         }
     }
+});
+
+test("a caller's list skips every model the key may not use, the first one too", async () => {
+    const app = new Hono<AuthEnv>();
+    app.use(
+        "*",
+        authFromSnapshot({
+            user: { id: "permission-test", tier: "seed" },
+            apiKey: {
+                id: "test",
+                permissions: { models: ["openai/gpt-5-nano"] },
+            },
+        }),
+    );
+    app.get("/text", resolveModel("generate.text"), (c) => {
+        c.var.auth.requireModelAccess();
+        return c.text(c.var.model?.resolved ?? "");
+    });
+    const get = (path: string) => app.request(path, {}, env);
+
+    const listed = await get("/text?model=perplexity/sonar,openai-fast");
+    expect(await listed.text()).toBe("openai/gpt-5-nano");
+    expect((await get("/text?model=perplexity/sonar,openai")).status).toBe(403);
 });

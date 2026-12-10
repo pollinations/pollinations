@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {
@@ -1236,6 +1237,49 @@ test("media text protocols share one edit generation with native edits", async (
     expect(await response.text()).toContain("does not accept image input");
     await wait();
     expect(mocks.deepInfra.state.requests).toHaveLength(1);
+});
+
+test("a media list checks image input on the first model the key may use", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "deepInfra");
+    const { key } = await createTestApiKey({
+        allowedModels: ["black-forest-labs/flux.1-schnell"],
+        user: { packBalance: 100 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "prunaai/p-image-edit,black-forest-labs/flux.1-schnell",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "make the sky purple" },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/png;base64,${png1x1Base64}`,
+                            },
+                        },
+                    ],
+                },
+            ],
+        }),
+    });
+
+    // The key skips the edit model, and the model that remains is text-only.
+    expect(response.status, await response.clone().text()).toBe(400);
+    const { error } = (await response.json()) as { error: { message: string } };
+    expect(error.message).toContain(
+        'Model "black-forest-labs/flux.1-schnell" does not accept image input',
+    );
+    await wait();
+    expect(mocks.deepInfra.state.requests).toHaveLength(0);
 });
 
 test("native image edits reject a text-only model instead of dropping the image", async ({
@@ -2603,8 +2647,8 @@ test.for([
 test.for([
     {
         direction: "native to adapted",
-        primary: "meta/llama-3.3-70b-instruct",
-        fallback: "meta/llama-3.3-70b-instruct:deepinfra",
+        primary: "mistralai/mistral-small-3.2",
+        fallback: "mistralai/mistral-small-3.2:deepinfra",
         failing: "responsesDirect",
     },
     {
@@ -4242,9 +4286,17 @@ test("gpt-image-2 does not retry a dead reference image link on OpenAI", async (
 });
 
 test("the sana alias routes to the dreamshaper pool and records its flat price", async ({
-    paidApiKey,
     mocks,
 }) => {
+    // DreamShaper is reserved for the Classic API's account
+    const { key: classicApiKey } = await createTestApiKey({
+        // Above the account's refill line, so no refill runs
+        user: {
+            id: INTERNAL_AUTOMATION_USER_ID,
+            tierBalance: 50,
+            packBalance: 50,
+        },
+    });
     const existing = await env.KV.list({ prefix: "image:server:test:sana:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
 
@@ -4263,12 +4315,12 @@ test("the sana alias routes to the dreamshaper pool and records its flat price",
     expect(registerResponse.status).toBe(200);
     await mocks.enable("tinybird", "imageBackend");
 
-    // Requested as "sana" on purpose: the old name has to keep working for the
-    // legacy image proxy worker and existing callers.
+    // Requested as "sana" on purpose: the Classic image API calls it by this
+    // old name.
     const { response, wait } = await fetchWorker(
         "/image/fast%20flower?model=sana&width=512&height=512&seed=42",
         {
-            headers: { authorization: `Bearer ${paidApiKey}` },
+            headers: { authorization: `Bearer ${classicApiKey}` },
         },
     );
 

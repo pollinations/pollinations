@@ -201,6 +201,15 @@ export function CloudUploadIcon(props: IconProps) {
     );
 }
 
+export function LinkIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.7-5.7l-2.3 2.3" />
+            <path d="M14 11a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 5.7 5.7l2.3-2.3" />
+        </svg>
+    );
+}
+
 export function ExternalLinkIcon(props: IconProps) {
     return (
         <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
@@ -339,6 +348,16 @@ export function MediaFileIcon({
                 strokeWidth="5"
             />
             <path d="M19 15v8m-4-4h8" />
+        </svg>
+    );
+}
+
+/** A document, for files that aren't image, video or audio. */
+export function FileIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5" />
         </svg>
     );
 }

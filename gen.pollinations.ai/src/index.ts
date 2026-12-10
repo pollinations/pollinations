@@ -37,11 +37,16 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { communityCatalog } from "./community-models.ts";
+import {
+    ingestMediaReceipts,
+    type MediaLibraryReceipt,
+} from "./media/library-receipts.ts";
 import { audioRoutes } from "./routes/audio.ts";
 import { stopExpiredAzureSandboxes } from "./routes/azure-sandboxes.ts";
 import {
     buildMergedOpenApiSpec,
     createDocsRoutes,
+    docsPagePaths,
     LLMS_FULL_TEXT,
 } from "./routes/docs.ts";
 import {
@@ -65,7 +70,10 @@ import { serveSite } from "./sites.ts";
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 export { CommunityModelRateLimiter } from "./durable-objects/CommunityModelRateLimiter.ts";
-export { GenerationCoordinator } from "./durable-objects/GenerationCoordinator.ts";
+export {
+    GenerationCoordinator,
+    GenerationCoordinatorV2,
+} from "./durable-objects/GenerationCoordinator.ts";
 export { SandboxCapacity } from "./durable-objects/SandboxCapacity.ts";
 
 const app = new Hono<Env>();
@@ -119,16 +127,16 @@ function robotsTxt(c: Context<Env>): Response {
     );
 }
 
-/** Serve a minimal XML sitemap for the public HTML pages (crawler discovery). */
+/** Serve an XML sitemap of the docs home and every docs section (crawler discovery). */
 function sitemapXml(c: Context<Env>): Response {
     const origin = getPublicOrigin(c);
     return new Response(
         [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-            "  <url>",
-            `    <loc>${origin}/docs</loc>`,
-            "  </url>",
+            ...docsPagePaths().map(
+                (path) => `  <url>\n    <loc>${origin}${path}</loc>\n  </url>`,
+            ),
             "</urlset>",
         ].join("\n"),
         {
@@ -261,6 +269,14 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
         }
         return c.html(docsLandingHtml(c));
     })
+    // Older apps loaded the drop-in Connect button from this path. Keep the
+    // URL working by sending it to the pinned CDN bundle the docs use.
+    .get("/connect.js", (c) =>
+        c.redirect(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+            302,
+        ),
+    )
     .get("/docs/", (c) => c.redirect(`${getPublicOrigin(c)}/docs`, 301))
     .all("/api/docs", redirectLegacyDocs)
     .all("/api/docs/", redirectLegacyDocs)
@@ -363,6 +379,7 @@ app.notFound(async (c: Context<Env>) => {
 app.onError(handleError);
 
 export default {
+    queue: ingestMediaReceipts,
     fetch: (request: Request, env, ctx) =>
         withD1Calls(
             "gen",
@@ -393,7 +410,7 @@ export default {
             () => ({ route_path: controller.cron, method: "CRON" }),
             () => runScheduled(controller, env, ctx),
         ),
-} satisfies ExportedHandler<CloudflareBindings>;
+} satisfies ExportedHandler<CloudflareBindings, MediaLibraryReceipt>;
 
 async function runScheduled(
     controller: ScheduledController,

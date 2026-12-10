@@ -1,31 +1,50 @@
 import { createMiddleware } from "hono/factory";
+import {
+    isR2ObjectExpired,
+    refreshR2ObjectTtl,
+} from "../../../../shared/r2-storage.ts";
 import { cacheResponse, generateCacheKey } from "../cache-utils.ts";
+import type { Env } from "../env.ts";
 import { setHttpMetadataHeaders } from "../util.ts";
-
-type Env = {
-    Bindings: Cloudflare.Env;
-};
 
 export const exactCache = createMiddleware<Env>(async (c, next) => {
     // skip entirely if no-cache header is set
     if (c.req.header("no-cache")) return next();
 
-    const cacheKey = generateCacheKey(new URL(c.req.url));
+    const cacheKey = generateCacheKey(c.var.imageUrl ?? new URL(c.req.url));
     console.debug("[EXACT] Cache key:", cacheKey);
 
     try {
         const cachedImage = await c.env.IMAGE_BUCKET.get(cacheKey);
         // HEAD misses used to store empty objects; treat them as misses so
         // the next GET replaces them with the real image.
-        if (cachedImage && cachedImage.size > 0) {
+        if (
+            cachedImage &&
+            cachedImage.size > 0 &&
+            !isR2ObjectExpired(cachedImage)
+        ) {
             console.log("[EXACT] Cache hit");
             setHttpMetadataHeaders(c, cachedImage.httpMetadata);
             c.header("Cache-Control", "public, max-age=31536000, immutable");
             c.header("X-Cache", "HIT");
             c.header("X-Cache-Type", "EXACT");
 
-            return c.body(cachedImage.body);
+            if (c.req.method === "HEAD") {
+                await cachedImage.body.cancel();
+                return c.body(null);
+            }
+            return c.body(
+                refreshR2ObjectTtl(
+                    c.env.IMAGE_BUCKET,
+                    cacheKey,
+                    cachedImage,
+                    (promise) => c.executionCtx.waitUntil(promise),
+                    (error) =>
+                        console.error("[EXACT] Cache renewal failed:", error),
+                ),
+            );
         } else {
+            await cachedImage?.body.cancel();
             c.header("X-Cache", "MISS");
             console.log("[EXACT] Cache miss");
         }

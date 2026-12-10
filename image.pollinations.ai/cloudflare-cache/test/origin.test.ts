@@ -1,6 +1,6 @@
 import { env, fetchMock, runInDurableObject } from "cloudflare:test";
 import { PhotonImage } from "@cf-wasm/photon";
-import { beforeAll, describe, expect, test } from "vitest";
+import { assert, beforeAll, describe, expect, test, vi } from "vitest";
 import { ImageParamsSchema } from "../src/params.ts";
 import primeHeaders from "./fixtures/image.pollinations.ai-prime.headers?raw";
 // The Exif APP1 segments of VM images, marker included
@@ -427,7 +427,6 @@ test("DELETE /delete/prompt/:prompt answers the 404 and keeps the stored image",
 test("other paths generate as /prompt{path}, uncached and without X-Cache", async () => {
     const gen = recordingGen();
     for (const [path, prompt] of [
-        ["/a%20cat", "a cat"],
         ["/prompt/a/b", "a/b"],
         ["/", "random_prompt"],
         ["/promptless", "random_prompt"],
@@ -442,7 +441,59 @@ test("other paths generate as /prompt{path}, uncached and without X-Cache", asyn
             `/image/${encodeURIComponent(prompt)}?`,
         );
     }
-    expect(await storedAt("/prompt/a%20cat")).toBeNull();
+});
+
+test.each([
+    ["/prompt/alias%20cat?seed=7&width=256", "/alias%20cat?width=256&seed=7"],
+    ["/alias%20fox?seed=7&width=256", "/prompt/alias%20fox?width=256&seed=7"],
+])("shares the cached image from %s with %s", async (first, repeat) => {
+    const gen = recordingGen();
+    const ip = nextIp();
+    const initial = await call(first, { ip, testEnv: gen.testEnv });
+    const hit = await call(repeat, { ip, testEnv: gen.testEnv });
+    expect(initial.response.status).toBe(200);
+    expect(initial.response.headers.get("x-cache")).toBe("MISS");
+    expect(hit.response.status).toBe(200);
+    expect(hit.response.headers.get("x-cache")).toBe("HIT");
+    expect(hit.bytes).toEqual(initial.bytes);
+    expect(gen.requests).toHaveLength(1);
+});
+
+test("a shorthand cache hit renews an aged image and a 30-day-old image misses", async () => {
+    const path = "/prompt/cache%20retention";
+    const gen = recordingGen();
+    const options = { testEnv: gen.testEnv };
+    const initial = await call(path, options);
+    const original = await storedAt(path);
+    assert(original);
+    const day = 24 * 60 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now");
+    try {
+        await clock.withImplementation(
+            () => original.uploaded.getTime() + 15 * day,
+            async () => {
+                const hit = await call("/cache%20retention", options);
+                expect(hit.response.headers.get("x-cache")).toBe("HIT");
+                expect(hit.bytes).toEqual(initial.bytes);
+                expect(gen.requests).toHaveLength(1);
+            },
+        );
+        const renewed = await storedAt(path);
+        assert(renewed);
+        expect(renewed.version).not.toBe(original.version);
+        expect(renewed.customMetadata).toEqual(original.customMetadata);
+
+        await clock.withImplementation(
+            () => renewed.uploaded.getTime() + 30 * day,
+            async () => {
+                const miss = await call(path, options);
+                expect(miss.response.headers.get("x-cache")).toBe("MISS");
+                expect(gen.requests).toHaveLength(2);
+            },
+        );
+    } finally {
+        clock.mockRestore();
+    }
 });
 
 test("the method is ignored: a free POST generates and is stored", async () => {

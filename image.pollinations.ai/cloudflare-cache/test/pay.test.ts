@@ -207,7 +207,7 @@ test("an <img> past the free limit gets the card at its size, with the 402, its 
     card.free();
 });
 
-test("a rewritten path's challenge names /prompt on the origin host, without X-Cache", async () => {
+test("a shorthand cache miss issues a challenge for /prompt on the origin host", async () => {
     const { response } = await call("/a%20cat?seed=5&token=secret", {
         ip: await limitedIp(),
         headers: CURL,
@@ -220,7 +220,7 @@ test("a rewritten path's challenge names /prompt on the origin host, without X-C
     expect(challenge.resource.url).toBe(
         "https://image-origin.pollinations.ai/prompt/a%20cat",
     );
-    expect(response.headers.get("x-cache")).toBeNull();
+    expect(response.headers.get("x-cache")).toBe("MISS");
 });
 
 test("the facilitator sees the VM's seller identity, once per isolate", async () => {

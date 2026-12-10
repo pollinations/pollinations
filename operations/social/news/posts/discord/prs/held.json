@@ -1,16 +1,5 @@
 {
-  "held": {
-    "21726": {
-      "merge_sha": "fa2cc217103dea2065ffe9291bfa413ae1c9afec",
-      "merged_at": "2026-12-10T02:10:27Z",
-      "required": []
-    },
-    "21727": {
-      "merge_sha": "0b5bddef8b21072d15962e809ed49f8ed4ba2e8c",
-      "merged_at": "2026-12-10T02:06:49Z",
-      "required": []
-    }
-  },
+  "held": {},
   "production": "269cd8bb0defc06eee3e9e071329e45a73967c57",
   "master": "2e217c1e511f70686dffa0f9eb2f639012c36e1f"
 }

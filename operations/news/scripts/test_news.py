@@ -19,7 +19,7 @@ import deploy_posts
 import posts
 import readme
 from common import (NEWS_REL_DIR, build_daily_summary_artifact, call_pollinations_api, daily_summary_input,
-                    fetch_all_snapshots, monthly_digest_input, post_recap, weekly_digest_input)
+                    fetch_all_snapshots, generate_image, monthly_digest_input, post_recap, weekly_digest_input)
 from contributors import github_account, rank_contributors
 from news_index import api_entries, build_index, daily_entries, model_changes, model_entries
 from prs import announced_retirements, api_changes, api_changes_for_pr, api_surface, changes_text
@@ -454,6 +454,13 @@ class TextCallTest(unittest.TestCase):
             with self.subTest(choice=choice), patch("common.requests.post", return_value=reply(200, {"choices": [choice]})) as post:
                 self.assertIsNone(call_pollinations_api("system", "user", "token"))
                 self.assertEqual(post.call_count, 1)
+
+    def test_the_image_key_is_sent_in_a_header_not_the_url(self):
+        failed = SimpleNamespace(status_code=503, headers={}, content=b"")
+        with patch("common.requests.get", return_value=failed) as get:
+            self.assertEqual(generate_image("bee", "sk_test"), (None, None))
+        self.assertNotIn("sk_test", json.dumps(get.call_args.kwargs["params"]))
+        self.assertEqual(get.call_args.kwargs["headers"], {"Authorization": "Bearer sk_test"})
 
 
 class ContributorsTest(unittest.TestCase):

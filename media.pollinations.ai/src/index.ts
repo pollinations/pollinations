@@ -618,7 +618,8 @@ api.post(
                 },
             },
             403: {
-                description: "Publishable (pk_) keys can't upload",
+                description:
+                    "Publishable (pk_) keys and agent run tokens (ag_) can't upload",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -665,9 +666,16 @@ api.post(
         }
         // Publishable keys ship inside public clients, so anyone holding one
         // could host files on the owner's account; uploads are secret-key only.
-        if (authResult.type !== "secret") {
+        // Agent run tokens are generation-only and must not add library files
+        // or publish galleries for the account either.
+        if (
+            authResult.type !== "secret" ||
+            apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)
+        ) {
             return c.json(
-                { error: "Uploading media requires a secret (sk_) API key" },
+                {
+                    error: "Uploading media requires a secret (sk_) API key",
+                },
                 403,
             );
         }

@@ -1307,6 +1307,16 @@ describe("media.pollinations.ai", () => {
         });
     });
 
+    // Agent run tokens are generation-only; they must not add files to the
+    // owner's account or publish galleries.
+    it("refuses uploads with agent run tokens", async () => {
+        const { status, body } = await uploadViaForm("ag_alice");
+        expect(status).toBe(403);
+        expect(body).toMatchObject({
+            error: "Uploading media requires a secret (sk_) API key",
+        });
+    });
+
     it("requires account identity for custom IDs", async () => {
         for (const key of ["sk_nouser", "sk_legacy"]) {
             expect(

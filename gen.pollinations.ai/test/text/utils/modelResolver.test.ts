@@ -642,18 +642,6 @@ describe("resolveModelConfig", () => {
         expect(result.options.modelConfig?.responsesEndpoint).toBeUndefined();
     });
 
-    it("pins the Qwen3.8 A95B fallback to the dated SiliconFlow FP8 endpoint", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        });
-
-        expect(result.options.model).toBe("qwen/qwen3.8-2.4t-a95b-20260812");
-        expect(result.options.provider).toEqual({
-            only: ["siliconflow/fp8"],
-            allow_fallbacks: false,
-        });
-    });
-
     it("pins Step 5 to StepFun on Vercel and OpenRouter", () => {
         const primary = resolveModelConfig(messages, {
             model: "stepfun/step-5",

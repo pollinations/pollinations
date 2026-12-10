@@ -1055,17 +1055,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createDeepInfraModelConfig({ model: "meta-models/Muse-Glimmer-30B" }),
     "qwen/qwen3.8-2.4t-a95b": () =>
         createAlibabaModelConfig({ model: "qwen3.8-2.4t-a95b" }),
-    "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": () =>
-        createOpenRouterModelConfig({
-            model: "qwen/qwen3.8-2.4t-a95b-20260812",
-            responsesEndpoint: undefined,
-            defaultOptions: {
-                provider: {
-                    only: ["siliconflow/fp8"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
     "moonshotai/Kimi-K2.6": () =>
         createDeepInfraModelConfig({ model: "moonshotai/Kimi-K2.6" }),
     "meta-llama/Llama-3.3-70B-Instruct-Turbo": () =>
@@ -1197,10 +1186,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gemini-large-openrouter-vertex-global": createPinnedOpenRouterGeminiConfig(
         "gemini-3.1-pro-preview",
         "google-vertex/global",
-    ),
-    "qwen-vision-pro-openrouter-novita": createPinnedOpenRouterConfig(
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
     ),
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({

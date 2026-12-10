@@ -602,18 +602,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
         "stop",
     ],
-    openRouterQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
-        "seed",
-        "stop",
-    ],
     step35: [
         ...CHAT,
         ...SAMPLING,

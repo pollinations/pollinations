@@ -206,61 +206,62 @@ function post(path: string, key: string, body: unknown) {
     });
 }
 
-test("forwards Bison image state as a Vercel Decisions image", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    const imageUrl = "data:image/png;base64,aW1hZ2U=";
-    const model = "baseten/bison-1";
-    mocks.decisions.state.vercelResponse = Response.json({
-        model,
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: { input_tokens: 452, output_tokens: 1 },
-    });
-    const { response, wait } = await post("/alpha/decisions", paidApiKey, {
-        model,
-        state: [
-            "Use the attached image.",
-            { type: "image_url", image_url: { url: imageUrl } },
-        ],
-        questions: { overdue: questions.overdue },
-    });
+test.for(["baseten/bison-1", "baseten/groundhog-1"])(
+    "forwards %s image state as a Vercel Decisions image",
+    async (model, { paidApiKey, mocks }) => {
+        const imageUrl = "data:image/png;base64,aW1hZ2U=";
+        mocks.decisions.state.vercelResponse = Response.json({
+            model,
+            answers: [
+                { name: "overdue", type: "predicate", probability: 0.96 },
+            ],
+            usage: { input_tokens: 452, output_tokens: 1 },
+        });
+        const { response, wait } = await post("/alpha/decisions", paidApiKey, {
+            model,
+            state: [
+                "Use the attached image.",
+                { type: "image_url", image_url: { url: imageUrl } },
+            ],
+            questions: { overdue: questions.overdue },
+        });
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        model,
-        answers: { overdue: answers.overdue },
-    });
-    await wait();
-    expect(mocks.decisions.state.requests).toMatchObject([
-        {
-            pathname: "/v1/decisions",
-            body: {
-                model,
-                providerOptions: { gateway: { only: ["baseten"] } },
-                input: [
-                    {
-                        role: "user",
-                        content: [
-                            {
-                                type: "input_text",
-                                text: "Use the attached image.",
-                            },
-                            { type: "input_image", image_url: imageUrl },
-                        ],
-                    },
-                ],
-                questions: [
-                    {
-                        name: "overdue",
-                        type: "predicate",
-                        instructions: questions.overdue.instructions,
-                    },
-                ],
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            model,
+            answers: { overdue: answers.overdue },
+        });
+        await wait();
+        expect(mocks.decisions.state.requests).toMatchObject([
+            {
+                pathname: "/v1/decisions",
+                body: {
+                    model,
+                    providerOptions: { gateway: { only: ["baseten"] } },
+                    input: [
+                        {
+                            role: "user",
+                            content: [
+                                {
+                                    type: "input_text",
+                                    text: "Use the attached image.",
+                                },
+                                { type: "input_image", image_url: imageUrl },
+                            ],
+                        },
+                    ],
+                    questions: [
+                        {
+                            name: "overdue",
+                            type: "predicate",
+                            instructions: questions.overdue.instructions,
+                        },
+                    ],
+                },
             },
-        },
-    ]);
-});
+        ]);
+    },
+);
 
 const heyGenListCost = (480 * 0.1477) / 1_000_000;
 
@@ -663,7 +664,7 @@ test("D3 rejects malformed questions before calling upstream", async ({
     expect(mocks.decisions.state.requests).toHaveLength(0);
 });
 
-test("routes Liquid D1 under its own id and bills input tokens", async ({
+test("resolves the Liquid d1 alias to d1.2 and bills input tokens", async ({
     mocks,
 }) => {
     const { key, userId } = await createTestApiKey({
@@ -676,12 +677,12 @@ test("routes Liquid D1 under its own id and bills input tokens", async ({
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         provider: "Liquid AI",
     });
     expect(mocks.decisions.state.requests[0]).toMatchObject({
         pathname: "/typesafe/v1/systemone",
-        body: { model: "liquid/d1" },
+        body: { model: "liquid/d1.2" },
     });
     await wait();
     expect(mocks.tinybird.state.events).toHaveLength(1);
@@ -690,6 +691,7 @@ test("routes Liquid D1 under its own id and bills input tokens", async ({
         eventType: "generate.text",
         responseStatus: 200,
         modelRequested: "liquid/d1",
+        resolvedModelRequested: "liquid/d1.2",
         modelProviderUsed: "vercel",
         tokenCountPromptText: 452,
         tokenCountCompletionText: 0,
@@ -721,10 +723,10 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
         questions,
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("liquid/d1:openrouter");
+    expect(response.headers.get("x-model-used")).toBe("liquid/d1.2:openrouter");
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
     await expect(response.json()).resolves.toMatchObject({
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         provider: "Liquid AI",
         answers,
         usage: { input_tokens: 452, output_tokens: 73 },
@@ -734,14 +736,15 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(mocks.decisions.state.requests[1]).toMatchObject({
         pathname: "/api/alpha/decisions",
         authorization: "Bearer openrouter-test-key",
-        body: { model: "liquid/d1" },
+        body: { model: "liquid/d1.2" },
     });
     const events = mocks.tinybird.state.events;
     expect(events.filter((event) => event.isBilledUsage)).toHaveLength(1);
     const billed = events.find((event) => event.isBilledUsage);
     expect(billed).toMatchObject({
         modelRequested: "liquid/d1",
-        modelUsed: "liquid/d1:openrouter",
+        resolvedModelRequested: "liquid/d1.2",
+        modelUsed: "liquid/d1.2:openrouter",
         modelProviderUsed: "openrouter",
         isFinal: true,
     });
@@ -749,7 +752,7 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(billed?.totalPrice).toBeCloseTo((452 * 0.02) / 1_000_000, 8);
     expect(events).toContainEqual(
         expect.objectContaining({
-            modelUsed: "liquid/d1",
+            modelUsed: "liquid/d1.2",
             modelProviderUsed: "vercel",
             isBilledUsage: false,
             isFinal: false,
@@ -1139,6 +1142,62 @@ for (const stream of [false, true]) {
         });
     });
 }
+
+test("streams Snap decisions and bills the reported input tokens once", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    const model = "subquadratic/subq-snap-1.2";
+    mocks.decisions.state.vercelResponse = Response.json({
+        model,
+        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
+        usage: { input_tokens: 452, output_tokens: 0, total_tokens: 452 },
+    });
+
+    const { response, wait } = await post("/v1/chat/completions", paidApiKey, {
+        model,
+        stream: true,
+        messages: [
+            {
+                role: "user",
+                content: JSON.stringify({
+                    state: "The invoice is overdue.",
+                    questions: { overdue: questions.overdue },
+                }),
+            },
+        ],
+    });
+
+    expect(response.status).toBe(200);
+    const events = (await response.text())
+        .split("\n\n")
+        .filter(Boolean)
+        .map((event) => event.replace(/^data: /, ""));
+    expect(events.at(-1)).toBe("[DONE]");
+    expect(JSON.parse(events.at(-2) ?? "{}").usage).toMatchObject({
+        prompt_tokens: 452,
+        completion_tokens: 0,
+    });
+    await wait();
+    expect(mocks.decisions.state.requests).toMatchObject([
+        {
+            pathname: "/v1/decisions",
+            body: {
+                model,
+                providerOptions: { gateway: { only: ["subquadratic"] } },
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toMatchObject([
+        {
+            modelProviderUsed: "vercel",
+            totalPrice: 0.00001808,
+        },
+    ]);
+});
 
 test("jev is not offered on the plain text route", async ({
     apiKey,

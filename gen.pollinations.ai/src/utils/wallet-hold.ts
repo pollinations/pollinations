@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
 import {
@@ -8,8 +9,10 @@ import {
     releaseWalletHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     getPriceDefinitionForModel,
+    hasAdditionalBilling,
     isFreeModel,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
@@ -23,9 +26,6 @@ import type { LoggerVariables } from "../middleware/logger.ts";
 import { requestLimitReached, walletHoldRefused } from "./refusals.ts";
 
 export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
-
-/** Each attempt's hold. */
-export type WalletHolds = Map<FallbackCandidate, WalletHold>;
 
 // English text averages about four bytes per token. Dense text can run to
 // one, so a hold may cover as little as a quarter of the input it starts.
@@ -146,7 +146,7 @@ export function textAttemptCost(
     const text = conversation + JSON.stringify(rest);
     let inputRate = 0;
     let outputRate = 0;
-    let extras = billsExtras(request) || Boolean(definition.billing);
+    let extras = billsExtras(request) || hasAdditionalBilling(definition);
     for (const sheet of priceSheets(definition)) {
         for (const [unit, rate] of Object.entries(sheet)) {
             if (!rate) continue;
@@ -259,8 +259,10 @@ export async function reserveFunds(
             return { id, ...hold };
     }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
-    if (tried && (await atRequestLimit(db, userId)))
+    if (tried && (await atRequestLimit(db, userId))) {
+        recordRateLimitRefusal(c, "WALLET_CONCURRENCY");
         throw requestLimitReached(c);
+    }
     throw walletHoldRefused(c, {
         needed: amount,
         paidOnly,
@@ -274,51 +276,42 @@ export async function reserveFunds(
 /** Runs before every provider attempt, on every route that tries models. */
 export async function reserveAttemptFunds(
     c: Context<Env>,
-    candidate: FallbackCandidate,
+    quote: FallbackCandidate,
 ): Promise<void> {
     if (!c.var.auth?.user?.id) return;
-    // Another attempt starting means the previous one failed.
-    await releaseRequestHolds(c);
-    // A free model commits no spend, so it needs no hold.
-    if (candidate.definition && isFreeModel(candidate.definition)) return;
+    await releaseRequestHold(c);
+    if (quote.definition && isFreeModel(quote.definition)) return;
+    // A legacy API request may overdraw, so a hold would set nothing aside.
+    // It settles with the direct debit, as a request without a hold does,
+    // and saves the hold's insert and delete: about 6 D1 rows written each.
+    if (mayOverdraw(c.var.auth.user.id, c.var.auth.apiKey?.id, quote.id))
+        return;
     const hold = await reserveFunds(
         c,
-        Boolean(candidate.definition?.paidOnly),
-        c.var.attemptCost?.(candidate),
+        Boolean(quote.definition?.paidOnly),
+        c.var.attemptCost?.(quote),
     );
-    if (!hold) return;
-    let holds = c.var.walletHolds;
-    if (!holds) {
-        holds = new Map();
-        c.set("walletHolds", holds);
-    }
-    holds.set(candidate, hold);
+    if (hold) c.set("walletHold", hold);
 }
 
-/**
- * Gives back whatever this request still holds: a failed attempt's money
- * when the next attempt starts, and anything settlement left when the
- * request ends. Never throws, so it cannot replace the request's own outcome.
- */
-export async function releaseRequestHolds(c: {
+/** Release the previous caller-listed attempt's hold, or finish the request. */
+export async function releaseRequestHold(c: {
     env: CloudflareBindings;
     var: AuthVariables & BalanceVariables & LoggerVariables;
+    set(key: "walletHold", value: undefined): void;
 }): Promise<void> {
     const userId = c.var.auth?.user?.id;
-    const holds = c.var.walletHolds;
-    if (!userId || !holds?.size) return;
-    const db = drizzle(c.env.DB);
-    for (const { id } of holds.values()) {
-        try {
-            await releaseWalletHold(db, userId, id);
-        } catch (error) {
-            c.var.log.error("Wallet hold {holdId} not released: {error}", {
-                holdId: id,
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
+    const hold = c.var.walletHold;
+    if (!userId || !hold) return;
+    try {
+        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+    } catch (error) {
+        c.var.log.error("Wallet hold {holdId} not released: {error}", {
+            holdId: hold.id,
+            error: error instanceof Error ? error.message : String(error),
+        });
     }
-    holds.clear();
+    c.set("walletHold", undefined);
 }
 
 /**

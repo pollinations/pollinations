@@ -17,6 +17,14 @@ Self-service endpoints for the authenticated user. Endpoints require authenticat
 | `/account/my-models` | Private community model registration and allowlisted public publishing |
 | `GET /account/key` | API key validity, type, and permissions |
 
+### Rate limits
+
+Authenticated account operations share an allowance of **120 requests per 60 seconds per account** in each Cloudflare location. All of a user's keys and dashboard sessions draw from the same allowance. Each user of a bring-your-own-key app has their own allowance, including when the app sends requests from a shared IP. Dashboard token exchanges and signed-in quest standings also count. Generation, checkout, and wallet debits are outside this quota.
+
+A balance read and a key update each count once. Selected writes and probes also have a burst limit of 10 requests per minute per action group. Network-level burst protection can apply to traffic from a shared IP. Key creation has a cooldown of 10 seconds per account, manual quest checks 60 seconds, and community model discovery and endpoint tests 30 seconds each.
+
+When a limit returns HTTP 429, wait for the number of seconds in the `Retry-After` header before retrying.
+
 ### GET /account/profile
 
 Returns user profile. `githubUsername`, `image`, and `communityEndpointsAllowed` are always included. `name` and `email` are included only when the API key has `account:profile`.
@@ -71,7 +79,7 @@ Create and manage managed agents and their callable `community/owner/name` model
 - run: curl --fail --retry 2 --retry-delay 30 -X POST https://gen.pollinations.ai/account/agents/AGENT_ID/sync
 ```
 
-See [Publish an Agent](https://gen.pollinations.ai/docs#tag/publish-an-agent) for dashboard, CLI, and API examples, or [fork a code agent example](https://github.com/orgs/pollinations/repositories?q=topic%3Apollinations-code-agent-example) to get started.
+See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) for dashboard, CLI, and API examples, or [fork a code agent example](https://github.com/orgs/pollinations/repositories?q=topic%3Apollinations-code-agent-example) to get started.
 
 ### /account/my-models
 

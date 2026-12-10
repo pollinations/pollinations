@@ -5,6 +5,7 @@ import {
     LOW_BALANCE_SHARE,
 } from "@shared/billing/auto-top-up.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -95,7 +96,7 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import { apiErrorStatus } from "@/text/errors.ts";
+import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
     isResponsesFailure,
@@ -112,7 +113,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHolds } from "../utils/wallet-hold.ts";
+import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -399,7 +400,7 @@ export const track = (eventType: EventType) =>
                         ),
                     });
                 }
-                const responseTracking = await trackResponse(
+                const tracked = await trackResponse(
                     eventType,
                     requestTracking,
                     response,
@@ -407,6 +408,18 @@ export const track = (eventType: EventType) =>
                     pricingInput,
                     c.get("error"),
                 );
+                // No provider was called: one of our own steps (balance check,
+                // wallet hold, generation coordination) failed first. Record
+                // it as ours, not as a failure of the model's primary provider.
+                // Every tracked route records its provider calls in `attempts`.
+                const responseTracking =
+                    attempts.length === 0 && !response.ok
+                        ? {
+                              ...tracked,
+                              modelUsed: undefined,
+                              modelProviderUsed: "pollinations",
+                          }
+                        : tracked;
                 if (responseTracking.cacheHit) {
                     await releaseApiKeyBudgetReservation(c.var, c.env);
                     return;
@@ -436,14 +449,22 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
-                    const servedHold = c.var.walletHolds?.get(finalCandidate);
+                    const servedHold = c.var.walletHold;
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
                         totalPrice: responseTracking.price?.totalPrice,
                         userId,
                         apiKeyId: c.var.auth?.apiKey?.id,
-                        apiKeyPollenBalance: c.var.auth?.apiKey?.pollenBalance,
+                        // A legacy API request reserved no key budget, so
+                        // none is charged against it either.
+                        apiKeyPollenBalance: mayOverdraw(
+                            userId,
+                            c.var.auth?.apiKey?.id,
+                            finalCandidate.id,
+                        )
+                            ? undefined
+                            : c.var.auth?.apiKey?.pollenBalance,
                         apiKeyReservedAmount:
                             c.var.balance.apiKeyReservation?.amount,
                         byopClientKeyId: c.var.auth?.apiKey?.byopClientKeyId,
@@ -467,7 +488,7 @@ export const track = (eventType: EventType) =>
                     c.var.balance.apiKeyReservation = undefined;
                     // A settled hold is gone, so it needs no release below.
                     if (servedHold && deduction.payerBucket)
-                        c.var.walletHolds?.delete(finalCandidate);
+                        c.set("walletHold", undefined);
                     markup = deduction.markup;
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
@@ -604,7 +625,7 @@ export const track = (eventType: EventType) =>
                     }
                     throw error;
                 })
-                .finally(() => releaseRequestHolds(c)),
+                .finally(() => releaseRequestHold(c)),
         );
     });
 
@@ -1131,7 +1152,7 @@ function streamError(raw: unknown): StreamError {
         message?: unknown;
     };
     return {
-        status: apiErrorStatus(raw ?? {}, 502),
+        status: classifyTextApiError(raw ?? {}, 502).status,
         code: typeof code === "string" ? code : undefined,
         message: typeof message === "string" ? message : undefined,
     };

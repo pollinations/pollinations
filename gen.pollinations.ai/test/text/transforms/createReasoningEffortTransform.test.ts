@@ -127,7 +127,6 @@ describe("reasoning_effort model wiring", () => {
         "qwen-vision-pro",
         "qwen3.8-2.4t-a95b",
         "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        "thinkingmachines/inkling",
         "kimi-code",
         "meta/muse-spark-open",
         "meta/muse-spark-open:vercel:baseten",

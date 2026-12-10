@@ -240,7 +240,9 @@ export type MessageContent = string | MessageContentPart[];
 /** A chat message */
 export interface Message {
     role: MessageRole;
-    content: MessageContent;
+    content: MessageContent | null;
+    /** Assistant tool calls, replayed before the matching tool results. */
+    tool_calls?: ToolCall[];
     name?: string;
     /** For tool messages */
     tool_call_id?: string;
@@ -266,8 +268,6 @@ export interface TextGenerateOptions extends RequestOptions {
     presencePenalty?: number;
     /** Enable streaming response (default: false) */
     stream?: boolean;
-    /** Keep generation private (default: false) */
-    private?: boolean;
 }
 
 /** Response format options */
@@ -345,8 +345,6 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Keep generation private (default: false) */
-    private?: boolean;
     /** Enable streaming response (default: false) */
     stream?: boolean;
     /** Include usage stats in streaming response */
@@ -519,7 +517,7 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 export interface AudioGenerateOptions extends RequestOptions {
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
-    /** Audio model to use (server default: 'elevenlabs/eleven-v3') */
+    /** Audio model to use (server default: 'openai/tts-1') */
     model?: AudioModel;
     /** Duration in seconds (for music models like elevenmusic) */
     duration?: number;
@@ -1293,6 +1291,16 @@ export interface ModelInfo {
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
+    /** Verified output formats. Omission means unspecified. */
+    output_formats?: Record<
+        string,
+        {
+            /** Default is returned without output_format. Native is the model's only output. Selectable formats require output_format. */
+            mode: "default" | "native" | "selectable";
+            input_modalities: ModelInputModality[];
+            frame_defaults?: { frame_count: number; frame_duration_ms: number };
+        }
+    >;
     output_modalities?: ModelOutputModality[];
     /** Safety checks the gateway always applies to text input; callers cannot disable them. */
     required_safety?: string[];

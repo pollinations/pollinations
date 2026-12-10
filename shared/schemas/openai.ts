@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -344,7 +344,7 @@ export const CreateChatCompletionRequestSchema = z
         messages: z.array(ChatCompletionRequestMessageSchema),
         model: z.string().min(1).optional().default(DEFAULT_TEXT_MODEL).meta({
             description:
-                "AI model for text generation. See /v1/models for full list. List up to four comma-separated models of the same category to try in order, including repeated models. This replaces configured fallbacks; the model that serves determines the price and whether the paid balance is required. Single-model requests keep their configured fallbacks and original pricing rules.",
+                "AI model for text generation. See /v1/models for full list. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged.",
         }),
         system: z
             .string()
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -819,6 +819,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -840,8 +841,21 @@ export const OpenAIModelSchema = z
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.pricing),
         pricing_units: ModelInfoSchema.shape.pricing_units,
+        pricing_variants: ModelInfoSchema.shape.pricing_variants.describe(
+            "Conditional pricing that replaces the base `pricing` rates when the variant applies — e.g. higher rates above a context threshold. Each variant names the condition and its own rates; `pricing_dimensions` says when each applies and `pricing_default_label` says what the base `pricing` covers. Omitted for models with a single price.",
+        ),
+        pricing_default_label:
+            ModelInfoSchema.shape.pricing_default_label.describe(
+                "What the base `pricing` rates cover, e.g. the context range they apply to. Present only when `pricing_variants` exists.",
+            ),
+        pricing_dimensions: ModelInfoSchema.shape.pricing_dimensions.describe(
+            "Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price.",
+        ),
         pricing_adjustments: ModelInfoSchema.shape.pricing_adjustments.describe(
             "Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges.",
+        ),
+        is_specialized: ModelInfoSchema.shape.is_specialized.describe(
+            "True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized.",
         ),
         top_provider: z.object({
             max_completion_tokens: ModelInfoSchema.shape.max_completion_tokens

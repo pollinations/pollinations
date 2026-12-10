@@ -7,7 +7,9 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
     hasBoughtPack,
@@ -21,12 +23,14 @@ import {
     getRegistryModelDefinition,
     type ModelDefinition,
 } from "@shared/registry/registry.ts";
+import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
@@ -150,6 +154,46 @@ describe("wallet hold ledger", () => {
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+    });
+});
+
+describe("internal account admission", () => {
+    /** The account's fixed id is shared by every test in this file. */
+    async function internalAccount(tierBalance: number, packBalance: number) {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                tierBalance,
+                packBalance,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+                target: userTable.id,
+                set: { tierBalance, packBalance },
+            });
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+    }
+
+    it("keeps MCP and sandbox charges on ordinary admission", async () => {
+        await internalAccount(0, 0);
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        // The wallet read refills the account to 100 and 20 first.
+        await expect(
+            requireAccountFunds(
+                {
+                    env,
+                    var: {
+                        auth: { user: { id }, requireUser: () => ({ id }) },
+                    },
+                } as unknown as Parameters<typeof requireAccountFunds>[0],
+                1000,
+            ),
+        ).rejects.toMatchObject({ status: 402 });
     });
 });
 
@@ -484,6 +528,327 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
+    /** Luna Classic's Azure Responses deployment, and the usage events sent. */
+    function mockLunaClassic() {
+        const events: Record<string, unknown>[] = [];
+        const dispatched: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (
+                    new URL(req.url).hostname !==
+                    "myceli-prod-eastus.openai.azure.com"
+                )
+                    return Response.json({ data: [] });
+                dispatched.push(req.url);
+                const response = {
+                    id: "resp_legacy",
+                    object: "response",
+                    created_at: 1,
+                    status: "completed",
+                    model: "gpt-6-luna-classic",
+                    output: [
+                        {
+                            id: "msg_legacy",
+                            type: "message",
+                            role: "assistant",
+                            status: "completed",
+                            content: [
+                                {
+                                    type: "output_text",
+                                    text: "ok",
+                                    annotations: [],
+                                },
+                            ],
+                        },
+                    ],
+                    usage: {
+                        input_tokens: 10,
+                        output_tokens: 5,
+                        total_tokens: 15,
+                    },
+                };
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 0, response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            },
+        );
+        return { dispatched, events };
+    }
+
+    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        await db
+            .update(userTable)
+            .set({ tierBalance: 0, packBalance: 0 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 0 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const prepare = vi.spyOn(env.DB, "prepare");
+
+        const served = await chat(
+            legacy.key,
+            request({ model: "openai/gpt-6-luna:classic", max_tokens: 100 }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        // No wallet read, refill, hold or key-budget reservation first.
+        const queries = prepare.mock.calls.map(([query]) => query);
+        for (const step of [
+            /select "tier_balance", "pack_balance"/i,
+            /INSERT INTO rewards/i,
+            /wallet_hold \(id/i,
+            /delete from "wallet_hold"/i,
+            /SET pollen_balance = ROUND\(pollen_balance -/i,
+        ])
+            expect(queries.filter((query) => step.test(query))).toEqual([]);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0][0]).toMatchObject({
+            walletHoldId: undefined,
+            apiKeyPollenBalance: undefined,
+        });
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+        });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(0);
+        expect(-balance.tierBalance).toBeCloseTo(
+            billed[0].totalPrice as number,
+            8,
+        );
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(0);
+    });
+
+    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, so the first model is admitted and held.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 50, packBalance: 15 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        const legacy = await createTestApiKey({ userId: id, pollenBudget: 1 });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const { dispatched, events } = mockLunaClassic();
+        const lunaClassic = vi.mocked(globalThis.fetch).getMockImplementation();
+        const failed: string[] = [];
+        vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+            const req = new Request(input, init);
+            const { hostname } = new URL(req.url);
+            // The listed model before Luna Classic, and any route behind it.
+            if (
+                hostname === "myceli-prod-eastus.cognitiveservices.azure.com" ||
+                req.headers.get("x-portkey-azure-resource-name")
+            ) {
+                failed.push(req.url);
+                return Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                );
+            }
+            return lunaClassic?.(input, init) as Promise<Response>;
+        });
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+
+        const served = await chat(
+            legacy.key,
+            request({
+                model: `${TEXT_MODEL},openai/gpt-6-luna:classic`,
+                max_tokens: 100,
+            }),
+        );
+        expect(served.status, served.text).toBe(200);
+        expect(failed.length).toBeGreaterThan(0);
+        expect(dispatched).toHaveLength(1);
+        const budget = await db.get<{ left: number }>(sql`
+            SELECT pollen_balance AS left FROM apikey
+            WHERE id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'`);
+        expect(budget?.left).toBe(1);
+        expect(await heldTotal(id)).toBe(0);
+        const billedCalls = deduct.mock.calls.filter(
+            ([params]) => params.isBilledUsage,
+        );
+        expect(billedCalls).toHaveLength(1);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            modelUsed: "openai/gpt-6-luna:classic",
+        });
+    });
+
+    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+        const id = INTERNAL_AUTOMATION_USER_ID;
+        await db
+            .insert(userTable)
+            .values({
+                id,
+                email: "internal@test.local",
+                name: "internal",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        // Above the refill line, with running requests holding all of it.
+        await db
+            .update(userTable)
+            .set({ tierBalance: 11, packBalance: 11 })
+            .where(eq(userTable.id, id));
+        await db.run(sql`DELETE FROM wallet_hold WHERE user_id = ${id}`);
+        expect(await reserveWalletHold(db, hold(id, "tier", 11))).toBe(true);
+        expect(await reserveWalletHold(db, hold(id, "pack", 11))).toBe(true);
+        const legacy = await createTestApiKey({ userId: id });
+        await db.run(sql`
+            UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
+            WHERE id = ${legacy.id}`);
+        const other = await createTestApiKey({ userId: id });
+
+        const { dispatched, events } = mockLunaClassic();
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const billedDeductions = () =>
+            deduct.mock.calls
+                .map(([params], index) => ({ params, index }))
+                .filter(({ params }) => params.isBilledUsage);
+        const body = request({
+            model: "openai/gpt-6-luna:classic",
+            max_tokens: 100,
+        });
+
+        // Text refusals answer as a reply carrying the balance notice.
+        const refused = await chat(other.key, body);
+        expect(refused.text).toMatch(/other requests in progress/);
+        expect(dispatched).toHaveLength(0);
+        expect(billedDeductions()).toHaveLength(0);
+
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const served = await chat(legacy.key, body);
+        expect(served.status, served.text).toBe(200);
+        expect(dispatched).toHaveLength(1);
+        // No hold: it settles with the direct debit and writes no hold rows.
+        const holdWrites = prepare.mock.calls.filter(([query]) =>
+            /INSERT INTO wallet_hold|delete from "wallet_hold"/i.test(query),
+        );
+        expect(holdWrites).toHaveLength(0);
+        expect(await heldTotal(id)).toBe(22);
+        const billedCalls = billedDeductions();
+        expect(billedCalls).toHaveLength(1);
+        expect(billedCalls[0].params.walletHoldId).toBeUndefined();
+        const settled = await deduct.mock.results[billedCalls[0].index].value;
+        expect(settled).toMatchObject({ payerBucket: "tier" });
+        const balance = await getUserBalance(db, id);
+        expect(balance.packBalance).toBe(11);
+        expect(11 - balance.tierBalance).toBeCloseTo(settled.billedPrice, 8);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            userId: id,
+            apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
+            selectedMeterSlug: "v1:meter:tier",
+            totalPrice: settled.billedPrice,
+        });
+    });
+
+    it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
+        const { key, userId } = await account({ tier: 5 });
+        await db
+            .update(userTable)
+            .set({ questPollenRestricted: true })
+            .where(eq(userTable.id, userId));
+        const dispatched = mockProvider(async () => completion(1));
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const result = await chat(key, request());
+        expect(result.text).toMatch(/Quest/i);
+        expect(dispatched).toHaveLength(0);
+        const queries = prepare.mock.calls.map(([sql]) => sql);
+        expect(queries.some((sql) => sql.includes('from "apikey"'))).toBe(true);
+        expect(
+            queries.some((sql) =>
+                sql.includes(
+                    'select "tier_balance", "pack_balance", "quest_pollen_restricted" from "user"',
+                ),
+            ),
+        ).toBe(false);
+
+        // The flood that follows a refusal repeats it without D1.
+        prepare.mockClear();
+        expect((await chat(key, request())).text).toMatch(/Quest/i);
+        expect(prepare).not.toHaveBeenCalled();
+    });
+
+    it("records a failed wallet hold as ours, not as the model's provider", async () => {
+        const { key } = await account({ tier: 5 });
+        const events: Record<string, unknown>[] = [];
+        let dispatched = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    events.push(await req.json());
+                    return new Response(null, { status: 202 });
+                }
+                if (req.headers.get("x-portkey-azure-resource-name"))
+                    dispatched++;
+                return Response.json({ data: [] });
+            },
+        );
+        const prepare = env.DB.prepare.bind(env.DB);
+        vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+            if (query.includes("INSERT INTO wallet_hold"))
+                throw new Error("D1_ERROR: database is locked");
+            return prepare(query);
+        });
+        const result = await chat(key, request());
+        expect(result.status).toBe(500);
+        expect(dispatched).toBe(0);
+        const final = events.find((event) => event.isFinal);
+        expect(final).toMatchObject({
+            responseStatus: 500,
+            resolvedModelRequested: TEXT_MODEL,
+            modelProviderUsed: "pollinations",
+        });
+        expect(final?.modelUsed).toBeFalsy();
+    });
+
     it("sends none of 100 unaffordable prompts to a provider", async () => {
         const prompt = () =>
             request({
@@ -680,6 +1045,65 @@ describe("text requests through the gateway", () => {
         expect(result.status, result.text).toBe(200);
         expect(dispatched[0]).not.toHaveProperty("max_tokens");
         expect(dispatched[0]).not.toHaveProperty("max_completion_tokens");
+    });
+
+    it("keeps the primary wallet hold and key budget when a pricier catalog fallback serves", async () => {
+        const model = "openai/gpt-4o-mini";
+        const body = request({ model });
+        const primary = getRegistryModelDefinition(model);
+        const estimate = textAttemptCost(
+            primary,
+            CreateChatCompletionRequestSchema.parse(body),
+        ) as number;
+        const funds = Math.ceil(estimate * 1e8) / 1e8;
+        const { key, userId, id } = await createTestApiKey({
+            user: { packBalance: funds },
+            pollenBudget: funds,
+        });
+        const deduct = vi.spyOn(billing, "handleBalanceDeduction");
+        const holds: { id: string; amount: number }[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (!req.url.includes("/chat/completions"))
+                    return Response.json({ data: [] });
+                const held = await db.get<{ id: string; amount: number }>(sql`
+                    SELECT id, amount FROM wallet_hold WHERE user_id = ${userId}`);
+                if (held) holds.push(held);
+                if (new URL(req.url).hostname === "api.openai.com")
+                    return Response.json(
+                        { error: { message: "Unavailable" } },
+                        { status: 503 },
+                    );
+                return completion(1000);
+            },
+        );
+        const result = await chat(key, body, {
+            ...holdEnv(),
+            OPENAI_API_KEY: "test-openai",
+            OPENROUTER_API_KEY: "test-openrouter",
+        });
+        expect(result.status, result.text).toBe(200);
+        expect(holds, result.text).toHaveLength(2);
+        expect(holds[0].amount).toBe(funds);
+        expect(holds[1]).toEqual(holds[0]);
+        expect(deduct).toHaveBeenCalledWith(
+            expect.objectContaining({
+                walletHoldId: holds[0].id,
+                isBilledUsage: true,
+            }),
+        );
+        const price =
+            10 * (primary.cost.promptTextTokens ?? 0) +
+            1000 * (primary.cost.completionTextTokens ?? 0);
+        expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+            funds - price,
+            8,
+        );
+        const budget = await db.get<{ remaining: number }>(sql`
+            SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+        expect(budget?.remaining).toBeCloseTo(funds - price, 8);
+        expect(await heldTotal(userId)).toBe(0);
     });
 
     it("gives a failed attempt's money back in time for the fallback", async () => {

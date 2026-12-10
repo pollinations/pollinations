@@ -24,7 +24,12 @@ import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { ensureConfigured } from "@shared/logger.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
-import { actionRateLimit, limit } from "@shared/rate-limit.ts";
+import {
+    actionRateLimit,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
+import { writeRateLimitRefusal } from "@shared/rate-limit-metrics.ts";
 import {
     callerRates,
     perSecond,
@@ -40,6 +45,7 @@ import {
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
@@ -379,6 +385,7 @@ async function startWithCapacity(
             throw inventoryError ?? error;
         });
     if (!ticket) {
+        recordRateLimitRefusal(c, "SANDBOX_CAPACITY");
         throw new HTTPException(429, {
             message: `At most ${MAX_RUNNING_PER_USER} sandboxes can run at once. Kill or pause one first.`,
         });
@@ -546,7 +553,9 @@ async function extendLease(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
             timeout,
-            ...(azure && { idleTimeout }),
+            // Azure stores the end it was billed for, not one it works out
+            // later: a cron boundary passing in between would add 5 free minutes.
+            ...(azure && { idleTimeout, endAt }),
         }),
     }).catch(async (error) => {
         if (hold) await releaseHold(c, hold);
@@ -775,12 +784,24 @@ async function requireSandboxAccess(c: E2bContext, next: Next) {
     await next();
 }
 
+// readJson and forward buffer the body into the shared isolate, so cap it.
+// The largest real body is a create with envVars; 8 MiB leaves room for a
+// full process environment even after JSON escaping.
+const sandboxBodyLimit = bodyLimit({
+    maxSize: 8 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message: "Request body exceeds the 8 MiB limit",
+        });
+    },
+});
+
 // E2B's API under a Pollinations key: a caller's own, or for the keeper the
 // key that set a kept sandbox's timeout. The keeper's own renewals and pauses
 // leave the keep as it is.
 const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
     new Hono<Env>()
-        .use("*", ...authenticate, requireSandboxAccess)
+        .use("*", ...authenticate, requireSandboxAccess, sandboxBodyLimit)
         // E2B's CLI still creates and connects through the deprecated v1 paths,
         // which take the same bodies as v2.
         .post("/sandboxes", sandboxDocs.createV1)
@@ -966,7 +987,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 if (paused && !keeper) {
                     await limit(
                         c,
-                        c.env.ACTION_RATE_LIMITER,
+                        "ACTION_RATE_LIMITER",
                         `sandbox-resume:user:${c.var.auth.requireUser().id}`,
                         60,
                     );
@@ -1156,13 +1177,32 @@ export const e2bRoutes = new Hono<Env>()
             ),
         }),
     )
-    .all("/sandbox/*", (c) => proxyEnvd(c, `${E2B_PATH}/sandbox`))
+    // Rate-limited like the port hosts, which serve the same envd.
+    .use("/sandbox/*", edgeRateLimit)
+    .all("/sandbox/*", (c) =>
+        proxyEnvd(c, `${E2B_PATH}/sandbox`, async (id) => {
+            const gate = await unknownSandboxGate(c.env, c.executionCtx, id);
+            if (gate.refused) {
+                recordRateLimitRefusal(c, "UNKNOWN_SANDBOX_RATE_LIMITER");
+                throw new HTTPException(429, {
+                    message: tooManyUnknownSandboxes,
+                });
+            }
+            const ours = await madeByGen(c.env, id);
+            if (ours) gate.served();
+            else await gate.unknown();
+            return ours;
+        }),
+    )
     .on(
         "POST",
         ["/sandboxes", "/v2/sandboxes"],
         actionRateLimit("sandbox-create"),
     )
-    .route("/", sandboxApi(false, edgeRateLimit, auth()));
+    .route(
+        "/",
+        sandboxApi(false, edgeRateLimit, auth({ allowSessionToken: true })),
+    );
 
 // Read again for every renewal, so deleting the key, letting it expire,
 // removing its machines permission or banning the account ends them. A keep
@@ -1299,6 +1339,57 @@ const portRefusal = (status: number, message: string) =>
     });
 
 const notShared = () => portRefusal(404, "No sandbox port is shared here.");
+
+const PORT_MEMO_ORIGIN = "https://sandbox-ports.internal";
+const SERVED_MEMO_REFRESH_MS = 10 * 60_000;
+const portMemo = (seconds: number, body: string | null = null) =>
+    new Response(body, {
+        headers: { "Cache-Control": `max-age=${seconds}` },
+    });
+
+const tooManyUnknownSandboxes =
+    "Too many requests for unknown sandboxes. Try again in a minute.";
+
+// Anyone can name a sandbox ID, and asking whose it is can cost D1 a lookup.
+// Once unknown IDs pass UNKNOWN_SANDBOX_RATE_LIMITER at a location, only
+// sandboxes served there within the hour are looked up for a minute; the
+// rest are `refused` before D1. A sandbox in use keeps its hour renewed.
+async function unknownSandboxGate(
+    env: CloudflareBindings,
+    ctx: Pick<ExecutionContext, "waitUntil">,
+    sandboxID: string,
+) {
+    const cache = await caches.open("sandbox-ports");
+    const served = new Request(`${PORT_MEMO_ORIGIN}/served/${sandboxID}`);
+    const flood = new Request(`${PORT_MEMO_ORIGIN}/unknown-flood`);
+    const memo = await cache.match(served);
+    const servedAt = memo ? Number(await memo.text()) : 0;
+    return {
+        refused: !memo && Boolean(await cache.match(flood)),
+        async unknown() {
+            const count = await env.UNKNOWN_SANDBOX_RATE_LIMITER?.limit({
+                key: "all",
+            });
+            if (count && !count.success) {
+                ctx.waitUntil(cache.put(flood, portMemo(60)));
+            }
+        },
+        served() {
+            if (Date.now() - servedAt < SERVED_MEMO_REFRESH_MS) return;
+            ctx.waitUntil(
+                cache.put(
+                    served,
+                    // Outlives the refresh interval, so a sandbox stays
+                    // known for a full hour after its last visit.
+                    portMemo(
+                        3600 + SERVED_MEMO_REFRESH_MS / 1000,
+                        String(Date.now()),
+                    ),
+                ),
+            );
+        },
+    };
+}
 
 // ponytail: per isolate, whether gen made a sandbox, so its hosts serve only
 // gen's sandboxes and only an isolate's first request reads the provider. An
@@ -1497,8 +1588,22 @@ async function forwardPort(
     }
     // envd checks its own token, so its port is never shared. A call it
     // accepts is the owner's work in the sandbox: activity.
+    const gate = await unknownSandboxGate(env, ctx, sandboxID);
+    if (gate.refused) {
+        writeRateLimitRefusal(
+            env,
+            request,
+            "sandbox-port",
+            "UNKNOWN_SANDBOX_RATE_LIMITER",
+        );
+        return portRefusal(429, tooManyUnknownSandboxes);
+    }
     if (port === ENVD_PORT) {
-        if (!(await madeByGen(env, sandboxID))) return notGens();
+        if (!(await madeByGen(env, sandboxID))) {
+            await gate.unknown();
+            return notGens();
+        }
+        gate.served();
         const response = await send(
             request,
             providerOrigin(env, sandboxID, port),
@@ -1509,11 +1614,12 @@ async function forwardPort(
         return response;
     }
     const shared = await findSharedPort(env, sandboxID, port);
-    if (!shared) {
-        return (await madeByGen(env, sandboxID))
-            ? send(request, providerOrigin(env, sandboxID, port))
-            : notGens();
+    if (!shared && !(await madeByGen(env, sandboxID))) {
+        await gate.unknown();
+        return notGens();
     }
+    gate.served();
+    if (!shared) return send(request, providerOrigin(env, sandboxID, port));
     if (shared.discordPublicKey) {
         return receiveDiscordInteraction(
             request,

@@ -6,6 +6,7 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
+    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -801,6 +802,33 @@ describe("OpenRouter FLUX.3 Image", () => {
             input_references: [
                 { type: "image_url", image_url: { url: PNG_DATA_URI } },
             ],
+        });
+    });
+
+    it("requests the FLUX 3.1 Fast variant at 4K", async () => {
+        setEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockFlux3Fetch(requests);
+
+        await callOpenRouterFlux31API("test prompt", {
+            ...flux3Params,
+            model: "black-forest-labs/flux-3-1-image",
+            width: 1280,
+            height: 720,
+            resolution: "4k",
+        });
+
+        expect(requests[0]).toEqual({
+            model: "black-forest-labs/flux-3-1-image",
+            prompt: "test prompt",
+            n: 1,
+            resolution: "4K",
+            quality: "low",
+            aspect_ratio: "16:9",
+            provider: {
+                only: ["black-forest-labs"],
+                allow_fallbacks: false,
+            },
         });
     });
 

@@ -1,0 +1,37 @@
+DESCRIPTION >
+    One row per GitHub login for Enter's quest boards: every claimed reward,
+    dated by its claim, from quest_reward and the d1_user copy (up to 4 hours
+    behind). Admins and the excluded GitHub account don't compete; Enter passes
+    their IDs and the top-up quests so the rules stay defined in one place.
+    quests: distinct quests claimed; pollen: all claimed credit (all-time
+    board). monthly and yesterday: credit claimed this month, and the part
+    claimed before today (monthly race). supporter: any top-up quest.
+
+TOKEN tinybird_read READ
+
+NODE quest_board_rows_node
+SQL >
+    %
+    SELECT
+        lower(assumeNotNull(u.github_username)) AS githubLogin,
+        toUInt32(uniqExact(r.quest_id)) AS quests,
+        sum(r.pollen_amount) AS pollen,
+        sumIf(r.pollen_amount, r.claimed_at >= {{ DateTime(month_start, required=True) }}) AS monthly,
+        sumIf(
+            r.pollen_amount,
+            r.claimed_at >= {{ DateTime(month_start, required=True) }}
+            AND r.claimed_at < {{ DateTime(today_start, required=True) }}
+        ) AS yesterday,
+        max(ifNull(r.quest_id, '') IN {{ Array(supporter_quest_ids, 'String', required=True) }}) AS supporter
+    FROM quest_reward AS r FINAL
+    INNER JOIN d1_user AS u ON u.id = r.user_id
+    WHERE r.environment = {{ String(environment, required=True) }}
+      AND r.claimed_at <= {{ DateTime(before, required=True) }}
+      AND u.github_username IS NOT NULL
+      AND u.synced_at = (SELECT max(synced_at) FROM d1_user)
+      AND lower(coalesce(u.role, '')) NOT LIKE '%admin%'
+      AND u.id NOT IN {{ Array(admin_user_ids, 'String', required=True) }}
+      AND coalesce(u.github_id, 0) != {{ Int64(excluded_github_id, required=True) }}
+    GROUP BY githubLogin
+
+TYPE endpoint

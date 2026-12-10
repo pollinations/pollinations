@@ -3,8 +3,13 @@ import {
     atomicAdjustApiKeyBalance,
     atomicReserveApiKeyBalance,
 } from "@shared/billing/deduction.ts";
-import { getFundedUserBalance } from "@shared/billing/internal-automation.ts";
+import {
+    balanceFromAuthenticatedUser,
+    getFundedUserBalance,
+    mayOverdraw,
+} from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { releaseWalletHold } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
@@ -13,13 +18,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { Env } from "@/env.ts";
-import type { FallbackCandidate } from "@/fallback.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
+import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -66,6 +71,24 @@ export async function checkBalance(
         model.definition.paidOnly,
         reservesAttempts,
     );
+    const user = auth.user;
+    // A legacy API request on its own model skips wallet and key-budget
+    // admission: no balance read or refill, and no key budget reserved. The
+    // balance loaded at sign-in only labels the usage event's meter. An
+    // earlier model in a caller's list may have reserved key budget; this
+    // one is never charged against it, so that reservation goes back.
+    if (mayOverdraw(user.id, auth.apiKey?.id, model.resolved)) {
+        balance.apiKeyBudgetEstimate = undefined;
+        await releaseApiKeyBudgetReservation(vars, env);
+        balance.balanceCheckResult = createBalanceCheckResult(
+            {
+                tierBalance: user.tierBalance ?? 0,
+                packBalance: user.packBalance ?? 0,
+            },
+            isPaidOnly,
+        );
+        return;
+    }
     // A route that sets each attempt's cost aside checks the same estimate
     // here, so a refusal comes before the request joins a shared run; the
     // hold still decides. Live voice holds nothing and checks the model's
@@ -86,17 +109,19 @@ export async function checkBalance(
                 ? estimate
                 : (estimate?.atLeast ?? 0)
             : getEstimatedPrice(
-                  await getModelStats(env.KV, log),
+                  (await getModelStats(env.KV, log)) ?? { data: [] },
                   model.resolved,
                   model.definition,
               ),
         Boolean(auth.apiKey?.byopMarkupApplies),
     );
-    const userId = auth.user.id;
+    const loadedBalance = reservesAttempts
+        ? balanceFromAuthenticatedUser(user)
+        : undefined;
     const userBalance = await requireFunds(
         { var: vars, env },
         estimatedCost,
-        () => balance.getBalance(userId),
+        async () => loadedBalance ?? balance.getBalance(user.id),
         {
             paidOnly: isPaidOnly,
             reservesFunds: reservesAttempts,
@@ -149,18 +174,21 @@ export async function reserveApiKeyBudget(
 
     const db = drizzle(env.DB);
     const reserved = vars.balance.apiKeyReservation?.amount ?? 0;
-    if (vars.balance.apiKeyReservation && amount <= reserved) return;
+    // D1 stores eight decimals. Keep the reservation and its delta at that
+    // precision so an exact-budget key never has to reserve a fraction twice.
+    const target = roundPollenLedgerAmount(amount);
+    if (vars.balance.apiKeyReservation && target <= reserved) return;
     const reservation = await atomicReserveApiKeyBalance(
         db,
         apiKeyId,
-        amount - reserved,
+        roundPollenLedgerAmount(target - reserved),
     );
     if (!reservation.ok) {
         throw keyReservationFailed({ var: vars, env }, amount);
     }
     vars.balance.apiKeyReservation = {
         apiKeyId,
-        amount: reserved + reservation.reserved,
+        amount: target,
     };
 }
 
@@ -169,7 +197,9 @@ export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    if (candidate.definition && c.var.model.requested.includes(",")) {
+    const model = c.var.model;
+    const callerList = model?.requested.includes(",");
+    if (candidate.definition && callerList) {
         await checkBalance(
             c.var,
             c.env,
@@ -178,9 +208,13 @@ export async function requireModelAttemptAccess(
         );
         await reserveApiKeyBudget(c.var, c.env);
     }
-    await enforceModelRateLimit(c, candidate);
-    await reserveAttemptFunds(c, candidate);
-    await reserveKeyBudgetForHold(c, candidate);
+    await enforceModelRateLimit(c, candidate, callerList);
+    // A provider switch serves the same purchase. Its hold stays in place,
+    // including the concurrency slot and the key budget already reserved.
+    if (!callerList && c.var.walletHold) return;
+    const quote = callerList ? candidate : fallbackCandidates(model)[0];
+    await reserveAttemptFunds(c, quote);
+    await reserveKeyBudgetForHold(c, quote);
 }
 
 /**
@@ -194,7 +228,7 @@ async function reserveKeyBudgetForHold(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
-    const hold = c.var.walletHolds?.get(candidate);
+    const hold = c.var.walletHold;
     const userId = hold && c.var.auth?.user?.id;
     if (
         !hold ||
@@ -221,7 +255,7 @@ async function reserveKeyBudgetForHold(
         await reserveApiKeyBudget(c.var, c.env);
     } catch (error) {
         await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-        c.var.walletHolds?.delete(candidate);
+        c.set("walletHold", undefined);
         throw error;
     }
 }

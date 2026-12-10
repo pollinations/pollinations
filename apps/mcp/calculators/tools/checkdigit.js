@@ -119,7 +119,11 @@ function inspect(scheme, raw) {
                     "an IBAN is two letters, two check digits, then 11 to 30 letters or digits.",
                 );
             const upper = value.toUpperCase();
-            const valid = ibanMod97(upper) === 1;
+            // Modulo 97 leaves 00, 01 and 99 congruent to a valid pair (97,
+            // 98 and 02), but ISO 13616 only issues 02-98 as check digits.
+            const checkDigits = Number(value.slice(2, 4));
+            const valid =
+                ibanMod97(upper) === 1 && checkDigits >= 2 && checkDigits <= 98;
             return {
                 valid,
                 expected: valid ? null : ibanExpected(upper),

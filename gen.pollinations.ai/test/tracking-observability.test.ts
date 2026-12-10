@@ -64,12 +64,10 @@ import {
 } from "../src/fallback.ts";
 import { buildTrackingHeaders } from "../src/image/utils/trackingHeaders.ts";
 import worker from "../src/index.ts";
-import {
-    type GenerationModelEntry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import type { GenerationModelEntry } from "../src/model-registry.ts";
 import { requireChatStreamUsage } from "../src/text/chat/usage.ts";
 import { summarizeStreamForLog } from "../src/text/streamSummary.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 afterEach(async () => {
@@ -1614,7 +1612,14 @@ describe("tracking observability", () => {
         );
 
         const ctx = createExecutionContext();
-        const response = await createHeaderApp({}, trackingUser, 502).fetch(
+        // A provider failure: the fallback runner records the provider call.
+        const response = await createHeaderApp(
+            {},
+            trackingUser,
+            502,
+            "openai/gpt-5.4-nano",
+            createStaticEntry("openai/gpt-5.4-nano"),
+        ).fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -3067,7 +3072,10 @@ describe("tracking observability", () => {
             });
             if (usageKind === "recovered") {
                 bindings.GENERATION_COORDINATOR = {
-                    getByName: () => ({ startAndWait }),
+                    getByName: () => ({
+                        startAndWait,
+                        join: async () => null,
+                    }),
                 } as unknown as CloudflareBindings["GENERATION_COORDINATOR"];
             }
             const ctx = createExecutionContext();

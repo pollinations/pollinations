@@ -1,0 +1,16 @@
+# Core dependencies for MOSS-Image-SFT server
+# Install PyTorch 2.8.0 (CUDA 12.8+) and causal-conv1d via setup-vast.sh.
+accelerate
+aiohttp
+comfy-kitchen
+diffusers>=0.38.0
+fastapi
+flash-linear-attention
+huggingface-hub
+numpy
+pillow
+pydantic
+requests
+safetensors
+transformers>=5.3.0
+uvicorn

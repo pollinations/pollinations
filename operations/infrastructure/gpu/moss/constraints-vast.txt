@@ -1,0 +1,12 @@
+# Versions verified together on Vast RTX 4090 with PyTorch 2.8.0+cu128 (causal-conv1d 1.7.0).
+accelerate==1.16.0
+aiohttp==3.14.5
+comfy-kitchen==0.2.43
+diffusers==0.43.0
+fastapi==0.166.0
+flash-linear-attention==0.6.1
+pillow==11.0.0
+pydantic==2.14.4
+safetensors==0.8.0
+transformers==5.27.0
+uvicorn==0.56.0

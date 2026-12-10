@@ -2569,6 +2569,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000004,
     },
   },
+  "inferenceport-ai/ipai-3-pro": {
+    "cost": {
+      "completionTextTokens": 0.0000055,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.0000055,
+      "promptTextTokens": 0.000002,
+    },
+  },
   "inferenceport-ai/lightning-image-turbo": {
     "cost": {
       "completionImageTokens": 0.02,

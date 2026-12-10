@@ -179,12 +179,17 @@ export const IMAGE_FALLBACKS = {
     "openai/gpt-image-2.5-flare": {
         "openai/gpt-image-2.5-flare:openai": {
             provider: "openai",
+            // Cash list rates: the OpenAI API bills the sheet's face value,
+            // so no Azure-credit discount rides along (issue 181).
+            priceMultiplier: 1,
             addedDate: new Date("2026-09-14").getTime(),
         },
     },
     "openai/gpt-image-2.5-sunburst": {
         "openai/gpt-image-2.5-sunburst:openai": {
             provider: "openai",
+            // Cash list rates, as above (issue 181).
+            priceMultiplier: 1,
             addedDate: new Date("2026-09-14").getTime(),
         },
     },
@@ -208,6 +213,9 @@ export const IMAGE_FALLBACKS = {
     "black-forest-labs/flux.1-kontext-pro": {
         "black-forest-labs/flux.1-kontext-pro:replicate": {
             provider: "replicate",
+            // Replicate bills its $0.04 list price in cash, so no
+            // Azure-credit discount rides along (issue 181).
+            priceMultiplier: 1,
             addedDate: new Date("2026-09-01").getTime(),
         },
     },
@@ -218,12 +226,18 @@ export const IMAGE_FALLBACKS = {
         // Replicate's official model: $0.04 per output image (model page, 2026-10-24).
         "black-forest-labs/flux.1.1-pro:replicate": {
             provider: "replicate",
+            // Replicate bills the $0.04 list price in cash, so no
+            // Azure-credit discount rides along (issue 181).
+            priceMultiplier: 1,
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
     "black-forest-labs/flux.2-pro": {
         "black-forest-labs/flux.2-pro:replicate": {
             provider: "replicate",
+            // Replicate bills megapixels and the execution fee at list in
+            // cash, so no Azure-credit discount rides along (issue 181).
+            priceMultiplier: 1,
             addedDate: new Date("2026-09-01").getTime(),
             billing: {
                 adjustments: [
@@ -311,6 +325,9 @@ export const IMAGE_FALLBACKS = {
     "microsoft/mai-image-2.6-flash": {
         "microsoft/mai-image-2.6-flash:openrouter": {
             provider: "openrouter",
+            // Cash list rates: no Azure-credit discount rides along with
+            // the 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             addedDate: new Date("2026-10-24").getTime(),
             // OpenRouter's only endpoint is Azure, at our deployment's rates.
             cost: {

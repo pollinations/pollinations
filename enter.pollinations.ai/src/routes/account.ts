@@ -8,7 +8,6 @@ import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
 import {
     API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
-    extractApiKey,
     generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
@@ -22,7 +21,6 @@ import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
 } from "@shared/auth/authorize-config.ts";
-import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import { getAvailableBalance } from "@shared/billing/balance.ts";
 import {
     atomicAdjustApiKeyBalance,
@@ -60,7 +58,6 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -1248,27 +1245,7 @@ const CACHED_KEY_READS = new Set([
 ]);
 
 export const accountRoutes = new Hono<Env>()
-    .on(
-        "POST",
-        ["/keys", "/keys/"],
-        createMiddleware<Env>(async (c, next) => {
-            // Session-token auth below verifies the signature before its first D1 lookup.
-            if (
-                c.env.KEY_CREATION_SESSION_ONLY === "on" &&
-                !extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
-            ) {
-                return c.json(
-                    {
-                        error: "session_required",
-                        message:
-                            "Create keys in the dashboard or use polli auth login to sign in through your browser.",
-                    },
-                    403,
-                );
-            }
-            return next();
-        }),
-    )
+    .on("POST", "/keys", actionRateLimit("key-create"))
     .on("PATCH", "/keys/:id", actionRateLimit("key-update"))
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
     .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
@@ -2070,7 +2047,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Create API Key",
             description:
-                'Create a new API key. Each account can create one key every 10 seconds across clients. Key creation currently requires a signed dashboard or browser consent session. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
+                'Create a new API key. Each account can create one key every 10 seconds across clients. To create an app key, use `type: "publishable"` with `redirectUris`. Publishable app keys default developer earnings off; send `earningsEnabled: true` to opt in. Requires `account:keys` permission when using API keys. The full key value is returned only once in the response. Child keys get the `keys` account permission only when `accountPermissions` requests it. A key created with an API key stays within the account permissions, models and expiry of that key, and inherits its models and expiry when they are omitted. If the calling key has a budget, the new key needs a `pollenBudget`, which is deducted from the budget of the calling key.',
             responses: {
                 200: { description: "Created API key with full secret" },
                 401: { description: "Unauthorized" },
@@ -2152,20 +2129,16 @@ export const accountRoutes = new Hono<Env>()
                             c.env.DB,
                             inheritedModels,
                         );
-            const keyExpiresIn =
-                expiresIn ??
-                (callerKey?.expiresAt
-                    ? Math.floor(
-                          (callerKey.expiresAt.getTime() - Date.now()) / 1000,
-                      )
-                    : undefined);
+            // The checked deadline is the one stored, so the time creation
+            // takes can't stretch it past the calling key's.
+            const keyExpiresAt =
+                expiresIn === undefined
+                    ? (callerKey?.expiresAt ?? null)
+                    : new Date(Date.now() + expiresIn * 1000);
             const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
                 accountPermissions,
                 allowedModels: keyModels ?? null,
-                expiresAt:
-                    keyExpiresIn === undefined
-                        ? null
-                        : new Date(Date.now() + keyExpiresIn * 1000),
+                expiresAt: keyExpiresAt,
                 // Publishable keys never have a budget.
                 pollenBudget:
                     type === "publishable" ? 0 : (pollenBudget ?? null),
@@ -2177,7 +2150,7 @@ export const accountRoutes = new Hono<Env>()
                 userId: user.id,
                 name,
                 type,
-                expiresIn: keyExpiresIn,
+                expiresAt: keyExpiresAt,
                 allowedModels: keyModels,
                 pollenBudget,
                 // A child key can't spend what its creator can't.
@@ -2298,7 +2271,7 @@ export const accountRoutes = new Hono<Env>()
                 });
             }
             // Same rule as creation: app keys can't spend, so a budget on one
-            // would only lock away Pollen reserved from a budgeted caller key.
+            // would only lock away credit reserved from a budgeted caller key.
             if (
                 key.prefix === "pk" &&
                 pollenBudget != null &&

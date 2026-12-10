@@ -813,7 +813,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -861,7 +862,8 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     await runInDurableObject(stub, (instance) => {
         const prepare = instance.env.DB.prepare.bind(instance.env.DB);
         vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            queries.push(sql);
+            // The community cycle's reads are not the sweep's.
+            if (!sql.includes("community_endpoint")) queries.push(sql);
             return prepare(sql);
         });
     });
@@ -1716,7 +1718,9 @@ it("sends a stream broken for three owners' working models at once to the mainta
 it("tells the day's listing changes once, moving the saved set only once they are delivered", async () => {
     const stub = watch();
     const model = (name, success_rate) =>
-        community(name, { health: { success_rate } });
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
     world.probe = answers(() => false);
     world.catalog = [model("community/o/a", 40), model("community/o/b", 95)];
     world.shown = [model("community/o/b", 95)];

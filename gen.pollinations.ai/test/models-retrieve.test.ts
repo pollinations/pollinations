@@ -17,6 +17,10 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
+import {
+    HIDDEN_COMMUNITY_MODELS_KEY,
+    updateHiddenCommunityModels,
+} from "../src/routes/model-catalog.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
@@ -429,6 +433,96 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     expect(registry.resolve(id)?.visible).toBe(true);
 });
 
+test("a hidden community model is listed again only above 85%", async () => {
+    const owner = `relist-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const names = ["hidden-83", "hidden-86", "listed-79", "listed-83"];
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            names.map((name) => ({
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name,
+                title: name,
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext:
+                        "test-placeholder-not-used-for-generation",
+                    api: "chat_completions",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+            })),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth(
+        names.map((name) => {
+            const percent = Number(name.split("-")[1]);
+            return {
+                model: id(name),
+                event_type: "generate.text",
+                is_rollup: 1,
+                status_2xx: percent,
+                errors_5xx: 100 - percent,
+            };
+        }),
+    );
+    const listed = async () =>
+        (
+            (await (await fetchWorker("/models?source=community")).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    // Without listing memory, the stateless 80% rule applies.
+    expect(await listed()).toEqual(
+        [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+    );
+
+    // Once the cron has saved a set, lists follow it until its next run.
+    await env.KV.put(
+        HIDDEN_COMMUNITY_MODELS_KEY,
+        JSON.stringify([id("hidden-83"), id("hidden-86")]),
+    );
+    expect(await listed()).toEqual([id("listed-79"), id("listed-83")].sort());
+
+    // The cron keeps 83% hidden, relists 86% and hides 79%.
+    await updateHiddenCommunityModels(env);
+    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
+        [id("hidden-83"), id("listed-79")].sort(),
+    );
+    expect(await listed()).toEqual([id("hidden-86"), id("listed-83")].sort());
+    const retrieved = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("hidden-83"))}`)
+    ).json()) as { health: { listed: boolean } };
+    expect(retrieved.health.listed).toBe(false);
+
+    // A value that is not a string array fails open and the cron replaces it.
+    for (const bad of ["{}", "42", "not json"]) {
+        await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, bad);
+        expect(await listed()).toEqual(
+            [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+        );
+        await updateHiddenCommunityModels(env);
+        expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual([
+            id("listed-79"),
+        ]);
+    }
+});
+
 test("agents follow the community reliability rule and a missing base model counts as down", async () => {
     const owner = `agents-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });
@@ -494,7 +588,7 @@ test("agents follow the community reliability rule and a missing base model coun
     expect(orphan.health.status).toBe("down");
 });
 
-test("free=true lists only models that cannot cost Pollen", async () => {
+test("free=true lists only models that cannot cost credits", async () => {
     const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });
     const proxy = (name: string, prices: Record<string, number>) => ({
@@ -799,6 +893,48 @@ test("lists and retrieves the same image output format contracts", async () => {
         expect(((await response.json()) as ModelInfo).output_formats).toEqual(
             formats,
         );
+    }
+});
+
+test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const expected = [
+        ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
+        ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
+        ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
+        ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
+    ] as const;
+    const limits = (model?: ModelInfo) => ({
+        aspect_ratios: model?.aspect_ratios,
+        sizes: model?.sizes,
+    });
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, fields] of expected) {
+            expect(
+                limits(entries.find((m) => ("id" in m ? m.id : m.name) === id)),
+                path,
+            ).toEqual({
+                aspect_ratios: undefined,
+                sizes: undefined,
+                ...fields,
+            });
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(limits((await response.json()) as ModelInfo)).toEqual({
+            aspect_ratios: undefined,
+            sizes: undefined,
+            ...fields,
+        });
     }
 });
 

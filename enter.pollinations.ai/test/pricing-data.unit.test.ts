@@ -1322,7 +1322,7 @@ test("Google text model providers match their configured routes", () => {
     }
 });
 
-// These low-cost models are approved for Quest Pollen. A new OpenRouter model
+// These low-cost models are approved for quest credit. A new OpenRouter model
 // must be reviewed before it joins this exception.
 const OPENROUTER_QUEST_POLLEN_MODELS = new Set([
     "typesafe/jev-1.14",

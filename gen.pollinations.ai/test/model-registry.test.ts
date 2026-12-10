@@ -47,7 +47,6 @@ import {
 // Routes whose configured upstream stopped serving them: still callable for
 // pinned clients, but hidden from every discovery listing (#21180).
 const RETIRED_ROUTES = [
-    "inclusionai/ling-3.2-flash",
     "meituan/longcat-2.0",
     "poolside/laguna-s-2.1",
     "qwen/qwen3-vl-235b-a22b-thinking",

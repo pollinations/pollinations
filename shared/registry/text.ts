@@ -3124,8 +3124,6 @@ const TEXT_BASE_SERVICES = {
     "inclusionai/ling-3.2-flash": {
         supportedParameters: CHAT_PARAMETERS.openRouterLing32,
         aliases: [],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
         provider: "openrouter",
         publisher: "inclusionAI",
         category: "text",

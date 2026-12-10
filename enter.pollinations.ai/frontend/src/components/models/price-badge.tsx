@@ -13,9 +13,11 @@ import {
     ExpandIcon,
     formatCount,
     ImageIcon,
+    InfoTip,
     McpIcon,
     MicIcon,
     SearchIcon,
+    ShieldCheckIcon,
     SparklesIcon,
     TokensIcon,
     ToolIcon,
@@ -83,6 +85,7 @@ const formatAdjustmentUnit = ({
     unit,
 }: Pick<ModelPriceAdjustment, "kind" | "quantity" | "unit">): string => {
     const quantityLabel = formatCount(quantity).replace(/^1(?=[A-Z])/, "");
+    if (kind === "safety") return `${quantityLabel} chars`;
     if (kind === "search_request") {
         return quantity === 1 ? "req" : `${quantityLabel} req`;
     }
@@ -419,8 +422,9 @@ const COMPACT_ADJUSTMENT_LABELS: Record<string, string> = {
 const LedgerLabel: FC<{
     label: string;
     displayLabel?: string;
+    info?: ReactNode;
     Icon?: FC<{ className?: string }>;
-}> = ({ label, displayLabel = label, Icon }) => (
+}> = ({ label, displayLabel = label, Icon, info }) => (
     <span className="grid min-w-0 grid-cols-[0.875rem_minmax(0,1fr)] items-center gap-1.5 text-xs text-theme-text-muted">
         {Icon ? (
             <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -428,15 +432,18 @@ const LedgerLabel: FC<{
             <span aria-hidden="true" />
         )}
         {displayLabel !== label && <span className="sr-only">{label}</span>}
-        <span
-            className={cn(
-                "truncate whitespace-nowrap",
-                displayLabel !== label && "cursor-help",
-            )}
-            aria-hidden={displayLabel === label ? undefined : true}
-            title={displayLabel === label ? undefined : label}
-        >
-            {displayLabel}
+        <span className="flex min-w-0 items-center gap-0.5">
+            <span
+                className={cn(
+                    "truncate whitespace-nowrap",
+                    displayLabel !== label && "cursor-help",
+                )}
+                aria-hidden={displayLabel === label ? undefined : true}
+                title={displayLabel === label ? undefined : label}
+            >
+                {displayLabel}
+            </span>
+            {info}
         </span>
     </span>
 );
@@ -457,9 +464,11 @@ export const UsagePriceRows: FC<{
                   ? ToolIcon
                   : adjustment.kind === "cache_storage"
                     ? PRICE_ICON.cached
-                    : adjustment.kind in PRICE_ICON
-                      ? PRICE_ICON[adjustment.kind as PriceKind]
-                      : undefined;
+                    : adjustment.kind === "safety"
+                      ? ShieldCheckIcon
+                      : adjustment.kind in PRICE_ICON
+                        ? PRICE_ICON[adjustment.kind as PriceKind]
+                        : undefined;
         // A sub-cent rate per second reads better per hour, as on the
         // Models list's audio rates.
         const perHour =
@@ -478,7 +487,7 @@ export const UsagePriceRows: FC<{
         const unitContent = (
             <span
                 className="min-w-0 truncate whitespace-nowrap text-xs font-normal text-theme-text-muted"
-                title={unitLabel}
+                title={adjustment.kind === "safety" ? undefined : unitLabel}
             >
                 {unit}
             </span>
@@ -492,6 +501,23 @@ export const UsagePriceRows: FC<{
                 <LedgerLabel
                     Icon={PriceIcon}
                     label={adjustment.label}
+                    info={
+                        adjustment.activeChecks?.length ? (
+                            <InfoTip
+                                label="Active prompt safety checks"
+                                tapEnabled
+                                content={
+                                    <ul className="list-disc space-y-0.5 pl-4">
+                                        {adjustment.activeChecks.map(
+                                            (check) => (
+                                                <li key={check}>{check}</li>
+                                            ),
+                                        )}
+                                    </ul>
+                                }
+                            />
+                        ) : undefined
+                    }
                     displayLabel={
                         COMPACT_ADJUSTMENT_LABELS[adjustment.name] ??
                         adjustment.label
@@ -565,6 +591,7 @@ export const ModelPricingLedger: FC<{
     className?: string;
     align?: "left" | "right";
     hasTools?: boolean;
+    showZeroGeneration?: boolean;
     requestEstimate?: ReactNode;
     requestBadge?: ReactNode;
 }> = ({
@@ -573,6 +600,7 @@ export const ModelPricingLedger: FC<{
     className,
     align = "right",
     hasTools = false,
+    showZeroGeneration = false,
     requestEstimate,
     requestBadge,
 }) => {
@@ -755,7 +783,7 @@ export const ModelPricingLedger: FC<{
             className={cn(
                 "grid w-full min-w-0 max-w-full gap-x-1",
                 align === "left"
-                    ? "grid-cols-[6.5rem_10ch_minmax(0,1fr)] min-[480px]:grid-cols-[8rem_10ch_4rem]"
+                    ? "grid-cols-[7.5rem_10ch_minmax(0,1fr)] min-[480px]:grid-cols-[8rem_10ch_4rem]"
                     : "grid-cols-[1fr_8rem_10ch_4rem]",
                 className,
             )}
@@ -783,6 +811,14 @@ export const ModelPricingLedger: FC<{
                             align === "right" ? "col-start-2" : "col-start-1",
                         )}
                     />
+                </div>
+            )}
+            {showZeroGeneration && (
+                <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                    {align === "right" && <span aria-hidden="true" />}
+                    <LedgerLabel Icon={SparklesIcon} label="Generation" />
+                    <LedgerPriceValue value="$0" />
+                    <span aria-hidden="true" />
                 </div>
             )}
             {(pricing.dropdowns.length > 0 ||

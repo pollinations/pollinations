@@ -3,12 +3,14 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { getUserBalance } from "@shared/billing/balance.ts";
 import {
     communityEndpointPrices,
     communityModelDefinition,
     type ProxyCommunityEndpointRuntime,
 } from "@shared/community-endpoints.ts";
 import { handleError } from "@shared/error.ts";
+import { pricePublisherScan } from "@shared/registry/safety-pricing.ts";
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import {
     parseSafeFeatures,
@@ -16,6 +18,8 @@ import {
     SafeSchema,
 } from "@shared/schemas/safety.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
+import { createTestUser } from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono, type MiddlewareHandler } from "hono";
 import {
     afterEach,
@@ -27,6 +31,7 @@ import {
     vi,
 } from "vitest";
 import type { Env } from "@/env.ts";
+import { authFromSnapshot } from "@/middleware/auth.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { imageCache, imageExecutionCache } from "@/middleware/media-cache.ts";
@@ -184,6 +189,133 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it("charges the requesting wallet once for a blocked publisher scan and zero for fully reused checks", async () => {
+        const payer = await createTestUser({ packBalance: 1 });
+        const owner = await createTestUser({ packBalance: 1 });
+        const features = ["privacy", "secrets"] as const;
+        const db = drizzle(env.DB);
+        const app = new Hono<Env>()
+            .use("*", authFromSnapshot({ user: { id: payer, tier: "seed" } }))
+            .use("*", async (c, next) => {
+                c.set("requestId", crypto.randomUUID());
+                c.set("log", testLog);
+                c.set("model", {
+                    resolved: "test/safe",
+                    requested: "test/safe",
+                    definition: { requiredSafetyFeatures: features },
+                    communityEndpoint: {
+                        requiredSafetyFeatures: features,
+                        ownerUserId: owner,
+                    },
+                } as unknown as ModelVariables["model"]);
+                await next();
+            })
+            .post("/scan", async (c) => {
+                const texts = await c.req.json<string[]>();
+                return c.json(await applySafetyToInput(c, texts));
+            })
+            .onError(handleError);
+        const scan = async (texts: string[]) => {
+            const ctx = createExecutionContext();
+            const r = await app.request(
+                "https://gen.pollinations.ai/scan",
+                {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(texts),
+                },
+                {
+                    ...env,
+                    ...configuredEnv,
+                    BEDROCK_SENSITIVE_MESSAGE_CACHE: "on",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return r;
+        };
+        guardrailResponse = {
+            ...intervened({
+                sensitiveInformationPolicy: {
+                    regexes: [
+                        { name: "POLLINATIONS_SECRET_KEY", action: "BLOCKED" },
+                    ],
+                },
+            }),
+            usage: {
+                sensitiveInformationPolicyUnits: 1,
+                contentPolicyUnits: 3,
+            },
+        };
+        expect((await scan(["example credential"])).status).toBe(400);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9999);
+
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        const conversation = ["hello", "world"];
+        expect((await scan(conversation)).status).toBe(200);
+        expect((await scan(conversation)).status).toBe(200);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9998);
+        const receipts = fetchMock.mock.calls.flatMap(([input, init]) => {
+            if (
+                input !== env.TINYBIRD_INGEST_URL ||
+                typeof init?.body !== "string"
+            )
+                return [];
+            const receipt = JSON.parse(init.body);
+            return receipt.eventType === "safety.scan" ? [receipt] : [];
+        });
+        expect(receipts).toHaveLength(2);
+        for (const receipt of receipts) {
+            expect(receipt.devPrice).toBe(receipt.totalPrice);
+        }
+        expect(receipts[0]).toMatchObject({
+            userId: payer,
+            responseStatus: 400,
+            totalPrice: 0.0001,
+            resolvedModelRequested: "pollinations/prompt-safety",
+            adjustmentUnits: { "safety.sensitive.v1": 1 },
+        });
+        fetchMock.mockImplementationOnce(
+            async () => new Response(null, { status: 403 }),
+        );
+        expect((await scan(["unavailable"])).status).toBe(503);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9998);
+        const holds = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(payer)
+            .first<number>("n");
+        expect(holds).toBe(0);
+        expect((await getUserBalance(db, owner)).packBalance).toBe(1);
+    });
+
+    it("caps each selected policy at the published price and omits unused policies", () => {
+        const all = [
+            "privacy",
+            "secrets",
+            "sexual",
+            "violence",
+            "shield",
+        ] as const;
+        expect(pricePublisherScan(all, 1_001).price).toBe(0.0008);
+        expect(pricePublisherScan(all, 100_000).price).toBe(0.02);
+        expect(pricePublisherScan([], 1000, { content: 3 }).price).toBe(0);
+        expect(
+            pricePublisherScan(all, 1001, {
+                sensitive: 5,
+                content: 1,
+                attack: 1,
+                misconduct: 1,
+            }).price,
+        ).toBe(0.0005);
+        expect(
+            pricePublisherScan(["secrets"], 1000, { content: 2 }).price,
+        ).toBe(0);
     });
 
     describe("sensitive message reuse", () => {

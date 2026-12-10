@@ -208,7 +208,7 @@ describe("media cache", () => {
                 "/media/:prompt",
                 imageCache,
                 (c) =>
-                    new Response(`${c.var.model.resolved}:${++originHits}`, {
+                    new Response(`${c.var.model?.resolved}:${++originHits}`, {
                         headers: { "Content-Type": "image/png" },
                     }),
             );

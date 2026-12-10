@@ -62,7 +62,10 @@ export type GenerationCacheVariables = {
 
 export type GenerationCacheEnv = {
     Bindings: CloudflareBindings;
-    Variables: LoggerVariables & RequestIdVariables & GenerationCacheVariables;
+    Variables: LoggerVariables &
+        RequestIdVariables &
+        GenerationCacheVariables &
+        Partial<AuthVariables>;
 };
 
 export type GenerationCacheAdapter = {

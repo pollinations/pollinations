@@ -1227,7 +1227,7 @@ const usageResponseSchema = z.object({
  */
 /**
  * Reads that clients poll with a secret key. They may reuse a key lookup from
- * the last 2 seconds at one location. Everything else stays live, including
+ * the last 10 seconds at one location. Everything else stays live, including
  * GET /key (media checks it before every upload and deletion) and GET /balance
  * (it reads the wallet from the lookup, and must show changes at once).
  */

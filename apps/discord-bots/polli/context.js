@@ -60,7 +60,11 @@ export function splitImages(text) {
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
     const rest = text
-        .replace(HOSTED_IMAGE, "")
+        // Only remove images that fit in the attachment batch. An 11th image
+        // stays as a link rather than disappearing from both places.
+        .replace(HOSTED_IMAGE, (image, url) =>
+            images.includes(url) ? "" : image,
+        )
         .replace(HOSTED_LINK, (link, labelled, bare) =>
             images.includes(labelled ?? bare) ? "" : link,
         );

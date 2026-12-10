@@ -4,9 +4,20 @@ compatibility_date = "2025-11-12"
 compatibility_flags = ["nodejs_compat"]
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
+# Private listing and file extensions share an account budget across API keys and dashboard sessions.
+[[ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1058"
+simple = { limit = 60, period = 60 }
+
 # Local development server
 [env.development]
 name = "pollinations-media-dev"
+
+[[env.development.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1058"
+simple = { limit = 60, period = 60 }
 
 [env.development.vars]
 MAX_FILE_SIZE = "419430400"  # 400 MiB in bytes
@@ -26,7 +37,12 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 binding = "ENTER"
 service = "pollinations-enter"
 
-# Private staging Worker used through service bindings.
+[[env.development.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
+
+# Separate staging storage for upload and retention tests.
 [env.staging]
 name = "pollinations-media-staging"
 workers_dev = false
@@ -35,13 +51,26 @@ workers_dev = false
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals_staging"
 
+[[env.staging.routes]]
+pattern = "staging.media.pollinations.ai"
+custom_domain = true
+
+[[env.staging.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1056"
+simple = { limit = 60, period = 60 }
+
+[env.staging.triggers]
+crons = ["* * * * *"]
+
 [env.staging.vars]
+MEDIA_ORIGIN = "https://staging.media.pollinations.ai"
 REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"
-bucket_name = "pollinations-media"
+bucket_name = "pollinations-media-staging"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -52,6 +81,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[env.staging.services]]
 binding = "ENTER"
 service = "pollinations-enter-staging"
+
+[[env.staging.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-staging"
+entrypoint = "LibraryReceipts"
 
 [[env.staging.ratelimits]]
 name = "EDGE_RATE_LIMITER"
@@ -87,6 +121,14 @@ name = "pollinations-media-prod"
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
+
+[[env.production.ratelimits]]
+name = "PRIVATE_LIBRARY_RATE_LIMITER"
+namespace_id = "1057"
+simple = { limit = 60, period = 60 }
+
+[env.production.triggers]
+crons = ["* * * * *"]
 
 [env.production.vars]
 REFUSAL_SERVICE = "media"
@@ -127,6 +169,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[env.production.services]]
 binding = "ENTER"
 service = "pollinations-enter-production"
+
+[[env.production.services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter-production"
+entrypoint = "LibraryReceipts"
 
 # Caps key checks before they reach Enter's D1; see shared/rate-limit.ts.
 # Media's own namespaces, far below gen's: the busiest normal uploader peaks
@@ -178,6 +225,11 @@ migrations_dir = "../enter.pollinations.ai/drizzle"
 [[services]]
 binding = "ENTER"
 service = "pollinations-enter"
+
+[[services]]
+binding = "LIBRARY_RECEIPTS"
+service = "pollinations-enter"
+entrypoint = "LibraryReceipts"
 
 # Dev server settings
 [dev]

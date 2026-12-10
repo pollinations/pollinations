@@ -180,7 +180,36 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
 
         await expect(
             createAndReturnVideo("a calm ocean", baseParams),
-        ).rejects.toMatchObject({ status: 400 });
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
+    it("bills a video xAI charged for before moderation rejected it", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", duration: 4, respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({
+            status: 400,
+            billedUsage: { completionVideoSeconds: 4 },
+        });
+    });
+
+    it("does not bill a moderated video without a reported duration", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
     });
 
     it("maps an invalid_argument failure to a 400", async () => {

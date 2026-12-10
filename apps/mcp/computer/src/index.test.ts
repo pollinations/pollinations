@@ -157,6 +157,34 @@ describe("computer MCP worker", () => {
         await client.close();
     });
 
+    it("does not bill a tools/call notification that has no id", async () => {
+        const response = await SELF.fetch(MCP_URL, {
+            method: "POST",
+            headers: {
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                [MCP_USER_ID_HEADER]: "user-billing-notification",
+            },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                method: "tools/call",
+                params: {
+                    name: "bash",
+                    arguments: { command: "echo notification" },
+                },
+            }),
+        });
+        // The MCP transport accepts a notification (202, no body) but does not
+        // run the handler, so there is no successful call to charge for.
+        expect(response.status).toBe(202);
+        const headers = response.headers;
+        expect(headers.get(MCP_USAGE_HEADERS.cost)).toBe("0");
+        expect(headers.get(MCP_USAGE_HEADERS.tool)).toBe("bash");
+        expect(headers.get(MCP_USAGE_HEADERS.status)).toBe("202");
+        expect(headers.get(MCP_USAGE_HEADERS.adjustmentUnits)).toBe("0");
+        await response.arrayBuffer();
+    });
+
     it("bills each successful call in a batch and skips failures", async () => {
         const response = await SELF.fetch(MCP_URL, {
             method: "POST",

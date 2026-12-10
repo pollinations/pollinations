@@ -1,8 +1,10 @@
 DESCRIPTION >
     Reporting categories: regular, legacy, operations (bots, monitors,
-    automation) and dev (staff development and tests). Staff personal accounts
-    are dev as a whole. The pollinationsagent account mixes legacy bridges,
-    operations, the x402 buyer aggregate and first-party app keys, so its keys
+    automation), dev (staff development and tests) and abuse (attack
+    accounts kept out of growth KPIs; all-traffic totals still count their
+    cost). Staff personal accounts are dev as a whole. The pollinationsagent
+    account mixes legacy bridges, operations, the x402 buyer aggregate and
+    first-party app keys, so its keys
     are classified by exact ID and anything unlisted counts as regular. Add new
     operations keys here. Keep deleted IDs for historical reporting. Changing
     these rules requires repopulating the dependent usage, BYOP and
@@ -29,6 +31,36 @@ SQL >
                 'rRB9xb02l4CknB7ywPka4O5kdeiqRH0k', -- polli-harness-pi
                 'iQ0EmWh1CY5VIVXfZT5S9tGpOazwOQmF' -- PROD__POLLI_COMMUNITY_MODEL_PROXY
             ), 'operations',
+            user_id IN (
+                -- Quest Pollen overdraft, 29-30 Nov 2026: new accounts drained
+                -- ~15,200 Quest Pollen in seconds each, then never returned
+                'UtM5NDEpvMmpPZJqvcWXcrSaR9SijDoZ',
+                '7uaxiM5jnuBBUEeI4WKgEcY9CYTIZWxV',
+                'CUpAC0QEWBQJVteUb7Ly6MxNmJxHfMPj',
+                'FtfYa2fSfQf45NzKID1keYlGZSn5y7vp',
+                'k2T3f3T0kBc1LrT64rDyP25103OuM7hU',
+                '7UFozrOLwlch3zVfVKSxcatk9nxjX9rM',
+                'C7pmaYoKATaj011cbxKSfYvHORKpeeXz',
+                'IyfRC3d69xntovdE449Ft6vJ701lq2T6',
+                'GoIAYsQ7ByAcnvYIy8zwq0Qv0J7k93mN',
+                'S8FfGzWyrZa7J91w5tLn2L63YgR9MRwh',
+                'rVCqLzFZ3pm04dsNiC0eG7JRPa1vc2V7',
+                'k4iTUgJSvAbUxuZYMVvsYQYjnb7fVFQU',
+                'Px3r4PUpTQ7we791545oWx9AJAxcmI6y',
+                '8r7cMwATs6hNTubuqPta3bkzfVUTBISV',
+                'eAKnQ2BPVbZSvfUFANQMjlA3QjolKMkS',
+                'oEwV6tA4YrzdC8YjgLVy9DxMmgrnjyjX',
+                'UKByiLH5tjv0xkKlk4WadymNuZxIGYbC',
+                '4meqlL6MimLDtJZTrTfeYEnMQ90pEdZ9',
+                '9REQLys6rpS4E9zZ8iMoyJ1pEIJpJ9fh',
+                'idA5Ey86KZcukTYHqYlfRgJxla0c5hr7',
+                'LFF1oKEIOzgdQKxQW2h6BDwc5CYfplJd',
+                'W3vh8P0hf2C4qghhPwox78hKvI2SsNUx',
+                '67xSX9dVsl7p7kmRQyJwlzHUm3JsKq8E',
+                'cplb8T5H0Xr0QaGVYKyW97ZX27HlfSDI',
+                'JYkulHOv80ZDbYhKmdzB3unDUwTCRRlF',
+                'LdUgvt9WfLG0cis2L5kHgU9x6M76WLZp'
+            ), 'abuse',
             api_key_id IN (
                 'mjOXmaf8SPr1qF934NlXciCqRVOfL9Ut', -- DEV_ELLIOT
                 'POtjGzxhQ7BhrCJXnsc8Y9i6sb259GVh' -- ITACHI-DEV

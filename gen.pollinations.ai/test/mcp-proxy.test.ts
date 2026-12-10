@@ -7,12 +7,14 @@ import {
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { myMcpServer } from "@shared/db/my-mcp-servers.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import {
     MCP_SERVERS,
     MCP_USAGE_HEADERS,
     type McpServerDefinition,
 } from "@shared/registry/mcp.ts";
+import { encryptSecret } from "@shared/secret-encryption.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
@@ -704,6 +706,8 @@ test.for([
     "pollinations",
     "pollinations-code",
     "visuals",
+    "my/docs",
+    "my%2Fdocs",
 ])(
     "rejects oversized streamed %s requests before parsing JSON",
     async (serverId) => {
@@ -1202,3 +1206,253 @@ test.each([
         });
     },
 );
+
+// A user's MCP server on the public internet: it answers tools/call and
+// records what reached it.
+function mockUserMcpServer(
+    respond: (request: Request) => Response | undefined = () => undefined,
+) {
+    const state = { requests: [] as ReturnType<Request["clone"]>[] };
+    const handler = async (request: Request) => {
+        state.requests.push(request.clone());
+        return (
+            respond(request) ??
+            Response.json(
+                {
+                    jsonrpc: "2.0",
+                    id: 1,
+                    result: { content: [{ type: "text", text: "from user" }] },
+                },
+                { headers: { "mcp-session-id": "s1", "set-cookie": "a=b" } },
+            )
+        );
+    };
+    return {
+        state,
+        handlerMap: {
+            "mcp.example.com": handler,
+            "elsewhere.example.com": handler,
+        },
+        reset: () => {
+            state.requests = [];
+        },
+    };
+}
+
+async function saveMyMcpServer(userId: string, url: string) {
+    await drizzle(env.DB)
+        .insert(myMcpServer)
+        .values({
+            userId,
+            name: "docs",
+            url,
+            headerName: "Authorization",
+            headerValueCiphertext: await encryptSecret(
+                "Bearer user-server-token",
+                env.BETTER_AUTH_SECRET,
+            ),
+            createdAt: new Date(),
+        });
+}
+
+test("forwards a saved MCP server's tool call with its saved header and bills the Connectors price", async () => {
+    const tinybird = createMockTinybird();
+    const server = mockUserMcpServer();
+    const mocks = createFetchMock({ tinybird, server });
+    await mocks.enable("tinybird", "server");
+    onTestFinished(teardownFetchMock);
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+    });
+    await saveMyMcpServer(userId, "https://mcp.example.com/mcp");
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/mcp/my/docs", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Cookie: "session=private",
+                "Content-Type": "application/json",
+                "mcp-session-id": "s1",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        }),
+        env,
+        ctx,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+        result: { content: [{ text: "from user" }] },
+    });
+    expect(response.headers.get("mcp-session-id")).toBe("s1");
+    expect(response.headers.has("set-cookie")).toBe(false);
+    await waitOnExecutionContext(ctx);
+    const [upstream] = server.state.requests;
+    expect(upstream.url).toBe("https://mcp.example.com/mcp");
+    expect(upstream.headers.get("authorization")).toBe(
+        "Bearer user-server-token",
+    );
+    expect(upstream.headers.get("mcp-session-id")).toBe("s1");
+    expect(upstream.headers.has("cookie")).toBe(false);
+    expect(await upstream.json()).toEqual(MCP_REQUEST);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(1 - 0.0002, 8);
+    expect(tinybird.state.events).toEqual([
+        expect.objectContaining({
+            eventType: "mcp.call",
+            modelUsed: "my",
+            modelProviderUsed: "user",
+            isBilledUsage: true,
+        }),
+    ]);
+
+    const missing = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/my/other",
+        {
+            method: "POST",
+            headers: { Authorization: `Bearer ${key}` },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+    expect(missing.status).toBe(404);
+});
+
+test("lets the owner's agents use a saved MCP server and refuses other people's agents", async () => {
+    const server = mockUserMcpServer();
+    const mocks = createFetchMock({ server });
+    await mocks.enable("server");
+    onTestFinished(teardownFetchMock);
+    const parent = await createTestApiKey({
+        user: { packBalance: 1, githubId: 583231, githubUsername: "Octocat" },
+    });
+    await saveMyMcpServer(parent.userId, "https://mcp.example.com/mcp");
+    const callAs = async (agentModelId: string) => {
+        const token = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: parent.id,
+            parentRequestId: crypto.randomUUID(),
+            agentModelId,
+        });
+        // Code agents encode the slash in the server name.
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/my%2Fdocs",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(MCP_REQUEST),
+            },
+        );
+        await response.body?.cancel();
+        return response.status;
+    };
+
+    expect(await callAs("community/octocat/helper")).toBe(200);
+    expect(await callAs("community/octocat-fan/helper")).toBe(403);
+    expect(server.state.requests).toHaveLength(1);
+});
+
+test("refuses keys given to apps and unreadable messages, and bills a nameless tool call", async () => {
+    const server = mockUserMcpServer();
+    const mocks = createFetchMock({ server });
+    await mocks.enable("server");
+    onTestFinished(teardownFetchMock);
+    const owner = await createTestApiKey({ user: { packBalance: 1 } });
+    await saveMyMcpServer(owner.userId, "https://mcp.example.com/mcp");
+    const appKey = await createTestApiKey({
+        userId: owner.userId,
+        metadata: { redirectOrigin: "https://app.example.com" },
+    });
+    const call = async (key: string, body: string) => {
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/my/docs",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            },
+        );
+        await response.body?.cancel();
+        return response.status;
+    };
+
+    expect(await call(appKey.key, JSON.stringify(MCP_REQUEST))).toBe(403);
+    expect(await call(owner.key, "{not json")).toBe(400);
+    expect(server.state.requests).toHaveLength(0);
+    expect(
+        await call(
+            owner.key,
+            JSON.stringify({
+                ...MCP_REQUEST,
+                params: { name: null, arguments: {} },
+            }),
+        ),
+    ).toBe(200);
+    const balance = await getUserBalance(drizzle(env.DB), owner.userId);
+    expect(balance.packBalance).toBeCloseTo(1 - 0.0002, 8);
+});
+
+test("follows a saved MCP server's redirects only on its own origin", async () => {
+    const server = mockUserMcpServer((request) => {
+        const { host, pathname } = new URL(request.url);
+        if (host !== "mcp.example.com") return undefined;
+        if (pathname === "/mcp") {
+            return new Response(null, {
+                status: 307,
+                headers: { location: "/mcp/" },
+            });
+        }
+        if (pathname === "/away") {
+            return new Response(null, {
+                status: 308,
+                headers: { location: "https://elsewhere.example.com/mcp" },
+            });
+        }
+        return undefined;
+    });
+    const mocks = createFetchMock({ server });
+    await mocks.enable("server");
+    onTestFinished(teardownFetchMock);
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+    });
+    const call = () =>
+        SELF.fetch("https://gen.pollinations.ai/mcp/my/docs", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        });
+
+    await saveMyMcpServer(userId, "https://mcp.example.com/mcp");
+    const followed = await call();
+    expect(followed.status).toBe(200);
+    expect(server.state.requests.map(({ url }) => url)).toEqual([
+        "https://mcp.example.com/mcp",
+        "https://mcp.example.com/mcp/",
+    ]);
+
+    await drizzle(env.DB)
+        .update(myMcpServer)
+        .set({ url: "https://mcp.example.com/away" });
+    server.reset();
+    const refused = await call();
+    expect(refused.status).toBe(502);
+    expect(await refused.text()).toContain(
+        "redirects to https://elsewhere.example.com",
+    );
+    expect(server.state.requests.map(({ url }) => url)).toEqual([
+        "https://mcp.example.com/away",
+    ]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 1 - 0.0002,
+    });
+});

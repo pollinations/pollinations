@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCommunityModelAllowedGithubId } from "./auth/github-id-list.ts";
+import { AgentMcpServerSchema, MY_MCP_SERVER_LIMIT } from "./my-mcp.ts";
 import {
     AGENT_MCP_SERVER_IDS,
     getMcpServerDefinition,
@@ -725,10 +726,9 @@ export type ProxyListingPayload = z.infer<typeof ProxyListingPayloadSchema>;
  * A managed prompt agent Gen runs locally. Its row id is also the model used
  * to load this configuration from the same row.
  */
-export const BuiltinMcpServerIdSchema = z.enum(AGENT_MCP_SERVER_IDS);
 const AgentMcpServersSchema = z
-    .array(BuiltinMcpServerIdSchema)
-    .max(AGENT_MCP_SERVER_IDS.length)
+    .array(AgentMcpServerSchema)
+    .max(AGENT_MCP_SERVER_IDS.length + MY_MCP_SERVER_LIMIT)
     .refine((servers) => new Set(servers).size === servers.length, {
         message: "Duplicate MCP servers are not allowed",
     });
@@ -1059,6 +1059,25 @@ export function communityModelId(
     modelName: string,
 ): string {
     return `${COMMUNITY_MODEL_PREFIX}${ownerGithubUsername}/${modelName}`;
+}
+
+/**
+ * Whether a request comes from the caller or one of the caller's own agents.
+ * Agent runs bill the user who started them, so the caller of another
+ * owner's agent is not that agent: it may not reach the caller's private
+ * models or saved MCP servers.
+ */
+export function isOwnAgentRun(
+    githubUsername: string | null | undefined,
+    agentRun: { agentModelId?: string } | undefined,
+): boolean {
+    if (!agentRun) return true;
+    return Boolean(
+        githubUsername &&
+            agentRun.agentModelId
+                ?.toLowerCase()
+                .startsWith(communityModelId(githubUsername, "").toLowerCase()),
+    );
 }
 
 export function legacyCommunityModelId(

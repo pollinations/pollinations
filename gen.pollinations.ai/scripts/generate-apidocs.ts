@@ -1099,6 +1099,11 @@ const CURATED_BODIES: Record<string, Json> = {
     postAccountIntegrations: {
         toolkit: "github",
     },
+    postAccountMcpServers: {
+        name: "my-server",
+        url: "https://mcp.example.com/mcp",
+        header: { name: "Authorization", value: "Bearer my-server-token" },
+    },
     post3dByPrompt: {
         model: "hyper3d/rodin-2.5",
     },
@@ -1117,6 +1122,7 @@ const PATH_PARAM_EXAMPLES: Record<string, Record<string, string>> = {
     "/account/keys/{id}": { id: "key_abc123" },
     "/api/x402/keys/{packKey}": { packKey: "0.50" },
     "/account/integrations/{id}": { id: "ca_abc123" },
+    "/account/mcp-servers/{name}": { name: "my-server" },
     "/account/agents/{id}": { id: RESOURCE_ID_EXAMPLE },
     "/account/agents/{id}/sync": { id: RESOURCE_ID_EXAMPLE },
     "/account/my-models/{id}": { id: RESOURCE_ID_EXAMPLE },

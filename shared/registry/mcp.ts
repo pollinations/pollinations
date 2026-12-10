@@ -116,6 +116,14 @@ export const COMPUTER_TOOL_CALL_PRICE = 0.0002;
 // Google Maps use credits from the first call, even on Hobby; actual spend
 // depends on the account terms.
 export const COMPOSIO_TOOL_CALL_COST = 0.002;
+// A tool call to a server the user saved (/mcp/my/<name>) sells at the
+// Connectors price. Its cost to us is one Gen request and one subrequest:
+// Workers' $0.30 per million requests, rounded up to cover CPU time.
+export const MY_MCP_TOOL_CALL = {
+    rate: "my_mcp.tool_call.v1",
+    cost: 0.000001,
+    price: COMPOSIO_TOOL_CALL_PRICE,
+} as const;
 // Estimate: average Cloudflare cost per billed call over 30 days to
 // 2026-11-29 at list rates, ~$2.03 for ~3,500 calls (Worker and Durable
 // Object requests, duration, SQLite rows; rows written dominate). Dynamic

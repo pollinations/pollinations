@@ -2,7 +2,7 @@
   "target": "worker",
   "credentials": "myceli",
   "sops": "default",
-  "install": "npm ci",
+  "install": "npm ci && npm ci --prefix ../../.. --workspaces=false",
   "build": "npm test",
   "deploy": "npm run deploy",
   "watch": [

@@ -1,11 +1,5 @@
 {
-  "held": {
-    "21814": {
-      "merge_sha": "24ad90afcb4ea7c2cc8fc1defa5084f7e506337e",
-      "merged_at": "2026-12-10T13:15:52Z",
-      "required": []
-    }
-  },
+  "held": {},
   "production": "e5af73d5a79885100937605e45ac5ff44bfb62c8",
   "master": "24ad90afcb4ea7c2cc8fc1defa5084f7e506337e"
 }

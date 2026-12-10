@@ -1312,6 +1312,10 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "inferenceport-ai/ipai-3-flash",
+        config: portkeyConfig["inferenceport-ai/ipai-3-flash"],
+    },
+    {
         name: "inferenceport-ai/lightning-text-v2.1",
         config: portkeyConfig["inferenceport-lightning-text-v2.1"],
     },

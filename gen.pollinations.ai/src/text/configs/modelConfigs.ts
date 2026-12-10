@@ -1759,6 +1759,8 @@ export const portkeyConfig: PortkeyConfigMap = {
 
     // -- InferencePort (Lightning routers) ------------------------------------
     // "lightning" is the router id that `lightning-text-v2` aliases.
+    "inferenceport-ai/ipai-3-flash": () =>
+        createInferencePortModelConfig({ model: "ipai-3-flash" }),
     "inferenceport-lightning-text-v2": () =>
         createInferencePortModelConfig({ model: "lightning" }),
     "inferenceport-lightning-text-v2.1": () =>

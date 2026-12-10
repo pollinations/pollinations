@@ -245,6 +245,7 @@ const decodedSize = (base64) => {
 
 // An image probe passes with a real image in `b64_json`; a successful
 // response without one is INVALID. A fallback's image is still a success.
+// `modelUsed` is the model that answered, from gen's header.
 export function imageProbeResult(response, body) {
     let parsed;
     try {
@@ -258,6 +259,7 @@ export function imageProbeResult(response, body) {
     return {
         ok: response.ok && hasImage,
         status: response.ok && !hasImage ? "INVALID" : response.status,
+        modelUsed: response.headers.get("x-model-used"),
         requestId: response.headers.get("x-request-id"),
     };
 }

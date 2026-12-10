@@ -86,6 +86,88 @@ test("a broken stream is its owner's at the second in a row on the model's own a
     ]);
 });
 
+// A probe that failed with `status`, an hour ago; twice: the one before too.
+const failedTwice = (status, extra) => ({
+    lastAt: NOW - HOUR,
+    status,
+    before: { status },
+    ...extra,
+});
+
+test("a server error, a timeout or an invalid answer twice in a row is its owner's too", () => {
+    const found = find({
+        catalog: [
+            ...["a", "b", "c", "d", "e"].map((n) => model(`community/o/${n}`)),
+            model("community/o/img", { category: "image" }),
+        ],
+        schedule: {
+            "community/o/a": failedTwice(502),
+            "community/o/b": failedTwice("ERR"),
+            "community/o/c": failedTwice("INVALID"),
+            "community/o/img": failedTwice("INVALID"),
+            // Gen refused the probe: nothing of the model.
+            "community/o/d": failedTwice(429),
+            // Two different errors.
+            "community/o/e": failedTwice(503, { before: { status: 502 } }),
+        },
+    });
+    assert.deepEqual(
+        found.map((i) => [i.kind, i.model, i.error, i.owners]),
+        [
+            ["stream", "community/o/a", "HTTP 502", ["o"]],
+            ["stream", "community/o/b", "no answer in time", ["o"]],
+            [
+                "stream",
+                "community/o/c",
+                "answer without the requested text",
+                ["o"],
+            ],
+            [
+                "stream",
+                "community/o/img",
+                "answer without a valid image",
+                ["o"],
+            ],
+        ],
+    );
+    // Its card says what failed.
+    const { text } = decision(null, [found[0]]).community[0];
+    assert.match(text, /MODEL\s+o\/a[\s\S]*ERROR\s+HTTP 502/);
+    // Told, it waits a day and a probe after the telling, like a stream.
+    const key = streamKey("community/o/a", "HTTP 502");
+    const input = {
+        catalog: [model("community/o/a")],
+        schedule: {
+            "community/o/a": failedTwice(502, { lastAt: NOW - 3 * DAY }),
+        },
+    };
+    assert.deepEqual(find({ ...input, quiet: { [key]: NOW - 2 * DAY } }), []);
+    assert.equal(find({ ...input, quiet: { [key]: NOW - 4 * DAY } }).length, 1);
+});
+
+test("one server error on 3 owners' working models, text or image, is the maintainers' only", () => {
+    const shared = ["community/a/x", "community/b/y", "community/c/z"];
+    for (const category of ["text", "image"]) {
+        const found = find({
+            catalog: shared.map((n) => model(n, { category })),
+            schedule: Object.fromEntries(
+                shared.map((n) => [
+                    n,
+                    {
+                        lastAt: NOW - HOUR,
+                        status: category === "image" ? "INVALID" : 502,
+                        before: { status: 200, modelUsed: n },
+                    },
+                ]),
+            ),
+        });
+        assert.deepEqual(
+            found.map((i) => [i.kind, i.to, i.models, i.owners]),
+            [["shared", "maintainers", shared, []]],
+        );
+    }
+});
+
 test("a told broken stream stays quiet for a day, per model and error", () => {
     const input = {
         catalog: [model("community/o/a")],
@@ -298,7 +380,6 @@ const plain = (text) => text.replace(/\u001b\[[\d;]*m/g, "");
 test("community cards fit a phone: long names continue on rows of their own, never cut", () => {
     // The listing posted on 2026-11-02, too wide for a phone.
     const changes = {
-        filtered: 184,
         newly: [
             ["Saauf/mistral-large-4", 66],
             ["CloudCompile/reflection-beam-free", 58],
@@ -306,7 +387,6 @@ test("community cards fit a phone: long names continue on rows of their own, nev
             ["ZapGaming/mix-router", 40],
             ["chigwell/gpt-6.1-sol", 36],
         ].map(([m, health]) => ({ model: `community/${m}`, health })),
-        newlyMore: 9,
         back: [
             ["rekty/rekty-dev-4", 81],
             ["scriptsnsenses-sys/minimax-m3.1-flash-free", 86],
@@ -314,14 +394,18 @@ test("community cards fit a phone: long names continue on rows of their own, nev
             ["Saauf/grok-4.20-fast", 90],
             [`${"o".repeat(39)}/${"m".repeat(120)}`, 90],
         ].map(([m, health]) => ({ model: `community/${m}`, health })),
-        backMore: 5,
     };
     const plan = decision(
         JSON.stringify({ community: [{ incidents: ["1"], text: "Changed." }] }),
         find({ listings: changes }),
     );
-    const box = plan.community[0].text.split("```")[1].split("\n").slice(1, -1);
-    for (const line of box) assert.ok([...plain(line)].length <= 49, line);
+    // One card per owner.
+    const boxes = plan.community.map((m) =>
+        m.text.split("```")[1].split("\n").slice(1, -1),
+    );
+    assert.equal(boxes.length, 8);
+    for (const line of boxes.flat())
+        assert.ok([...plain(line)].length <= 49, line);
     // The longest title fits too.
     const broken = decision(
         JSON.stringify({ community: [{ incidents: ["1"], text: "Broken." }] }),
@@ -340,14 +424,18 @@ test("community cards fit a phone: long names continue on rows of their own, nev
     for (const line of broken.split("```")[1].split("\n").slice(1, -1))
         assert.ok([...plain(line)].length <= 49, line);
     // Joined back, every name is whole.
-    const text = box
-        .map((l) =>
-            l
-                .slice(2, -2)
-                .trim()
-                .replace(/^(HIDDEN|BACK|TOTAL)\s+/, ""),
+    const text = boxes
+        .map((box) =>
+            box
+                .map((l) =>
+                    l
+                        .slice(2, -2)
+                        .trim()
+                        .replace(/^(HIDDEN|BACK)\s+/, ""),
+                )
+                .join(""),
         )
-        .join("");
+        .join("\n");
     for (const m of [...changes.newly, ...changes.back])
         assert.ok(text.includes(m.model.replace(/^community\//, "")), m.model);
 });
@@ -356,17 +444,11 @@ test("a card too long for a post names fewer models and counts the rest", () => 
     // Full-length ids with hyphens that end every other row early: five in
     // each list made a card no post could hold, so it was never posted.
     const list = (prefix, health) =>
-        [0, 1, 2, 3, 4].map((n) => ({
-            model: `community/o-${"o".repeat(35)}${prefix}${n}/${"-".padEnd(39, "m").repeat(4).slice(0, 120)}`,
+        Array.from({ length: 55 }, (_, n) => ({
+            model: `community/o-${"o".repeat(37)}/${prefix}${String(n).padStart(2, "0")}${"-".padEnd(39, "m").repeat(4).slice(0, 117)}`,
             health,
         }));
-    const listings = {
-        filtered: 900,
-        newly: list("n", 12),
-        newlyMore: 50,
-        back: list("b", 34),
-        backMore: 50,
-    };
+    const listings = { newly: list("n", 12), back: list("b", 34) };
     const { text } = decision(
         JSON.stringify({
             community: [{ incidents: ["1"], text: "s".repeat(250) }],
@@ -382,6 +464,43 @@ test("a card too long for a post names fewer models and counts the rest", () => 
             text.split("(34%)").length - 1 + more[1],
         ],
         [55, 55],
+    );
+});
+
+test("listing changes ping each owner once, with only their models, and once a day", () => {
+    const listings = {
+        newly: [
+            { model: "community/o/a", health: 40 },
+            { model: "community/p/b", health: 30 },
+            { model: "community/o/c", health: 20 },
+        ],
+        back: [{ model: "community/o/d", health: 95 }],
+    };
+    const found = find({ listings });
+    assert.deepEqual(
+        found.map((i) => [
+            i.owners,
+            i.newly.map((m) => m.model),
+            i.back.length,
+        ]),
+        [
+            [["o"], ["community/o/a", "community/o/c"], 1],
+            [["p"], ["community/p/b"], 0],
+        ],
+    );
+    const plan = decision(null, found);
+    assert.deepEqual(
+        plan.community.map((m) => m.owners),
+        [["o"], ["p"]],
+    );
+    assert.doesNotMatch(plan.community[0].text, /p\/b/);
+    // Told today, a model's change isn't told again the same day.
+    const quiet = Object.fromEntries(
+        found[0].quiet.map((k) => [k, NOW - HOUR]),
+    );
+    assert.deepEqual(
+        find({ listings, quiet }).map((i) => i.owners),
+        [["p"]],
     );
 });
 
@@ -882,10 +1001,9 @@ const FOUND = [
         id: "3",
         kind: "listings",
         to: "community",
-        filtered: 1,
         newly: [{ model: "community/q/m", health: 40 }],
         back: [],
-        owners: [],
+        owners: ["q"],
         quiet: [],
     },
     {
@@ -920,7 +1038,7 @@ test("each incident code found for a channel is its own message, under its line,
         [
             ["1", ["o"]],
             ["2", ["p"]],
-            ["3", []],
+            ["3", ["q"]],
         ],
     );
     // A line telling two incidents goes under each one's card.
@@ -1127,7 +1245,7 @@ test("filtered: in the full list, not the default one, at 80% or less", () => {
 test("a big listing change names 5 models a list and still fits a post at the longest ids", () => {
     // The longest id gen allows: a 39-character owner, a 120-character name.
     const longest = (i) =>
-        `community/${String(i).padStart(39, "o")}/${"m".repeat(120)}`;
+        `community/${"o".repeat(39)}/${String(i).padStart(120, "m")}`;
     const filtered = Array.from({ length: 20 }, (_, i) =>
         listed(longest(i), 12.5),
     );
@@ -1136,23 +1254,18 @@ test("a big listing change names 5 models a list and still fits a post at the lo
     );
     const before = shown.map((m) => m.name);
     const changes = listingChanges(before, filtered, shown);
-    assert.equal(changes.newly.length, 5);
-    assert.equal(changes.newlyMore, 15);
-    assert.equal(changes.back.length, 5);
-    assert.equal(changes.backMore, 15);
-    const incident = {
-        id: "1",
-        kind: "listings",
-        to: "community",
-        ...changes,
-        owners: [],
-        quiet: [],
-    };
+    assert.equal(changes.newly.length, 20);
+    assert.equal(changes.back.length, 20);
     const plan = decision(
         JSON.stringify({ community: [line(["1"], "x".repeat(400))] }),
-        [incident],
+        find({ listings: changes }),
     );
-    assert.ok(plan.community[0].text.length <= 4096, "the card is delivered");
+    const { text } = plan.community[0];
+    assert.ok(text.length <= 4096, "the card is delivered");
+    assert.deepEqual(
+        [...text.matchAll(/…and (\d+) more/g)].map(([, n]) => +n),
+        [15, 15],
+    );
 });
 
 test("listing changes: newly filtered, and back in the default list", () => {
@@ -1171,7 +1284,6 @@ test("listing changes: newly filtered, and back in the default list", () => {
     ];
     // community/a/gone left both lists: removed or private, not back.
     assert.deepEqual(listingChanges(before, filtered, shown), {
-        filtered: 2,
         newly: [{ model: "community/a/new", health: 20 }],
         back: [{ model: "community/a/back", health: 92 }],
     });

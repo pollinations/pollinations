@@ -350,7 +350,7 @@ test("edits use a complete 512px RGB PNG and a cache-busted edit instruction", (
     assert.equal(png.subarray(-8, -4).toString(), "IEND");
 });
 
-test("a fallback's image is still a success", () => {
+test("a fallback's image is still a success, and says which model answered", () => {
     const image = imageProbeRequest(model, "marker", "edit").body.image.split(
         ",",
     )[1];
@@ -363,6 +363,7 @@ test("a fallback's image is still a success", () => {
             body,
         );
         assert.equal(result.ok, true);
+        assert.equal(result.modelUsed, served);
     }
 });
 

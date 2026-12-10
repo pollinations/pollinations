@@ -878,6 +878,8 @@ export class Watch extends DurableObject {
         );
         // A message Discord rejects stays pending and fails the cycle.
         const rejected = new Set();
+        // The day's listing changes are done once every owner's card is.
+        let listingCards = found.filter((i) => i.kind === "listings").length;
         const linked = plan.community.length ? await this.linkedDiscord() : [];
         for (const [messages, webhook, channel] of [
             [plan.community, "COMMUNITY_WEBHOOK_URL", "community"],
@@ -894,7 +896,7 @@ export class Watch extends DurableObject {
                 }
                 const [incident] = message.incidents;
                 for (const k of incident.quiet) state.quiet[k] = now;
-                if (incident.kind === "listings")
+                if (incident.kind === "listings" && !--listingCards)
                     await this.ctx.storage.put("listings", listings.saved);
                 // A told mismatch needs a new check before it is due again.
                 if (incident.kind === "mismatch")

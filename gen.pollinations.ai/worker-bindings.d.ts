@@ -31,6 +31,7 @@ interface CloudflareBindings {
     DEEPINFRA_API_KEY: string;
     DEEPINFRA_TEAM_API_KEY?: string;
     FAL_KEY: string;
+    MESHY_API_KEY?: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;
     STABILITY_API_KEY?: string;

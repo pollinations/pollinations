@@ -33,6 +33,25 @@ const MODEL3D_BASE_SERVICES = {
         outputModalities: ["3d"],
         maxReferenceImages: 1,
     },
+    "meshy/latest": {
+        aliases: [],
+        provider: "meshy",
+        publisher: "Meshy",
+        category: "3d",
+        addedDate: new Date("2026-12-07").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        alpha: true,
+        flatRate: true,
+        cost: {
+            // 20 credits per mesh at the monthly Pro rate of $20 / 1,000 credits.
+            completionImageTokens: 0.4,
+        },
+        title: "Meshy",
+        description: "Generate an untextured GLB mesh from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["3d"],
+    },
     "tripo3d/p2": {
         aliases: [],
         provider: "fal",

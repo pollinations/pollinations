@@ -3,6 +3,7 @@ const model3dEnv = new Map<string, string>();
 const MODEL3D_ENV_KEYS = [
     "FAL_KEY",
     "INFERENCEPORT_API_KEY",
+    "MESHY_API_KEY",
 ] as const satisfies readonly (keyof CloudflareBindings)[];
 
 export function syncModel3dEnvironment(env: CloudflareBindings): void {

@@ -6,13 +6,13 @@ import POLLI_UI_TOKENS_CSS from "../../../packages/ui/src/styles/tokens.css?raw"
 export const POLLINATIONS_DOCS_CSS = `
 ${POLLI_UI_TOKENS_CSS}
 
-/* The dashboard's lockup, a thin rule, then "Docs": the drawer is the only
+/* The logo mark, a thin rule, then "Docs": the drawer is the only
    header. */
 .ph-docs-brand {
     display: flex; align-items: center; gap: 12px; padding: 16px 14px 8px;
     flex-shrink: 0; color: var(--scalar-sidebar-color-1); text-decoration: none;
 }
-.ph-docs-lockup svg { display: block; height: 20px; width: auto; }
+.ph-docs-mark svg { display: block; height: 24px; width: auto; }
 .ph-docs-divider {
     width: 1px; height: 16px; background: var(--scalar-sidebar-border-color);
 }

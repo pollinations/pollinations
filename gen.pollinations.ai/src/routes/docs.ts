@@ -27,8 +27,8 @@ import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { stringify as yamlStringify } from "yaml";
 import type { Env } from "@/env.ts";
 import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
-import BRAND_LOCKUP_SVG from "../../../packages/ui/src/brand/lockup-horizontal.svg?raw";
 import LOGO_WHITE_SVG from "../../../packages/ui/src/brand/lockup-horizontal-white.svg?raw";
+import BRAND_MARK_SVG from "../../../packages/ui/src/brand/mark.svg?raw";
 import { authenticateDocsRequest } from "../docs-client/request-auth.ts";
 import { CODE_SAMPLES, RESPONSE_EXAMPLES } from "./docs-samples.ts";
 import {
@@ -625,7 +625,7 @@ const GUIDE_REDIRECT_TAGS: Record<string, string> = {
 function pollinationsDocsHtml(appKey: string): string {
     const navIcons = JSON.stringify(DOC_TAG_NAV_ICON_HTML);
     const sidebarBrand = JSON.stringify(
-        `<a href="/docs" class="ph-docs-brand" aria-label="Pollinations Docs"><span class="ph-docs-lockup" aria-hidden="true">${BRAND_LOCKUP_SVG}</span><span class="ph-docs-divider" aria-hidden="true"></span><span class="ph-docs-label">Docs</span></a>`,
+        `<a href="/docs" class="ph-docs-brand" aria-label="Pollinations Docs"><span class="ph-docs-mark" aria-hidden="true">${BRAND_MARK_SVG}</span><span class="ph-docs-divider" aria-hidden="true"></span><span class="ph-docs-label">Docs</span></a>`,
     );
     const sidebarLinks = JSON.stringify(DOCS_SUPPORT_LINKS_HTML);
     const menuLinks = JSON.stringify(DOCS_MENU_LINKS)

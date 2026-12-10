@@ -215,14 +215,14 @@ const FROM_CODE = [
     {
         title: "MCP server",
         body: ["The ", code("deploySite"), " tool of the Pollinations MCP server"],
-        href: `${DOCS}#tag/mcp-servers`,
+        href: `${DOCS}/tag/mcp-servers`,
         icon: McpIcon,
         color: "var(--polli-color-modality-video)",
     },
     {
         title: "API",
         body: [code("PUT /account/sites/{name}")],
-        href: `${DOCS}#tag/account`,
+        href: `${DOCS}/tag/account`,
         icon: GlobeIcon,
         color: "var(--polli-color-modality-text)",
     },
@@ -243,7 +243,7 @@ const LIMITS = [
         title: "Sites are public",
         body: [
             "Never put an API key in one. Let visitors pay from their own balance with ",
-            h(InlineLink, { key: "wallets", href: `${DOCS}#tag/pollinations-pay` }, "Pollinations Pay"),
+            h(InlineLink, { key: "wallets", href: `${DOCS}/tag/pollinations-pay` }, "Pollinations Pay"),
             ".",
         ],
         icon: LockIcon,
@@ -295,7 +295,7 @@ function Page() {
                         ADDRESS,
                         h("div", { className: "row" },
                             h(ExternalLinkButton, {
-                                href: `${DOCS}#tag/sites`,
+                                href: `${DOCS}/tag/sites`,
                                 size: "lg",
                                 icon: h(BookIcon, { className: "polli:h-4 polli:w-4" }),
                             }, "Docs"),
@@ -319,7 +319,7 @@ function Page() {
                                 h(Surface, { className: "polli:flex polli:h-full polli:flex-col polli:gap-2 polli:p-5" }, Card(item))))))),
             h("footer", null,
                 h("nav", { "aria-label": "Links" },
-                    [["pollinations.ai", "https://pollinations.ai"], ["Docs", `${DOCS}#tag/sites`], ["CLI", CLI_URL], ["Dashboard", DASHBOARD]].map(([label, href]) =>
+                    [["pollinations.ai", "https://pollinations.ai"], ["Docs", `${DOCS}/tag/sites`], ["CLI", CLI_URL], ["Dashboard", DASHBOARD]].map(([label, href]) =>
                         h(InlineLink, { key: label, href, tone: "quiet", size: "footer" }, label))),
                 h("span", null, `© ${new Date().getFullYear()} Myceli.AI OÜ`))),
     ];

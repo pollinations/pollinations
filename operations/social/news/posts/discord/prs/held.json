@@ -4,11 +4,8 @@
       "merge_sha": "1a14cb440d7b454f21e178f6997870ea1789fe63",
       "merged_at": "2026-12-10T02:46:01Z",
       "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
-        "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra-watch",
         "deploy-cloudflare-production.yml:deploy-media"
       ]
     }

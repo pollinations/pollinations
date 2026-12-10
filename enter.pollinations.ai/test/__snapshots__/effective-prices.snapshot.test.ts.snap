@@ -2569,6 +2569,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000004,
     },
   },
+  "inferenceport-ai/ipai-3-max": {
+    "cost": {
+      "completionTextTokens": 0.000012,
+      "promptTextTokens": 0.0000036,
+    },
+    "price": {
+      "completionTextTokens": 0.000012,
+      "promptTextTokens": 0.0000036,
+    },
+  },
   "inferenceport-ai/ipai-3-pro": {
     "cost": {
       "completionTextTokens": 0.0000055,

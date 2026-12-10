@@ -4,6 +4,7 @@ import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 
@@ -56,13 +57,79 @@ function keyBudgetLink(c: RefusalContext): string {
     });
 }
 
-export function keyReservationFailed(c: RefusalContext): PaymentRequiredError {
+type FundsOptions = {
+    paidOnly?: boolean;
+    free?: boolean;
+    realtimeMedian?: boolean;
+};
+
+/** "$0.0123", or "about $0.0123" when rounding hides digits. */
+function amountOf(cost: number, ...compared: number[]): string {
+    const price = usd(cost, ...compared);
+    return price === `$${cost.toFixed(4)}` && Number(cost.toFixed(4)) !== cost
+        ? `about ${price}`
+        : price;
+}
+
+/** What the request needs, said the same way by every refusal. */
+function needs(
+    c: RefusalContext,
+    cost: number,
+    { realtimeMedian = false }: FundsOptions,
+    ...compared: number[]
+): string {
+    const amount = amountOf(cost, ...compared);
+    if (!realtimeMedian) return `This request needs ${amount} available.`;
+    const markup = c.var.auth?.apiKey?.byopMarkupApplies
+        ? ` plus ${MARKUP_PCT * 100}% app markup`
+        : "";
+    return `Opening a session needs ${amount} (7-day model median${markup}).`;
+}
+
+/** The key's budget cannot cover the request. Topping up the account cannot raise it. */
+function keyBudgetRefusal(
+    c: RefusalContext,
+    cost: number,
+    budget: number,
+    options: FundsOptions,
+    running = false,
+): PaymentRequiredError {
     const url = keyBudgetLink(c);
     return new PaymentRequiredError(
         "KEY_BUDGET_EXHAUSTED",
-        (link) =>
-            `Key budget unavailable. If other requests are running, wait for them to finish and try again. ${link("Review the key budget", url)}.`,
+        (link, isApiResponse) => {
+            const raise = link("Raise the key budget", url);
+            if (options.free)
+                return `Free requests need a key budget of zero or more. ${raise}.`;
+            const left =
+                budget < 0
+                    ? "This key is over budget."
+                    : isApiResponse
+                      ? `This key has ${usd(budget, cost)} left.`
+                      : "This key has too little budget left.";
+            if (cost <= 0)
+                return `${budget < 0 ? left : "This key has no budget left."} ${raise}.`;
+            const busy = running
+                ? " Your other requests in progress on this key are using the rest of its budget."
+                : "";
+            const shown = isApiResponse ? [budget] : [];
+            return `${left} ${needs(c, cost, options, ...shown)}${busy} ${raise}.`;
+        },
         url,
+    );
+}
+
+/** The key could not set aside what its wallet hold did. */
+export function keyReservationFailed(
+    c: RefusalContext,
+    needed: number,
+): PaymentRequiredError {
+    return keyBudgetRefusal(
+        c,
+        needed,
+        c.var.auth?.apiKey?.pollenBalance ?? 0,
+        {},
+        true,
     );
 }
 
@@ -71,91 +138,48 @@ export async function requireFunds(
     c: RefusalContext,
     cost: number,
     loadBalance: () => Promise<UserBalance>,
-    { paidOnly = false, free = false, realtimeMedian = false } = {},
+    options: FundsOptions = {},
 ): Promise<UserBalance> {
-    const apiKey = c.var.auth?.apiKey;
-    const budget = apiKey?.pollenBalance;
-    function requirement(
-        funds:
-            | "key budget"
-            | "paid balance"
-            | "Quest balance"
-            | "Quest or paid balance",
-        showBalances: boolean,
-        ...balances: number[]
-    ) {
-        const remaining =
-            funds === "paid balance" && showBalances
-                ? `, and you have ${usd(balances[0], cost)}`
-                : "";
-        const noCharge = realtimeMedian ? " Nothing was charged." : "";
-        if (cost <= 0) {
-            const usage = free ? "" : " Final cost depends on usage.";
-            if (funds === "paid balance")
-                return `This model needs a positive paid balance to start${remaining}.${usage}${noCharge}`;
-            if (free) {
-                return funds === "key budget"
-                    ? "Free requests need a key budget of zero or more."
-                    : `Free requests need a positive ${funds}.`;
-            }
-            return `A positive ${funds} is required.${usage}${noCharge}`;
-        }
-        const price = showBalances ? usd(cost, ...balances) : usd(cost);
-        const rounded =
-            price === `$${cost.toFixed(4)}` && Number(cost.toFixed(4)) !== cost;
-        const amount = rounded ? `about ${price}` : price;
-        const markup = apiKey?.byopMarkupApplies
-            ? ` plus ${MARKUP_PCT * 100}% app markup`
-            : "";
-        const basis = `7-day model median${markup}`;
-        if (funds === "paid balance") {
-            const estimate = realtimeMedian
-                ? `${amount}, based on the ${basis}`
-                : amount;
-            return `This model needs a paid balance above the estimate (${estimate}) to start${remaining}.${noCharge}`;
-        }
-        if (realtimeMedian) {
-            const source =
-                funds === "Quest or paid balance" ? " in one balance" : "";
-            return `Opening a session needs ${amount}${source} (${basis}).${noCharge}`;
-        }
-        if (funds === "Quest or paid balance")
-            return `Balance too low. One balance must cover ${amount} to start.`;
-        return `This request needs ${amount} to start.`;
-    }
+    const budget = c.var.auth?.apiKey?.pollenBalance;
     if (
         typeof budget === "number" &&
-        (budget < Math.max(0, cost) || (budget <= 0 && !free))
-    ) {
-        const url = keyBudgetLink(c);
-        throw new PaymentRequiredError(
-            "KEY_BUDGET_EXHAUSTED",
-            (link, isApiResponse) => {
-                const available =
-                    budget < 0
-                        ? "This key is over budget."
-                        : isApiResponse
-                          ? `This key has ${usd(budget, cost)} left.`
-                          : "This key has too little budget left.";
-                return `${available} ${requirement("key budget", isApiResponse, budget)} ${link("Raise the key budget", url)}.`;
-            },
-            url,
-        );
-    }
+        (budget < Math.max(0, cost) || (budget <= 0 && !options.free))
+    )
+        throw keyBudgetRefusal(c, cost, budget, options);
 
     const balance = await loadBalance();
-    const questOnly = apiKey?.questPollenOnly ?? false;
-    const spendable = questOnly ? { ...balance, packBalance: 0 } : balance;
-    if (canCoverEstimatedCharge(spendable, cost, paidOnly)) return balance;
+    const spendable = c.var.auth?.apiKey?.questPollenOnly
+        ? { ...balance, packBalance: 0 }
+        : balance;
+    if (canCoverEstimatedCharge(spendable, cost, options.paidOnly))
+        return balance;
+    throw balanceRefusal(c, cost, balance, options);
+}
 
+/**
+ * The account's balance cannot cover the request. `running` when it could,
+ * but requests already running hold the rest.
+ */
+function balanceRefusal(
+    c: RefusalContext,
+    cost: number,
+    balance: Pick<UserBalance, "tierBalance" | "packBalance"> &
+        Partial<Pick<UserBalance, "questPollenRestricted">>,
+    options: FundsOptions,
+    running = false,
+): PaymentRequiredError {
+    const { paidOnly = false, free = false } = options;
+    const apiKey = c.var.auth?.apiKey;
+    const questOnly = apiKey?.questPollenOnly ?? false;
     const canViewAccount = hasAccountPermission(apiKey, "usage");
     const allowPaidUrl = fixLink(c, "/edit-key", {
         id: apiKey?.id,
         ref: "agent_quest_pollen_only",
     });
-    if (balance.questPollenRestricted) {
+    const paidOnlyModel = "This model uses the paid balance only.";
+    if (balance.questPollenRestricted && !running) {
         const url = fixLink(c, "/top-up", { ref: "quest_pollen_restricted" });
-        throw new PaymentRequiredError(
+        return new PaymentRequiredError(
             "QUEST_POLLEN_RESTRICTED",
             (link) => {
                 const unlock = link("Top up", url);
@@ -163,9 +187,7 @@ export async function requireFunds(
                     "contact support",
                     "mailto:hello@pollinations.ai",
                 );
-                const model = paidOnly
-                    ? " This model needs the paid balance."
-                    : "";
+                const model = paidOnly ? ` ${paidOnlyModel}` : "";
                 const edit = questOnly
                     ? ` ${link("Allow paid balance", allowPaidUrl)} for this key to use paid funds.`
                     : "";
@@ -182,35 +204,103 @@ export async function requireFunds(
             ? "agent_quest_pollen_only_quests"
             : "agent_low_balance_quests",
     });
+    const { tierBalance, packBalance } = balance;
+    const busy =
+        "Your other requests in progress are using the rest of your balance. Wait for them to finish, or send fewer at once.";
     if (questOnly) {
-        throw new PaymentRequiredError(
+        return new PaymentRequiredError(
             "QUEST_POLLEN_ONLY",
             (link, isApiResponse) => {
-                const showBalances = isApiResponse && canViewAccount;
                 if (paidOnly)
-                    return `This model needs the paid balance. This key only spends Quest balance. ${link("Allow paid balance", allowPaidUrl)} for this key.`;
-                const remaining = showBalances
-                    ? ` It has ${usd(balance.tierBalance, cost)} available.`
-                    : "";
-                return `This key only spends Quest balance.${remaining} ${requirement("Quest balance", showBalances, balance.tierBalance)} ${link("Complete a Quest", quests)} or ${link("allow paid balance", allowPaidUrl)}.`;
+                    return `${paidOnlyModel} This key only spends Quest balance. ${link("Allow paid balance", allowPaidUrl)} for this key.`;
+                const fix = `${link("Complete a Quest", quests)} or ${link("allow paid balance", allowPaidUrl)} for this key.`;
+                if (free)
+                    return `Free requests need a positive Quest balance. ${fix}`;
+                if (cost <= 0)
+                    return `Your Quest balance is empty, and this key only spends Quest balance. ${fix}`;
+                const showBalances = isApiResponse && canViewAccount;
+                const reason = running
+                    ? ` ${busy}`
+                    : showBalances
+                      ? ` The Quest balance has ${usd(tierBalance, cost)}.`
+                      : "";
+                const shown = showBalances ? [tierBalance] : [];
+                return `This key only spends Quest balance. ${needs(c, cost, options, ...shown)}${reason} ${fix}`;
             },
             allowPaidUrl,
             paidOnly,
         );
     }
 
-    throw new PaymentRequiredError(
+    return new PaymentRequiredError(
         "INSUFFICIENT_BALANCE",
         (link, isApiResponse) => {
             const showBalances = isApiResponse && canViewAccount;
-            if (paidOnly)
-                return `${requirement("paid balance", showBalances, balance.packBalance)} ${link("Top up", topUp)}.`;
-            const remaining = showBalances
-                ? ` You have ${usd(balance.tierBalance, cost)} in Quest balance and ${usd(balance.packBalance, cost)} in paid balance.`
-                : "";
-            return `${requirement("Quest or paid balance", showBalances, balance.tierBalance, balance.packBalance)}${remaining} ${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`;
+            if (paidOnly) {
+                const fix = `${link("Top up", topUp)}.`;
+                if (free)
+                    return `Free requests need a positive paid balance. ${fix}`;
+                if (cost <= 0)
+                    return `Your paid balance is empty, and this model uses the paid balance only. ${fix}`;
+                const reason = running
+                    ? ` ${busy}`
+                    : showBalances
+                      ? ` You have ${usd(packBalance, cost)}.`
+                      : " That is more than your paid balance.";
+                const shown = showBalances ? [packBalance] : [];
+                return `${paidOnlyModel} ${needs(c, cost, options, ...shown)}${reason} ${fix}`;
+            }
+            const fix = `${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`;
+            if (free)
+                return `Free requests need a positive Quest or paid balance. ${fix}`;
+            if (cost <= 0) return `Your balance is empty. ${fix}`;
+            const reason = running
+                ? ` ${busy}`
+                : showBalances
+                  ? ` One balance must cover it: you have ${usd(tierBalance, cost)} in Quest balance and ${usd(packBalance, cost)} in paid balance.`
+                  : isApiResponse
+                    ? " One balance must cover it."
+                    : " That is more than your balance.";
+            const shown = showBalances ? [tierBalance, packBalance] : [];
+            return `${needs(c, cost, options, ...shown)}${reason} ${fix}`;
         },
         topUp,
         paidOnly,
+    );
+}
+
+/**
+ * The attempt's cost could not be set aside: the balance is too low, or
+ * requests already running hold the rest of it.
+ */
+export function walletHoldRefused(
+    c: RefusalContext,
+    {
+        needed,
+        paidOnly,
+        balance,
+    }: {
+        needed: number;
+        paidOnly: boolean;
+        balance: Pick<UserBalance, "tierBalance" | "packBalance">;
+    },
+): PaymentRequiredError {
+    const spendable = c.var.auth?.apiKey?.questPollenOnly
+        ? { ...balance, packBalance: 0 }
+        : balance;
+    const running = canCoverEstimatedCharge(spendable, needed, paidOnly);
+    return balanceRefusal(c, needed, balance, { paidOnly }, running);
+}
+
+/** An account that has never bought a pack already runs its limit of requests. */
+export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
+    const topUp = fixLink(c, "/top-up", { ref: "agent_concurrency_limit" });
+    return new PaymentRequiredError(
+        "CONCURRENCY_LIMIT",
+        (link) =>
+            `This account is at its limit of ${UNPAID_REQUESTS_AT_ONCE} concurrent paid requests. Wait for one to finish, or ${link("buy a credit pack ($2 or more)", topUp)} to remove this limit for good.`,
+        topUp,
+        true,
+        429,
     );
 }

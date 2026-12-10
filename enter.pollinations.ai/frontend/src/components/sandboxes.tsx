@@ -752,10 +752,15 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                     Connect with SSH or VS Code: run this once,
                                     then use the ssh command on its card.
                                 </p>
-                                <CopyField
-                                    label="Copy the polli setup command"
-                                    value={SSH_SETUP}
-                                />
+                                {/* The small pill the template cards use,
+                                    only as wide as the command. */}
+                                <div className="w-fit min-w-0 max-w-full">
+                                    <CopyField
+                                        label="Copy the polli setup command"
+                                        value={SSH_SETUP}
+                                        size="sm"
+                                    />
+                                </div>
                             </div>
                         </div>
                     </Footnotes>
@@ -886,7 +891,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                             <PlayIcon />
                                         )
                                     }
-                                    aria-busy={creating}
+                                    loading={creating}
                                     disabled={!canConfirm}
                                 >
                                     {!pending
@@ -921,7 +926,7 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
                                         Choose a template and how long to run
                                         it.{" "}
                                         <InlineLink
-                                            href={genDocsUrl("#tag/sandboxes")}
+                                            href={genDocsUrl("/tag/sandboxes")}
                                         >
                                             Read the guide
                                         </InlineLink>

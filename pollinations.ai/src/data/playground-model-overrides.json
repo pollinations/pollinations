@@ -45,6 +45,22 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         "soundToggleDefault": true
     },
+    "black-forest-labs/flux-3.1-video": {
+        "reason": "Match the video adapter’s aspect ratios. The opening frame and reference media use separate generation modes.",
+        "source": "gen.pollinations.ai/src/image/models/fluxMaxVideoModel.ts",
+        "ratios": [
+            "",
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4",
+            "21:9",
+            "2:1",
+            "9:21"
+        ],
+        "exclusiveReferences": true
+    },
     "bytedance/seedance-1-pro-fast": {
         "reason": "Match the video adapter’s aspect ratios. Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
@@ -224,11 +240,6 @@
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         "defaultRatio": "16:9"
     },
-    "liquid/d1": {
-        "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
-        "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
-    },
     "liquid/d1.2": {
         "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
@@ -303,6 +314,28 @@
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "ratios": ["", "16:9", "9:16", "1:1", "4:3", "3:4"],
         "defaultRatio": "16:9"
+    },
+    "prunaai/p-video-2-pro-lipsync": {
+        "reason": "The input clip and soundtrack set the output shape and length.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [],
+        "autoDurationWithReferenceVideo": true,
+        "audioCatalog": {
+            "max_reference_audios": 1
+        }
+    },
+    "prunaai/p-video-2-pro-replace": {
+        "reason": "The source video sets duration and aspect ratio. Its soundtrack is kept by default.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [""],
+        "autoDurationWithReferenceVideo": true,
+        "soundToggleDefault": true
+    },
+    "prunaai/p-video-upscale": {
+        "reason": "The input clip sets duration and aspect ratio. The resolution picker sets the minimum target.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "ratios": [],
+        "autoDurationWithReferenceVideo": true
     },
     "quiverai/arrow-2": {
         "reason": "Preview native SVG with optional image input until the catalog publishes the format.",

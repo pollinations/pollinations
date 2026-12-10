@@ -14,7 +14,8 @@ const environmentConfig = {
     development: {
         baseUrl: developmentBaseUrl,
         apiBaseUrl: configuredApiBaseUrl ?? "/api",
-        genBaseUrl: "http://localhost:8788",
+        genBaseUrl:
+            import.meta.env.VITE_GEN_BASE_URL ?? "http://localhost:8788",
         authPath: "/api/auth",
     },
     staging: {
@@ -34,6 +35,6 @@ const environmentConfig = {
 export const config =
     environmentConfig[import.meta.env.MODE as keyof typeof environmentConfig];
 
-export function genDocsUrl(hash = ""): string {
-    return `${config.genBaseUrl}/docs${hash}`;
+export function genDocsUrl(path = ""): string {
+    return `${config.genBaseUrl}/docs${path}`;
 }

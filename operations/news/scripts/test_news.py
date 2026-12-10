@@ -1543,14 +1543,43 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertIn(f"deploy-cloudflare-production.yml:{target}", targets)
         self.assertIn("deploy-website-cloudflare.yml:deploy", targets)
         self.assertEqual(deploy_posts.required_targets(["operations/news/scripts/posts.py"]), [])
-        self.assertEqual(deploy_posts.required_targets(["apps/mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/pollinations/worker.js"]),
                          ["deploy-applications.yml:Deploy apps/mcp"])
-        self.assertEqual(deploy_posts.required_targets(["apps/ask-jev-mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/ask-jev/worker.js"]),
                          ["deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp"])
         self.assertEqual(deploy_posts.required_targets(["operations/infrastructure/e2b/Dockerfile"]),
                          ["deploy-e2b-templates.yml:build"])
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
+
+    def test_infra_watch_filter_names_the_real_deploy_job(self):
+        workflow = "deploy-cloudflare-production.yml"
+        targets = deploy_posts.required_targets(["shared/registry/text.ts"])
+        self.assertIn(f"{workflow}:deploy-infra-watch", targets)
+        self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        deployed = deploy_posts.deployed(
+            workflow,
+            [{"name": "deploy-infra-watch", "conclusion": "success",
+              "started_at": "2026-10-01T00:00:00Z", "steps": []}],
+        )
+        self.assertIn(f"{workflow}:deploy-infra-watch", deployed)
+
+    def test_held_infra_watch_target_requires_a_successful_deploy(self):
+        workflow = "deploy-cloudflare-production.yml"
+        held = {"21662": {"merge_sha": "pr", "merged_at": "2026-12-08T16:32:48Z",
+                          "required": [f"{workflow}:deploy-infra_watch"]}}
+        job = {"name": "deploy-infra-watch", "conclusion": "skipped"}
+        run = {"id": 1, "head_sha": "production", "created_at": "2026-12-08T16:37:18Z"}
+
+        with patch("deploy_posts.pages", side_effect=lambda path, *_args, **_kwargs:
+                   [run] if path.startswith("actions/workflows/") else [job]), \
+             patch("deploy_posts.includes", return_value=True) as includes:
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            job["conclusion"] = "success"
+            includes.return_value = False
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            includes.return_value = True
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
 
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"
@@ -1635,6 +1664,44 @@ class DeploymentReadinessTest(unittest.TestCase):
             return {"status": "ahead"}
         with patch("deploy_posts.github", side_effect=api):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+
+class GithubRetryTest(unittest.TestCase):
+    class Response:
+        def __init__(self, status, body=None, headers=None):
+            self.status_code = status
+            self.body = body
+            self.headers = headers or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code))
+
+        def json(self):
+            return self.body
+
+    def test_retries_transient_github_errors_and_honors_retry_after(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            for first, delay in ((self.Response(502), 1),
+                                 (self.Response(429, headers={"retry-after": "7"}), 7)):
+                with patch("deploy_posts.github_api_request",
+                           side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
+                     patch("deploy_posts.time.sleep") as sleep:
+                    self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+                self.assertEqual(api.call_count, 2)
+                sleep.assert_called_once_with(delay)
+
+    def test_does_not_retry_a_client_error(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github_api_request",
+                   return_value=self.Response(404)) as api, \
+             patch("deploy_posts.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.github("compare/a...b")
+        self.assertEqual(api.call_count, 1)
+        sleep.assert_not_called()
 
 
 if __name__ == "__main__":

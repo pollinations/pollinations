@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, vi } from "vitest";
-import { test } from "./fixtures.ts";
+import { expireKeyCreationCooldown, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 
@@ -709,6 +709,7 @@ describe("GET /api/oauth/userinfo", () => {
         expect(bare).not.toHaveProperty("email");
 
         // profile scope granted → PII included
+        await expireKeyCreationCooldown();
         const profileKey = await mint(["profile"]);
         const profileRes = await SELF.fetch(`${BASE}/api/oauth/userinfo`, {
             headers: { Authorization: `Bearer ${profileKey}` },

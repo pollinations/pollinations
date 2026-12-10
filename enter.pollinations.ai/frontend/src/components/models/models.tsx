@@ -42,7 +42,7 @@ import {
     getModelQueryFilterTokens,
     getModelQuerySuggestions,
     getModelQueryVisibleSearch,
-    MODEL_QUERY_FILTER_KEYS,
+    MODEL_PAGE_QUERY_FILTER_KEYS,
     type ModelQueryDraftFilter,
     type ModelQueryFilterKey,
     type ModelQueryFilterToken,
@@ -83,7 +83,7 @@ const QUERY_FILTER_KEYS_BY_KIND: Record<
     CatalogKind,
     readonly ModelQueryFilterKey[]
 > = {
-    models: MODEL_QUERY_FILTER_KEYS,
+    models: MODEL_PAGE_QUERY_FILTER_KEYS,
     agent: AGENT_QUERY_FILTER_KEYS,
     mcp: [],
 };
@@ -605,7 +605,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         Avoid sensitive data.
                     </strong>{" "}
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <InlineLink href="https://gen.pollinations.ai/docs#tag/safety">
+                        <InlineLink href="https://gen.pollinations.ai/docs/tag/safety">
                             Privacy filter
                         </InlineLink>
                         <span aria-hidden="true">·</span>
@@ -616,7 +616,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 </Alert>
             )}
             {activeTab === "mcp" ? (
-                <McpServerList query={query} />
+                <McpServerList query={query} models={catalogModels} />
             ) : (
                 <SectionContent loading={catalogLoading}>
                     {catalogError ? (

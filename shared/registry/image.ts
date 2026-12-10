@@ -4,6 +4,19 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
+
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
 export const HOTSHOT_XL_SIDE_LENGTH = 512;
@@ -200,10 +213,13 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
     },
     "lykon/dreamshaper-8-lcm": {
-        // Kept for the legacy image proxy worker, which calls it as "sana", and
-        // for existing callers: hidden from the catalog, still served.
+        // Classic API (image.pollinations.ai) only: it calls this model as
+        // "sana". Reserved for its key's account so other callers cannot skip
+        // the Classic per-IP free limit and fill the same GPU pool.
         aliases: ["sana", "dreamshaper"],
         hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "vast",
         publisher: "Lykon",
         category: "image",
@@ -352,6 +368,54 @@ const IMAGE_BASE_SERVICES = {
         title: "FLUX.3 Image",
         description:
             "Create or edit a 1K or 2K image using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
+    "black-forest-labs/flux-3-1-image": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Black Forest Labs",
+        category: "image",
+        addedDate: new Date("2026-12-03").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: flux31OpenRouterCost(0.015),
+        ...defineCostVariants(
+            {
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "1K",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        title: "FLUX.3.1 Image",
+        description:
+            "Create or edit a 1K, 2K, or 4K image using up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -607,6 +671,27 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash-Lite Image route.
+    },
+    "google/gemini-nano-banana-3": {
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "image",
+        addedDate: new Date("2026-12-08").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Gemini API standard SKUs, Cloud Billing service AEFD-7695-64FA.
+            promptTextTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            completionTextTokens: perMillion(7.5),
+            completionImageTokens: perMillion(30),
+        },
+        title: "Nano Banana 3",
+        description: "Generate and edit images at up to 4K resolution",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],
@@ -2563,13 +2648,11 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-10-20").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal.ai FLUX 3 Max promotional per-second rates (2026-10-20), 75% off
-        // through 2026-11-07. List after the promotion: $0.17/s at 720p and
-        // $0.29/s at 1080p (follow-up PR). fal's page lists no separate audio rate.
-        cost: { completionVideoSeconds: 0.0425 },
+        // fal list rates per output second, effective 2026-12-08 UTC.
+        cost: { completionVideoSeconds: 0.17 },
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.0725 },
+                "1080p": { completionVideoSeconds: 0.29 },
             },
             matchResolution("1080p"),
             {
@@ -2596,6 +2679,90 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        minDuration: 5,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "black-forest-labs/flux-3.1-video": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Black Forest Labs",
+        category: "video",
+        addedDate: new Date("2026-12-09").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal launch rates per output second (2026-12-09, end date not
+        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
+        // units per second. List is double. Charges use fal's reported units
+        // at its live unit price, so update these quotes when fal's changes.
+        cost: { completionVideoSeconds: 0.06 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.11 },
+                reference: { completionVideoSeconds: 0.065 },
+                "1080p_reference": { completionVideoSeconds: 0.1192 },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferences)
+                    return hd ? "1080p_reference" : "reference";
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                reference: {
+                    label: "720p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 720p.",
+                },
+                "1080p_reference": {
+                    label: "1080p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        reference: "720p",
+                        "1080p_reference": "1080p",
+                    },
+                },
+                {
+                    key: "references",
+                    label: "References",
+                    values: {
+                        "": "None",
+                        "1080p": "None",
+                        reference: "Included",
+                        "1080p_reference": "Included",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "FLUX 3.1 Video",
+        description:
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 1, // Opening frame only.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
@@ -2962,7 +3129,7 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 2,
     },
-    // Pruna p-video is one Replicate model priced per second by resolution:
+    // Both P-Video providers bill standard output seconds by resolution:
     // 720p $0.02/s and 1080p $0.04/s in standard mode.
     "prunaai/p-video": {
         aliases: [
@@ -2972,14 +3139,14 @@ const IMAGE_BASE_SERVICES = {
             "pruna-video-1080p",
             "p-video",
         ],
-        provider: "replicate",
+        provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.02, // Replicate 720p per sec
+            completionVideoSeconds: 0.02, // 720p per second
         },
         ...defineCostVariants(
             {
@@ -3018,6 +3185,137 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 1,
         maxDuration: 10,
         defaultDuration: 5,
+    },
+    "prunaai/p-video-2-pro-replace": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.1 },
+        ...defineCostVariants(
+            {
+                "480p": { completionVideoSeconds: 0.05 },
+                "1080p": { completionVideoSeconds: 0.12 },
+                "2k": { completionVideoSeconds: 0.14 },
+                "4k": { completionVideoSeconds: 0.18 },
+            },
+            matchResolution("480p", "1080p", "2k", "4k"),
+            {
+                "480p": { label: "480p", description: "480p output." },
+                "1080p": { label: "1080p", description: "1080p output." },
+                "2k": { label: "2K", description: "2K output." },
+                "4k": { label: "4K", description: "4K output." },
+            },
+            "768p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "768p",
+                        "480p": "480p",
+                        "1080p": "1080p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["768p", "480p", "1080p", "2k", "4k"],
+        title: "P-Video-2-Pro-Replace",
+        description:
+            "Use reference photos to replace up to two people in a clip of 10 seconds or less while preserving the scene, motion, and soundtrack.",
+        inputModalities: ["text", "image", "video"],
+        outputModalities: ["video"],
+        videoCapabilities: [
+            "reference_images",
+            "reference_videos",
+            "audio_output",
+        ],
+        maxReferenceImages: 2,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        maxDuration: 10,
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-2-pro-lipsync": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        resolutions: ["source"],
+        title: "P-Video-2-Pro-Lipsync",
+        description:
+            "Dub an existing talking video with supplied speech while preserving the original framing and background.",
+        inputModalities: ["video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceImages: 0,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 60,
+        defaultDuration: 5, // Estimate only. The shorter input sets the output length.
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-upscale": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.007 },
+        ...defineCostVariants(
+            {
+                "720p": { completionVideoSeconds: 0.0035 },
+                "2k": { completionVideoSeconds: 0.014 },
+                "4k": { completionVideoSeconds: 0.028 },
+            },
+            matchResolution("720p", "2k", "4k"),
+            {
+                "720p": { label: "720p", description: "Billed at 720p." },
+                "2k": { label: "2K", description: "Billed at 2K." },
+                "4k": { label: "4K", description: "Billed at 4K." },
+            },
+            "1080p",
+            [
+                {
+                    key: "resolution",
+                    label: "Returned resolution",
+                    values: {
+                        "": "1080p",
+                        "720p": "720p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1080p", "720p", "2k", "4k"],
+        title: "P-Video Upscale Turbo",
+        description:
+            "Upscale a clip to 4K, preserve its aspect ratio and audio, and optionally interpolate to 60 fps.",
+        inputModalities: ["video"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["reference_videos", "audio_output"],
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 100,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        billedSecondsFollowReference: true,
     },
     "kandinskylab/kandinsky-6.0-lite": {
         aliases: [],

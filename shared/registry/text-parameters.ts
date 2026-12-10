@@ -43,13 +43,13 @@ export const CHAT_PARAMETERS = {
     ],
     // Chat-to-Responses conversion does not forward top-level verbosity.
     azureResponses: [...TOOL_CHAT, "reasoning_effort", "parallel_tool_calls"],
-    // OVH rejects `stop` (reasoning runs in a separate channel) and
-    // `parallel_tool_calls: false`, so neither is listed.
-    ovhGptOss: [
+    // DeepInfra accepts `logprobs` on gpt-oss-20b but returns none. `stop` and
+    // `parallel_tool_calls` stay off the list: the earlier OVH route rejected them
+    // and they are not verified on DeepInfra.
+    deepinfraGptOss: [
         ...TOOL_CHAT,
         ...SAMPLING,
         ...PENALTIES,
-        ...LOGPROBS,
         "seed",
         "reasoning_effort",
         "logit_bias",
@@ -119,6 +119,15 @@ export const CHAT_PARAMETERS = {
         "verbosity",
     ],
     gemini25: [...SAMPLED_CHAT, ...OPENROUTER_REASONING, "seed"],
+    // The web search route rejects tools: "does not support tool calling".
+    gemini25Search: [
+        ...CHAT,
+        "response_format",
+        ...SAMPLING,
+        "stop",
+        ...OPENROUTER_REASONING,
+        "seed",
+    ],
     gemini3: [
         ...SAMPLED_CHAT,
         ...OPENROUTER_REASONING,
@@ -159,7 +168,15 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "stop",
     ],
-    azureOpenModels: [...CHAT, ...SAMPLING, ...PENALTIES, "seed", "stop"],
+    // Azure Llama and Mistral Large 3 answer tools and tool_choice: required.
+    azureOpenModels: [
+        ...CHAT,
+        ...TOOLS,
+        ...SAMPLING,
+        ...PENALTIES,
+        "seed",
+        "stop",
+    ],
     openRouterCohere: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
@@ -172,10 +189,17 @@ export const CHAT_PARAMETERS = {
     azureOpenReasoning: [...SAMPLED_CHAT, "reasoning_effort"],
     // Bedrock Qwen3 Coder rejects stop and has no seed/logprobs controls.
     bedrockQwenCoder: [...TOOL_CHAT, ...SAMPLING],
-    // Bedrock Kimi fixes top_p at 0.95, rejects penalties and omits logprobs.
+    // Bedrock and Azure Baseten Kimi fix top_p at 0.95 and reject penalties.
     bedrockKimi: [
         ...TOOL_CHAT,
         "temperature",
+        "stop",
+        "reasoning_effort",
+        "parallel_tool_calls",
+    ],
+    // Bedrock Ergo accepts temperature only at 1 and top_p only at 0.99.
+    bedrockErgo: [
+        ...TOOL_CHAT,
         "stop",
         "reasoning_effort",
         "parallel_tool_calls",
@@ -208,6 +232,16 @@ export const CHAT_PARAMETERS = {
     // ("prompt speculation is not supported with --session-aware-prompt-cache").
     fireworksReasoningNoPrediction: [
         ...EXTENDED_CHAT,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "logit_bias",
+    ],
+    // Azure Baseten GLM-5.3-Flash accepts logprobs but returns none.
+    azureGlmFlash: [
+        ...SAMPLED_CHAT,
+        ...PENALTIES,
+        "seed",
+        "top_k",
         "reasoning_effort",
         "parallel_tool_calls",
         "logit_bias",
@@ -253,7 +287,17 @@ export const CHAT_PARAMETERS = {
         "stop",
         "logit_bias",
     ],
-    inkling2Mini: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
+    // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
+    solarMini45: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...PENALTIES,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "parallel_tool_calls",
+        "structured_outputs",
+    ],
+    inkling2: [...TOOL_CHAT, ...SAMPLING, ...OPENROUTER_REASONING],
     inklingSmall: [
         ...CHAT,
         ...SAMPLING,
@@ -281,14 +325,12 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
     ],
     mimo: [...SAMPLED_CHAT, ...PENALTIES, ...OPENROUTER_REASONING],
-    openRouterGlm53: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
+    openRouterGlm54: [
+        ...TOOL_CHAT,
+        ...SAMPLING,
+        ...LOGPROBS,
         ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
+        "structured_outputs",
         "reasoning_effort",
     ],
     llamaScout: [
@@ -301,12 +343,13 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
     ],
     openRouterMinimax27: [
-        ...SAMPLED_CHAT,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        ...SAMPLING,
+        "stop",
         "seed",
+        ...OPENROUTER_REASONING,
     ],
     openRouterMuseGlimmer: [
         ...SAMPLED_CHAT,
@@ -341,13 +384,10 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
-    openRouterKimiStreamLake: [
-        ...TOOL_CHAT,
-        ...LOGPROBS,
+    openRouterKimiCoreWeave: [
+        ...EXTENDED_CHAT,
         ...OPENROUTER_REASONING,
-        "stop",
         "structured_outputs",
-        "top_p",
     ],
     museSpark: [...CHAT, "temperature", "tools"],
     // Probed on Fireworks (2026-11-03); it rejects OpenRouter's `reasoning`.
@@ -370,6 +410,13 @@ export const CHAT_PARAMETERS = {
         "stop",
         "structured_outputs",
     ],
+    // Accepts sampling; always reasons with adjustable effort.
+    vercelReasoningSampled: [
+        ...SAMPLED_CHAT,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+        "structured_outputs",
+    ],
     // OpenRouter endpoint parameters (2026-10-12); Meta is its only endpoint.
     openRouterMuseWonder: [
         ...TOOL_CHAT,
@@ -379,6 +426,13 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
         "structured_outputs",
         "top_k",
+    ],
+    vercelGlm54: [
+        ...TOOL_CHAT,
+        "temperature",
+        "stop",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
     ],
     // Vercel catalog parameters (2026-10-12): no top_p, top_k, or
     // repetition_penalty.
@@ -416,19 +470,11 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
-    // Novita route (2026-09-18).
     openRouterHy3: [
-        "max_tokens",
-        "stream",
-        ...TOOLS,
+        ...TOOL_CHAT,
         "structured_outputs",
         "temperature",
-        "top_p",
-        "top_k",
-        ...PENALTIES,
-        "repetition_penalty",
         "stop",
-        "seed",
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
@@ -464,31 +510,6 @@ export const CHAT_PARAMETERS = {
         "response_format",
         "structured_outputs",
         ...OPENROUTER_REASONING,
-    ],
-    // OpenRouter Nex AGI bf16 tag for Nex-N2.5-Mini (2026-10-03); the endpoint has no tool support.
-    openRouterNexMini: [
-        "max_tokens",
-        "stream",
-        "structured_outputs",
-        "temperature",
-        "top_p",
-        "top_k",
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
-    // OpenRouter Nex AGI fp8 tag for Nex-N2.5-Pro (2026-10-03).
-    openRouterNexPro: [
-        "max_tokens",
-        "stream",
-        ...TOOLS,
-        "structured_outputs",
-        "temperature",
-        "top_p",
-        "top_k",
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
     ],
     // OpenRouter DeepInfra fp16 tag for Ling 3.0 Flash VL (2026-09-19).
     openRouterLing: [
@@ -621,7 +642,8 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
         "reasoning_effort",
     ],
-    qwenGuard: [...CHAT, ...SAMPLING, ...LOGPROBS, "seed"],
+    // OVH answers `top_logprobs` above 1 with a 400.
+    qwenGuard: [...CHAT, ...SAMPLING, "logprobs", "seed"],
     // The System One adapter forwards the native request untouched, so token
     // caps, sampling and tools have no effect; only the SSE wrapper is ours.
     typesafeJev: ["stream"],

@@ -630,12 +630,17 @@ test("search engines get robots.txt and browsers on / get the website", async ()
     expect(robots.response.status).toBe(200);
     expect(robots.text).toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
 
-    for (const accept of [
-        "text/html,application/xhtml+xml,*/*;q=0.8",
-        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    for (const [accept, mode] of [
+        // Googlebot
+        ["text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+        // Chrome page load lists images as preferred as HTML
+        [
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "navigate",
+        ],
     ]) {
         const page = await call("/", {
-            headers: { accept },
+            headers: { accept, ...(mode && { "sec-fetch-mode": mode }) },
             testEnv: gen.testEnv,
         });
         expect(page.response.status, accept).toBe(301);
@@ -654,6 +659,8 @@ test("/ keeps its image for <img>, SDKs and HTML at q=0, uncached", async () => 
         "image/jpeg, text/html;q=0",
         "text/html;q=0, image/jpeg",
         "text/html;q=0.1, image/jpeg;q=1",
+        // Java's HttpURLConnection default
+        "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
     ]) {
         const { response } = await call("/", { headers: { accept } });
         expect(response.status, accept).not.toBe(301);

@@ -51,7 +51,8 @@ app.all("*", async (c) => {
     // an image of an empty prompt. Pages list text/html first; <img>, SDKs
     // and scripts don't. Neither answer may be cached across the two.
     if (pathname === "/") {
-        if (read && pagePreferred(c.req.header("accept"))) {
+        const navigate = c.req.header("sec-fetch-mode") === "navigate";
+        if (read && pagePreferred(c.req.header("accept"), navigate)) {
             c.header("Cache-Control", "no-store");
             c.header("Vary", "Accept");
             return c.redirect("https://pollinations.ai/", 301);
@@ -88,8 +89,12 @@ app.all("*", async (c) => {
     return generateOr500(c, url, "*");
 });
 
-/** Accept lists text/html first, at a q no other media range beats, as page loads send */
-function pagePreferred(accept = "") {
+/**
+ * Accept lists text/html first, at a q no other media range beats, as page
+ * loads send. An image type as preferred as HTML (Java's default Accept) is
+ * an image caller unless the browser marks the request as a page load.
+ */
+function pagePreferred(accept = "", navigate = false) {
     const ranges = accept.split(",").map((range) => {
         const [type, ...params] = range.split(";");
         const q = params.find((p) => p.trim().toLowerCase().startsWith("q="));
@@ -102,7 +107,12 @@ function pagePreferred(accept = "") {
     return (
         first.type === "text/html" &&
         first.q > 0 &&
-        ranges.every((range) => range.q <= first.q)
+        ranges.every((range) => range.q <= first.q) &&
+        (navigate ||
+            !ranges.some(
+                (range) =>
+                    range.type.startsWith("image/") && range.q === first.q,
+            ))
     );
 }
 

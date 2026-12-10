@@ -1200,6 +1200,9 @@ test("robots.txt is a real robots file, not a generation", async () => {
 });
 
 test("only the exact /robots.txt is the robots file", async () => {
-    const { text } = await call("/robots.txt/cat");
-    expect(text).not.toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
+    // These generated before and may be stored: the cache only skips /robots.txt
+    for (const path of ["/robots.txt/cat", "/ROBOTS.TXT", "/robots.txt/"]) {
+        const { text } = await call(path);
+        expect(text, path).not.toBe("User-agent: *\nAllow: /$\nDisallow: /\n");
+    }
 });

@@ -267,7 +267,9 @@ async function answer(request, env, ctx) {
 
     if (method === "OPTIONS") return preflight(request);
     if (read && path === "/") return redirect(request);
-    if (read && path === "/robots.txt") {
+    // The raw path: /ROBOTS.TXT and /robots.txt/ generated text before and
+    // may still be stored in R2, which only the exact path skips
+    if (read && url.pathname === "/robots.txt") {
         return send(ROBOTS, 200, {
             "Content-Type": "text/plain; charset=utf-8",
         });

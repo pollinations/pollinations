@@ -208,6 +208,17 @@ describe("--estimate", () => {
                 completionVideoSeconds: "0.08",
             },
         },
+        {
+            name: "qwen/qwen-image-2.1",
+            flat_rate: true,
+            pricing: {
+                currency: "pollen",
+                completionImageTokens: "0.00000002",
+            },
+            pricing_units: {
+                completionImageTokens: { unit: "megapixel", quantity: 1e6 },
+            },
+        },
     ];
 
     const run = async (
@@ -247,6 +258,31 @@ describe("--estimate", () => {
         expect(urls.map((u) => new URL(u).pathname)).toEqual(["/image/models"]);
         expect(result.model).toBe("tongyi-mai/z-image-turbo");
         expect(result.pollen).toBe(0.004);
+    });
+
+    it("leaves a megapixel image estimate unknown without a requested size", async () => {
+        const { result } = await run(createImageCommand(), [
+            "a cat",
+            "--model",
+            "qwen/qwen-image-2.1",
+            "--estimate",
+        ]);
+        expect(result.pollen).toBeNull();
+        expect(result.note).toContain("completionImageTokens");
+    });
+
+    it("prices a megapixel image when both sides are requested", async () => {
+        const { result } = await run(createImageCommand(), [
+            "a cat",
+            "--model",
+            "qwen/qwen-image-2.1",
+            "--width",
+            "1000",
+            "--height",
+            "1000",
+            "--estimate",
+        ]);
+        expect(result.pollen).toBeCloseTo(0.02);
     });
 
     it("uses the API default video model and the requested duration", async () => {

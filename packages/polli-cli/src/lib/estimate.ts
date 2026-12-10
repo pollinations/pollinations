@@ -21,8 +21,9 @@ export interface MediaModel {
 
 export interface MediaRequest {
     kind: "image" | "video";
-    width: number;
-    height: number;
+    /** Omitted when the request leaves the size to the server. */
+    width?: number;
+    height?: number;
     references: number;
     duration?: number;
     audio?: boolean;
@@ -66,9 +67,20 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             });
         };
 
-        if (field === "completionImageTokens" && declared?.unit === "megapixel")
-            add((req.width * req.height) / 1_000_000, "megapixel");
-        else if (field === "completionImageTokens" && perImage) add(1, "image");
+        if (field === "completionImageTokens" && declared?.unit === "megapixel") {
+            // The server picks the model default or an edit's source aspect
+            // when no size is sent, so only a requested size is quotable.
+            if (
+                req.width === undefined ||
+                req.height === undefined ||
+                !Number.isFinite(req.width) ||
+                !Number.isFinite(req.height) ||
+                req.width <= 0 ||
+                req.height <= 0
+            )
+                unpriced.push(field);
+            else add((req.width * req.height) / 1_000_000, "megapixel");
+        } else if (field === "completionImageTokens" && perImage) add(1, "image");
         else if (field === "promptImageTokens" && req.references === 0)
             continue;
         else if (field === "promptImageTokens" && perImage && !declared)

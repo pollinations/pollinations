@@ -69,8 +69,14 @@ export function createImageCommand() {
             if (opts.estimate)
                 return printEstimate(opts.model, {
                     kind: "image",
-                    width: Number(opts.width ?? 1024),
-                    height: Number(opts.height ?? 1024),
+                    width:
+                        opts.width === undefined
+                            ? undefined
+                            : Number(opts.width),
+                    height:
+                        opts.height === undefined
+                            ? undefined
+                            : Number(opts.height),
                     references: opts.image?.length ?? 0,
                 });
 

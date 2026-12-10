@@ -61,8 +61,14 @@ export function createVideoCommand() {
             if (opts.estimate)
                 return printEstimate(opts.model ?? DEFAULT_VIDEO_MODEL, {
                     kind: "video",
-                    width: Number(opts.width),
-                    height: Number(opts.height),
+                    width:
+                        opts.width === undefined
+                            ? undefined
+                            : Number(opts.width),
+                    height:
+                        opts.height === undefined
+                            ? undefined
+                            : Number(opts.height),
                     references: opts.image?.length ?? 0,
                     duration: opts.duration ? Number(opts.duration) : undefined,
                     audio: !!opts.audio,

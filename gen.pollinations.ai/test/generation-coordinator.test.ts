@@ -1217,6 +1217,42 @@ describe("GenerationCoordinator", () => {
         expect(alarm).toBe(now + 24 * 60 * 60 * 1_000);
     });
 
+    it("lets a caller rejoin a running job without starting another", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+
+        const [owner, joined, afterwards] = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const owner = coordinator.startAndWait(job);
+                await waitForAlarm(state);
+                const joined = coordinator.join(job.cache);
+                const { waiters } = coordinator as unknown as {
+                    waiters: Set<unknown>;
+                };
+                while (waiters.size < 2) {
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                }
+                await coordinator.alarm();
+                await state.storage.deleteAlarm();
+                return Promise.all([
+                    owner,
+                    joined,
+                    coordinator.join(job.cache),
+                ]);
+            },
+        );
+        expect(joined).toEqual(owner);
+        expect(afterwards).toBeNull();
+        await runInDurableObject(stub, async (_coordinator, state) => {
+            expect(await state.storage.getAlarm()).toBeNull();
+            expect(await state.storage.get("job")).toBeUndefined();
+        });
+    });
+
     it("joins concurrent callers for the same cache identity", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
         const stub = env.GENERATION_COORDINATOR.getByName(

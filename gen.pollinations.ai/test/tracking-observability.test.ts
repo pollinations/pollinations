@@ -3072,7 +3072,10 @@ describe("tracking observability", () => {
             });
             if (usageKind === "recovered") {
                 bindings.GENERATION_COORDINATOR = {
-                    getByName: () => ({ startAndWait }),
+                    getByName: () => ({
+                        startAndWait,
+                        join: async () => null,
+                    }),
                 } as unknown as CloudflareBindings["GENERATION_COORDINATOR"];
             }
             const ctx = createExecutionContext();

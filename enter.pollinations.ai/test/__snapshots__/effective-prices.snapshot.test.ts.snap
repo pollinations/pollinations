@@ -5139,6 +5139,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptAudioSeconds": 0.0000075,
     },
   },
+  "openmoss/moss-image": {
+    "cost": {
+      "completionImageTokens": 0.004,
+    },
+    "price": {
+      "completionImageTokens": 0.004,
+    },
+  },
   "perplexity/pplx-decider-v1.2": {
     "cost": {
       "completionTextTokens": 0,

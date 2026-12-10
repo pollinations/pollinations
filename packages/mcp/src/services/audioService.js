@@ -17,7 +17,10 @@ function publicAudioUrl(source) {
     } catch {
         throw new Error("source must be a valid public HTTPS URL");
     }
-    const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    const hostname = url.hostname
+        .replace(/^\[|\]$/g, "")
+        .replace(/\.+$/, "")
+        .toLowerCase();
     const isIpAddress =
         hostname.includes(":") ||
         (hostname.split(".").length === 4 &&

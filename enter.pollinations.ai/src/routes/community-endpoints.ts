@@ -204,8 +204,9 @@ async function ensureModelNameAvailable(
         ),
     });
     if (!existing || existing.id === currentId) return;
-    throw new HTTPException(400, {
-        message: "Community model name is already registered",
+    // 409 with the existing id, so a client can update it instead.
+    throw new HTTPException(409, {
+        message: `Community model name is already registered (id: ${existing.id})`,
     });
 }
 
@@ -632,6 +633,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 400: { description: "Invalid endpoint agent configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -705,6 +707,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
             },
@@ -1060,6 +1063,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     },
                 },
                 400: { description: "Invalid model configuration" },
+                409: { description: "Model name already registered" },
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Community endpoint not found" },

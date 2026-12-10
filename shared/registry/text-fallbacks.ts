@@ -98,9 +98,9 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "liquid/d1": {
+    "liquid/d1.2": {
         // Same Liquid backend; covers gateway failures, not Liquid outages.
-        "liquid/d1:openrouter": {
+        "liquid/d1.2:openrouter": {
             provider: "openrouter",
             priceMultiplier: 1,
             cost: {
@@ -154,8 +154,8 @@ export const TEXT_FALLBACKS = {
     },
     "anthropic/claude-opus-5": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-opus-5:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-opus-5:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -227,8 +227,8 @@ export const TEXT_FALLBACKS = {
     },
     "anthropic/claude-sonnet-4.6": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-sonnet-4.6:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-sonnet-4.6:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -244,14 +244,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "openai/gpt-oss-20b": {
-        // Bedrock Mantle Standard rates (AWS price list, 2026-11-26), above the
-        // DeepInfra primary. Mantle keeps reasoning out of the message content.
-        "openai/gpt-oss-20b:aws": {
-            provider: "aws",
-            addedDate: new Date("2026-11-26").getTime(),
+        // Parasail through OpenRouter, at Parasail's posted rate plus
+        // OpenRouter's 5.5% fee: slightly above the DeepInfra price. Parasail
+        // returns strict JSON-schema answers in `content` where DeepInfra,
+        // CoreWeave and Bedrock Mantle often leave them in the reasoning.
+        "openai/gpt-oss-20b:openrouter:parasail": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-06").getTime(),
             cost: {
-                promptTextTokens: perMillion(0.07),
-                completionTextTokens: perMillion(0.3),
+                promptTextTokens: perMillion(0.03) * 1.055,
+                completionTextTokens: perMillion(0.15) * 1.055,
             },
         },
     },
@@ -479,9 +481,39 @@ export const TEXT_FALLBACKS = {
         },
     },
     "x-ai/grok-4.7": {
+        // Azure US DataZone: 10% above Global, paid by Azure credits (2026-12-09).
+        "x-ai/grok-4.7:azure:datazone": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
+            cost: {
+                promptTextTokens: perMillion(2.2),
+                promptCachedTokens: perMillion(0.55),
+                promptImageTokens: perMillion(2.2),
+                completionTextTokens: perMillion(6.6),
+            },
+            ...defineCostVariants(
+                {
+                    long_context: {
+                        promptTextTokens: perMillion(4.4),
+                        promptCachedTokens: perMillion(1.1),
+                        promptImageTokens: perMillion(4.4),
+                        completionTextTokens: perMillion(13.2),
+                    },
+                },
+                longContextAtLeast(200_000),
+                {
+                    long_context: {
+                        label: "Long context (≥200K)",
+                        description:
+                            "Azure doubles text, cached, and output rates for the whole request.",
+                    },
+                },
+                "<200K context",
+            ),
+        },
+        // Last resort: direct xAI is paid in cash, not Azure credits.
         "x-ai/grok-4.7:xai": {
             provider: "xai",
-            priceMultiplierVariants: undefined,
             addedDate: new Date("2026-10-12").getTime(),
             // Direct xAI retains its own 200K+ provider cost tier.
             cost: {
@@ -751,24 +783,11 @@ export const TEXT_FALLBACKS = {
         },
     },
     "moonshotai/kimi-k3": {
-        "moonshotai/kimi-k3:fireworks": {
-            supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
-            provider: "fireworks",
-            cost: {
-                promptTextTokens: perMillion(3),
-                promptCachedTokens: perMillion(0.3),
-                completionTextTokens: perMillion(15),
-            },
-        },
-        "moonshotai/kimi-k3:deepinfra": {
-            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
-            provider: "deepinfra",
-            // https://deepinfra.com/moonshotai/Kimi-K3 (2026-10-07).
-            cost: {
-                promptTextTokens: perMillion(2.85),
-                promptCachedTokens: perMillion(0.285),
-                completionTextTokens: perMillion(14.25),
-            },
+        // Fireworks on Azure Foundry: its Global meters equal the Baseten
+        // primary's (2026-12-09), so the route keeps the primary's cost.
+        "moonshotai/kimi-k3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
         },
     },
     "meta/llama-3.3-70b-instruct": {
@@ -986,9 +1005,9 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-opus-5.5": {
-        "anthropic/claude-opus-5.5:anthropic": {
+        "anthropic/claude-opus-5.5:aws": {
             priceMultiplier: 1,
-            provider: "anthropic",
+            provider: "aws",
             addedDate: new Date("2026-10-15").getTime(),
         },
     },
@@ -1000,15 +1019,15 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-fable-5.1": {
-        "anthropic/claude-fable-5.1:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-fable-5.1:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-15").getTime(),
         },
     },
     "anthropic/claude-sonnet-5": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
-        "anthropic/claude-sonnet-5:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-sonnet-5:aws": {
+            provider: "aws",
             addedDate: new Date("2026-10-24").getTime(),
         },
     },
@@ -1139,10 +1158,10 @@ export const TEXT_FALLBACKS = {
         },
     },
     "anthropic/claude-fable-5.2": {
-        "anthropic/claude-fable-5.2:anthropic": {
-            provider: "anthropic",
+        "anthropic/claude-fable-5.2:aws": {
+            provider: "aws",
             addedDate: new Date("2026-11-09").getTime(),
-            // Direct Anthropic standard rates match Bedrock global.
+            // Bedrock global standard rates match direct Anthropic.
         },
     },
     "mistralai/mistral-small-4": {
@@ -1457,45 +1476,27 @@ export const TEXT_FALLBACKS = {
         },
     },
     "z-ai/glm-5.3": {
-        "z-ai/glm-5.3:deepinfra": {
-            supportedParameters: [
-                ...CHAT_PARAMETERS.deepinfraReasoning.filter(
-                    (parameter) =>
-                        parameter !== "logprobs" &&
-                        parameter !== "top_logprobs",
-                ),
-                "parallel_tool_calls",
-            ],
-            provider: "deepinfra",
+        // Fireworks on Azure Foundry, Global Standard rates checked 2026-12-09.
+        "z-ai/glm-5.3:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Current 37.5% promotion; no announced end date or gateway fee.
-                promptTextTokens: perMillion(0.9) * 0.625,
-                promptCachedTokens: perMillion(0.2) * 0.625,
-                completionTextTokens: perMillion(4) * 0.625,
-            },
-        },
-        "z-ai/glm-5.3:openrouter:friendli": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(1.26) * 1.055,
-                promptCachedTokens: perMillion(0.234) * 1.055,
-                completionTextTokens: perMillion(3.96) * 1.055,
+                promptTextTokens: perMillion(1.75),
+                promptCachedTokens: perMillion(0.325),
+                completionTextTokens: perMillion(5.5),
             },
         },
     },
     "z-ai/glm-5.3-flash": {
-        "z-ai/glm-5.3-flash:openrouter": {
-            supportedParameters: CHAT_PARAMETERS.openRouterGlm53,
-            provider: "openrouter",
-            contextLength: 1048575,
+        // Fireworks on Azure Foundry, East US Global meters (2026-12-09).
+        "z-ai/glm-5.3-flash:azure:fireworks": {
+            provider: "azure",
+            addedDate: new Date("2026-12-09").getTime(),
             cost: {
-                // Same-priced OpenRouter routes, including its 5.5% credit fee.
-                promptTextTokens: perMillion(0.15) * 1.055,
-                promptCachedTokens: perMillion(0.03) * 1.055,
-                promptImageTokens: perMillion(0.15) * 1.055,
-                completionTextTokens: perMillion(0.5) * 1.055,
+                promptTextTokens: perMillion(0.188),
+                promptCachedTokens: perMillion(0.038),
+                promptImageTokens: perMillion(0.188),
+                completionTextTokens: perMillion(0.625),
             },
         },
     },

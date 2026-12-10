@@ -1767,6 +1767,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -4587,25 +4590,28 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        expect(uploads).toHaveLength(4);
-        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+        // Gen hands every inline file to Media, which stores each one once
+        // and only records it in the library again.
+        const stored = [...new Set(uploads)];
+        expect(stored).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
             (id) => `https://media.pollinations.ai/${id}`,
         );
         expect(upstreamMediaUrls).toEqual([
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
         ]);
-        const stored = await media.get(uploads[0]);
-        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const firstFile = await media.get(stored[0]);
+        expect(firstFile?.headers.get("content-type")).toBe("image/png");
         const storedBytes = Buffer.from(
-            await (stored as Response).arrayBuffer(),
+            await (firstFile as Response).arrayBuffer(),
         );
         expect(storedBytes.equals(first)).toBe(true);
         for (const [index, contentType] of [
             "video/mp4",
             "application/pdf",
         ].entries()) {
-            const response = await media.get(uploads[index + 2]);
+            const response = await media.get(stored[index + 2]);
             expect(response?.headers.get("content-type")).toBe(contentType);
             await response?.arrayBuffer();
         }
@@ -6940,7 +6946,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");

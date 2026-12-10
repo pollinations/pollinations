@@ -507,6 +507,14 @@ describe("Device Authorization Flow", () => {
         await mocks.enable("tinybird", "github");
         const device = await insertDeviceCode();
 
+        // Only the signed-in user who sees the code may deny it.
+        const anonymous = await SELF.fetch(`${BASE}/api/device/deny`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userCode: device.userCode }),
+        });
+        expect(anonymous.status).toBe(401);
+
         const denyRes = await SELF.fetch(`${BASE}/api/device/deny`, {
             method: "POST",
             headers: {

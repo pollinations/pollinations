@@ -440,6 +440,7 @@ export const deviceRoutes = new Hono<Env>()
         "/deny",
         auth({ allowApiKey: false, allowSessionCookie: true }),
         async (c) => {
+            const user = c.var.auth.requireUser();
             const body = await parseFormOrJsonBody(c);
 
             if (!body.userCode) {
@@ -455,7 +456,7 @@ export const deviceRoutes = new Hono<Env>()
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
                 .where(eq(schema.deviceCode.id, device.id));
-            captureFromRequest(c, "device_denied", c.var.auth.user?.id ?? "", {
+            captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
             });

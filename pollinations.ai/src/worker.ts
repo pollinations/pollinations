@@ -3,10 +3,10 @@
  * Serves static assets and rewrites meta tags per route for SEO.
  *
  * The site talks to the public APIs (gen/enter) directly from the browser using
- * the publishable BYOP app key (see src/config.ts).
+ * the key a user approves through BYOP sign-in with the app key in src/config.ts.
  */
 
-import { getJsonLd, knownPage, NOT_FOUND_META, ROUTE_META } from "./routeMeta";
+import { getJsonLd, knownPage, ROUTE_META } from "./routeMeta";
 
 /**
  * RFC 8288 Link headers for every page this worker rewrites, so an agent that
@@ -22,12 +22,24 @@ const AGENT_LINKS = [
     '<https://gen.pollinations.ai/.well-known/ai-catalog.json>; rel="describedby"',
 ].join(", ");
 
+// Only the homepage has a summary; other pages need their full HTML content.
+const HOME_MARKDOWN = `# ${ROUTE_META["/"].title}\n\n${ROUTE_META["/"].description}\n\nAgent entry point: https://gen.pollinations.ai/llms.txt\n`;
+
+function acceptsMarkdown(accept: string): boolean {
+    return accept.split(",").some((range) => {
+        const [type, ...params] = range.trim().toLowerCase().split(";");
+        if (type.trim() !== "text/markdown") return false;
+        const q = params.find((param) => param.trim().startsWith("q="));
+        const quality = q === undefined ? 1 : Number(q.split("=")[1]);
+        return quality > 0 && quality <= 1;
+    });
+}
+
 // Cloudflare Workers types (minimal, avoids conflicts with DOM types)
 interface CfElement {
     setAttribute(name: string, value: string): void;
     setInnerContent(content: string): void;
     append(content: string, options?: { html: boolean }): void;
-    remove(): void;
 }
 interface CfElementHandler {
     element(el: CfElement): void;
@@ -51,6 +63,12 @@ export default {
 
         if (url.hostname === "playground.pollinations.ai") {
             return Response.redirect("https://pollinations.ai/play", 301);
+        }
+
+        // The Myceli mirror duplicates the site; send it to the canonical host.
+        if (url.hostname === "pollinations.myceli.ai") {
+            url.hostname = "pollinations.ai";
+            return Response.redirect(url.toString(), 301);
         }
 
         // www is routed only so it can redirect to the canonical apex host.
@@ -80,26 +98,59 @@ export default {
             );
         }
 
-        // Serve static assets with per-route meta tag rewriting for SEO
-        const response = await env.ASSETS.fetch(request);
-
-        // Only rewrite HTML responses (SPA pages, not JS/CSS/images)
-        const contentType = response.headers.get("content-type") || "";
-        if (!contentType.includes("text/html")) {
-            return response;
+        const page = knownPage(url.pathname);
+        if (
+            page === "/" &&
+            (request.method === "GET" || request.method === "HEAD") &&
+            acceptsMarkdown(request.headers.get("accept") ?? "")
+        ) {
+            return new Response(
+                request.method === "HEAD" ? null : HOME_MARKDOWN,
+                {
+                    headers: {
+                        "Content-Type": "text/markdown; charset=utf-8",
+                        Vary: "Accept",
+                        // Cloudflare ignores Vary on cached responses: keep it private.
+                        "Cache-Control": "private, max-age=3600",
+                        Link: AGENT_LINKS,
+                    },
+                },
+            );
         }
 
-        const page = knownPage(url.pathname);
-        const meta = page ? ROUTE_META[page] : NOT_FOUND_META;
-        const canonical = `https://pollinations.ai${page === "/" ? "" : page}`;
-        const jsonLd = page ? getJsonLd(page) : null;
+        // Known pages share the homepage shell. For everything else the asset
+        // binding serves the file or the prebuilt 404 in one lookup.
+        const assetRequest =
+            page &&
+            page !== "/" &&
+            (request.method === "GET" || request.method === "HEAD")
+                ? new Request(new URL("/", url), request)
+                : request;
+        let response = await env.ASSETS.fetch(assetRequest);
+        const isHtml = response.headers
+            .get("content-type")
+            ?.includes("text/html");
+        if (!isHtml) return response;
+        if (!page) {
+            if (response.status === 404) return response;
+            // Direct visits to the generated 404 asset still represent a miss.
+            // A validator for its body must not turn a missing page into a 304.
+            if (response.status === 304) {
+                response = await env.ASSETS.fetch(
+                    new Request(url, { method: request.method }),
+                );
+            }
+            return new Response(response.body, {
+                status: 404,
+                statusText: "Not Found",
+                headers: response.headers,
+            });
+        }
 
-        // Asset responses have immutable headers; copy before adding page metadata.
-        const htmlResponse = new Response(response.body, {
-            status: page ? response.status : 404,
-            statusText: page ? response.statusText : "Not Found",
-            headers: response.headers,
-        });
+        const meta = ROUTE_META[page];
+        const canonical = `https://pollinations.ai${page === "/" ? "" : page}`;
+        const jsonLd = getJsonLd(page);
+        const htmlResponse = new Response(response.body, response);
 
         const rewriter = new HTMLRewriter().on("title", {
             element: (el) => el.setInnerContent(meta.title),
@@ -115,14 +166,12 @@ export default {
                 element: (el) => el.setAttribute("content", content),
             });
         }
-        // Unknown routes are 404s, so they must not claim a canonical URL.
         for (const [selector, attribute] of [
             ['link[rel="canonical"]', "href"],
             ['meta[property="og:url"]', "content"],
         ]) {
             rewriter.on(selector, {
-                element: (el) =>
-                    page ? el.setAttribute(attribute, canonical) : el.remove(),
+                element: (el) => el.setAttribute(attribute, canonical),
             });
         }
         if (jsonLd) {
@@ -134,9 +183,8 @@ export default {
                     ),
             });
         }
-        if (page) {
-            htmlResponse.headers.set("Link", AGENT_LINKS);
-        }
+        htmlResponse.headers.set("Link", AGENT_LINKS);
+        if (page === "/") htmlResponse.headers.append("Vary", "Accept");
         return rewriter.transform(htmlResponse);
     },
 };

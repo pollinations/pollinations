@@ -3,10 +3,12 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import { describeRoute } from "hono-openapi";
 import {
     handleStemSeparation,
     STEM_VARIATIONS,
+    stemRequestCost,
 } from "../audio/stem-separation.ts";
 import type { Env } from "../env.ts";
 import { auth } from "../middleware/auth.ts";
@@ -15,7 +17,6 @@ import { prepareGenerationRequest } from "../middleware/generation-cache.ts";
 import { deduplicateGeneration } from "../middleware/generation-deduplication.ts";
 import { audioCache } from "../middleware/media-cache.ts";
 import { resolveModel } from "../middleware/model.ts";
-import { frontendKeyRateLimit } from "../middleware/rate-limit-durable.ts";
 import { edgeRateLimit } from "../middleware/rate-limit-edge.ts";
 import { track } from "../middleware/track.ts";
 import {
@@ -25,7 +26,7 @@ import {
 
 export const stemSeparationRoutes = new Hono<Env>()
     .use("/alpha/audio/stem-separation", edgeRateLimit)
-    .use("/alpha/audio/stem-separation", auth(), frontendKeyRateLimit, balance)
+    .use("/alpha/audio/stem-separation", auth(), balance)
     .post(
         "/alpha/audio/stem-separation",
         describeRoute({
@@ -71,7 +72,16 @@ export const stemSeparationRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 413, 500, 502),
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
             },
         }),
         resolveModel("generate.audio", {
@@ -81,7 +91,7 @@ export const stemSeparationRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(stemRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         handleStemSeparation,

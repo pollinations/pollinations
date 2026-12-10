@@ -59,8 +59,8 @@ export function useDiscordPresence(options?: UseAsyncOptions) {
 /* ── Contributors ───────────────────────────────────────────────────────── */
 
 /** Merged PRs per account, one file per finished month (news branch). */
-const NEWS_MONTHLY =
-    "https://raw.githubusercontent.com/pollinations/pollinations/news/operations/social/news/monthly";
+const NEWS_CONTRIBUTORS =
+    "https://raw.githubusercontent.com/pollinations/pollinations/news/operations/social/news/data/contributors";
 const CONTRIBUTOR_MONTHS = 6;
 
 type Contributor = {
@@ -73,7 +73,7 @@ type Contributor = {
 
 /** A finished month's counts, or null until the monthly job writes it. */
 const loadMonth = cachePublic(async (month: string) => {
-    const response = await fetch(`${NEWS_MONTHLY}/${month}/contributors.json`);
+    const response = await fetch(`${NEWS_CONTRIBUTORS}/${month}.json`);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`news ${month}: ${response.status}`);
     return (await response.json()) as { contributors: Contributor[] };
@@ -176,7 +176,7 @@ export function useVotingIssues() {
 
 /* ── Quests ─────────────────────────────────────────────────────────────── */
 
-/** Completed GitHub Quest rewards: global totals plus the top contributors. */
+/** Completed Quests: global totals plus the top contributors. */
 export type QuestLeaderboardData = {
     leaderboard: {
         githubLogin: string;
@@ -186,7 +186,6 @@ export type QuestLeaderboardData = {
     totals: {
         contributors: number;
         completedQuests: number;
-        totalPollen: number;
     };
 };
 
@@ -212,115 +211,93 @@ export const SUPPORTERS = [
     {
         name: "Alibaba Cloud",
         url: "https://www.alibabacloud.com/",
-        logo: "/supporters/alibaba.svg",
     },
     {
         name: "Anthropic",
         url: "https://www.anthropic.com/",
-        logo: "/supporters/anthropic.svg",
     },
     {
         name: "AssemblyAI",
         url: "https://www.assemblyai.com/",
-        logo: "/supporters/assemblyai.svg",
     },
     {
         name: "AWS",
         url: "https://aws.amazon.com/",
-        logo: "/supporters/aws.svg",
     },
     {
         name: "BytePlus",
         url: "https://www.byteplus.com/",
-        logo: "/supporters/byteplus.svg",
     },
     {
         name: "Cloudflare",
         url: "https://developers.cloudflare.com/workers-ai/",
-        logo: "/supporters/cloudflare.svg",
     },
     {
         name: "Daytona",
         url: "https://www.daytona.io/",
-        logo: "/supporters/daytona.svg",
     },
     {
         name: "DigitalOcean",
         url: "https://www.digitalocean.com/",
-        logo: "/supporters/digitalocean.svg",
     },
-    { name: "E2B", url: "https://e2b.dev/", logo: "/supporters/e2b.svg" },
+    { name: "E2B", url: "https://e2b.dev/" },
     {
         name: "ElevenLabs",
         url: "https://elevenlabs.io/",
-        logo: "/supporters/elevenlabs.svg",
     },
-    { name: "Exa", url: "https://exa.ai/", logo: "/supporters/exa.svg" },
+    { name: "Exa", url: "https://exa.ai/" },
     {
         name: "Fireworks AI",
         url: "https://fireworks.ai/",
-        logo: "/supporters/fireworks.svg",
     },
     {
         name: "Google Cloud",
         url: "https://cloud.google.com/",
-        logo: "/supporters/google-cloud.svg",
     },
     {
         name: "InferencePort AI",
         url: "https://inferenceport.ai/",
-        logo: "/supporters/inferenceport.svg",
     },
-    { name: "io.net", url: "https://io.net/", logo: "/supporters/io-net.svg" },
+    { name: "io.net", url: "https://io.net/" },
     {
         name: "Lambda",
         url: "https://lambda.ai/",
-        logo: "/supporters/lambda.svg",
     },
     {
         name: "Microsoft Azure",
         url: "https://azure.microsoft.com/",
-        logo: "/supporters/azure.svg",
     },
-    { name: "Modal", url: "https://modal.com/", logo: "/supporters/modal.svg" },
+    { name: "Modal", url: "https://modal.com/" },
     {
         name: "Nebius",
         url: "https://nebius.com/",
-        logo: "/supporters/nebius.svg",
     },
     {
         name: "NVIDIA",
         url: "https://www.nvidia.com/en-us/deep-learning-ai/startups/",
-        logo: "/supporters/nvidia.svg",
     },
     {
         name: "OpenAI",
         url: "https://openai.com/",
-        logo: "/supporters/openai.svg",
     },
     {
         name: "OpenRouter",
         url: "https://openrouter.ai/",
-        logo: "/supporters/openrouter.svg",
     },
     {
         name: "OVHcloud",
         url: "https://www.ovhcloud.com/",
-        logo: "/supporters/ovhcloud.svg",
     },
     {
         name: "Perplexity",
         url: "https://www.perplexity.ai/",
-        logo: "/supporters/perplexity.svg",
     },
     {
         name: "RunPod",
         url: "https://www.runpod.io/",
-        logo: "/supporters/runpod.svg",
     },
     {
         name: "Scaleway",
         url: "https://www.scaleway.com/",
-        logo: "/supporters/scaleway.svg",
     },
 ] as const;

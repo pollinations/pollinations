@@ -11,13 +11,13 @@ import {
     questToCard,
 } from "../types.ts";
 
-const DISCORD_INVITE_URL =
-    "https://discord.gg/pollinations-ai-885844321461485618";
+const DISCORD_INVITE_URL = "https://discord.gg/k9F7SyTgqn";
 
 const joinDiscordQuest: QuestDefinition = {
     id: "join_discord",
     title: "Join the Pollinations Discord",
     description: `[Connect Discord](/account), then [join the Pollinations community server](${DISCORD_INVITE_URL}).`,
+    // A social quest, with the other Discord and invite quests.
     category: "community",
     scope: "perUser",
     rewardAmount: 1,
@@ -57,13 +57,28 @@ const levelQuests = [
     } satisfies QuestDefinition,
 }));
 
+const boostQuest: QuestDefinition = {
+    id: "discord_boost",
+    title: "Boost the Pollinations Discord",
+    description:
+        "This quest rewarded members who boosted the Pollinations Discord server.",
+    state: "completed",
+    category: "community",
+    scope: "perUser",
+    rewardAmount: 20,
+    balanceBucket: "tier",
+    url: DISCORD_INVITE_URL,
+};
+
 export async function listQuestCards({
     env,
 }: QuestEvaluationContext): Promise<QuestCard[]> {
     if (!discordConfigFromEnv(env)) return [];
-    return [joinDiscordQuest, ...levelQuests.map(({ quest }) => quest)].map(
-        questToCard,
-    );
+    return [
+        joinDiscordQuest,
+        ...levelQuests.map(({ quest }) => quest),
+        boostQuest,
+    ].map(questToCard);
 }
 
 export async function evaluateUser(

@@ -11,8 +11,13 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { GenerationJobHead } from "@/middleware/generation-deduplication.ts";
+import type {
+    GenerationJobHead,
+    GenerationOutcome,
+} from "@/middleware/generation-deduplication.ts";
+import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
+import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 
 function testJob(key: string, method = "GET"): GenerationJobHead {
     return {
@@ -43,18 +48,395 @@ async function waitForAlarm(state: DurableObjectState): Promise<void> {
     throw new Error("Generation alarm was not scheduled");
 }
 
+/** Runs one job through a fresh coordinator's alarm and leaves no state. */
+async function runAlarmJob(): Promise<GenerationOutcome> {
+    const stub = env.GENERATION_COORDINATOR.getByName(
+        `test-${crypto.randomUUID()}`,
+    );
+    return runInDurableObject(stub, async (coordinator, state) => {
+        const result = coordinator.startAndWait(
+            testJob(`handoff-${crypto.randomUUID()}`),
+        );
+        await waitForAlarm(state);
+        await coordinator.alarm();
+        await state.storage.deleteAlarm();
+        expect([...(await state.storage.list()).keys()]).toEqual([]);
+        return result;
+    });
+}
+
+// Durable Objects outlive a test within its file, so look only at the
+// coordinators a test created.
+async function newCoordinatorIds(existing: DurableObjectId[]) {
+    const known = new Set(existing.map((id) => id.toString()));
+    return (await listDurableObjectIds(env.GENERATION_COORDINATOR)).filter(
+        (id) => !known.has(id.toString()),
+    );
+}
+
 afterEach(() => {
     vi.restoreAllMocks();
 });
 
 describe("GenerationCoordinator", () => {
-    it.each(["url", "b64_json"] as const)(
-        "completes large Seedream uploads once through the real coordinator (%s)",
-        async (responseFormat) => {
+    it.each([false, true])(
+        "delivers uncached Gemini OCR to both joined callers (fallback=%s)",
+        async (fallback) => {
+            const model = "google/gemini-3.8-flash";
+            const { key } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue(
+                "test-token",
+            );
+            const tinybird = createMockTinybird();
+            const providers: string[] = [];
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const req = new Request(input, init);
+                    const url = new URL(req.url);
+                    const host = new URL(
+                        req.headers.get("x-portkey-custom-host") ?? req.url,
+                    ).host;
+                    if (host === "portkey.test" || host === "openrouter.ai") {
+                        providers.push(host);
+                        if (fallback && host === "portkey.test")
+                            return Response.json(
+                                { error: { message: "Unavailable" } },
+                                { status: 503 },
+                            );
+                        await gate;
+                        return Response.json({
+                            model,
+                            choices: [
+                                {
+                                    index: 0,
+                                    message: {
+                                        role: "assistant",
+                                        content: null,
+                                    },
+                                    finish_reason: "stop",
+                                },
+                            ],
+                            usage: {
+                                prompt_tokens: 100,
+                                completion_tokens: 20,
+                                total_tokens: 120,
+                            },
+                        });
+                    }
+                    if (url.pathname === "/v0/pipes/public_model_stats.json")
+                        return Response.json({ data: [] });
+                    const handler = tinybird.handlerMap[url.host];
+                    if (handler) return handler(req);
+                    throw new Error(`Unexpected outbound host: ${host}`);
+                },
+            );
+            const body = JSON.stringify({
+                model,
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "text",
+                                text: `Transcribe visible words. Request ${crypto.randomUUID()}`,
+                            },
+                            {
+                                type: "image_url",
+                                image_url: {
+                                    url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const submit = () =>
+                SELF.fetch("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body,
+                });
+            const expected = fallback
+                ? ["portkey.test", "openrouter.ai"]
+                : ["portkey.test"];
+            const first = submit();
+            let second: Promise<Response>;
+            try {
+                await vi.waitFor(() => expect(providers).toEqual(expected));
+                const [id] = await newCoordinatorIds(existing);
+                const stub = env.GENERATION_COORDINATOR.get(id);
+                second = submit();
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            stub,
+                            (coordinator) =>
+                                Reflect.get(coordinator, "waiters").size,
+                        ),
+                    ).toBe(2),
+                );
+            } finally {
+                release();
+            }
+            for (const response of await Promise.all([first, second])) {
+                expect(response.status).toBe(200);
+                expect(response.headers.get("cache-control")).toContain(
+                    "no-store",
+                );
+                expect(await response.json()).toMatchObject({
+                    choices: [
+                        { message: { content: "" }, finish_reason: "stop" },
+                    ],
+                });
+            }
+            expect(providers).toEqual(expected);
+            await vi.waitFor(() =>
+                expect(
+                    tinybird.state.events.filter(
+                        (event) => event.isBilledUsage,
+                    ),
+                ).toMatchObject([
+                    {
+                        modelUsed: fallback
+                            ? `${model}:openrouter:vertex-global`
+                            : model,
+                        fallbackUsed: fallback,
+                    },
+                ]),
+            );
+        },
+    );
+
+    it.each([false, true])(
+        "settles Nano Banana 2.1 once across disconnect, rejoin and R2 replay (fallback=%s)",
+        async (fallback) => {
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            env.GOOGLE_PROJECT_ID = "test-project";
+            vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue(
+                "test-access-token",
+            );
+            const tinybird = createMockTinybird();
+            const image =
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+            const usage = {
+                promptTokenCount: 10,
+                candidatesTokenCount: 1680,
+                totalTokenCount: 1690,
+                promptTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
+                candidatesTokensDetails: [
+                    { modality: "IMAGE", tokenCount: 1680 },
+                ],
+            };
+            let attempts = 0;
+            let executions = 0;
+            let release!: () => void;
+            let started!: () => void;
+            const waiting = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const providerStarted = new Promise<void>((resolve) => {
+                started = resolve;
+            });
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const request = new Request(input, init);
+                    const url = new URL(request.url);
+                    if (
+                        url.host === "aiplatform.googleapis.com" ||
+                        url.host === "ai-gateway.vercel.sh"
+                    ) {
+                        attempts++;
+                        if (
+                            fallback &&
+                            url.host === "aiplatform.googleapis.com"
+                        )
+                            return Response.json(
+                                { error: { message: "Quota exceeded" } },
+                                { status: 429 },
+                            );
+                        executions++;
+                        started();
+                        await waiting;
+                        return Response.json(
+                            fallback
+                                ? {
+                                      choices: [
+                                          {
+                                              message: {
+                                                  images: [
+                                                      {
+                                                          image_url: {
+                                                              url: `data:image/png;base64,${image}`,
+                                                          },
+                                                      },
+                                                  ],
+                                                  provider_metadata: {
+                                                      google: {
+                                                          usageMetadata: usage,
+                                                      },
+                                                  },
+                                              },
+                                          },
+                                      ],
+                                      usage: {
+                                          prompt_tokens: 10,
+                                          completion_tokens: 1680,
+                                          total_tokens: 1690,
+                                          cost: 0.050415,
+                                      },
+                                  }
+                                : {
+                                      candidates: [
+                                          {
+                                              content: {
+                                                  parts: [
+                                                      {
+                                                          inlineData: {
+                                                              mimeType:
+                                                                  "image/png",
+                                                              data: image,
+                                                          },
+                                                      },
+                                                  ],
+                                              },
+                                              finishReason: "STOP",
+                                          },
+                                      ],
+                                      usageMetadata: usage,
+                                  },
+                        );
+                    }
+                    if (url.pathname === "/v0/pipes/public_model_stats.json")
+                        return Response.json({ data: [] });
+                    const handler = tinybird.handlerMap[url.host];
+                    if (handler) return handler(request);
+                    throw new Error(
+                        `Unexpected outbound request: ${url.host}${url.pathname}`,
+                    );
+                },
+            );
+            const request = () =>
+                new Request(
+                    `https://gen.pollinations.ai/image/coordinator-${cryptoId}?model=google/gemini-nano-banana-2.1&seed=42&width=1920&height=1080`,
+                    { headers: { authorization: `Bearer ${key}` } },
+                );
+            const cryptoId = crypto.randomUUID();
+            const before = await getUserBalance(drizzle(env.DB), userId);
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const abort = new AbortController();
+            const first = SELF.fetch(
+                new Request(request(), { signal: abort.signal }),
+            );
+            await Promise.race([
+                providerStarted,
+                first.then(async (response) => {
+                    if (!executions)
+                        throw new Error(
+                            `Provider not started: ${response.status} ${await response.text()}`,
+                        );
+                }),
+            ]);
+            const ids = await newCoordinatorIds(existing);
+            expect(ids).toHaveLength(1);
+            const stub = env.GENERATION_COORDINATOR.get(ids[0]);
+            const stored = await runInDurableObject(
+                stub,
+                (_coordinator, state) =>
+                    state.storage.get<GenerationJobHead>("job"),
+            );
+            if (!stored) throw new Error("Generation job was not persisted");
+            let disconnected: Error | undefined;
+            const settled = first.catch((error: Error) => {
+                disconnected = error;
+            });
+            abort.abort();
+            await vi.waitFor(() =>
+                expect(disconnected?.name).toBe("AbortError"),
+            );
+            const ctx = createExecutionContext();
+            const joined = worker.fetch(request(), env, ctx);
+            try {
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            stub,
+                            (coordinator) =>
+                                Reflect.get(coordinator, "waiters").size,
+                        ),
+                    ).toBe(2),
+                );
+            } finally {
+                release();
+            }
+            const response = await joined;
+            expect(response.status).toBe(200);
+            const output = await response.arrayBuffer();
+            expect(Buffer.from(output)).toEqual(Buffer.from(image, "base64"));
+            await Promise.all([settled, waitOnExecutionContext(ctx)]);
+            const cacheCtx = createExecutionContext();
+            const cached = await worker.fetch(request(), env, cacheCtx);
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+            expect(await cached.arrayBuffer()).toEqual(output);
+            await waitOnExecutionContext(cacheCtx);
+            expect(executions).toBe(1);
+            expect(attempts).toBe(fallback ? 2 : 1);
+            const billed = tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0].modelProviderUsed).toBe(
+                fallback ? "vercel" : "google",
+            );
+            const after = await getUserBalance(drizzle(env.DB), userId);
+            expect(before.packBalance - after.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                8,
+            );
+            expect(after.tierBalance).toBe(before.tierBalance);
+            const file = await env.MEDIA.get(stored.cache.key);
+            expect(file?.status).toBe(200);
+            expect(await file?.arrayBuffer()).toEqual(output);
+        },
+    );
+
+    it.each([
+        ["url", "in the alarm"],
+        ["b64_json", "in the alarm"],
+        ["url", "behind the public origin"],
+        ["url", "with exhausted handoff writes"],
+    ] as const)(
+        "executes Seedream uploads once through the real coordinator (%s, %s)",
+        async (responseFormat, execution) => {
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "not-a-secret-workers-test-only";
+            const handoffs: ExecutionContext[] = [];
+            const retryLog = vi.spyOn(console, "warn");
+            let handoffWriteAttempts = 0;
+            const handoffFails = execution === "with exhausted handoff writes";
+            if (execution !== "in the alarm") {
+                env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+                onTestFinished(() => {
+                    env.GENERATION_EXECUTION_ORIGIN = undefined;
+                });
+            }
             const tinybird = createMockTinybird();
             let executions = 0;
             let requestBytes = 0;
@@ -66,7 +448,7 @@ describe("GenerationCoordinator", () => {
             const providerStarted = new Promise<void>((resolve) => {
                 started = resolve;
             });
-            const output = new Uint8Array(6 * 1024 * 1024);
+            const output = new Uint8Array(handoffFails ? 100 : 6 * 1024 * 1024);
             output.set(
                 Buffer.from(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lPFCAAAAAABJRU5ErkJggg==",
@@ -103,6 +485,36 @@ describe("GenerationCoordinator", () => {
                             headers: { "content-type": "image/png" },
                         });
                     }
+                    if (
+                        url.host === "gen.pollinations.ai" &&
+                        url.pathname.startsWith("/internal/generation/")
+                    ) {
+                        const context = createExecutionContext();
+                        handoffs.push(context);
+                        const bucket = env.TEST_MEDIA_BUCKET;
+                        const put = vi.spyOn(bucket, "put");
+                        const error = new Error(
+                            "put: Service unavailable (10043)",
+                        );
+                        if (handoffFails) put.mockRejectedValue(error);
+                        else put.mockRejectedValueOnce(error);
+                        const media = new MediaUpload(context, {
+                            MEDIA_BUCKET: bucket,
+                            DB: env.DB,
+                            MAX_FILE_SIZE: "104857600",
+                        });
+                        const handoff = await worker.fetch(
+                            new Request(input, init),
+                            {
+                                ...env,
+                                MEDIA: media as unknown as typeof env.MEDIA,
+                            },
+                            context,
+                        );
+                        handoffWriteAttempts = put.mock.calls.length;
+                        expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+                        return handoff;
+                    }
                     if (url.pathname === "/v0/pipes/public_model_stats.json") {
                         return Response.json({ data: [] });
                     }
@@ -121,7 +533,9 @@ describe("GenerationCoordinator", () => {
                 form.set("safe", "false");
                 form.set("size", "1920x1080");
                 form.set("response_format", responseFormat);
-                for (const size of [9_992_143, 12_285_506]) {
+                for (const size of handoffFails
+                    ? [100]
+                    : [9_992_143, 12_285_506]) {
                     const bytes = new Uint8Array(size);
                     bytes.set(output.subarray(0, 8));
                     form.append(
@@ -140,6 +554,9 @@ describe("GenerationCoordinator", () => {
                 );
             };
             const before = await getUserBalance(drizzle(env.DB), userId);
+            const existingIds = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
             const abort = new AbortController();
             const first = SELF.fetch(
                 new Request(request(), { signal: abort.signal }),
@@ -153,7 +570,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await listDurableObjectIds(env.GENERATION_COORDINATOR);
+            const ids = await newCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -162,12 +579,13 @@ describe("GenerationCoordinator", () => {
                     state.storage.get<{
                         bodyChunks: number;
                         started: boolean;
+                        requestId: string;
                         cache: GenerationJobHead["cache"];
                     }>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
             expect(stored.started).toBe(true);
-            expect(stored.bodyChunks).toBeGreaterThan(29);
+            expect(stored.bodyChunks).toBeGreaterThan(handoffFails ? 0 : 29);
             let disconnectError: Error | undefined;
             const firstSettled = first.catch((error: Error) => {
                 disconnectError = error;
@@ -195,10 +613,39 @@ describe("GenerationCoordinator", () => {
                 release();
             }
             const response = await second;
+            await Promise.all([
+                firstSettled,
+                waitOnExecutionContext(secondContext),
+                ...handoffs.map(waitOnExecutionContext),
+            ]);
+            const billed = tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed.map((event) => event.requestId)).toEqual([
+                stored.requestId,
+            ]);
+            if (handoffFails) {
+                expect(executions).toBe(1);
+                expect(handoffWriteAttempts).toBe(3);
+                expect(response.ok).toBe(false);
+                await response.text();
+                expect(tinybird.state.errorEvents).toContainEqual(
+                    expect.objectContaining({
+                        request_id: stored.requestId,
+                        route_path: expect.stringMatching(
+                            /^\/internal\/generation\//,
+                        ),
+                        message: "put: Service unavailable (10043)",
+                        status: 500,
+                    }),
+                );
+                return;
+            }
             expect(
                 response.status,
                 response.status === 200 ? "" : await response.text(),
             ).toBe(200);
+            expect(response.headers.get("x-cache")).toBe("MISS");
             const result = (
                 await response.json<{
                     data: { url?: string; b64_json?: string }[];
@@ -210,22 +657,32 @@ describe("GenerationCoordinator", () => {
                 expect(result.b64_json?.length).toBe(
                     Math.ceil(output.length / 3) * 4,
                 );
-            await Promise.all([
-                firstSettled,
-                waitOnExecutionContext(secondContext),
-            ]);
+            expect(handoffs).toHaveLength(
+                execution === "behind the public origin" ? 1 : 0,
+            );
             const cacheContext = createExecutionContext();
             const cached = await worker.fetch(request(), env, cacheContext);
             expect(cached.status).toBe(200);
             expect(cached.headers.get("x-cache")).toBe("HIT");
             await cached.text();
             await waitOnExecutionContext(cacheContext);
-            const billed = tinybird.state.events.filter(
-                (event) => event.isBilledUsage,
-            );
+            expect(
+                tinybird.state.events.filter((event) => event.isBilledUsage),
+            ).toEqual(billed);
             expect(executions).toBe(1);
             expect(requestBytes).toBeGreaterThan(29_700_000);
-            expect(billed).toHaveLength(1);
+            if (execution === "behind the public origin") {
+                expect(handoffWriteAttempts).toBe(2);
+                expect(retryLog).toHaveBeenCalledWith(
+                    "Retrying R2 generation write",
+                    {
+                        requestId: stored.requestId,
+                        binding: "MEDIA_BUCKET",
+                        attempt: 1,
+                        code: "10043",
+                    },
+                );
+            }
             expect(billed[0].totalPrice).toBeGreaterThan(0);
             const after = await getUserBalance(drizzle(env.DB), userId);
             expect(before.packBalance - after.packBalance).toBeCloseTo(
@@ -290,10 +747,6 @@ describe("GenerationCoordinator", () => {
         const providerWaiting = new Promise<void>((resolve) => {
             release = resolve;
         });
-        let started!: () => void;
-        const providerStarted = new Promise<void>((resolve) => {
-            started = resolve;
-        });
         vi.spyOn(globalThis, "fetch").mockImplementation(
             async (input, init) => {
                 const url = new URL(
@@ -312,7 +765,6 @@ describe("GenerationCoordinator", () => {
                         "SHA-256",
                         await audio.arrayBuffer(),
                     );
-                    started();
                     await providerWaiting;
                     return new Response(new Uint8Array(2048), {
                         headers: {
@@ -348,23 +800,19 @@ describe("GenerationCoordinator", () => {
             );
         };
         const before = await getUserBalance(drizzle(env.DB), userId);
+        const existingIds = await listDurableObjectIds(
+            env.GENERATION_COORDINATOR,
+        );
         const firstContext = createExecutionContext();
         const first = Promise.resolve(
             worker.fetch(request(), env, firstContext),
         );
-        await Promise.race([
-            providerStarted,
-            first.then(async (response) => {
-                if (executions === 0)
-                    throw new Error(
-                        `Owner returned before provider: ${response.status} ${await response.text()}`,
-                    );
-            }),
-        ]);
+        // The provider mock runs inside the coordinator. Awaiting a promise it
+        // resolves would continue this test in the coordinator's I/O context,
+        // where the first response can no longer be read, so poll instead.
+        await vi.waitFor(() => expect(executions).toBe(1), { timeout: 30_000 });
         let stub: DurableObjectStub | undefined;
-        for (const id of await listDurableObjectIds(
-            env.GENERATION_COORDINATOR,
-        )) {
+        for (const id of await newCoordinatorIds(existingIds)) {
             const candidate = env.GENERATION_COORDINATOR.get(id);
             const stored = await runInDurableObject(
                 candidate,
@@ -479,6 +927,120 @@ describe("GenerationCoordinator", () => {
         }
         expect(received).toBe(size);
     });
+
+    it("rejects a public handoff without the alarm's nonce", async () => {
+        const ids = [
+            env.GENERATION_COORDINATOR.idFromName(
+                `test-${crypto.randomUUID()}`,
+            ).toString(),
+            "a".repeat(64),
+        ];
+        for (const id of ids) {
+            const response = await SELF.fetch(
+                `https://gen.pollinations.ai/internal/generation/${id}`,
+                {
+                    method: "POST",
+                    headers: { "x-generation-handoff": crypto.randomUUID() },
+                },
+            );
+            expect(response.status, id).toBe(404);
+            await response.text();
+        }
+    });
+
+    it("reads a job record left in the pre-V2 namespace until it expires", async () => {
+        const owner = await createTestApiKey();
+        const other = await createTestApiKey();
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+            b.toString(16).padStart(2, "0"),
+        ).join("");
+        const legacy = env.GENERATION_COORDINATOR_LEGACY;
+        if (!legacy) throw new Error("Legacy coordinator binding is missing");
+        await runInDurableObject(
+            legacy.getByName(id),
+            async (_coordinator, state) => {
+                await state.storage.put("async", {
+                    ownerIds: [owner.userId],
+                    cache: { storage: "media", key: `legacy-${id}` },
+                    status: "pending",
+                    createdAt: Date.now(),
+                });
+            },
+        );
+        const status = (key: string) =>
+            SELF.fetch(`https://gen.pollinations.ai/v1/jobs/${id}`, {
+                headers: { authorization: `Bearer ${key}` },
+            });
+
+        const ownerResponse = await status(owner.key);
+        expect(ownerResponse.status).toBe(200);
+        expect(await ownerResponse.json()).toMatchObject({
+            id,
+            status: "pending",
+        });
+        const otherResponse = await status(other.key);
+        expect(otherResponse.status).toBe(404);
+        await otherResponse.text();
+        // The new namespace never saw this job.
+        expect(
+            await env.GENERATION_COORDINATOR.getByName(id).status(owner.userId),
+        ).toBeNull();
+    });
+
+    it("hands a failed job to the public origin with the alarm's outcome, once", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const inAlarm = await runAlarmJob();
+        env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+        onTestFinished(() => {
+            env.GENERATION_EXECUTION_ORIGIN = undefined;
+        });
+        const replays: number[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const response = await worker.fetch(
+                    new Request(input, init),
+                    env,
+                    createExecutionContext(),
+                );
+                // The nonce is single-use: a replay finds nothing to run.
+                const replay = await worker.fetch(
+                    new Request(input, init),
+                    env,
+                    createExecutionContext(),
+                );
+                replays.push(replay.status);
+                await replay.text();
+                return response;
+            },
+        );
+
+        const handedOff = await runAlarmJob();
+
+        expect(inAlarm.status).toBe("failed");
+        expect(handedOff).toEqual(inAlarm);
+        expect(replays).toEqual([404]);
+    });
+
+    it("fails waiters closed when the public origin refuses the handoff", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+        onTestFinished(() => {
+            env.GENERATION_EXECUTION_ORIGIN = undefined;
+        });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("blocked", { status: 403 }),
+        );
+
+        const result = await runAlarmJob();
+
+        expect(result.status).toBe("failed");
+        if (result.status !== "failed") return;
+        expect(result.error.httpStatus).toBe(503);
+        expect(new TextDecoder().decode(result.error.body)).toBe(
+            "Detached generation failed",
+        );
+    });
+
     it("returns an existing cached generation without scheduling work", async () => {
         const key = `cached-${crypto.randomUUID()}`;
         await env.TEXT_BUCKET.put(key, "cached");
@@ -491,6 +1053,204 @@ describe("GenerationCoordinator", () => {
         );
 
         expect(result).toEqual({ status: "cached" });
+    });
+
+    it.each([
+        ["startAndWait", "text"],
+        ["submit", "text"],
+        ["startAndWait", "media"],
+        ["submit", "media"],
+    ] as const)(
+        "keeps RPC responsive during a stalled %s %s cache check and rechecks a stale miss",
+        async (method, storage) => {
+            const stub = env.GENERATION_COORDINATOR.getByName(
+                `slow-cache-${crypto.randomUUID()}`,
+            );
+            const key = crypto.randomUUID().replaceAll("-", "").repeat(2);
+            const job = { ...testJob(key), cache: { storage, key } };
+            let lookupStarted = false;
+            let release!: () => void;
+            const blocked = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            await runInDurableObject(stub, (coordinator) => {
+                // Text caches use an R2 HEAD, media caches the storage RPC.
+                // RPC stubs cannot be spied on, so swap the binding once.
+                const coordinatorEnv = Reflect.get(coordinator, "env");
+                const binding = storage === "text" ? "TEXT_BUCKET" : "MEDIA";
+                const lookup = storage === "text" ? "head" : "has";
+                const original = coordinatorEnv[binding];
+                coordinatorEnv[binding] = {
+                    [lookup]: async (key: string) => {
+                        coordinatorEnv[binding] = original;
+                        const result = await original[lookup](key);
+                        lookupStarted = true;
+                        await blocked;
+                        return result;
+                    },
+                };
+            });
+
+            const pending = stub[method](job);
+            let responsive = false;
+            try {
+                await vi.waitFor(() => expect(lookupStarted).toBe(true));
+                responsive = await Promise.race([
+                    stub.status("user-1").then(() => true),
+                    new Promise<false>((resolve) =>
+                        setTimeout(() => resolve(false), 1000),
+                    ),
+                ]);
+                // An earlier execution can finish while this caller's cache
+                // lookup is in flight. The alarm must recheck before executing.
+                if (storage === "text") {
+                    await env.TEXT_BUCKET.put(key, "completed-result");
+                } else {
+                    await env.MEDIA.put(
+                        key,
+                        new Response("completed-result", {
+                            headers: { "content-type": "image/png" },
+                        }),
+                    );
+                }
+            } finally {
+                release();
+            }
+
+            expect(await pending).toEqual(
+                method === "submit" ? "pending" : { status: "cached" },
+            );
+            if (method === "submit") {
+                await vi.waitFor(async () =>
+                    expect(await stub.status("user-1")).toMatchObject({
+                        status: "succeeded",
+                    }),
+                );
+            }
+            await runInDurableObject(stub, async (_coordinator, state) => {
+                expect(await state.storage.get("job")).toBeUndefined();
+                await state.storage.deleteAlarm();
+            });
+            const cached =
+                storage === "text"
+                    ? await env.TEXT_BUCKET.get(key)
+                    : await env.MEDIA.get(key);
+            expect(await cached?.text()).toBe("completed-result");
+            expect(responsive).toBe(true);
+        },
+    );
+
+    it("frees a coordinator's storage in a later alarm", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const sizes = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const deleteAll = vi.spyOn(state.storage, "deleteAll");
+                const empty = state.storage.sql.databaseSize;
+                const result = coordinator.startAndWait(
+                    testJob(`missing-${crypto.randomUUID()}`),
+                );
+                await waitForAlarm(state);
+                const queued = state.storage.sql.databaseSize;
+                await coordinator.alarm();
+                await result;
+                // deleteAll() would hold the caller's response until it
+                // reaches disk, so the response path only schedules it.
+                const answered = {
+                    deleteAllCalls: deleteAll.mock.calls.length,
+                    reclaimAlarm: (await state.storage.getAlarm()) !== null,
+                };
+                await coordinator.alarm();
+                return {
+                    empty,
+                    queued,
+                    answered,
+                    done: state.storage.sql.databaseSize,
+                    alarm: await state.storage.getAlarm(),
+                };
+            },
+        );
+        expect(sizes.answered).toEqual({
+            deleteAllCalls: 0,
+            reclaimAlarm: true,
+        });
+        // Deleting every key keeps SQLite metadata; deleteAll() frees it.
+        expect(sizes.queued).toBeGreaterThan(sizes.empty);
+        expect(sizes.done).toBe(sizes.empty);
+        expect(sizes.alarm).toBeNull();
+    });
+
+    it("keeps expiring an async record after a sync run replaced its alarm", async () => {
+        const now = Date.now() + 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+        const alarm = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                // Started jobs fail closed without calling a provider.
+                const failStarted = async () => {
+                    while (!(await state.storage.get("job"))) {
+                        await new Promise((resolve) => setTimeout(resolve, 0));
+                    }
+                    await state.storage.put("job", {
+                        ...(await state.storage.get<object>("job")),
+                        started: true,
+                    });
+                    await coordinator.alarm();
+                };
+                await coordinator.submit(job);
+                await failStarted();
+                clock.mockReturnValue(now + 1_000);
+                const result = coordinator.startAndWait(job);
+                await failStarted();
+                await result;
+                const expiresAt = await state.storage.getAlarm();
+                await state.storage.deleteAlarm();
+                return expiresAt;
+            },
+        );
+        expect(alarm).toBe(now + 24 * 60 * 60 * 1_000);
+    });
+
+    it("lets a caller rejoin a running job without starting another", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+
+        const [owner, joined, afterwards] = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const owner = coordinator.startAndWait(job);
+                await waitForAlarm(state);
+                const joined = coordinator.join(job.cache);
+                const { waiters } = coordinator as unknown as {
+                    waiters: Set<unknown>;
+                };
+                while (waiters.size < 2) {
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                }
+                await coordinator.alarm();
+                await state.storage.deleteAlarm();
+                return Promise.all([
+                    owner,
+                    joined,
+                    coordinator.join(job.cache),
+                ]);
+            },
+        );
+        expect(joined).toEqual(owner);
+        expect(afterwards).toBeNull();
+        await runInDurableObject(stub, async (_coordinator, state) => {
+            expect(await state.storage.getAlarm()).toBeNull();
+            expect(await state.storage.get("job")).toBeUndefined();
+        });
     });
 
     it("joins concurrent callers for the same cache identity", async () => {
@@ -545,6 +1305,239 @@ describe("GenerationCoordinator", () => {
         );
         expect(await env.TEXT_BUCKET.head(key)).toBeNull();
     });
+
+    it.each(["text", "media"] as const)(
+        "recovers an interrupted alarm from its completed %s cache entry",
+        async (storage) => {
+            const now = Date.now() + 60_000;
+            vi.spyOn(Date, "now").mockReturnValue(now);
+            const fetch = vi
+                .spyOn(globalThis, "fetch")
+                .mockRejectedValue(
+                    new Error("Recovery must not call the provider"),
+                );
+            const stub = env.GENERATION_COORDINATOR.getByName(
+                `recovery-${crypto.randomUUID()}`,
+            );
+            const key = crypto.randomUUID().replaceAll("-", "").repeat(2);
+            const job = { ...testJob(key, "POST"), cache: { storage, key } };
+            const recovered = await runInDurableObject(
+                stub,
+                async (coordinator, state) => {
+                    const waiting = coordinator.startAndWait(
+                        job,
+                        new Response("request body").body ?? undefined,
+                    );
+                    await waitForAlarm(state);
+                    await coordinator.submit(job);
+                    // The executor saved its result, then the alarm died
+                    // before finish() cleared the claimed job and record.
+                    await state.storage.put("job", {
+                        ...(await state.storage.get<object>("job")),
+                        started: true,
+                    });
+                    if (storage === "text") {
+                        await env.TEXT_BUCKET.put(key, "completed result");
+                    } else {
+                        await env.MEDIA.put(
+                            key,
+                            new Response("completed result", {
+                                headers: { "content-type": "image/png" },
+                            }),
+                        );
+                    }
+
+                    await coordinator.alarm();
+                    const outcome = await waiting;
+                    const record = await coordinator.status("user-1");
+                    const expiresAt = await state.storage.getAlarm();
+                    expect([...(await state.storage.list()).keys()]).toEqual([
+                        "async",
+                    ]);
+                    // A further alarm delivery must not execute anything.
+                    await coordinator.alarm();
+                    await state.storage.deleteAlarm();
+                    return { outcome, record, expiresAt };
+                },
+            );
+
+            expect(recovered.outcome).toEqual({ status: "cached" });
+            expect(recovered.record).toMatchObject({
+                status: "succeeded",
+                ownerIds: ["user-1"],
+                completedAt: now,
+            });
+            expect(recovered.record).not.toHaveProperty("error");
+            expect(recovered.expiresAt).toBe(now + 24 * 60 * 60 * 1_000);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("settles a pending async record when a sync join cancels its alarm", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const cacheKey = crypto.randomUUID().replaceAll("-", "").repeat(2);
+        const job = {
+            ...testJob(cacheKey),
+            cache: {
+                storage: "media" as const,
+                key: cacheKey,
+            },
+        };
+
+        const result = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                // Arrange the state an eviction leaves behind: the alarm
+                // claimed the job, the executor wrote the cache, and the
+                // handler died before finish(). The scheduled alarm retry is
+                // the only event that can still finalize the record.
+                await state.storage.put("job", {
+                    ...job,
+                    bodyChunks: 0,
+                    started: true,
+                });
+                await state.storage.put("async", {
+                    ownerIds: ["async-owner"],
+                    cache: { storage: "media", key: cacheKey },
+                    status: "pending",
+                    createdAt: Date.now(),
+                });
+                await state.storage.setAlarm(Date.now() + 60_000);
+                await env.MEDIA.put(
+                    cacheKey,
+                    new Response("late-result", {
+                        headers: { "content-type": "image/png" },
+                    }),
+                );
+
+                // A sync client now submits the identical request and joins
+                // on the freshly written cache.
+                const outcome = await coordinator.startAndWait(job);
+                return {
+                    outcome,
+                    record: await coordinator.status("async-owner"),
+                    alarm: await state.storage.getAlarm(),
+                };
+            },
+        );
+
+        // The sync client is served from the cache...
+        expect(result.outcome).toEqual({ status: "cached" });
+        // ...but the pending async record must not be left without a wake-up.
+        expect(result.alarm).not.toBeNull();
+        // The sync caller (user-1) doesn't become an owner of the job.
+        expect(result.record).toMatchObject({
+            status: "succeeded",
+            ownerIds: ["async-owner"],
+        });
+    });
+
+    it.each(["startAndWait", "submit"] as const)(
+        "%s wakes existing callers when a cache hit cancels the recovery alarm",
+        async (method) => {
+            const now = Date.now() + 60_000;
+            vi.spyOn(Date, "now").mockReturnValue(now);
+            const fetch = vi
+                .spyOn(globalThis, "fetch")
+                .mockRejectedValue(
+                    new Error("Cache recovery must not call the provider"),
+                );
+            const stub = env.GENERATION_COORDINATOR.getByName(
+                `cache-hit-waiters-${crypto.randomUUID()}`,
+            );
+            const key = crypto.randomUUID().replaceAll("-", "").repeat(2);
+            const job = {
+                ...testJob(key, "POST"),
+                cache: { storage: "media" as const, key },
+            };
+            await runInDurableObject(stub, async (_coordinator, state) => {
+                // A restarted coordinator still has a claimed job; its
+                // public executor has not finished writing the cache yet.
+                await state.storage.put({
+                    job: { ...job, bodyChunks: 1, started: true },
+                    "body:0": new TextEncoder().encode("request body"),
+                    async: {
+                        ownerIds: ["async-owner"],
+                        cache: job.cache,
+                        status: "pending",
+                        createdAt: now,
+                    },
+                });
+                await state.storage.setAlarm(now);
+            });
+            const waiting = Promise.all([
+                stub.startAndWait(job),
+                stub.startAndWait(job),
+            ]);
+            let outcomes: Awaited<typeof waiting> | null = null;
+            try {
+                await vi.waitFor(() =>
+                    runInDurableObject(stub, (coordinator) => {
+                        expect(Reflect.get(coordinator, "waiters").size).toBe(
+                            2,
+                        );
+                    }),
+                );
+                await env.MEDIA.put(
+                    key,
+                    new Response("completed result", {
+                        headers: { "content-type": "image/png" },
+                    }),
+                );
+                expect(await stub[method](job)).toEqual(
+                    method === "submit" ? "succeeded" : { status: "cached" },
+                );
+                outcomes = await Promise.race([
+                    waiting,
+                    new Promise<null>((resolve) =>
+                        setTimeout(() => resolve(null), 1_000),
+                    ),
+                ]);
+                await runInDurableObject(stub, async (coordinator, state) => {
+                    expect(Reflect.get(coordinator, "waiters").size).toBe(0);
+                    expect([...(await state.storage.list()).keys()]).toEqual([
+                        "async",
+                    ]);
+                    expect(await state.storage.getAlarm()).toBe(
+                        now + 24 * 60 * 60 * 1_000,
+                    );
+                    expect(
+                        await coordinator.status("async-owner"),
+                    ).toMatchObject({
+                        status: "succeeded",
+                        ownerIds:
+                            method === "submit"
+                                ? ["async-owner", "user-1"]
+                                : ["async-owner"],
+                    });
+                    expect(
+                        await coordinator.status("unrelated-user"),
+                    ).toBeNull();
+                });
+            } finally {
+                await runInDurableObject(stub, async (coordinator, state) => {
+                    // Clean up pending RPCs on the unfixed implementation,
+                    // so the regression fails an assertion, not a timeout.
+                    if (Reflect.get(coordinator, "waiters").size) {
+                        await Reflect.get(coordinator, "finish").call(
+                            coordinator,
+                            { status: "cached" },
+                            0,
+                        );
+                    }
+                    await state.storage.deleteAlarm();
+                });
+                await waiting;
+            }
+            expect(outcomes).toEqual([
+                { status: "cached" },
+                { status: "cached" },
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
 
     it("streams request bodies above the 32 MiB RPC limit into storage", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
@@ -618,7 +1611,6 @@ describe("GenerationCoordinator", () => {
         const status = await runInDurableObject(
             stub,
             async (coordinator, state) => {
-                await state.storage.put("sentinel", "keep");
                 const result = coordinator.startAndWait(
                     testJob(`large-${crypto.randomUUID()}`, "POST"),
                     new Response("x".repeat(2_100_000)).body ?? undefined,
@@ -634,17 +1626,64 @@ describe("GenerationCoordinator", () => {
         const remaining = await runInDurableObject(
             stub,
             async (_coordinator, state) => ({
-                sentinel: await state.storage.get("sentinel"),
-                job: await state.storage.get("job"),
-                body: await state.storage.get("body:0"),
+                keys: [...(await state.storage.list()).keys()],
                 alarm: await state.storage.getAlarm(),
             }),
         );
-        expect(remaining).toEqual({
-            sentinel: "keep",
-            job: undefined,
-            body: undefined,
-            alarm: null,
+        expect(remaining).toEqual({ keys: [], alarm: null });
+    });
+
+    // Ported from #17353 (tomdacatto).
+    it("remembers a failed async job for a day, then forgets it", async () => {
+        const now = Date.now() + 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `async-${crypto.randomUUID()}`,
+        );
+        const seen = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                await coordinator.submit(
+                    testJob(`async-${crypto.randomUUID()}`),
+                );
+                const queued = await coordinator.status("user-1");
+                const notTheirs = await coordinator.status("user-2");
+                // A job the alarm finds already started fails closed.
+                await state.storage.put("job", {
+                    ...(await state.storage.get<object>("job")),
+                    started: true,
+                });
+                await coordinator.alarm();
+                const failed = await coordinator.status("user-1");
+                const expiresAt = await state.storage.getAlarm();
+                clock.mockReturnValue(now + 24 * 60 * 60 * 1_000);
+                await coordinator.alarm();
+                const forgotten = await coordinator.status("user-1");
+                await state.storage.deleteAlarm();
+                return {
+                    queued,
+                    notTheirs,
+                    failed,
+                    expiresAt,
+                    forgotten,
+                    left: [...(await state.storage.list()).keys()],
+                };
+            },
+        );
+        expect(seen.queued).toMatchObject({
+            status: "pending",
+            ownerIds: ["user-1"],
         });
+        expect(seen.notTheirs).toBeNull();
+        expect(seen.failed).toMatchObject({
+            status: "failed",
+            error: {
+                httpStatus: 503,
+                message: "Detached generation was interrupted",
+            },
+        });
+        expect(seen.expiresAt).toBe(now + 24 * 60 * 60 * 1_000);
+        expect(seen.forgotten).toBeNull();
+        expect(seen.left).toEqual([]);
     });
 });

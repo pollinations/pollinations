@@ -10,9 +10,10 @@ import { count, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import type { AuthEnv } from "../middleware/auth.ts";
 
 // Event codes are short-lived, so they live in KV and expire with it.
 const PROMO_CODE_PREFIX = "promo-code:";
@@ -90,9 +91,11 @@ const redeemPromoCodeSchema = z.object({
  * Redeems an event code once per GitHub identity. The grant goes through the
  * reward ledger, whose idempotency key blocks a second redemption.
  */
-export const promoCodeRedeemRoutes = new Hono<Env>()
-    .use(auth({ allowSessionCookie: false, allowApiKey: true }))
-    .post("/redeem", validator("json", redeemPromoCodeSchema), async (c) => {
+export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
+    "/redeem",
+    describeRoute({ hide: true }),
+    validator("json", redeemPromoCodeSchema),
+    async (c) => {
         await c.var.auth.requireAuthorization({
             message: "Authentication required to redeem a code",
         });
@@ -104,7 +107,8 @@ export const promoCodeRedeemRoutes = new Hono<Env>()
         const user = c.var.auth.requireUser();
         if (user.githubId == null) {
             throw new HTTPException(403, {
-                message: "Redeeming a code requires a GitHub account",
+                message:
+                    "Connect GitHub on your account page to redeem a code.",
             });
         }
 
@@ -135,7 +139,7 @@ export const promoCodeRedeemRoutes = new Hono<Env>()
         }
         const { rewardIds } = await recordRewards(db, [
             {
-                idempotencyKey: rewardKey(questId, user.githubId),
+                idempotencyKey: rewardKey(questId, user),
                 userId: user.id,
                 amount: promo.pollenAmount,
                 bucket: "tier",
@@ -150,11 +154,16 @@ export const promoCodeRedeemRoutes = new Hono<Env>()
             });
         }
 
-        const result = await claimReward(db, { rewardId, userId: user.id });
+        // Promo rewards are never Setup quests: no hold applies.
+        const result = await claimReward(db, {
+            rewardId,
+            userId: user.id,
+        });
         return c.json({
             eventId: promo.eventId,
             pollenAmount: promo.pollenAmount,
             claimed: result.claimed,
             newBalance: result.newBalance,
         });
-    });
+    },
+);

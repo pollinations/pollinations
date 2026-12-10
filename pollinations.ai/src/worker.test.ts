@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { ROUTE_META } from "./routeMeta";
 import worker from "./worker";
 
 // HTMLRewriter is a Cloudflare runtime global that plain vitest doesn't ship.
@@ -35,6 +36,16 @@ describe("hostname redirects", () => {
         ],
         [
             "GET",
+            "https://pollinations.myceli.ai/apps?category=image",
+            "https://pollinations.ai/apps?category=image",
+        ],
+        [
+            "GET",
+            "https://pollinations.myceli.ai/legal/PRIVACY_POLICY.md",
+            "https://pollinations.ai/legal/PRIVACY_POLICY.md",
+        ],
+        [
+            "GET",
             "https://www.pollinations.ai/apps?category=image",
             "https://pollinations.ai/apps?category=image",
         ],
@@ -49,6 +60,17 @@ describe("hostname redirects", () => {
         expect(await response.text()).toBe("");
         expect(fetchAsset).not.toHaveBeenCalled();
     });
+});
+
+test("legal files on the canonical host pass through unchanged", async () => {
+    const file = new Response("# Privacy", {
+        headers: { "Content-Type": "text/markdown; charset=utf-8" },
+    });
+    const response = await worker.fetch(
+        new Request("https://pollinations.ai/legal/PRIVACY_POLICY.md"),
+        { ASSETS: { fetch: async () => file } },
+    );
+    expect(response).toBe(file);
 });
 
 describe("legacy image links", () => {
@@ -132,13 +154,86 @@ describe("documentation entry redirect", () => {
     });
 });
 
-describe("agent discovery", () => {
-    const htmlAsset = () =>
-        new Response(
-            "<!doctype html><html><head><title></title></head></html>",
-            { headers: { "content-type": "text/html; charset=utf-8" } },
-        );
+const htmlAsset = () =>
+    new Response("<!doctype html><html><head><title></title></head></html>", {
+        headers: { "content-type": "text/html; charset=utf-8" },
+    });
 
+describe("page shell fallback", () => {
+    test.each(["GET", "HEAD"])(
+        "passes through the prebuilt 404 in one asset lookup for %s",
+        async (method) => {
+            const missing = new Response(
+                method === "HEAD" ? null : "branded missing page",
+                {
+                    status: 404,
+                    headers: { "content-type": "text/html" },
+                },
+            );
+            const fetchAsset = vi.fn().mockResolvedValue(missing);
+            const request = new Request(
+                "https://pollinations.ai/no-such-page",
+                { method },
+            );
+            const response = await worker.fetch(request, {
+                ASSETS: { fetch: fetchAsset },
+            });
+            expect(response).toBe(missing);
+            expect(fetchAsset).toHaveBeenCalledExactlyOnceWith(request);
+        },
+    );
+
+    test.each([
+        ["/apps", 200, false],
+        ["/Play/", 200, false],
+        ["/subprocessors", 200, false],
+        ["/missing", 404, false],
+        ["/apps", 304, true],
+        ["/Play/", 304, true],
+        ["/subprocessors", 304, true],
+        ["/missing", 404, true],
+    ] as const)(
+        "serves %s with status %s after an asset miss",
+        async (path, status, conditional) => {
+            const response = await worker.fetch(
+                new Request(`https://pollinations.ai${path}`, {
+                    headers: conditional
+                        ? { "If-None-Match": '"cached-homepage"' }
+                        : {},
+                }),
+                {
+                    ASSETS: {
+                        fetch: async (request) => {
+                            if (new URL(request.url).pathname !== "/")
+                                return new Response(
+                                    "<!doctype html><title>Page not found</title>",
+                                    {
+                                        status: 404,
+                                        headers: {
+                                            "content-type": "text/html",
+                                        },
+                                    },
+                                );
+                            if (request.headers.has("If-None-Match"))
+                                return new Response(null, { status: 304 });
+                            return htmlAsset();
+                        },
+                    },
+                },
+            );
+
+            expect(response.status).toBe(status);
+            if (status === 304) {
+                expect(await response.text()).toBe("");
+                return;
+            }
+            expect(response.headers.get("content-type")).toContain("text/html");
+            expect(await response.text()).toContain("<!doctype html>");
+        },
+    );
+});
+
+describe("agent discovery", () => {
     test("adds links when the asset response has immutable headers", async () => {
         const asset = await fetch("data:text/html,%3Chtml%3Eok%3C%2Fhtml%3E");
         expect(() => asset.headers.set("Link", "test")).toThrow();
@@ -192,5 +287,107 @@ describe("agent discovery", () => {
         );
         expect(missing.status).toBe(404);
         expect(missing.headers.has("Link")).toBe(false);
+    });
+});
+
+describe("markdown for agents", () => {
+    test.each(["text/markdown", "text/markdown;q=0.5", "Text/Markdown; q=1"])(
+        "serves the homepage for %s",
+        async (accept) => {
+            const response = await worker.fetch(
+                new Request("https://pollinations.ai/", {
+                    headers: { accept },
+                }),
+                { ASSETS: { fetch: async () => htmlAsset() } },
+            );
+
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).toBe(
+                "text/markdown; charset=utf-8",
+            );
+            expect(response.headers.get("Vary")).toBe("Accept");
+            expect(response.headers.get("Link")).toContain("service-desc");
+
+            const body = await response.text();
+            expect(body).toContain(`# ${ROUTE_META["/"].title}`);
+            expect(body).toContain(ROUTE_META["/"].description);
+            expect(body).not.toContain("<html");
+        },
+    );
+
+    test.each([
+        "text/markdown;q=0",
+        "text/markdown;q=0.000, */*;q=1",
+        "text/markdown-other",
+        "text/html",
+    ])("keeps HTML when Markdown is not accepted: %s", async (accept) => {
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/", { headers: { accept } }),
+            { ASSETS: { fetch: async () => htmlAsset() } },
+        );
+        expect(response.headers.get("content-type")).toContain("text/html");
+    });
+
+    test.each(["/apps", "/community", "/play", "/terms"])(
+        "keeps the complete HTML for %s",
+        async (path) => {
+            const response = await worker.fetch(
+                new Request(`https://pollinations.ai${path}`, {
+                    headers: { accept: "text/markdown" },
+                }),
+                { ASSETS: { fetch: async () => htmlAsset() } },
+            );
+            expect(response.headers.get("content-type")).toContain("text/html");
+        },
+    );
+
+    test("HEAD returns the Markdown headers without a body", async () => {
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/", {
+                method: "HEAD",
+                headers: { accept: "text/markdown" },
+            }),
+            { ASSETS: { fetch: vi.fn() } },
+        );
+        expect(response.headers.get("content-type")).toContain("text/markdown");
+        expect(await response.text()).toBe("");
+    });
+
+    test("keeps HTML as the default without the markdown accept header", async () => {
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/"),
+            {
+                ASSETS: { fetch: async () => htmlAsset() },
+            },
+        );
+
+        expect(response.headers.get("content-type")).toContain("text/html");
+        expect(response.headers.get("Vary")).toBe("Accept");
+    });
+
+    test("leaves assets on their own content type", async () => {
+        const png = new Response("", {
+            headers: { "content-type": "image/png" },
+        });
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/art/star.png", {
+                headers: { accept: "text/markdown" },
+            }),
+            { ASSETS: { fetch: async () => png } },
+        );
+
+        expect(response.headers.get("content-type")).toBe("image/png");
+    });
+
+    test("leaves unknown routes on the HTML 404", async () => {
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/not-a-page", {
+                headers: { accept: "text/markdown" },
+            }),
+            { ASSETS: { fetch: async () => htmlAsset() } },
+        );
+
+        expect(response.status).toBe(404);
+        expect(response.headers.get("content-type")).toContain("text/html");
     });
 });

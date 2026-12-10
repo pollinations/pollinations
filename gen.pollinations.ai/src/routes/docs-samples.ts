@@ -24,9 +24,9 @@ export const CODE_SAMPLES: Record<
         {
             label: "Create endpoint agent",
             lang: "Shell",
-            source: `curl https://gen.pollinations.ai/account/my-models/endpoint-agents \
-  -H "Authorization: Bearer YOUR_SECRET_KEY" \
-  -H "Content-Type: application/json" \
+            source: `curl https://gen.pollinations.ai/account/my-models/endpoint-agents \\
+  -H "Authorization: Bearer YOUR_SECRET_KEY" \\
+  -H "Content-Type: application/json" \\
   -d '{
     "name": "my-agent",
     "title": "My Agent",
@@ -537,7 +537,7 @@ response = requests.get(
     headers={"Authorization": "Bearer YOUR_API_KEY"},
 )
 for record in response.json()["usage"]:
-    print(f"{record['model']}: {record['cost_usd']} pollen")`,
+    print(f"{record['model']}: \${record['cost_usd']}")`,
         },
     ],
     "get /account/usage/daily": [
@@ -634,6 +634,5 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
             account: ["usage"],
         },
         pollenBudget: null,
-        rateLimitEnabled: false,
     },
 };

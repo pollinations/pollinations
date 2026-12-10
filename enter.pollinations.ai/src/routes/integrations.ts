@@ -1,6 +1,5 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { getPublicOrigin } from "@shared/public-origin.ts";
 import { MCP_USER_ID_HEADER } from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -8,7 +7,12 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
 import type { Env } from "../env.ts";
-import { type AuthEnv, auth } from "../middleware/auth.ts";
+import {
+    type AuthEnv,
+    accountRateLimit,
+    auth,
+    sessionTokenRateLimit,
+} from "../middleware/auth.ts";
 
 const ConnectionSchema = z.object({
     id: z.string(),
@@ -69,10 +73,12 @@ async function forwardComposioResponse(response: Response): Promise<Response> {
 }
 
 export const integrationsRoutes = new Hono<Env>()
+    .use(sessionTokenRateLimit)
     .use(auth({ allowSessionCookie: false, allowApiKey: true }))
+    .use(accountRateLimit)
     .use("*", async (c, next) => {
         c.var.auth.requireUser();
-        requireAccountPermission(c.var.auth.apiKey, "keys");
+        requireAccountPermission(c, "keys");
         await next();
     })
     .get(
@@ -136,7 +142,7 @@ export const integrationsRoutes = new Hono<Env>()
         async (c) => {
             const callbackUrl = new URL(
                 "/account#connectors",
-                getPublicOrigin(c),
+                c.env.BETTER_AUTH_URL,
             );
             return forwardComposioResponse(
                 await composioRequest(c, "/connections", {

@@ -8,6 +8,8 @@ import type {
     AudioBinaryResponse,
     AudioGenerateOptions,
     AudioSpeechOptions,
+    AudioSpeechWithTimestampsOptions,
+    AudioSpeechWithTimestampsResponse,
     AudioTransformOptions,
     AuthorizeDeviceOptions,
     AuthorizeOptions,
@@ -34,11 +36,23 @@ import type {
     ImageResponse,
     KeyInfo,
     KeyUsageOptions,
+    MediaJobResult,
+    MediaJobStatus,
+    MediaJobSubmission,
     Message,
+    Model3dGenerateOptions,
+    Model3dResponse,
     ModelInfo,
     ModelKind,
+    ModelStatusOptions,
+    ModelStatusResponse,
     PollinationsConfig,
     RequestOptions,
+    Site,
+    SiteFile,
+    SitesResponse,
+    SpeechWordTiming,
+    StemSeparationOptions,
     TextGenerateOptions,
     TranscribeOptions,
     TranscriptionResponse,
@@ -53,7 +67,7 @@ import type {
 } from "./types.js";
 import { PollinationsError } from "./types.js";
 
-const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
+export const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
 export const AUTH_BASE_URL = "https://enter.pollinations.ai";
 const DEVICE_FLOW_CLIENT_ID = "pk_NgBAArhUeGvSRFba";
 const DEVICE_FLOW_DEFAULT_SCOPE = "generate keys usage";
@@ -92,7 +106,6 @@ export function buildTextRequest(
             frequencyPenalty: options.frequencyPenalty,
             presencePenalty: options.presencePenalty,
             seed: options.seed,
-            private: options.private,
             responseFormat: options.json ? { type: "json_object" } : undefined,
             signal: options.signal,
         },
@@ -100,7 +113,7 @@ export function buildTextRequest(
 }
 
 // Helper to get env var (works in Node.js, Deno, Bun, and edge runtimes)
-function getEnvVar(name: string): string | undefined {
+export function getEnvVar(name: string): string | undefined {
     try {
         const g = globalThis as Record<string, unknown>;
         if (g.process && typeof g.process === "object") {
@@ -176,14 +189,7 @@ async function fetchWithTimeout<T>(
     }
 }
 
-// Strip API key from URL for safe sharing
-function stripKeyFromUrl(url: string): string {
-    const urlObj = new URL(url);
-    urlObj.searchParams.delete("key");
-    return urlObj.toString();
-}
-
-function chatStreamError(chunk: unknown): PollinationsError | null {
+function chatCompletionError(chunk: unknown): PollinationsError | null {
     if (!chunk || typeof chunk !== "object") return null;
     const { error, choices } = chunk as {
         error?: unknown;
@@ -194,7 +200,7 @@ function chatStreamError(chunk: unknown): PollinationsError | null {
         choices.some((choice) => choice?.finish_reason === "error");
     if (error == null && !failed) return null;
 
-    let message = "Streaming request failed";
+    let message = "Chat completion failed";
     let status = 502;
     let code = "STREAM_ERROR";
     if (typeof error === "string") message = error;
@@ -235,7 +241,7 @@ function parseChatStreamData(data: string): ChatStreamChunk {
             502,
         );
     }
-    const error = chatStreamError(parsed);
+    const error = chatCompletionError(parsed);
     if (error) throw error;
 
     if (
@@ -341,10 +347,7 @@ export class Pollinations {
         );
     }
 
-    private buildQueryParams(
-        params: Record<string, unknown>,
-        includeKey: boolean = true,
-    ): string {
+    private buildQueryParams(params: Record<string, unknown>): string {
         const searchParams = new URLSearchParams();
 
         for (const [key, value] of Object.entries(params)) {
@@ -365,11 +368,6 @@ export class Pollinations {
             } else {
                 searchParams.set(key, String(value));
             }
-        }
-
-        // Add API key to query params if set and requested
-        if (includeKey && this.apiKey) {
-            searchParams.set("key", this.apiKey);
         }
 
         return searchParams.toString();
@@ -405,6 +403,9 @@ export class Pollinations {
             image: options.referenceImage,
             transparent: options.transparent,
             guidance_scale: options.guidanceScale,
+            output_format: options.outputFormat,
+            frame_count: options.frameCount,
+            frame_duration_ms: options.frameDurationMs,
             reasoning: options.reasoning,
         };
 
@@ -416,7 +417,8 @@ export class Pollinations {
 
     /**
      * Generate an image URL from a text prompt.
-     * Hits the API first to authenticate, then returns a keyless URL that can be shared.
+     * Returns the stored media enclosure URL for sharing.
+     * Throws NO_IMAGE_URL if the response has no enclosure URL.
      *
      * @example
      * ```ts
@@ -429,7 +431,14 @@ export class Pollinations {
         options: ImageGenerateOptions = {},
     ): Promise<string> {
         const response = await this.image(prompt, options);
-        return response.url; // Already has key stripped
+        if (!response.url) {
+            throw new PollinationsError(
+                'Image response did not include a stored media URL (rel="enclosure" Link header)',
+                "NO_IMAGE_URL",
+                502,
+            );
+        }
+        return response.url;
     }
 
     /**
@@ -467,8 +476,11 @@ export class Pollinations {
                 const buffer = await response.arrayBuffer();
                 const contentType =
                     response.headers.get("content-type") || "image/jpeg";
+                const storedUrl = response.headers
+                    .get("link")
+                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
 
-                return { buffer, contentType, url: stripKeyFromUrl(url) };
+                return { buffer, contentType, url: storedUrl ?? "" };
             },
         );
     }
@@ -485,7 +497,7 @@ export class Pollinations {
      * ```ts
      * const result = await pollinations.imageEdit('Make the sky purple', {
      *   image: 'https://example.com/photo.jpg',
-     *   model: 'black-forest-labs/flux.1-schnell',
+     *   model: 'black-forest-labs/flux.1-kontext-pro',
      * });
      * ```
      */
@@ -507,7 +519,11 @@ export class Pollinations {
         };
 
         if (options.image) {
-            body.image = options.image;
+            // The JSON edits endpoint follows the OpenAI shape: a single URL
+            // string or an array of { image_url } objects.
+            body.image = Array.isArray(options.image)
+                ? options.image.map((image_url) => ({ image_url }))
+                : options.image;
         }
 
         const json = await fetchWithTimeout(
@@ -694,7 +710,8 @@ export class Pollinations {
 
     /**
      * Generate a video URL from a text prompt.
-     * Hits the API first to authenticate, then returns a keyless URL that can be shared.
+     * Returns the stored media enclosure URL for sharing.
+     * Throws NO_VIDEO_URL if the response has no enclosure URL.
      *
      * @example
      * ```ts
@@ -706,7 +723,14 @@ export class Pollinations {
         options: VideoGenerateOptions = {},
     ): Promise<string> {
         const response = await this.video(prompt, options);
-        return response.url; // Already has key stripped
+        if (response.url === undefined) {
+            throw new PollinationsError(
+                'Video response did not include a stored media URL (rel="enclosure" Link header)',
+                "NO_VIDEO_URL",
+                502,
+            );
+        }
+        return response.url;
     }
 
     /**
@@ -745,7 +769,216 @@ export class Pollinations {
                 const contentType =
                     response.headers.get("content-type") || "video/mp4";
 
-                return { buffer, contentType, url: stripKeyFromUrl(url) };
+                const storedUrl = response.headers
+                    .get("link")
+                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
+
+                return { buffer, contentType, url: storedUrl };
+            },
+        );
+    }
+
+    async model3d(
+        prompt: string,
+        options: Model3dGenerateOptions = {},
+    ): Promise<Model3dResponse> {
+        if (!prompt || typeof prompt !== "string") {
+            throw new PollinationsError(
+                "Prompt is required and must be a string",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        const query = this.buildQueryParams({
+            model: options.model,
+            image: options.referenceImage,
+            resolution: options.resolution,
+            seed: options.seed,
+            safe: options.safe,
+        });
+        const url = `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`;
+        return fetchWithTimeout(
+            url,
+            { headers: this.getHeaders() },
+            this.videoTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                return {
+                    buffer: await response.arrayBuffer(),
+                    contentType:
+                        response.headers.get("content-type") ||
+                        "model/gltf-binary",
+                    url,
+                };
+            },
+        );
+    }
+
+    // ============================================================================
+    // Asynchronous Media Jobs
+    // ============================================================================
+
+    /** Submit a media request without waiting for the provider to finish. */
+    private async submitMedia(
+        url: string,
+        signal?: AbortSignal,
+    ): Promise<MediaJobSubmission> {
+        return fetchWithTimeout(
+            url,
+            { headers: { ...this.getHeaders(), Prefer: "respond-async" } },
+            this.textTimeout,
+            signal,
+            async (response) => {
+                if (response.status === 202) {
+                    const job = (await response.json()) as Record<
+                        string,
+                        unknown
+                    >;
+                    if (
+                        typeof job.id !== "string" ||
+                        !/^[0-9a-f]{64}$/.test(job.id) ||
+                        (job.status !== "pending" &&
+                            job.status !== "succeeded") ||
+                        typeof job.status_url !== "string"
+                    ) {
+                        throw new PollinationsError(
+                            "Invalid media job response",
+                            "INVALID_RESPONSE",
+                            502,
+                        );
+                    }
+                    return job as MediaJobSubmission;
+                }
+                if (!response.ok) await this.handleErrorResponse(response);
+                // The server may ignore Prefer when the media is already cached.
+                return {
+                    status: "succeeded",
+                    result: {
+                        buffer: await response.arrayBuffer(),
+                        contentType:
+                            response.headers.get("content-type") ||
+                            "application/octet-stream",
+                    },
+                };
+            },
+        );
+    }
+
+    async imageAsync(
+        prompt: string,
+        options: ImageGenerateOptions = {},
+    ): Promise<MediaJobSubmission> {
+        if (!prompt)
+            throw new PollinationsError(
+                "Prompt is required",
+                "INVALID_INPUT",
+                400,
+            );
+        return this.submitMedia(
+            this.buildImageUrl(prompt, options),
+            options.signal,
+        );
+    }
+
+    async videoAsync(
+        prompt: string,
+        options: VideoGenerateOptions = {},
+    ): Promise<MediaJobSubmission> {
+        if (!prompt)
+            throw new PollinationsError(
+                "Prompt is required",
+                "INVALID_INPUT",
+                400,
+            );
+        return this.submitMedia(
+            this.buildVideoUrl(prompt, options),
+            options.signal,
+        );
+    }
+
+    async audioAsync(
+        text: string,
+        options: AudioGenerateOptions = {},
+    ): Promise<MediaJobSubmission> {
+        if (!text)
+            throw new PollinationsError(
+                "Text is required",
+                "INVALID_INPUT",
+                400,
+            );
+        const query = this.buildQueryParams({
+            voice: options.voice,
+            model: options.model,
+            duration: options.duration,
+            seed: options.seed,
+        });
+        return this.submitMedia(
+            `${this.baseUrl}/audio/${encodeURIComponent(text)}${query ? `?${query}` : ""}`,
+            options.signal,
+        );
+    }
+
+    async model3dAsync(
+        prompt: string,
+        options: Model3dGenerateOptions = {},
+    ): Promise<MediaJobSubmission> {
+        if (!prompt)
+            throw new PollinationsError(
+                "Prompt is required",
+                "INVALID_INPUT",
+                400,
+            );
+        const query = this.buildQueryParams({
+            model: options.model,
+            image: options.referenceImage,
+            resolution: options.resolution,
+            seed: options.seed,
+            safe: options.safe,
+        });
+        return this.submitMedia(
+            `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`,
+            options.signal,
+        );
+    }
+
+    private jobPath(id: string): string {
+        if (!/^[0-9a-f]{64}$/.test(id)) {
+            throw new PollinationsError(
+                "Invalid media job id",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        return `${this.baseUrl}/v1/jobs/${id}`;
+    }
+
+    /** Poll a submitted job until its status is succeeded or failed. */
+    async job(
+        id: string,
+        options: RequestOptions = {},
+    ): Promise<MediaJobStatus> {
+        return this.getJson<MediaJobStatus>(this.jobPath(id), options.signal);
+    }
+
+    /** Download the completed result; rejects with 409 while still pending. */
+    async jobResult(
+        id: string,
+        options: RequestOptions = {},
+    ): Promise<MediaJobResult> {
+        return fetchWithTimeout(
+            `${this.jobPath(id)}/result`,
+            { headers: this.getHeaders() },
+            this.videoTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                return {
+                    buffer: await response.arrayBuffer(),
+                    contentType:
+                        response.headers.get("content-type") ||
+                        "application/octet-stream",
+                };
             },
         );
     }
@@ -769,7 +1002,8 @@ export class Pollinations {
     ): Promise<string> {
         const request = buildTextRequest(prompt, options);
         const response = await this.chat(request.messages, request.options);
-        return response.choices[0]?.message?.content || "";
+        const message = response.choices[0]?.message;
+        return message?.content || message?.refusal || "";
     }
 
     /**
@@ -789,8 +1023,9 @@ export class Pollinations {
         const request = buildTextRequest(prompt, options);
         const chunks = this.chatStream(request.messages, request.options);
         for await (const chunk of chunks) {
-            const content = chunk.choices[0]?.delta?.content;
-            if (content) yield content;
+            const delta = chunk.choices[0]?.delta;
+            if (delta?.content) yield delta.content;
+            if (delta?.refusal) yield delta.refusal;
         }
     }
 
@@ -821,7 +1056,6 @@ export class Pollinations {
             repetition_penalty: options.repetitionPenalty,
             stop: options.stop,
             seed: options.seed,
-            private: options.private,
             stream,
             stream_options: options.streamOptions,
             response_format: options.responseFormat,
@@ -878,7 +1112,10 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<ChatResponse>;
+                const data = (await response.json()) as ChatResponse;
+                const error = chatCompletionError(data);
+                if (error) throw error;
+                return data;
             },
         );
     }
@@ -1069,6 +1306,7 @@ export class Pollinations {
             duration: options.duration,
             seed: options.seed,
             reference_audio: options.referenceAudio,
+            reference_video: options.referenceVideo,
         };
 
         return fetchWithTimeout(
@@ -1094,6 +1332,92 @@ export class Pollinations {
         );
     }
 
+    async audioSpeechWithTimestamps(
+        text: string,
+        options: AudioSpeechWithTimestampsOptions = {},
+    ): Promise<AudioSpeechWithTimestampsResponse> {
+        if (!text || typeof text !== "string") {
+            throw new PollinationsError(
+                "Text is required and must be a string",
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        return fetchWithTimeout(
+            `${this.baseUrl}/v1/audio/speech/with-timestamps`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify({
+                    input: text,
+                    model: options.model,
+                    voice: options.voice,
+                    response_format: options.responseFormat,
+                    seed: options.seed,
+                }),
+            },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                const data =
+                    (await response.json()) as AudioSpeechWithTimestampsResponse;
+                const alignment = data?.normalized_alignment;
+                if (
+                    typeof data?.audio_base64 !== "string" ||
+                    (alignment != null &&
+                        (!Array.isArray(alignment.characters) ||
+                            !Array.isArray(
+                                alignment.character_start_times_seconds,
+                            ) ||
+                            !Array.isArray(
+                                alignment.character_end_times_seconds,
+                            ) ||
+                            alignment.characters.length !==
+                                alignment.character_start_times_seconds
+                                    .length ||
+                            alignment.characters.length !==
+                                alignment.character_end_times_seconds.length ||
+                            !alignment.characters.every(
+                                (c) => typeof c === "string",
+                            ) ||
+                            !alignment.character_start_times_seconds.every(
+                                Number.isFinite,
+                            ) ||
+                            !alignment.character_end_times_seconds.every(
+                                Number.isFinite,
+                            )))
+                ) {
+                    throw new PollinationsError(
+                        "Invalid timestamped speech response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                const words: SpeechWordTiming[] = [];
+                if (!alignment) return { ...data, words };
+                let current: SpeechWordTiming | undefined;
+                for (const [i, character] of alignment.characters.entries()) {
+                    if (/\s/u.test(character)) {
+                        current = undefined;
+                    } else {
+                        const start =
+                            alignment.character_start_times_seconds[i];
+                        const end = alignment.character_end_times_seconds[i];
+                        if (current) {
+                            current.word += character;
+                            current.end = end;
+                        } else {
+                            current = { word: character, start, end };
+                            words.push(current);
+                        }
+                    }
+                }
+                return { ...data, words };
+            },
+        );
+    }
+
     /** Transform uploaded audio, or isolate speech from audio/video. */
     async audioTransform(
         audio: Blob,
@@ -1107,7 +1431,7 @@ export class Pollinations {
         }
 
         return fetchWithTimeout(
-            `${this.baseUrl}/v1/audio/${options.operation}`,
+            `${this.baseUrl}/v1/audio/${encodeURIComponent(options.operation)}`,
             {
                 method: "POST",
                 headers: this.getHeaders(),
@@ -1126,6 +1450,28 @@ export class Pollinations {
         );
     }
 
+    /** Separate an audio clip into MP3 stems and return the ZIP archive. */
+    async separateStems(
+        file: Blob,
+        options: StemSeparationOptions = {},
+    ): Promise<Blob> {
+        const body = new FormData();
+        body.set("file", file);
+        if (options.model) body.set("model", options.model);
+        if (options.stemVariationId)
+            body.set("stem_variation_id", options.stemVariationId);
+        return fetchWithTimeout(
+            `${this.baseUrl}/alpha/audio/stem-separation`,
+            { method: "POST", headers: this.getHeaders(), body },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                return response.blob();
+            },
+        );
+    }
+
     // ============================================================================
     // Model Discovery
     // ============================================================================
@@ -1140,8 +1486,21 @@ export class Pollinations {
      * ```
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
-        const path = kind ? `/${kind}/models` : "/models";
+        const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
         return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
+    }
+
+    async modelStatus(
+        options: ModelStatusOptions = {},
+    ): Promise<ModelStatusResponse> {
+        const query = this.buildQueryParams({
+            traffic: options.traffic,
+            minutes: options.minutes,
+        });
+        return this.getJson<ModelStatusResponse>(
+            `${this.baseUrl}/models/status${query ? `?${query}` : ""}`,
+            options.signal,
+        );
     }
 
     // ============================================================================
@@ -1406,7 +1765,7 @@ export class Pollinations {
 
     /**
      * Build a BYOP authorization URL.
-     * Redirect users here to grant your app access to their Pollen balance.
+     * Redirect users here to grant your app access to their balance.
      *
      * @example
      * ```ts
@@ -1495,16 +1854,16 @@ export class Pollinations {
         const expiresAt = new Date(Date.now() + code.expires_in * 1000);
         let pollMs = Math.max(code.interval, 5) * 1000;
 
+        const cancelled = () =>
+            new PollinationsError(
+                "Device authorization cancelled",
+                "CANCELLED",
+                499,
+            );
         const poll = async (): Promise<string> => {
             while (Date.now() < expiresAt.getTime()) {
                 await sleep(pollMs);
-                if (options.signal?.aborted) {
-                    throw new PollinationsError(
-                        "Device authorization cancelled",
-                        "CANCELLED",
-                        499,
-                    );
-                }
+                if (options.signal?.aborted) throw cancelled();
 
                 const tokenRes = await fetch(
                     `${AUTH_BASE_URL}/api/oauth/token`,
@@ -1519,12 +1878,16 @@ export class Pollinations {
                             device_code: code.device_code,
                             client_id: clientId,
                         }).toString(),
+                        signal: options.signal,
                     },
-                );
+                ).catch((error) => {
+                    throw options.signal?.aborted ? cancelled() : error;
+                });
 
                 const body = (await tokenRes
                     .json()
                     .catch(() => ({}))) as DeviceTokenResponse;
+                if (options.signal?.aborted) throw cancelled();
 
                 if (tokenRes.ok && body.access_token) {
                     return body.access_token;
@@ -1595,12 +1958,12 @@ export class Pollinations {
     }
 
     /**
-     * Get account pollen balance
+     * Get the account balance, in US dollars
      *
      * @example
      * ```ts
      * const { balance } = await pollinations.accountBalance();
-     * console.log(`Balance: ${balance} pollen`);
+     * console.log(`Balance: $${balance}`);
      * ```
      */
     async accountBalance(): Promise<AccountBalance> {
@@ -1646,6 +2009,8 @@ export class Pollinations {
         if (options.days) params.set("days", String(options.days));
         if (options.limit) params.set("limit", String(options.limit));
         if (options.before) params.set("before", options.before);
+        if (options.before_event_id)
+            params.set("before_event_id", options.before_event_id);
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
 
@@ -1720,6 +2085,8 @@ export class Pollinations {
         if (options.days) params.set("days", String(options.days));
         if (options.limit) params.set("limit", String(options.limit));
         if (options.before) params.set("before", options.before);
+        if (options.before_event_id)
+            params.set("before_event_id", options.before_event_id);
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
 
@@ -1828,6 +2195,81 @@ export class Pollinations {
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
                 return response.json() as Promise<CreatedKey>;
+            },
+        );
+    }
+
+    /**
+     * List your static sites and the account's site limits.
+     * Needs a key with the `machines` account permission.
+     *
+     * @example
+     * ```ts
+     * const { data } = await pollinations.listSites();
+     * data.forEach(site => console.log(site.url));
+     * ```
+     */
+    async listSites(options: RequestOptions = {}): Promise<SitesResponse> {
+        return this.getJson<SitesResponse>(
+            `${this.baseUrl}/account/sites`,
+            options.signal,
+        );
+    }
+
+    /**
+     * Publish a static site at `https://<name>.pollinations.app`, replacing
+     * what was there. Files are sent inline (up to 5 MB per request);
+     * `index.html` is required. The first deploy claims the name.
+     *
+     * @example
+     * ```ts
+     * const site = await pollinations.deploySite('my-app', [
+     *   { file: 'index.html', data: '<h1>Hello</h1>' },
+     *   { file: 'logo.png', data: pngBase64, encoding: 'base64' },
+     * ]);
+     * console.log(site.url); // https://my-app.pollinations.app
+     * ```
+     */
+    async deploySite(
+        name: string,
+        files: SiteFile[],
+        options: RequestOptions = {},
+    ): Promise<Site> {
+        return fetchWithTimeout(
+            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            {
+                method: "PUT",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify({ files }),
+            },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                return response.json() as Promise<Site>;
+            },
+        );
+    }
+
+    /**
+     * Take a site offline and free its name.
+     *
+     * @example
+     * ```ts
+     * await pollinations.deleteSite('my-app');
+     * ```
+     */
+    async deleteSite(
+        name: string,
+        options: RequestOptions = {},
+    ): Promise<void> {
+        return fetchWithTimeout(
+            `${this.baseUrl}/account/sites/${encodeURIComponent(name)}`,
+            { method: "DELETE", headers: this.getHeaders() },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
             },
         );
     }

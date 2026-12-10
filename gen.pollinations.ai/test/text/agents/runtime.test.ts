@@ -110,6 +110,32 @@ describe("prompt-agent runtime", () => {
         });
     });
 
+    it("names the MCP server that failed to load", async () => {
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+            String(input) === EXA_MCP_PROXY_URL
+                ? new Response("unavailable", { status: 503 })
+                : Response.json({ error: "unexpected model call" }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = await runAgent(
+            { messages: [{ role: "user", content: "hello" }] },
+            {
+                ...BASE_RUNTIME,
+                config: { ...BASE_RUNTIME.config, mcpServers: ["exa"] },
+            },
+        );
+
+        expect(response.status).toBe(502);
+        const body = (await response.json()) as { error: { message: string } };
+        expect(body.error.message).toMatch(/^MCP server exa failed: /);
+        expect(
+            fetchMock.mock.calls.every(
+                ([input]) => String(input) === EXA_MCP_PROXY_URL,
+            ),
+        ).toBe(true);
+    });
+
     it("runs the MCP tool loop and reuses the negotiated session", async () => {
         const mcpRequests: Request[] = [];
         let modelCalls = 0;
@@ -1251,11 +1277,18 @@ describe("prompt-agent runtime", () => {
         }
     });
 
-    it.each([false, true])(
-        "returns generated image links when stream:%s",
-        async (stream) => {
+    it.each([
+        { stream: false, finishAfterImage: false, retryImage: false },
+        { stream: true, finishAfterImage: false, retryImage: false },
+        { stream: false, finishAfterImage: true, retryImage: false },
+        { stream: true, finishAfterImage: true, retryImage: false },
+        { stream: false, finishAfterImage: true, retryImage: true },
+    ])(
+        "returns generated image links (stream: $stream, finish after image: $finishAfterImage, retry image: $retryImage)",
+        async ({ stream, finishAfterImage, retryImage }) => {
             let modelCalls = 0;
             let toolCalls = 0;
+            const caption = "The desk was mine.";
             const modelResponse = (
                 message: Record<string, unknown>,
                 finishReason: "stop" | "tool_calls",
@@ -1357,6 +1390,21 @@ describe("prompt-agent runtime", () => {
                         });
                         expect(body.method).toBe("tools/call");
                         toolCalls++;
+                        if (retryImage && toolCalls === 1) {
+                            return Response.json({
+                                jsonrpc: "2.0",
+                                id: body.id,
+                                result: {
+                                    isError: true,
+                                    content: [
+                                        {
+                                            type: "text",
+                                            text: "Image generation failed",
+                                        },
+                                    ],
+                                },
+                            });
+                        }
                         return Response.json({
                             jsonrpc: "2.0",
                             id: body.id,
@@ -1382,6 +1430,12 @@ describe("prompt-agent runtime", () => {
                     }
 
                     modelCalls++;
+                    if (finishAfterImage && modelCalls > (retryImage ? 2 : 1)) {
+                        return Response.json(
+                            { error: { message: "Empty model response" } },
+                            { status: 502 },
+                        );
+                    }
                     const body = (await request.json()) as {
                         messages: { role: string; content: string }[];
                     };
@@ -1390,21 +1444,26 @@ describe("prompt-agent runtime", () => {
                             (message) => message.role === "tool",
                         );
                         expect(toolMessage?.content).toContain(
-                            "https://images.example/pirate.png",
+                            retryImage
+                                ? "Image generation failed"
+                                : "https://images.example/pirate.png",
                         );
                         expect(JSON.stringify(toolMessage)).not.toContain(
                             "U0hPVUxEX05PVF9SRUFDSF9NT0RFTA==",
                         );
                     }
-                    if (modelCalls === 1) {
+                    if (modelCalls === 1 || retryImage) {
                         return modelResponse(
                             {
                                 role: "assistant",
-                                content: "",
+                                content:
+                                    finishAfterImage && modelCalls === 1
+                                        ? caption
+                                        : "",
                                 tool_calls: [
                                     {
                                         index: 0,
-                                        id: "c1",
+                                        id: `c${modelCalls}`,
                                         type: "function",
                                         function: {
                                             name: "mcp__pollinations__generateImage",
@@ -1433,6 +1492,7 @@ describe("prompt-agent runtime", () => {
                 },
                 {
                     ...BASE_RUNTIME,
+                    finishAfterImage,
                     config: {
                         ...BASE_RUNTIME.config,
                         mcpServers: ["pollinations"],
@@ -1440,6 +1500,28 @@ describe("prompt-agent runtime", () => {
                 },
             );
             expect(response.status).toBe(200);
+
+            if (finishAfterImage) {
+                const body = stream
+                    ? responseStreamEvents(await response.text()).at(-1)
+                          ?.response
+                    : await response.json();
+                expect(body).toMatchObject({
+                    status: "completed",
+                    usage: {
+                        total_tokens: retryImage ? 6 : 3,
+                        tool_call_counts: { mcp_call: retryImage ? 2 : 1 },
+                    },
+                });
+                expect(responseOutputText(body)).toBe(caption);
+                const content = chatOutputText(body);
+                expect(content).toContain(
+                    "![Generated image](<https://images.example/pirate.png>)",
+                );
+                expect(modelCalls).toBe(retryImage ? 2 : 1);
+                expect(toolCalls).toBe(retryImage ? 2 : 1);
+                return;
+            }
 
             let content: string;
             let body: unknown;
@@ -2383,6 +2465,86 @@ describe("prompt-agent runtime", () => {
             expect(content.endsWith("sorry, lookup failed")).toBe(true);
             // The model recovers on the next turn after the failed tool.
             expect(modelCalls).toBe(2);
+        },
+    );
+
+    it.each([false, true])(
+        "fails instead of returning completed when base model ends with finish_reason error (stream:%s)",
+        async (stream) => {
+            const validUsage = {
+                prompt_tokens: 10,
+                completion_tokens: 4,
+                total_tokens: 14,
+            };
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async () =>
+                    stream
+                        ? new Response(
+                              'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":null}]}\n\n' +
+                                  `data: ${JSON.stringify({
+                                      choices: [
+                                          {
+                                              delta: {},
+                                              finish_reason: "error",
+                                              error: {
+                                                  message: "Upstream aborted",
+                                              },
+                                          },
+                                      ],
+                                      usage: validUsage,
+                                  })}\n\n` +
+                                  "data: [DONE]\n\n",
+                              {
+                                  headers: {
+                                      "content-type": "text/event-stream",
+                                  },
+                              },
+                          )
+                        : Response.json({
+                              choices: [
+                                  {
+                                      message: {
+                                          role: "assistant",
+                                          content: "partial",
+                                      },
+                                      finish_reason: "error",
+                                      error: { message: "Upstream aborted" },
+                                  },
+                              ],
+                              usage: validUsage,
+                          }),
+                ),
+            );
+
+            const response = await runAgent({
+                messages: [{ role: "user", content: "hello" }],
+                stream,
+            });
+
+            if (!stream) {
+                expect(response.status).toBe(502);
+                await expect(response.json()).resolves.toMatchObject({
+                    error: { code: "agent_error", message: "Upstream aborted" },
+                });
+            } else {
+                const events = responseStreamEvents(await response.text());
+                expect(
+                    events.some((event) => event.type === "response.completed"),
+                ).toBe(false);
+                expect(events).toContainEqual(
+                    expect.objectContaining({
+                        type: "response.failed",
+                        response: expect.objectContaining({
+                            status: "failed",
+                            error: {
+                                code: "agent_error",
+                                message: "Upstream aborted",
+                            },
+                        }),
+                    }),
+                );
+            }
         },
     );
 });

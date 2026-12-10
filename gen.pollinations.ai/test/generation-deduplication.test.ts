@@ -247,6 +247,61 @@ describe("generation request deduplication", () => {
         );
     });
 
+    it("replays HEAD as GET so the executor caches a body", async () => {
+        const cache = new Map<string, string>();
+        let job: GenerationJobHead | undefined;
+        const generation = createApp(createAdapter(cache));
+        const bindings = {
+            GENERATION_COORDINATOR: {
+                getByName: () => ({
+                    startAndWait: async (head: GenerationJobHead) => {
+                        job = head;
+                        cache.set("same-request", "generated");
+                        return { status: "cached" as const };
+                    },
+                }),
+            },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate?model=test", {
+                method: "HEAD",
+            }),
+            bindings,
+            executionContext(),
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("");
+        expect(job?.request.method).toBe("GET");
+    });
+
+    it("reports a fresh generation as a MISS and saves it only once", async () => {
+        const cache = new Map<string, string>();
+        const adapter = createAdapter(cache);
+        const capture = vi.spyOn(adapter, "capture");
+        const coordinator = {
+            async startAndWait() {
+                cache.set("same-request", "generated");
+                return { status: "generated" as const };
+            },
+        };
+        const bindings = {
+            GENERATION_COORDINATOR: { getByName: () => coordinator },
+        } as unknown as CloudflareBindings;
+
+        const response = await createApp(adapter).app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            bindings,
+            executionContext(),
+        );
+
+        expect(await response.text()).toBe("generated");
+        expect(response.headers.get("X-Cache")).toBe("MISS");
+        // The detached executor already saved it; the outer cache must not.
+        expect(capture).not.toHaveBeenCalled();
+    });
+
     it("preserves raw JSON and binary request bodies", async () => {
         for (const body of [
             new TextEncoder().encode(
@@ -450,42 +505,46 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(0);
     });
 
-    it("preserves a detached generation error for every caller", async () => {
-        const generation = createApp(createAdapter(new Map()));
-        const bindings = {
-            GENERATION_COORDINATOR: {
-                getByName: () => ({
-                    startAndWait: async () => ({
-                        status: "failed",
-                        error: {
-                            httpStatus: 422,
-                            headers: [
-                                ["content-type", "application/json"],
-                                ["retry-after", "30"],
-                            ],
-                            body: new TextEncoder().encode(
-                                JSON.stringify({ error: "blocked" }),
-                            ),
-                        },
-                    }),
-                }),
-            },
-        } as unknown as CloudflareBindings;
+    it.each([
+        [422, "content_policy_violation"],
+        [429, "community_model_rate_limit"],
+        [429, "rate_limit_exceeded"],
+    ])(
+        "replays a joined %s %s without another execution",
+        async (status, code) => {
+            const generation = createApp(createAdapter(new Map()));
+            const payload = { error: { code } };
+            const startAndWait = vi.fn(async () => ({
+                status: "failed",
+                ranFor: "another-request",
+                error: {
+                    httpStatus: status,
+                    headers: [
+                        ["content-type", "application/json"],
+                        ["retry-after", "30"],
+                    ],
+                    body: new TextEncoder().encode(JSON.stringify(payload)),
+                },
+            }));
+            const bindings = {
+                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+            } as unknown as CloudflareBindings;
 
-        const response = await generation.app.fetch(
-            new Request("https://gen.pollinations.ai/generate"),
-            bindings,
-            executionContext(),
-        );
-
-        expect(response.status).toBe(422);
-        expect(response.headers.get("content-type")).toContain(
-            "application/json",
-        );
-        expect(response.headers.get("retry-after")).toBe("30");
-        expect(response.headers.get("x-cache-type")).toBeNull();
-        expect(await response.json()).toEqual({ error: "blocked" });
-    });
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                bindings,
+                executionContext(),
+            );
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(response.status).toBe(status);
+            expect(response.headers.get("content-type")).toContain(
+                "application/json",
+            );
+            expect(response.headers.get("retry-after")).toBe("30");
+            expect(response.headers.get("x-cache-type")).toBeNull();
+            expect(await response.json()).toEqual(payload);
+        },
+    );
 
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();
@@ -541,6 +600,7 @@ describe("generation request deduplication", () => {
                     startAndWait: async () => {
                         throw new Error("rpc reset");
                     },
+                    join: async () => null,
                 }),
             },
         } as unknown as CloudflareBindings;
@@ -601,7 +661,10 @@ describe("generation request deduplication", () => {
                         "https://tinybird.test/v0/events?name=generation_event_v2",
                     TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
                     GENERATION_COORDINATOR: {
-                        getByName: () => ({ startAndWait }),
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
                     },
                 } as unknown as CloudflareBindings,
                 ctx,
@@ -654,7 +717,9 @@ describe("generation request deduplication", () => {
         const response = await generation.app.fetch(
             new Request("https://gen.pollinations.ai/generate"),
             {
-                GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+                GENERATION_COORDINATOR: {
+                    getByName: () => ({ startAndWait, join: async () => null }),
+                },
             } as unknown as CloudflareBindings,
             executionContext(),
         );
@@ -666,4 +731,47 @@ describe("generation request deduplication", () => {
         expect(capture).not.toHaveBeenCalled();
         expect(generation.originHits).toBe(0);
     });
+
+    it.each([false, true])(
+        "rejoins a run that outlives its RPC once on a new stub, unless overloaded=%s",
+        async (overloaded) => {
+            const startAndWait = vi.fn(async () => {
+                throw Object.assign(new Error("rpc failed mid-run"), {
+                    overloaded,
+                });
+            });
+            // Cloudflare: a stub that threw keeps failing.
+            const brokenJoin = vi.fn(async () => {
+                throw new Error("stub is broken");
+            });
+            const join = vi.fn(async () => ({
+                status: "uncached",
+                body: "billed private result",
+                headers: [["content-type", "text/plain"]],
+            }));
+            const getByName = vi
+                .fn()
+                .mockReturnValueOnce({ startAndWait, join: brokenJoin })
+                .mockReturnValueOnce({ join });
+            const generation = createApp(createAdapter(new Map()));
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: { getByName },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(overloaded ? 503 : 200);
+            if (!overloaded) {
+                expect(await response.text()).toBe("billed private result");
+                expect(getByName.mock.calls[1]).toEqual(
+                    getByName.mock.calls[0],
+                );
+            }
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(brokenJoin).not.toHaveBeenCalled();
+            expect(join).toHaveBeenCalledTimes(overloaded ? 0 : 1);
+            expect(generation.originHits).toBe(0);
+        },
+    );
 });

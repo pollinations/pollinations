@@ -1,7 +1,6 @@
 import chalk from "chalk";
 import { Command } from "commander";
 import { gen, requireKey } from "../lib/api.js";
-import { numberOption } from "../lib/number-option.js";
 import {
     fail,
     getOutputMode,
@@ -48,11 +47,10 @@ interface SingleKeyInfo {
     permissions: { models?: string[]; account?: string[] } | null;
     pollenBudget: number | null;
     questPollenOnly?: boolean;
-    rateLimitEnabled: boolean;
 }
 
 const MODELS_HELP =
-    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
+    "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const formatPerms = (p: KeyInfo["permissions"]) => {
     if (!p) return "-";
@@ -93,7 +91,7 @@ const list = new Command("list")
             const check = process.platform === "win32" ? "yes" : "✓";
             const cross = process.platform === "win32" ? "no" : "✗";
             const rows = res.data.map((k) => ({
-                id: chalk.dim(k.id.slice(0, 8)),
+                id: chalk.dim(k.id),
                 name: k.name,
                 prefix: chalk.dim(k.prefix),
                 balance:
@@ -143,7 +141,6 @@ const info = new Command("info")
                 expires: keyInfo.expiresAt ?? "never",
                 budget: keyInfo.pollenBudget ?? "unlimited",
                 quest_pollen_only: keyInfo.questPollenOnly ?? false,
-                rate_limited: keyInfo.rateLimitEnabled,
                 model_restrictions:
                     keyInfo.permissions?.models?.join(", ") ??
                     "none (all models)",
@@ -165,12 +162,12 @@ const create = new Command("create")
         "Key type: secret or publishable app key",
         "secret",
     )
-    .option("--expires-in <seconds>", "Expiry in seconds (max 365 days)")
+    .option("--expires-in <seconds>", "Expiry in seconds")
     .option("--models <models...>", MODELS_HELP)
-    .option("--budget <pollen>", "Pollen budget cap")
+    .option("--budget <dollars>", "Budget cap in US dollars")
     .option(
         "--quest-pollen-only",
-        "Never spend paid Pollen; requests stop when Quest Pollen runs out",
+        "Never spend the paid balance; requests stop when the Quest balance runs out",
     )
     .option(
         "--redirect-uri <uri...>",
@@ -205,13 +202,13 @@ Examples:
                 fail("--earnings requires --type publishable");
             }
             if (opts.expiresIn !== undefined) {
-                body.expiresIn = numberOption(
-                    "--expires-in",
-                    opts.expiresIn,
-                    1,
-                    365 * 86400,
-                    true,
-                );
+                const expiresIn = Number(opts.expiresIn);
+                if (!Number.isInteger(expiresIn) || expiresIn < 1) {
+                    fail(
+                        "--expires-in must be a whole number of seconds above 0",
+                    );
+                }
+                body.expiresIn = expiresIn;
             }
             if (opts.models) body.allowedModels = opts.models;
             if (opts.budget !== undefined) {
@@ -261,23 +258,33 @@ Examples:
 const update = new Command("update")
     .description("Change which models an API key can use")
     .argument("<id>", "Key ID to update (see `polli keys list`)")
-    .requiredOption("--models <models...>", MODELS_HELP)
+    .option("--models <models...>", MODELS_HELP)
+    .option(
+        "--all-models",
+        "Remove the model restriction and allow every model this key can otherwise access",
+    )
     .addHelpText(
         "after",
         `
 Examples:
   polli keys update <id> --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo
   polli keys update <id> --models text black-forest-labs/flux.1-schnell
+  polli keys update <id> --all-models
 `,
     )
     .action(async (id, opts) => {
+        if (Boolean(opts.models) === Boolean(opts.allModels)) {
+            fail("Pass exactly one of --models or --all-models");
+        }
         const key = requireKey();
 
         try {
             const updated = await gen<KeyInfo>(`/account/keys/${id}`, {
                 apiKey: key,
                 method: "PATCH",
-                body: { allowedModels: opts.models },
+                body: {
+                    allowedModels: opts.allModels ? null : opts.models,
+                },
             });
 
             printSuccess(`Key ${id} updated.`);

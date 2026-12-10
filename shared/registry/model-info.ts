@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     type BillingAdjustmentRule,
@@ -59,6 +60,19 @@ export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 //         promptAudioTokens, promptAudioSeconds, promptImageTokens,
 //         completionTextTokens, completionReasoningTokens, completionAudioTokens,
 //         completionImageTokens, completionVideoSeconds, completionVideoTokens
+// An agent has no price of its own: callers pay for the model and tool calls
+// it makes. Shared by the Pollinations and OpenAI-compatible model schemas.
+export const AGENT_FIELD_DESCRIPTIONS = {
+    agent: "True for agents. An agent's charges are the model and tool calls it makes, billed to the caller under those models.",
+    verified: "True for agents published by an official Pollinations account.",
+    base_model:
+        "Model a prompt agent runs on; `pricing` shows its rates. Absent when Gen cannot see which models an agent calls.",
+    mcp_servers:
+        "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
+    pricing:
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
+};
+
 export const ModelInfoSchema = z.object({
     name: z.string(),
     aliases: z.array(z.string()),
@@ -75,12 +89,24 @@ export const ModelInfoSchema = z.object({
         )
         .optional(),
     community: z.boolean(),
-    agent: z.boolean().optional(),
-    base_model: z.string().optional(),
+    agent: z.boolean().optional().describe(AGENT_FIELD_DESCRIPTIONS.agent),
+    verified: z
+        .boolean()
+        .optional()
+        .describe(AGENT_FIELD_DESCRIPTIONS.verified),
+    base_model: z
+        .string()
+        .optional()
+        .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
+    mcp_servers: z
+        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .optional()
+        .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),
     pricing: z
         .record(z.string(), z.string())
-        .and(z.object({ currency: z.literal("pollen") })),
+        .and(z.object({ currency: z.literal("pollen") }))
+        .describe(AGENT_FIELD_DESCRIPTIONS.pricing),
     pricing_variants: z
         .array(
             z.object({
@@ -137,6 +163,33 @@ export const ModelInfoSchema = z.object({
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
+    output_formats: z
+        .record(
+            z.string(),
+            z.object({
+                mode: z
+                    .enum(["default", "native", "selectable"])
+                    .describe(
+                        "Default is returned when output_format is omitted. Native means the model always returns this format and callers omit output_format. For selectable formats, send the format key as output_format.",
+                    ),
+                input_modalities: z
+                    .array(z.enum(MODEL_INPUT_MODALITIES))
+                    .describe("Inputs accepted when generating this format."),
+                frame_defaults: z
+                    .object({
+                        frame_count: z.number().int().positive(),
+                        frame_duration_ms: z.number().int().positive(),
+                    })
+                    .optional()
+                    .describe(
+                        "Suggested values for the required animation request parameters.",
+                    ),
+            }),
+        )
+        .optional()
+        .describe(
+            "Verified format-specific generation options, keyed by output format. Omission means unspecified. Other formats may be available.",
+        ),
     output_modalities: z.array(z.enum(MODEL_OUTPUT_MODALITIES)).optional(),
     required_safety: z.array(z.enum(SAFETY_FEATURES)).optional(),
     supported_endpoints: z.array(z.string()).optional(),
@@ -206,7 +259,7 @@ export const ModelInfoSchema = z.object({
         )
         .optional()
         .describe(
-            "Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is 0.02 Pollen per megapixel.",
+            "Billed unit for pricing fields whose name does not describe it, keyed by pricing field. Rate per unit = pricing[field] × quantity, with quantity defaulting to 1. Example: qwen/qwen-image-2.1 bills completionImageTokens in millionths of a megapixel, so pricing.completionImageTokens 0.00000002 with { unit: megapixel, quantity: 1000000 } is $0.02 per megapixel.",
         ),
     added_date: z.number().optional(),
     health: ModelHealthSchema.optional(),
@@ -226,6 +279,7 @@ function getCapabilities(service: ModelDefinition): ModelCapability[] {
 type ModelInfoOptions = {
     community?: boolean;
     agent?: boolean;
+    verified?: boolean;
 };
 
 function pricingInfoFromDefinition(
@@ -263,29 +317,22 @@ export function modelInfoFromDefinition(
         brand_icon_url: service.brandIconUrl,
         community: options.community ?? false,
         agent: options.agent || undefined,
+        verified: options.verified || undefined,
         per_user_rpm: service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata
-                ? Object.entries(service.costVariants).map(
-                      ([name, variantCost]) => {
-                          const metadata = service.costVariantMetadata?.[name];
-                          return {
-                              name,
-                              label: metadata?.label ?? name,
-                              description: metadata?.description ?? name,
-                              pricing: pricingInfoFromDefinition(
-                                  getPriceDefinitionForModel({
-                                      ...service,
-                                      cost: {
-                                          ...service.cost,
-                                          ...variantCost,
-                                      },
-                                  }),
-                              ),
-                          };
-                      },
-                  )
+                ? Object.keys(service.costVariants).map((name) => {
+                      const metadata = service.costVariantMetadata?.[name];
+                      return {
+                          name,
+                          label: metadata?.label ?? name,
+                          description: metadata?.description ?? name,
+                          pricing: pricingInfoFromDefinition(
+                              getPriceDefinitionForModel(service, name),
+                          ),
+                      };
+                  })
                 : undefined,
         pricing_default_label: service.defaultCostVariantLabel,
         pricing_dimensions: service.pricingDimensions,
@@ -297,6 +344,7 @@ export function modelInfoFromDefinition(
         title: service.title,
         description: service.description,
         input_modalities: service.inputModalities,
+        output_formats: service.outputFormats,
         output_modalities: service.outputModalities,
         required_safety: service.requiredSafetyFeatures,
         supported_endpoints: service.supportedEndpoints,

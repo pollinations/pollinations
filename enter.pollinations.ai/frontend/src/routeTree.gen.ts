@@ -27,8 +27,11 @@ import { Route as DashboardQuestsRouteImport } from './routes/_dashboard.quests'
 import { Route as DashboardPollenRouteImport } from './routes/_dashboard.pollen'
 import { Route as DashboardNewsRouteImport } from './routes/_dashboard.news'
 import { Route as DashboardMyModelsRouteImport } from './routes/_dashboard.my-models'
+import { Route as DashboardMyAppsRouteImport } from './routes/_dashboard.my-apps'
 import { Route as DashboardModelsRouteImport } from './routes/_dashboard.models'
+import { Route as DashboardMediaRouteImport } from './routes/_dashboard.media'
 import { Route as DashboardKeysRouteImport } from './routes/_dashboard.keys'
+import { Route as DashboardAgentsRouteImport } from './routes/_dashboard.agents'
 import { Route as DashboardActivityRouteImport } from './routes/_dashboard.activity'
 import { Route as DashboardAccountRouteImport } from './routes/_dashboard.account'
 
@@ -121,14 +124,29 @@ const DashboardMyModelsRoute = DashboardMyModelsRouteImport.update({
   path: '/my-models',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardMyAppsRoute = DashboardMyAppsRouteImport.update({
+  id: '/my-apps',
+  path: '/my-apps',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardModelsRoute = DashboardModelsRouteImport.update({
   id: '/models',
   path: '/models',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardMediaRoute = DashboardMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardKeysRoute = DashboardKeysRouteImport.update({
   id: '/keys',
   path: '/keys',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardAgentsRoute = DashboardAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => DashboardRoute,
 } as any)
 const DashboardActivityRoute = DashboardActivityRouteImport.update({
@@ -155,8 +173,11 @@ export interface FileRoutesByFullPath {
   '/top-up': typeof TopUpRoute
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
+  '/agents': typeof DashboardAgentsRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
+  '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
   '/news': typeof DashboardNewsRoute
   '/pollen': typeof DashboardPollenRoute
@@ -178,8 +199,11 @@ export interface FileRoutesByTo {
   '/top-up': typeof TopUpRoute
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
+  '/agents': typeof DashboardAgentsRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
+  '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
   '/news': typeof DashboardNewsRoute
   '/pollen': typeof DashboardPollenRoute
@@ -203,8 +227,11 @@ export interface FileRoutesById {
   '/top-up': typeof TopUpRoute
   '/_dashboard/account': typeof DashboardAccountRoute
   '/_dashboard/activity': typeof DashboardActivityRoute
+  '/_dashboard/agents': typeof DashboardAgentsRoute
   '/_dashboard/keys': typeof DashboardKeysRoute
+  '/_dashboard/media': typeof DashboardMediaRoute
   '/_dashboard/models': typeof DashboardModelsRoute
+  '/_dashboard/my-apps': typeof DashboardMyAppsRoute
   '/_dashboard/my-models': typeof DashboardMyModelsRoute
   '/_dashboard/news': typeof DashboardNewsRoute
   '/_dashboard/pollen': typeof DashboardPollenRoute
@@ -228,8 +255,11 @@ export interface FileRouteTypes {
     | '/top-up'
     | '/account'
     | '/activity'
+    | '/agents'
     | '/keys'
+    | '/media'
     | '/models'
+    | '/my-apps'
     | '/my-models'
     | '/news'
     | '/pollen'
@@ -251,8 +281,11 @@ export interface FileRouteTypes {
     | '/top-up'
     | '/account'
     | '/activity'
+    | '/agents'
     | '/keys'
+    | '/media'
     | '/models'
+    | '/my-apps'
     | '/my-models'
     | '/news'
     | '/pollen'
@@ -275,8 +308,11 @@ export interface FileRouteTypes {
     | '/top-up'
     | '/_dashboard/account'
     | '/_dashboard/activity'
+    | '/_dashboard/agents'
     | '/_dashboard/keys'
+    | '/_dashboard/media'
     | '/_dashboard/models'
+    | '/_dashboard/my-apps'
     | '/_dashboard/my-models'
     | '/_dashboard/news'
     | '/_dashboard/pollen'
@@ -429,6 +465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardMyModelsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/my-apps': {
+      id: '/_dashboard/my-apps'
+      path: '/my-apps'
+      fullPath: '/my-apps'
+      preLoaderRoute: typeof DashboardMyAppsRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/models': {
       id: '/_dashboard/models'
       path: '/models'
@@ -436,11 +479,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardModelsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/media': {
+      id: '/_dashboard/media'
+      path: '/media'
+      fullPath: '/media'
+      preLoaderRoute: typeof DashboardMediaRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/keys': {
       id: '/_dashboard/keys'
       path: '/keys'
       fullPath: '/keys'
       preLoaderRoute: typeof DashboardKeysRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/agents': {
+      id: '/_dashboard/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof DashboardAgentsRouteImport
       parentRoute: typeof DashboardRoute
     }
     '/_dashboard/activity': {
@@ -463,8 +520,11 @@ declare module '@tanstack/react-router' {
 interface DashboardRouteChildren {
   DashboardAccountRoute: typeof DashboardAccountRoute
   DashboardActivityRoute: typeof DashboardActivityRoute
+  DashboardAgentsRoute: typeof DashboardAgentsRoute
   DashboardKeysRoute: typeof DashboardKeysRoute
+  DashboardMediaRoute: typeof DashboardMediaRoute
   DashboardModelsRoute: typeof DashboardModelsRoute
+  DashboardMyAppsRoute: typeof DashboardMyAppsRoute
   DashboardMyModelsRoute: typeof DashboardMyModelsRoute
   DashboardNewsRoute: typeof DashboardNewsRoute
   DashboardPollenRoute: typeof DashboardPollenRoute
@@ -476,8 +536,11 @@ interface DashboardRouteChildren {
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardAccountRoute: DashboardAccountRoute,
   DashboardActivityRoute: DashboardActivityRoute,
+  DashboardAgentsRoute: DashboardAgentsRoute,
   DashboardKeysRoute: DashboardKeysRoute,
+  DashboardMediaRoute: DashboardMediaRoute,
   DashboardModelsRoute: DashboardModelsRoute,
+  DashboardMyAppsRoute: DashboardMyAppsRoute,
   DashboardMyModelsRoute: DashboardMyModelsRoute,
   DashboardNewsRoute: DashboardNewsRoute,
   DashboardPollenRoute: DashboardPollenRoute,

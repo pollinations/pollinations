@@ -38,6 +38,17 @@ export class ReplicateError extends Error {
     }
 }
 
+// Seedance rejects small reference videos with an opaque provider message.
+const VIDEO_PIXEL_FLOOR =
+    /video pixel count .* greater than or equal to (\d+)/i;
+
+function explainReplicateError(message: string): string {
+    const floor = message.match(VIDEO_PIXEL_FLOOR)?.[1];
+    return floor
+        ? `Reference video is too small: each frame needs at least ${floor} pixels (854x480 or larger). Upscale the clip and try again.`
+        : message;
+}
+
 /** Preserve non-Replicate failures; map classified provider failures once. */
 export function toReplicateUpstreamError(
     error: unknown,
@@ -45,7 +56,7 @@ export function toReplicateUpstreamError(
 ): unknown {
     return error instanceof ReplicateError
         ? UpstreamError.fromProvider(error.status ?? 500, {
-              message: `${messagePrefix}: ${error.message}`,
+              message: `${messagePrefix}: ${explainReplicateError(error.message)}`,
               responseBody: error.responseBody,
               requestUrl: error.url ? new URL(error.url) : undefined,
           })
@@ -67,6 +78,12 @@ interface ReplicatePrediction<TOutput> {
     metrics?: {
         predict_time?: number;
         video_output_duration_seconds?: number;
+        billing?: {
+            resolution_target?: string;
+            video_output_duration_seconds?: number;
+        };
+        image_input_megapixel_count?: number;
+        image_output_megapixel_count?: number;
     };
 }
 
@@ -75,6 +92,7 @@ interface RunOptions<TInput> {
     version?: string;
     input: TInput;
     predictionDeadlineMinutes?: number;
+    signal?: AbortSignal;
 }
 
 interface RunResult<TOutput> {
@@ -82,6 +100,12 @@ interface RunResult<TOutput> {
     id: string;
     predictTimeSeconds: number;
     videoOutputDurationSeconds?: number;
+    videoBilling?: {
+        resolution_target?: string;
+        video_output_duration_seconds?: number;
+    };
+    imageInputMegapixels?: number;
+    imageOutputMegapixels?: number;
 }
 
 export async function runReplicatePrediction<TInput, TOutput>(
@@ -97,6 +121,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         version,
         input,
         predictionDeadlineMinutes = DEFAULT_PREDICTION_DEADLINE_MINUTES,
+        signal,
     } = opts;
     const deadlineAt = Date.now() + predictionDeadlineMinutes * 60 * 1000;
 
@@ -113,7 +138,10 @@ export async function runReplicatePrediction<TInput, TOutput>(
         url,
         body,
         prefer: `wait=${PREFER_WAIT_SECONDS}`,
-        cancelAfter: `${predictionDeadlineMinutes}m`,
+        signal,
+        cancelAfter: Number.isInteger(predictionDeadlineMinutes)
+            ? `${predictionDeadlineMinutes}m`
+            : `${predictionDeadlineMinutes * 60}s`,
     });
     const pollUrl =
         prediction.urls?.get || `${API_BASE}/predictions/${prediction.id}`;
@@ -137,6 +165,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
             method: "GET",
             url: pollUrl,
+            signal,
         });
     }
 
@@ -165,6 +194,9 @@ export async function runReplicatePrediction<TInput, TOutput>(
         predictTimeSeconds: prediction.metrics?.predict_time ?? 0,
         videoOutputDurationSeconds:
             prediction.metrics?.video_output_duration_seconds,
+        videoBilling: prediction.metrics?.billing,
+        imageInputMegapixels: prediction.metrics?.image_input_megapixel_count,
+        imageOutputMegapixels: prediction.metrics?.image_output_megapixel_count,
     };
 }
 
@@ -226,7 +258,7 @@ async function replicateFetch<T>(
         const message = error instanceof Error ? error.message : String(error);
         throw new ReplicateError(
             `Replicate ${args.method} ${args.url} network failure: ${message}`,
-            502,
+            args.signal?.aborted ? 504 : 502,
             args.url,
         );
     }
@@ -283,6 +315,7 @@ export function classifyReplicatePredictionError(message: string): number {
     if (/\bE005\b|flagged as sensitive/i.test(message)) return 400;
     if (/^Input validation error:/i.test(message)) return 400;
     if (/cannot identify image file/i.test(message)) return 400;
+    if (/no face found/i.test(message)) return 400;
     if (/\bE00[34]\b|unavailable due to high demand/i.test(message)) return 503;
     if (/\bdeadline\b|\btimed?\s*out\b|\btimeout\b/i.test(message)) return 504;
     return 500;

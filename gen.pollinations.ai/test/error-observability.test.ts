@@ -1,5 +1,6 @@
 import {
     createExecutionContext,
+    env,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import {
@@ -7,6 +8,7 @@ import {
     firstCommunityVideoBytes,
 } from "@shared/community-media.ts";
 import {
+    createErrorResponseSchema,
     ensureUpstreamOk,
     getErrorCodesForStatus,
     handleError,
@@ -19,6 +21,7 @@ import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
+import { balance } from "@/middleware/balance.ts";
 import { logger } from "@/middleware/logger.ts";
 import { handleChatCompletionLocal } from "@/text/handler.ts";
 import { isRetryableFallbackError } from "../src/fallback.ts";
@@ -68,6 +71,52 @@ function createTextTestApp() {
 }
 
 describe("error observability", () => {
+    it("keeps the D1 balance failure in telemetry without exposing it to callers", async () => {
+        const requests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                requests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+        const app = new Hono<Env>();
+        app.use("*", logger, balance);
+        app.get("/", async (c) => {
+            // A real D1 bind failure exercises Drizzle's error wrapper too.
+            await c.var.balance.getBalance({
+                invalid: true,
+            } as unknown as string);
+            return c.text("unexpected success");
+        });
+        app.onError(handleError);
+        const ctx = createExecutionContext();
+        const response = await app.fetch(
+            new Request("https://gen.test/"),
+            {
+                ...env,
+                ENVIRONMENT: "test",
+                LOG_LEVEL: "error",
+                LOG_FORMAT: "text",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(503);
+        const body = await response.text();
+        expect(body).toContain(
+            "Unable to verify balance. Please try again shortly.",
+        );
+        expect(body).not.toContain("D1_TYPE_ERROR");
+        expect(body).not.toContain("Failed query");
+        expect(requests).toHaveLength(1);
+        const event = (await requests[0].json()) as { stack: string };
+        expect(event.stack).toContain("D1_TYPE_ERROR");
+        expect(event.stack).not.toContain("Failed query");
+    });
+
     it.each(["error", "string", "long"])(
         "logs a bounded %s cause only in internal telemetry",
         async (kind) => {
@@ -367,6 +416,46 @@ describe("error observability", () => {
         });
     });
 
+    it.each([
+        ["image", throwImageError],
+        ["3D", throw3dError],
+        ["text", throwTextError],
+    ] as const)(
+        "preserves a caller's payment refusal through the %s boundary",
+        async (_name, throwError) => {
+            const app = new Hono<Env>();
+            app.use("*", logger);
+            app.get("/", () =>
+                throwError(
+                    new PaymentRequiredError(
+                        "QUEST_POLLEN_ONLY",
+                        "Allow paid Pollen for the selected alternative.",
+                        "https://enter.test/edit-key?id=caller",
+                        true,
+                    ),
+                ),
+            );
+            app.onError(handleError);
+            const response = await app.fetch(
+                new Request("https://gen.test/"),
+                {
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "error",
+                    LOG_FORMAT: "text",
+                } as unknown as CloudflareBindings,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(402);
+            expect(await response.json()).toMatchObject({
+                error: {
+                    code: "QUEST_POLLEN_ONLY",
+                    message: "Allow paid Pollen for the selected alternative.",
+                    fixUrl: "https://enter.test/edit-key?id=caller",
+                },
+            });
+        },
+    );
+
     it.each(["KEY_BUDGET_EXHAUSTED", "INSUFFICIENT_BALANCE"] as const)(
         "preserves the payment reason %s and its fix link in the 402 envelope",
         async (code) => {
@@ -401,6 +490,24 @@ describe("error observability", () => {
             expect(getErrorCodesForStatus(402)).toContain(code);
         },
     );
+
+    it.each([
+        [400, "content_policy_violation"],
+        [400, "output_token_limit_exceeded"],
+        [400, "unsupported_parameter"],
+        [402, "QUEST_POLLEN_RESTRICTED"],
+        [429, "community_model_rate_limit"],
+        [502, "empty_response"],
+    ] as const)("publishes the %s %s error code", (status, code) => {
+        const body = {
+            status,
+            success: false,
+            error: { code, message: "documented", timestamp: "2026-11-02" },
+        };
+        expect(createErrorResponseSchema(status).safeParse(body).success).toBe(
+            true,
+        );
+    });
 
     it("emits structured Tinybird error events for actionable upstream failures", async () => {
         const tinybirdRequests: Request[] = [];
@@ -745,7 +852,8 @@ describe("error observability", () => {
             success: false,
             error: {
                 code: "INTERNAL_ERROR",
-                message: "pre-logger failure",
+                message:
+                    "Oh snap, something went wrong on our end. We're on it!",
             },
         });
 
@@ -761,6 +869,222 @@ describe("error observability", () => {
             error_class: "Error",
         });
     });
+
+    it("redacts a database error's SQL text and bound params from the 500 body", async () => {
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        // Drizzle/D1 failures carry the query and its params in the message.
+        const leaked =
+            'Failed query: select "apikey"."key" from "apikey" where "apikey"."key" = ?\nparams: 0123456789abcdef';
+
+        const app = new Hono<Env>();
+        app.get("/db-failure", () => {
+            throw new Error(leaked);
+        });
+        // A text request's agent lookup fails inside the text boundary, which
+        // wraps the same message in an UpstreamError 500.
+        app.get("/wrapped-db-failure", () => throwTextError(new Error(leaked)));
+        app.onError(handleError);
+
+        for (const path of ["/db-failure", "/wrapped-db-failure"]) {
+            const ctx = createExecutionContext();
+            const response = await app.fetch(
+                new Request(`https://gen.pollinations.ai${path}`),
+                {
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+
+            expect(response.status).toBe(500);
+            const body = (await response.json()) as {
+                error: { message: string; code: string };
+            };
+            expect(body.error).toMatchObject({
+                code: "INTERNAL_ERROR",
+                message:
+                    "Oh snap, something went wrong on our end. We're on it!",
+            });
+            expect(JSON.stringify(body)).not.toContain("apikey");
+            expect(JSON.stringify(body)).not.toContain("params:");
+        }
+
+        expect(tinybirdRequests).toHaveLength(2);
+        for (const request of tinybirdRequests) {
+            const payload = (await request.json()) as Record<string, unknown>;
+            expect(payload.message).toBe(leaked);
+        }
+    });
+
+    it("asks clients to retry later when D1 is overloaded", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+        const overloaded = new Error(
+            "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+        );
+        const drizzle = new Error("Failed query: select 1", {
+            cause: overloaded,
+        });
+        const app = new Hono<Env>();
+        // Drizzle wraps the D1 error; other paths wrap that in 500s or a 503.
+        app.get("/key", () => {
+            throw new Error("Failed query: select 1", { cause: overloaded });
+        });
+        app.get("/balance", () => {
+            throw new HTTPException(503, {
+                message: "Unable to verify balance. Please try again shortly.",
+                cause: overloaded,
+            });
+        });
+        app.get("/upstream", () => {
+            throw new UpstreamError(500, {
+                message: "Image generation failed",
+                cause: drizzle,
+            });
+        });
+        app.get("/wrapped", () => {
+            throw new HTTPException(500, { cause: drizzle });
+        });
+        app.get("/other", () => {
+            throw new Error("Failed query: select 1");
+        });
+        app.onError(handleError);
+
+        const fetchPath = async (path: string) => {
+            const ctx = createExecutionContext();
+            const response = await app.fetch(
+                new Request(`https://gen.pollinations.ai${path}`),
+                {
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return response;
+        };
+        for (const path of ["/key", "/balance", "/upstream", "/wrapped"]) {
+            const response = await fetchPath(path);
+            expect(response.status).toBe(503);
+            expect(response.headers.get("Retry-After")).toBe("5");
+        }
+        const other = await fetchPath("/other");
+        expect(other.status).toBe(500);
+        expect(other.headers.get("Retry-After")).toBeNull();
+    });
+
+    it.each([
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "rate_limit_exceeded",
+                message:
+                    "Rate limit reached on tokens per min. Please try again in 350ms.",
+            },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "1",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "rate_limit_exceeded",
+                message: "Please try again in 350ms.",
+            },
+            providerHeaders: { "retry-after": "7" },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "7",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                message: "Too many tokens, please wait before trying again.",
+            },
+            providerHeaders: { "retry-after-ms": "1800" },
+            status: 503,
+            code: "provider_rate_limit",
+            retryAfter: "2",
+        },
+        {
+            providerStatus: 429,
+            providerError: {
+                code: "insufficient_quota",
+                message: "You exceeded your current quota.",
+            },
+            status: 502,
+            code: "BAD_GATEWAY",
+            retryAfter: null,
+        },
+        {
+            providerStatus: 400,
+            providerError: {
+                code: "context_length_exceeded",
+                message: "input too long",
+            },
+            status: 400,
+            code: "context_length_exceeded",
+            retryAfter: null,
+        },
+    ])(
+        "returns $code and appropriate retry guidance through chat",
+        async ({
+            providerStatus,
+            providerError,
+            providerHeaders,
+            status,
+            code,
+            retryAfter,
+        }) => {
+            vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+                Response.json(
+                    { error: providerError },
+                    {
+                        status: providerStatus,
+                        headers: providerHeaders as HeadersInit | undefined,
+                    },
+                ),
+            );
+            const ctx = createExecutionContext();
+            const response = await createTextTestApp().fetch(
+                new Request("https://gen.test/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai/gpt-5-nano",
+                        messages: [{ role: "user", content: "test" }],
+                    }),
+                }),
+                {
+                    ...env,
+                    AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+                    PORTKEY_GATEWAY_URL: "https://portkey.test",
+                },
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(status);
+            expect(response.headers.get("retry-after")).toBe(retryAfter);
+            await expect(response.json()).resolves.toMatchObject({
+                error: { code, details: { upstreamStatus: providerStatus } },
+            });
+        },
+    );
 
     it("maps text provider 429 to an actionable server error", async () => {
         const tinybirdRequests: Request[] = [];
@@ -1208,5 +1532,45 @@ describe("error observability", () => {
         expect(fetchRequests[0].url).toBe(
             "https://openrouter.ai/api/v1/chat/completions",
         );
+    });
+});
+
+describe("published 400 error schema", () => {
+    it("accepts upstream details", () => {
+        const result = createErrorResponseSchema(400).safeParse({
+            status: 400,
+            success: false,
+            error: {
+                code: "BAD_REQUEST",
+                message:
+                    "The image URL must be a valid and downloadable URL or look like data:<MIMEType>;base64,<YOUR-BASE64-CONTENT>",
+                timestamp: new Date().toISOString(),
+                details: {
+                    name: "UpstreamError",
+                    upstreamStatus: 400,
+                    upstreamHost: "openrouter.ai",
+                    upstreamBody: "{}",
+                },
+            },
+        });
+        expect(result.success).toBe(true);
+    });
+
+    it("accepts validation details", () => {
+        const result = createErrorResponseSchema(400).safeParse({
+            status: 400,
+            success: false,
+            error: {
+                code: "BAD_REQUEST",
+                message: "Validation failed",
+                timestamp: new Date().toISOString(),
+                details: {
+                    name: "ZodError",
+                    formErrors: [],
+                    fieldErrors: { model: ["Required"] },
+                },
+            },
+        });
+        expect(result.success).toBe(true);
     });
 });

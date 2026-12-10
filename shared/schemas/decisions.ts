@@ -9,8 +9,7 @@ import { z } from "zod";
  * native shape and the response returns `answers` plus token usage.
  */
 
-/** The only decision model today; callers may omit `model` entirely. */
-export const DEFAULT_DECISION_MODEL = "typesafe/jev-1.13";
+export { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 
 /**
  * State, instructions, and criteria all accept any JSON the caller wants to

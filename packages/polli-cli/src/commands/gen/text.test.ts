@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +122,34 @@ describe("gen text output", () => {
             tokens: 7,
         });
     });
+
+    it("rejects an existing directory as --output before the request is sent", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-text-test-"));
+        folders.push(folder);
+        const directory = join(folder, "existing-directory");
+        mkdirSync(directory);
+
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        // The command must stop before fetchGen: generation is billed before the
+        // response is saved, so reaching the network would already cost Pollen.
+        const fetchSpy = vi.fn();
+        vi.stubGlobal("fetch", fetchSpy);
+
+        await expect(
+            createTextCommand().parseAsync(["hi", "--output", directory], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("it is a directory, not a file");
+    });
 });
 
 describe("gen text truncation warning", () => {
@@ -163,6 +191,55 @@ describe("gen text truncation warning", () => {
         for (const { output, stderr } of [buffered, streamed]) {
             expect(JSON.parse(output).content).toBe("partial");
             expect(stderr.includes("output token limit")).toBe(warns);
+        }
+    });
+
+    it("prints a refusal-only completion instead of empty output", async () => {
+        const refusal = "I cannot help with that request.";
+        const buffered = await run([], false, true, {
+            completion: {
+                ...completion,
+                choices: [{ message: { content: null, refusal } }],
+            },
+        });
+        const streamed = await run(["--stream"], false, true, {
+            stream: sse([{ choices: [{ delta: { refusal } }] }]),
+        });
+        for (const { output } of [buffered, streamed])
+            expect(JSON.parse(output).content).toBe(refusal);
+    });
+
+    it("fails when a completion finishes in error", async () => {
+        const failed = {
+            finish_reason: "error",
+            error: { message: "Provider failed" },
+        };
+        for (const [args, fixtures] of [
+            [
+                [],
+                {
+                    completion: {
+                        ...completion,
+                        choices: [
+                            { message: { content: "partial" }, ...failed },
+                        ],
+                    },
+                },
+            ],
+            [
+                ["--stream"],
+                {
+                    stream: sse([
+                        { choices: [{ delta: { content: "partial" } }] },
+                        { choices: [{ delta: {}, ...failed }] },
+                    ]),
+                },
+            ],
+        ] as const) {
+            await expect(
+                run([...args], false, true, fixtures),
+            ).rejects.toThrow();
+            vi.restoreAllMocks();
         }
     });
 });

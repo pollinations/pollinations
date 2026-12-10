@@ -102,7 +102,11 @@ function zeroAudioBase64(byteLength: number): string {
     return btoa("\0".repeat(byteLength));
 }
 
-function mockRealtimeProvider(initialMessage?: string, estimatedCost = 0) {
+function mockRealtimeProvider(
+    initialMessage?: string,
+    estimatedCost = 0,
+    model = "openai/gpt-realtime-2.1",
+) {
     let upstreamRequest: Request | undefined;
     let upstreamClient: WebSocket | undefined;
     let upstreamServer: WebSocket | undefined;
@@ -124,7 +128,7 @@ function mockRealtimeProvider(initialMessage?: string, estimatedCost = 0) {
                         estimatedCost > 0
                             ? [
                                   {
-                                      model: "openai/gpt-realtime-2.1",
+                                      model,
                                       avg_cost_usd: estimatedCost,
                                   },
                               ]
@@ -309,9 +313,11 @@ async function openPaidRealtimeSession({
 
 async function openPaidScribeSession({
     name,
+    model = "scribe-realtime",
     path = "/v1/realtime",
 }: {
     name: string;
+    model?: string;
     path?: "/realtime" | "/v1/realtime";
 }) {
     const { key, userId } = await createTestApiKey({
@@ -321,7 +327,7 @@ async function openPaidScribeSession({
     });
     const upstream = mockRealtimeProvider();
     const { response, ctx } = await fetchWorkerWithContext(
-        `${path}?model=scribe-realtime`,
+        `${path}?model=${model}`,
         {
             headers: {
                 Authorization: `Bearer ${key}`,
@@ -467,7 +473,13 @@ test("proxies OpenAI-compatible realtime WebSockets on both public routes", asyn
             session: { model: "gpt-realtime-2-1" },
         });
         upstream.server.send(serverEvent);
-        await expect(downstreamMessage).resolves.toBe(serverEvent);
+        // The session reports the public model, never the deployment id.
+        await expect(downstreamMessage).resolves.toBe(
+            JSON.stringify({
+                type: "session.created",
+                session: { model: "openai/gpt-realtime-2.1" },
+            }),
+        );
 
         client.close();
         upstream.server.close();
@@ -486,8 +498,12 @@ test("forwards the initial Azure session event after listeners are attached", as
         initialProviderMessage,
     });
 
+    // The forwarded event carries the public model identity.
     await expect(session.initialClientMessage).resolves.toBe(
-        initialProviderMessage,
+        JSON.stringify({
+            type: "session.created",
+            session: { model: "openai/gpt-realtime-2.1" },
+        }),
     );
     await closeRealtimeSession(session);
 });
@@ -553,7 +569,7 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const { key, userId } = await createTestApiKey({
         name: "gpt-live-transcribe-quest-key",
         pollenBudget: 1,
-        user: { tierBalance: 1, packBalance: 0 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
     const upstream = mockRealtimeProvider();
     const { response, ctx } = await fetchWorkerWithContext(
@@ -576,6 +592,24 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     if (!client) throw new Error("Expected downstream WebSocket");
     client.accept();
     upstream.server.accept();
+
+    // The proxy enables transcription by default on connect, so the provider
+    // receives the injected baseline session.update before the client's own.
+    const injectedUpdate = nextMessage(upstream.server);
+    await expect(injectedUpdate).resolves.toBe(
+        JSON.stringify({
+            type: "session.update",
+            session: {
+                type: "transcription",
+                audio: {
+                    input: {
+                        format: { type: "audio/pcm", rate: 24000 },
+                        transcription: { model: "test-gpt-live-transcribe" },
+                    },
+                },
+            },
+        }),
+    );
 
     const forwardedUpdate = nextMessage(upstream.server);
     const sessionUpdate = JSON.stringify({
@@ -659,8 +693,9 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     const balances = await getUserBalances(userId);
     const expectedCost = 0.017;
     const expectedPrice = roundPollenLedgerAmount(expectedCost * 0.75);
-    expect(balances?.tierBalance).toBeCloseTo(1 - expectedPrice, 8);
-    expect(balances?.packBalance).toBe(0);
+    // Live sessions have no cost known up front, so the paid balance pays.
+    expect(balances?.packBalance).toBeCloseTo(1 - expectedPrice, 8);
+    expect(balances?.tierBalance).toBe(0);
     expect(telemetry.resolvedModelRequested).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelUsed).toBe("openai/gpt-live-transcribe");
     expect(telemetry.modelProviderUsed).toBe("azure");
@@ -669,36 +704,55 @@ test("serves GPT Live Transcribe through Azure and bills streamed duration", asy
     expect(telemetry.totalPrice).toBeCloseTo(expectedPrice, 12);
 });
 
-test("accepts publishable keys through the query string for thin clients", async () => {
+test("refuses publishable keys, which only identify an app", async () => {
     const { key } = await createTestApiKey({
-        name: "paid-publishable-realtime-key",
+        name: "publishable-realtime-key",
         type: "publishable",
-        pollenBudget: 10,
         user: { packBalance: 10 },
     });
-    const upstream = mockRealtimeProvider();
 
     const { response, ctx } = await fetchWorkerWithContext(
         `/v1/realtime?model=gpt-realtime-2&key=${encodeURIComponent(key)}`,
         { headers: { Upgrade: "websocket" } },
     );
 
-    expect(response.status).toBe(101);
-    // One fetch for the model-stats balance check + one upstream WS connect.
-    expect(upstream.request.url).toContain("azure.com/openai/v1/realtime");
-    response.webSocket?.accept();
-    upstream.server.accept();
-    response.webSocket?.close();
-    upstream.server.close();
+    expect(response.status).toBe(401);
+    expect(await response.text()).toContain("only identify your app");
     await waitOnExecutionContext(ctx);
 });
 
-test.each(["/realtime", "/v1/realtime"] as const)(
+test.each([
+    [
+        "/realtime",
+        "scribe-realtime",
+        "elevenlabs/scribe-v2-realtime",
+        "scribe_v2_realtime",
+    ],
+    [
+        "/v1/realtime",
+        "scribe-realtime",
+        "elevenlabs/scribe-v2-realtime",
+        "scribe_v2_realtime",
+    ],
+    [
+        "/realtime",
+        "elevenlabs/scribe-v3-live",
+        "elevenlabs/scribe-v3-live",
+        "scribe_v3_live",
+    ],
+    [
+        "/v1/realtime",
+        "elevenlabs/scribe-v3-live",
+        "elevenlabs/scribe-v3-live",
+        "scribe_v3_live",
+    ],
+] as const)(
     "serves Scribe through the OpenAI protocol on %s",
-    async (path) => {
+    async (path, model, canonicalModel, upstreamModel) => {
         const session = await openPaidScribeSession({
             name: `scribe-openai-${path}-key`,
             path,
+            model,
         });
         await expect(session.initialClientMessage).resolves.toMatchObject({
             type: "session.created",
@@ -715,7 +769,7 @@ test.each(["/realtime", "/v1/realtime"] as const)(
                         input: {
                             format: { type: "audio/pcm", rate: 24_000 },
                             transcription: {
-                                model: "scribe-realtime",
+                                model,
                                 prompt: "contexte",
                                 languages: ["fr", "en"],
                             },
@@ -736,7 +790,7 @@ test.each(["/realtime", "/v1/realtime"] as const)(
                 audio: {
                     input: {
                         transcription: {
-                            model: "elevenlabs/scribe-v2-realtime",
+                            model: canonicalModel,
                             prompt: "contexte",
                             languages: ["fr", "en"],
                         },
@@ -769,7 +823,7 @@ test.each(["/realtime", "/v1/realtime"] as const)(
 
         const upstreamUrl = new URL(session.upstream.request.url);
         expect(Object.fromEntries(upstreamUrl.searchParams)).toEqual({
-            model_id: "scribe_v2_realtime",
+            model_id: upstreamModel,
             audio_format: "pcm_24000",
             commit_strategy: "vad",
             language_code: "fr",
@@ -817,6 +871,8 @@ test.each(["/realtime", "/v1/realtime"] as const)(
 
         const telemetry = await closeAndReadTelemetry(session);
         expect(telemetry.requestPath).toBe(path);
+        expect(telemetry.resolvedModelRequested).toBe(canonicalModel);
+        expect(telemetry.totalCost).toBeCloseTo((0.1 * 0.22) / 3600, 12);
         expect(telemetry.tokenCountPromptAudioSeconds).toBeCloseTo(0.1, 8);
     },
 );
@@ -952,7 +1008,7 @@ test.each([
 
         const telemetry = await closeAndReadTelemetry(session);
         const user = await waitForPackBalanceBelow(session.userId, 1);
-        const expectedCharge = 0.39 / 3600;
+        const expectedCharge = 0.22 / 3600;
         const expectedLedgerCharge = roundPollenLedgerAmount(expectedCharge);
         expect(user?.packBalance).toBeCloseTo(1 - expectedLedgerCharge, 8);
         expect(telemetry.eventType).toBe("generate.realtime");
@@ -1085,10 +1141,9 @@ test("enforces paid-only and model permissions for Scribe Realtime", async () =>
     );
 });
 
-test("accepts a publishable key without forwarding it to ElevenLabs", async () => {
+test("does not forward a query-string key to ElevenLabs", async () => {
     const { key } = await createTestApiKey({
-        name: "scribe-realtime-publishable-key",
-        type: "publishable",
+        name: "scribe-realtime-query-key",
         user: { packBalance: 1 },
     });
     const upstream = mockRealtimeProvider();
@@ -1313,6 +1368,160 @@ test("deducts aggregate session usage from paid pack balance on close", async ()
     expect(telemetry.tokenCountCompletionText).toBe(100);
     expect(telemetry.tokenCountCompletionAudio).toBe(50);
     expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
+});
+
+test.each([
+    [
+        "openai/gpt-realtime-2.1-mini",
+        0.01578,
+        false,
+        "about $0.0158 (7-day model median)",
+    ],
+    [
+        "openai/gpt-realtime-2.1",
+        0.006541,
+        false,
+        "about $0.0065 (7-day model median)",
+    ],
+    [
+        "openai/gpt-realtime-2.1",
+        0.04,
+        true,
+        "$0.0500 (7-day model median plus 25% app markup)",
+    ],
+] as const)(
+    "explains the estimated budget before opening %s (median %s, app markup %s)",
+    async (model, median, withMarkup, expectedEstimate) => {
+        const budget = withMarkup ? 0.045 : 0.0027;
+        const { key, id, userId } = await createTestApiKey({
+            pollenBudget: budget,
+            user: { tierBalance: 0, packBalance: 1 },
+        });
+        if (withMarkup) {
+            const app = await createTestApiKey({
+                type: "publishable",
+                metadata: { earningsEnabled: true },
+            });
+            await drizzle(env.DB)
+                .update(apiKeyTable)
+                .set({ byopClientKeyId: app.id })
+                .where(eq(apiKeyTable.id, id));
+        }
+        const upstream = mockRealtimeProvider(undefined, median, model);
+        const response = await fetchWorker(`/v1/realtime?model=${model}`, {
+            headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
+        });
+        expect(response.status).toBe(402);
+        const body = await response.json<{
+            error: { message: string; code: string; fixUrl: string };
+        }>();
+        expect(body.error.code).toBe("KEY_BUDGET_EXHAUSTED");
+        expect(body.error.message).toContain(
+            `This key has $${budget.toFixed(4)} left.`,
+        );
+        expect(body.error.message).toContain(
+            `Opening a session needs ${expectedEstimate}.`,
+        );
+        expect(new URL(body.error.fixUrl).searchParams.get("id")).toBe(id);
+        expect(upstream.maybeServer).toBeUndefined();
+        expect(await getApiKeyBalance(id)).toBe(budget);
+        expect((await getUserBalances(userId))?.packBalance).toBe(1);
+    },
+);
+
+async function walletHoldAmounts(userId: string) {
+    const { results } = await env.DB.prepare(
+        "SELECT amount FROM wallet_hold WHERE user_id = ?",
+    )
+        .bind(userId)
+        .all<{ amount: number }>();
+    return results.map(({ amount }) => amount);
+}
+
+async function waitForWalletHolds(userId: string, expected: number[]) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const amounts = await walletHoldAmounts(userId);
+        if (JSON.stringify(amounts) === JSON.stringify(expected))
+            return amounts;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return walletHoldAmounts(userId);
+}
+
+async function openRealtimeSocket(key: string) {
+    return fetchWorkerWithContext("/v1/realtime?model=gpt-realtime-2.1", {
+        headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
+    });
+}
+
+test("holds funds for each open realtime session, so the balance bounds parallel sessions", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-session-hold-key",
+        user: { tierBalance: 0, packBalance: 0.25 },
+    });
+    const upstream = mockRealtimeProvider();
+
+    const first = await openRealtimeSocket(key);
+    expect(first.response.status).toBe(101);
+    expect(await walletHoldAmounts(userId)).toEqual([0.25]);
+
+    const second = await openRealtimeSocket(key);
+    expect(second.response.status).toBe(402);
+    await waitOnExecutionContext(second.ctx);
+
+    const client = first.response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    await closeRealtimeSession({ client, ctx: first.ctx, upstream });
+
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
+    expect((await getUserBalances(userId))?.packBalance).toBe(0.25);
+});
+
+test("grows a realtime session's hold with its usage and ends the session when the balance runs out", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "realtime-growing-hold-key",
+        user: { tierBalance: 0, packBalance: 1 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await openRealtimeSocket(key);
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    // 10,000 output audio tokens: $0.64 cost, $0.48 price.
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                output_tokens: 10_000,
+                output_token_details: { audio_tokens: 10_000 },
+            },
+        },
+    });
+
+    upstream.server.send(usageEvent);
+    expect(await waitForWalletHolds(userId, [0.73])).toEqual([0.73]);
+
+    const messages: { type?: string; error?: { code?: string } }[] = [];
+    client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") messages.push(JSON.parse(data));
+    });
+    const closed = nextClose(client);
+    // $0.96 spent needs a $1.21 hold, more than the $1 balance.
+    upstream.server.send(usageEvent);
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(messages.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "insufficient_balance" },
+    });
+    await waitOnExecutionContext(ctx);
+
+    const user = await waitForPackBalanceBelow(userId, 0.5);
+    expect(user?.packBalance).toBeCloseTo(1 - 0.96, 8);
+    expect(await waitForWalletHolds(userId, [])).toEqual([]);
 });
 
 test("releases a realtime API key reservation when the session has no usage", async () => {
@@ -1701,7 +1910,7 @@ test("includes realtime model in OpenAI-compatible model discovery", async ({
         paid_only: true,
         pricing: {
             currency: "pollen",
-            promptAudioSeconds: "0.000108333333",
+            promptAudioSeconds: "0.000061111111",
         },
     });
     expect(scribeRealtime?.description?.toLowerCase()).not.toContain(

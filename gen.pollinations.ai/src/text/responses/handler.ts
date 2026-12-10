@@ -22,12 +22,15 @@ import {
     withModelFallback,
 } from "../../fallback.ts";
 import { textResponseStream } from "../../media/response-output.ts";
-import { enforceModelRateLimit } from "../../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../../utils/generation-access.ts";
 import { assertStreamContentType } from "../../utils/upstream-response.ts";
 import { createPromptAgentResponsesClient } from "../agents/client.ts";
 import { createCodeAgentResponsesClient } from "../agents/code-client.ts";
 import { requireChatStreamUsage } from "../chat/usage.js";
-import { communityEndpointModelConfig } from "../communityEndpoint.js";
+import {
+    communityEndpointFetch,
+    communityEndpointModelConfig,
+} from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
@@ -120,6 +123,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
+        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;
@@ -136,7 +140,7 @@ async function responsesClientForAttempt(
             `Model ${attempt.id} does not support the stateless Responses API`,
         );
     }
-    return { target };
+    return { target, fetcher: communityEndpointFetch };
 }
 
 /**
@@ -200,17 +204,18 @@ async function handleDirectResponse(
             try {
                 chatRequest = responsesToChatRequest(request);
             } catch (error) {
-                // Chat cannot express this request: it fails on an adapted
-                // primary and only skips adapted fallbacks.
+                // Chat cannot express this request: only native Responses
+                // routes can serve it, even when the primary is adapted.
+                const native = candidates.filter(
+                    (candidate) => !candidate.adapted,
+                );
                 if (
                     !(error instanceof ResponsesInvalidRequestError) ||
-                    candidates[0]?.adapted
+                    native.length === 0
                 ) {
                     throw error;
                 }
-                candidates = candidates.filter(
-                    (candidate) => !candidate.adapted,
-                );
+                candidates = native;
             }
         }
         const { result, candidate } = await withModelFallback(
@@ -282,7 +287,7 @@ async function handleDirectResponse(
                 return { ...result, usage: parsed.data.usage };
             },
             c.var.track?.attempts,
-            (attempt) => enforceModelRateLimit(c, attempt),
+            (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", result.requestUrl);
 

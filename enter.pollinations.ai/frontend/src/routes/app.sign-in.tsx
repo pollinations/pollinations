@@ -7,6 +7,7 @@ import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import { oauthSignInCallback } from "../lib/oauth-sign-in.ts";
 import { parseAppUrl, ReturnToApp } from "../lib/return-to-app.tsx";
+import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/app/sign-in")({
     validateSearch: (search: Record<string, unknown>) => ({
@@ -14,7 +15,7 @@ export const Route = createFileRoute("/app/sign-in")({
         redirect_uri:
             typeof search.redirect_uri === "string" ? search.redirect_uri : "",
     }),
-    head: () => ({ meta: [{ title: "Sign in | pollinations.ai" }] }),
+    head: () => ({ meta: [{ title: pageTitle("/app/sign-in") }] }),
     component: AppSignIn,
 });
 
@@ -38,6 +39,9 @@ function AppSignIn() {
         "valid" | "loading" | "invalid" | "unreachable"
     >("loading");
     const [lookupAttempt, setLookupAttempt] = useState(0);
+    const [continuation, setContinuation] = useState<
+        "idle" | "pending" | "invalid" | "error"
+    >("idle");
     // biome-ignore lint/correctness/useExhaustiveDependencies: lookupAttempt re-runs the check when the user selects Try again.
     useEffect(() => {
         let cancelled = false;
@@ -68,6 +72,7 @@ function AppSignIn() {
                 footnote="help"
                 title={title}
                 error="Couldn’t check this sign-in link."
+                errorPaths={["/api/auth/oauth2/public-client-prelogin"]}
                 actions={
                     <Button
                         icon={<RefreshIcon />}
@@ -84,7 +89,7 @@ function AppSignIn() {
 
     // The dashboard that sent the link issues a fresh one; a link with no
     // callback address falls back to this dashboard. Always a way out.
-    if (client === "invalid") {
+    if (client === "invalid" || continuation === "invalid") {
         return (
             <AuthFlowScreen
                 footnote="help"
@@ -110,14 +115,41 @@ function AppSignIn() {
             ? undefined
             : oauthSignInCallback(window.location.href);
 
-    // A signed-in admin only needs to resume the dashboard's authorize request.
+    async function confirmAccount() {
+        setContinuation("pending");
+        try {
+            const { data, error } = await authClient.oauth2.continue({
+                selected: true,
+            });
+            if (!error && data?.url) return;
+            if (error && error.status >= 400 && error.status < 500) {
+                setContinuation("invalid");
+                return;
+            }
+        } catch {
+            // A network failure can be retried from the same account screen.
+        }
+        setContinuation("error");
+    }
+
     if (user) {
         return (
             <AuthFlowScreen
                 title="Continue"
-                description={`to ${redirectHost} as ${user.name || user.githubUsername || user.email}.`}
+                description={`to ${redirectHost} as ${user.email}.`}
+                accountHref="/account"
+                error={
+                    continuation === "error"
+                        ? "Couldn’t continue. Please try again."
+                        : undefined
+                }
+                errorPaths={["/api/auth/oauth2/continue"]}
                 actions={
-                    <Button as="a" href={callbackURL} icon={<ArrowRightIcon />}>
+                    <Button
+                        icon={<ArrowRightIcon />}
+                        loading={continuation === "pending"}
+                        onClick={() => void confirmAccount()}
+                    >
                         Continue
                     </Button>
                 }

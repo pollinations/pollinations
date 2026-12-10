@@ -1,3 +1,5 @@
+import googleLogoUrl from "../../brand/organizations/google.svg";
+import type { TileModality } from "../../lib/media-action-tile.ts";
 import type { IconProps } from "./types.ts";
 
 const strokeProps = {
@@ -199,6 +201,15 @@ export function CloudUploadIcon(props: IconProps) {
     );
 }
 
+export function LinkIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.7-5.7l-2.3 2.3" />
+            <path d="M14 11a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 5.7 5.7l2.3-2.3" />
+        </svg>
+    );
+}
+
 export function ExternalLinkIcon(props: IconProps) {
     return (
         <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
@@ -237,6 +248,35 @@ export function GitPullRequestIcon(props: IconProps) {
     );
 }
 
+// GitHub's own merged and closed-issue marks, from Octicons (MIT, see
+// licenses/Octicons-MIT.txt), so a PR or issue reads as it does on GitHub.
+export function GitMergeIcon(props: IconProps) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="currentColor"
+            {...props}
+        >
+            <path d="M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z" />
+        </svg>
+    );
+}
+
+export function IssueClosedIcon(props: IconProps) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="currentColor"
+            {...props}
+        >
+            <path d="M11.28 6.78a.75.75 0 0 0-1.06-1.06L7.25 8.69 5.78 7.22a.75.75 0 0 0-1.06 1.06l2 2a.75.75 0 0 0 1.06 0l3.5-3.5Z" />
+            <path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0Zm-1.5 0a6.5 6.5 0 1 0-13 0 6.5 6.5 0 0 0 13 0Z" />
+        </svg>
+    );
+}
+
 export function GraduationCapIcon(props: IconProps) {
     return (
         <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
@@ -262,6 +302,62 @@ export function GitHubIcon(props: IconProps) {
                 fill="currentColor"
                 d="M12 .5A11.5 11.5 0 0 0 8.36 22.9c.58.11.79-.25.79-.56v-2.16c-3.21.7-3.89-1.38-3.89-1.38-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.04 1.76 2.71 1.25 3.37.96.11-.75.4-1.25.74-1.54-2.56-.29-5.26-1.28-5.26-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.06 0 0 .97-.31 3.16 1.18a10.88 10.88 0 0 1 5.76 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.6.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.7 5.4-5.27 5.69.41.36.78 1.06.78 2.14v3.19c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .5Z"
             />
+        </svg>
+    );
+}
+
+/** Multicolor Google "G" brand asset; it keeps its colors instead of currentColor. */
+export function GoogleIcon({ className }: IconProps) {
+    return (
+        <img
+            src={googleLogoUrl}
+            alt=""
+            aria-hidden="true"
+            className={className}
+        />
+    );
+}
+
+/** File-picker glyphs share a plus mark, distinct from the capture controls. */
+export function MediaFileIcon({
+    modality,
+    ...props
+}: IconProps & { modality: TileModality }) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            {modality === "image" && (
+                <>
+                    <rect x="2" y="3" width="16" height="15" rx="2" />
+                    <path d="m3 16 5-5 3 2 5-6" />
+                    <circle cx="7" cy="7" r="1" />
+                </>
+            )}
+            {modality === "video" && (
+                <>
+                    <rect x="2" y="3" width="16" height="15" rx="2" />
+                    <path d="M6 3v15m8-15v15M2 8h4m-4 5h4m8-5h4m-4 5h4" />
+                </>
+            )}
+            {modality === "audio" && (
+                <path d="M2 9v4m4-7v10m4-14v18m4-15v10m4-7v4" />
+            )}
+            {modality === "mixed" && <path d="M5 2h8l5 5v10H5zM13 2v5h5" />}
+            <path
+                d="M19 15v8m-4-4h8"
+                stroke="var(--polli-color-bg-pale, Canvas)"
+                strokeWidth="5"
+            />
+            <path d="M19 15v8m-4-4h8" />
+        </svg>
+    );
+}
+
+/** A document, for files that aren't image, video or audio. */
+export function FileIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5" />
         </svg>
     );
 }
@@ -292,6 +388,16 @@ export function AudioIcon(props: IconProps) {
             <path d="M9 18V5l12-2v13" />
             <circle cx="6" cy="18" r="3" />
             <circle cx="18" cy="16" r="3" />
+        </svg>
+    );
+}
+
+export function LayersIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+            <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+            <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
         </svg>
     );
 }
@@ -739,6 +845,23 @@ export function RefreshIcon(props: IconProps) {
         <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
             <path d="M21 3v6h-6" />
+        </svg>
+    );
+}
+
+export function PulseIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+        </svg>
+    );
+}
+
+export function ShieldCheckIcon(props: IconProps) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 24 24" {...strokeProps} {...props}>
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="m9 12 2 2 4-4" />
         </svg>
     );
 }

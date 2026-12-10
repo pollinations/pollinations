@@ -1,17 +1,41 @@
 import {
     createExecutionContext,
     env,
-    fetchMock,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
+import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { removeMetadata } from "picscrub";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
+import {
+    backfillUploadNames,
+    deferUploadRecord,
+    PENDING_CATALOG_PREFIX,
+    pruneExpiredUploads,
+    purgeDeletedUploads,
+    retryUploadRecords,
+} from "../src/catalog-maintenance.ts";
 import app from "../src/index";
+import {
+    extendLibrary,
+    type ListOptions,
+    listLibrary,
+    MediaLibrary,
+    removeFromLibrary,
+} from "../src/library.ts";
 import {
     MediaUpload,
     rawUploadFileName,
@@ -27,6 +51,22 @@ const TINY_PNG = new Uint8Array([
     0x00, 0x00, 0x02, 0x00, 0x01, 0xe2, 0x21, 0xbc, 0x33, 0x00, 0x00, 0x00,
     0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
+
+const GPS_ORIENTATION_JPEG = new Uint8Array(
+    Buffer.from(
+        "/9j/4QBARXhpZgAASUkqAAgAAAACABIBAwABAAAABgAAACWIBAABAAAAJgAAAAAAAAABAAAAAQAEAAAAAgMAAAAAAAD/4AAQSkZJ" +
+            "RgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYU" +
+            "GBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/" +
+            "wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID" +
+            "AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZn" +
+            "aGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx" +
+            "8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJB" +
+            "UQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3" +
+            "eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6" +
+            "/9oADAMBAAIRAxEAPwDwKiiivzI/0IP/2Q==",
+        "base64",
+    ),
+);
 
 interface UploadResponse {
     id: string;
@@ -52,11 +92,12 @@ interface MediaPageResponse {
 }
 
 // Kept for the pre-existing tests that don't care about identity.
-const VALID_KEY = "pk_alice";
+const VALID_KEY = "sk_app_alice";
 
 const KEY_IDENTITIES: Record<
     string,
     {
+        id?: string;
         valid: boolean;
         type?: string;
         name?: string | null;
@@ -64,23 +105,33 @@ const KEY_IDENTITIES: Record<
         byopApp?: { clientKeyId: string } | null;
     }
 > = {
+    // Uploading is secret-key only; publishable keys ship inside public
+    // clients. pk_alice stays for the tests that check that refusal.
     pk_alice: {
         valid: true,
         type: "publishable",
+        name: "alice-public-key",
+        userId: "user_alice",
+        byopApp: null,
+    },
+    sk_app_alice: {
+        id: "key_alice",
+        valid: true,
+        type: "secret",
         name: "alice-key",
         userId: "user_alice",
         byopApp: { clientKeyId: "pk_app_1" },
     },
-    pk_bob: {
+    sk_app_bob: {
         valid: true,
-        type: "publishable",
+        type: "secret",
         name: "bob-key",
         userId: "user_bob",
         byopApp: null,
     },
-    pk_nouser: {
+    sk_nouser: {
         valid: true,
-        type: "publishable",
+        type: "secret",
         name: "service-key",
         userId: null,
         byopApp: null,
@@ -100,6 +151,22 @@ const KEY_IDENTITIES: Record<
         userId: "user_bob",
         byopApp: null,
     },
+    // A secret key another app received through Alice's sign-in (BYOP).
+    sk_alice_app2: {
+        valid: true,
+        type: "secret",
+        name: "alice-app2",
+        userId: "user_alice",
+        byopApp: { clientKeyId: "pk_app_2" },
+    },
+    // An agent run token reports its parent key's identity, type included.
+    ag_alice: {
+        valid: true,
+        type: "secret",
+        name: "alice-secret",
+        userId: "user_alice",
+        byopApp: null,
+    },
     // The response shape of an enter deployment that predates the identity
     // fields — userId/byopApp entirely absent, not null.
     sk_legacy: {
@@ -114,39 +181,29 @@ function createMediaEnv(bucket = createTestR2Bucket()) {
         MEDIA_BUCKET: bucket,
         MAX_FILE_SIZE: "104857600",
         DB: env.DB,
+        PRIVATE_LIBRARY_RATE_LIMITER: env.PRIVATE_LIBRARY_RATE_LIMITER,
+        ENTER: env.ENTER,
+        LIBRARY_RECEIPTS: env.LIBRARY_RECEIPTS,
     };
 }
 
+// Answers Enter's key check on the ENTER binding and refuses every public
+// outbound request.
 function mockAuth() {
-    fetchMock.activate();
-    fetchMock.disableNetConnect();
-    fetchMock
-        .get("https://gen.pollinations.ai")
-        .intercept({ path: "/account/key" })
-        .reply(({ headers }) => {
-            const headerBag = headers as Record<string, string>;
-            const authHeader =
-                headerBag.authorization ?? headerBag.Authorization ?? "";
-            const key = authHeader.replace(/^Bearer /, "");
-            const identity = KEY_IDENTITIES[key];
-            if (!identity) {
-                return {
-                    statusCode: 200,
-                    data: JSON.stringify({ valid: false }),
-                    responseOptions: {
-                        headers: { "content-type": "application/json" },
-                    },
-                };
-            }
-            return {
-                statusCode: 200,
-                data: JSON.stringify(identity),
-                responseOptions: {
-                    headers: { "content-type": "application/json" },
-                },
-            };
-        })
-        .persist();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        throw new Error(`Unexpected fetch: ${new Request(input, init).url}`);
+    });
+    vi.spyOn(env.ENTER, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname !== "/api/account/key") {
+            throw new Error(`Unexpected Enter call: ${request.url}`);
+        }
+        const key = (request.headers.get("authorization") ?? "").replace(
+            /^Bearer /,
+            "",
+        );
+        return Response.json(KEY_IDENTITIES[key] ?? { valid: false });
+    });
 }
 
 async function seedUsers() {
@@ -164,6 +221,37 @@ async function seedUsers() {
             })
             .onConflictDoNothing({ target: userTable.id });
     }
+}
+
+// Uploads a chat input as Gen does. R2 stores the first attempt's bytes, then
+// fails before its library row.
+function chatInputUploader() {
+    let failStoredHead = true;
+    const bucket = {
+        head: async (key: string) => {
+            const object = await env.MEDIA_BUCKET.head(key);
+            if (object && failStoredHead) {
+                failStoredHead = false;
+                throw new Error("simulated R2 failure");
+            }
+            return object;
+        },
+        put: env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET),
+        delete: env.MEDIA_BUCKET.delete.bind(env.MEDIA_BUCKET),
+    } as unknown as R2Bucket;
+    return (id: string, contentType = "image/png") =>
+        new MediaUpload(createExecutionContext(), {
+            ...env,
+            MEDIA_BUCKET: bucket,
+        }).upload(new Blob([TINY_PNG]).stream(), {
+            id,
+            contentType,
+            size: TINY_PNG.byteLength,
+            uploadedBy: "user_alice",
+            keyType: "chat-input",
+            userId: "user_alice",
+            appKeyId: "app-1",
+        });
 }
 
 function pngFile(name: string, bytes: Uint8Array = TINY_PNG): File {
@@ -228,8 +316,9 @@ describe("media.pollinations.ai", () => {
                         "Content-Type": contentType,
                         "X-Model-Used": "test-model",
                         "X-Usage-Completion-Audio-Tokens": "10",
-                        "Content-Security-Policy":
-                            "default-src 'none'; sandbox",
+                        // A stored header must not weaken the served policy.
+                        "Content-Security-Policy": "default-src *",
+                        "Content-Disposition": 'inline; filename="generated"',
                         "X-Custom-File-Metadata": "caller-selected",
                     },
                 }),
@@ -251,7 +340,10 @@ describe("media.pollinations.ai", () => {
                 "public, max-age=31536000, immutable",
             );
             expect(response.headers.get("content-security-policy")).toBe(
-                "default-src 'none'; sandbox",
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            );
+            expect(response.headers.get("content-disposition")).toBe(
+                'inline; filename="generated"',
             );
             expect(response.headers.get("x-custom-file-metadata")).toBe(
                 "caller-selected",
@@ -286,6 +378,48 @@ describe("media.pollinations.ai", () => {
             await waitOnExecutionContext(ctx);
         },
     );
+
+    it("reports the original Sunburst fal JPEG bytes as JPEG on existing media URLs", async () => {
+        const id = "a".repeat(64);
+        const ctx = createExecutionContext();
+        await new MediaUpload(ctx, env).put(
+            id,
+            new Response(GPS_ORIENTATION_JPEG, {
+                headers: {
+                    "Content-Type": "image/png",
+                    "Content-Disposition": 'inline; filename="sunburst.png"',
+                    "X-Model-Used": "openai/gpt-image-2.6-sunburst:fal",
+                },
+            }),
+        );
+        const url = `https://media.pollinations.ai/${id}`;
+        const full = await SELF.fetch(url);
+        expect(full.status).toBe(200);
+        expect(full.headers.get("content-type")).toBe("image/jpeg");
+        expect(full.headers.get("content-disposition")).toBe(
+            'inline; filename="sunburst.jpeg"',
+        );
+        expect(new Uint8Array(await full.arrayBuffer())).toEqual(
+            GPS_ORIENTATION_JPEG,
+        );
+
+        const ranged = await SELF.fetch(url, {
+            headers: { Range: "bytes=4-7" },
+        });
+        expect(ranged.status).toBe(206);
+        expect(ranged.headers.get("content-type")).toBe("image/jpeg");
+        expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(
+            GPS_ORIENTATION_JPEG.slice(4, 8),
+        );
+
+        const head = await SELF.fetch(url, { method: "HEAD" });
+        expect(head.headers.get("content-type")).toBe("image/jpeg");
+        const metadata = await SELF.fetch(`${url}/metadata`);
+        expect(await metadata.json()).toMatchObject({
+            contentType: "image/jpeg",
+        });
+        await waitOnExecutionContext(ctx);
+    });
 
     it("does not regenerate a missing file, but a new generation may reuse its ID", async () => {
         const id = "b".repeat(64);
@@ -346,6 +480,44 @@ describe("media.pollinations.ai", () => {
         await waitOnExecutionContext(ctx);
     });
 
+    it.each([
+        ["10043", 3],
+        ["10012", 1],
+    ] as const)(
+        "preserves terminal R2 error %s and logs the job ID and binding",
+        async (code, attempts) => {
+            const bucket = createTestR2Bucket();
+            const error = new Error(`put: failed (${code})`);
+            const put = vi.spyOn(bucket, "put").mockRejectedValue(error);
+            const log = vi.spyOn(console, "error");
+            try {
+                const storage = new MediaUpload(
+                    createExecutionContext(),
+                    createMediaEnv(bucket),
+                );
+                await expect(
+                    storage.put(
+                        "e".repeat(64),
+                        new Response(TINY_PNG),
+                        "job-1",
+                    ),
+                ).rejects.toBe(error);
+                expect(put).toHaveBeenCalledTimes(attempts);
+                expect(log).toHaveBeenCalledWith(
+                    "Failed to save generation result",
+                    {
+                        requestId: "job-1",
+                        binding: "MEDIA_BUCKET",
+                        attempt: attempts,
+                        code,
+                    },
+                );
+            } finally {
+                log.mockRestore();
+            }
+        },
+    );
+
     it("HEAD reads metadata without refreshing an aged generated file", async () => {
         const id = "e".repeat(64);
         const bucket = createTestR2Bucket();
@@ -378,7 +550,7 @@ describe("media.pollinations.ai", () => {
     });
 
     afterEach(() => {
-        fetchMock.deactivate();
+        vi.restoreAllMocks();
     });
 
     it("GET / returns service info", async () => {
@@ -461,6 +633,47 @@ describe("media.pollinations.ai", () => {
         expect(res.status).toBe(401);
     });
 
+    it.each([
+        ["fails", () => new Response(null, { status: 500 })],
+        ["redirects", () => new Response(null, { status: 302 })],
+        ["sends no JSON", () => new Response("not json")],
+        ["omits valid", () => Response.json({})],
+    ])("answers 503, not 401, when the key check %s", async (_, response) => {
+        vi.mocked(env.ENTER.fetch).mockResolvedValueOnce(response());
+        const res = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: TINY_PNG,
+            headers: {
+                Authorization: `Bearer ${VALID_KEY}`,
+                "Content-Type": "image/png",
+            },
+        });
+        expect(res.status).toBe(503);
+    });
+
+    // A public fetch through Gen would share the Workers egress IP's limit.
+    it("checks keys with Enter over the service binding, not through Gen", async () => {
+        const res = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: TINY_PNG,
+            headers: {
+                Authorization: `Bearer ${VALID_KEY}`,
+                "Content-Type": "image/png",
+            },
+        });
+        expect(res.status).toBe(200);
+        const [input, init] = vi.mocked(env.ENTER.fetch).mock.calls[0];
+        const request = new Request(input, init);
+        expect(request.url).toBe(
+            "https://enter.pollinations.ai/api/account/key",
+        );
+        expect(request.headers.get("authorization")).toBe(
+            `Bearer ${VALID_KEY}`,
+        );
+        expect(request.headers.has("cf-connecting-ip")).toBe(false);
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
     it("upload and retrieve", async () => {
         const form = new FormData();
         form.append(
@@ -468,6 +681,7 @@ describe("media.pollinations.ai", () => {
             new File([TINY_PNG], "test.png", { type: "image/png" }),
         );
 
+        const log = vi.spyOn(console, "log");
         const uploadRes = await SELF.fetch(
             "https://media.pollinations.ai/upload",
             {
@@ -483,6 +697,25 @@ describe("media.pollinations.ai", () => {
         expect(upload.contentType).toBe("image/png");
         expect(upload.size).toBe(TINY_PNG.length);
 
+        // The file and the log line name the uploader without Enter's D1.
+        const uploader = {
+            uploadedBy: "alice-key",
+            keyType: "secret",
+            keyId: "key_alice",
+            userId: "user_alice",
+        };
+        const stored = await env.MEDIA_BUCKET.head(upload.id);
+        expect(stored?.customMetadata).toMatchObject(uploader);
+        expect(log).toHaveBeenCalledWith(
+            JSON.stringify({
+                event: "upload",
+                id: upload.id,
+                size: TINY_PNG.length,
+                contentType: "image/png",
+                ...uploader,
+            }),
+        );
+
         // Retrieve — check Content-Disposition
         const getRes = await SELF.fetch(
             `https://media.pollinations.ai/${upload.id}`,
@@ -490,9 +723,15 @@ describe("media.pollinations.ai", () => {
         expect(getRes.status).toBe(200);
         expect(getRes.headers.get("content-type")).toBe("image/png");
         expect(getRes.headers.get("cache-control")).toBe(
-            "public, max-age=31536000, immutable",
+            "private, max-age=86400",
         );
-        expect(getRes.headers.get("content-disposition")).toContain("test.png");
+        expect(getRes.headers.get("content-disposition")).toBe(
+            "inline; filename*=UTF-8''test.png",
+        );
+        expect(getRes.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(getRes.headers.get("content-security-policy")).toBe(
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        );
         const body = new Uint8Array(await getRes.arrayBuffer());
         expect(body.length).toBe(TINY_PNG.length);
 
@@ -522,7 +761,78 @@ describe("media.pollinations.ai", () => {
         expect(dup.id).not.toBe(upload.id);
     });
 
+    it("serves a single byte range and rejects a range past the end", async () => {
+        const uploadRes = await uploadViaForm(VALID_KEY);
+        expect(uploadRes.status).toBe(200);
+        const upload = uploadRes.body as UploadResponse;
+        const url = `https://media.pollinations.ai/${upload.id}`;
+        const size = TINY_PNG.byteLength;
+
+        const partial = await SELF.fetch(url, {
+            headers: { Range: "bytes=0-3" },
+        });
+        expect(partial.status).toBe(206);
+        expect(partial.headers.get("content-range")).toBe(`bytes 0-3/${size}`);
+        expect(partial.headers.get("content-length")).toBe("4");
+        expect(partial.headers.get("accept-ranges")).toBe("bytes");
+        expect(Array.from(new Uint8Array(await partial.arrayBuffer()))).toEqual(
+            Array.from(TINY_PNG.slice(0, 4)),
+        );
+
+        const tail = await SELF.fetch(url, {
+            headers: { Range: `bytes=${size - 4}-` },
+        });
+        expect(tail.status).toBe(206);
+        expect(tail.headers.get("content-range")).toBe(
+            `bytes ${size - 4}-${size - 1}/${size}`,
+        );
+        expect(Array.from(new Uint8Array(await tail.arrayBuffer()))).toEqual(
+            Array.from(TINY_PNG.slice(-4)),
+        );
+
+        const suffix = await SELF.fetch(url, {
+            headers: { Range: "bytes=-4" },
+        });
+        expect(suffix.status).toBe(206);
+        expect(Array.from(new Uint8Array(await suffix.arrayBuffer()))).toEqual(
+            Array.from(TINY_PNG.slice(-4)),
+        );
+
+        const pastEnd = await SELF.fetch(url, {
+            headers: { Range: `bytes=${size}-` },
+        });
+        expect(pastEnd.status).toBe(416);
+        expect(pastEnd.headers.get("content-range")).toBe(`bytes */${size}`);
+        expect(await pastEnd.text()).toBe("");
+
+        // Malformed, reversed and multi-range headers are ignored, not
+        // rejected: the whole file is a valid answer to an unusable Range.
+        for (const range of ["pages=1-2", "bytes=0-1,3-4", "bytes=5-2"]) {
+            const full = await SELF.fetch(url, {
+                headers: { Range: range },
+            });
+            expect(full.status).toBe(200);
+            expect(new Uint8Array(await full.arrayBuffer())).toEqual(TINY_PNG);
+        }
+
+        const head = await SELF.fetch(url, {
+            method: "HEAD",
+            headers: { Range: "bytes=0-3" },
+        });
+        expect(head.status).toBe(200);
+        expect(head.headers.get("content-range")).toBeNull();
+        expect(head.headers.get("content-length")).toBe(String(size));
+        expect(head.headers.get("x-content-size")).toBe(String(size));
+        expect(await head.text()).toBe("");
+
+        // Full responses advertise range support too.
+        const full = await SELF.fetch(url);
+        expect(full.headers.get("accept-ranges")).toBe("bytes");
+        await full.arrayBuffer();
+    });
+
     it("streams a raw upload and preserves its file metadata", async () => {
+        const log = vi.spyOn(console, "log");
         const uploadRes = await SELF.fetch(
             "https://media.pollinations.ai/upload",
             {
@@ -540,12 +850,219 @@ describe("media.pollinations.ai", () => {
         const upload = (await uploadRes.json()) as UploadResponse;
         expect(upload.size).toBe(TINY_PNG.length);
         expect(upload.contentType).toBe("image/png");
+        const uploader = {
+            uploadedBy: "alice-key",
+            keyType: "secret",
+            keyId: "key_alice",
+            userId: "user_alice",
+        };
+        const stored = await env.MEDIA_BUCKET.head(upload.id);
+        expect(stored?.customMetadata).toMatchObject(uploader);
+        expect(log).toHaveBeenCalledWith(
+            JSON.stringify({
+                event: "upload",
+                id: upload.id,
+                size: TINY_PNG.length,
+                contentType: "image/png",
+                ...uploader,
+            }),
+        );
 
         const getRes = await SELF.fetch(upload.url);
         expect(getRes.headers.get("content-disposition")).toContain(
             "large-image.png",
         );
         expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(TINY_PNG);
+    });
+
+    it("serves uploaded HTML and SVG as sandboxed downloads", async () => {
+        const html = new TextEncoder().encode(
+            "<script>alert(document.domain)</script>",
+        );
+        const rawUpload = (contentType: string) =>
+            SELF.fetch("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body: html,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": contentType,
+                    "Content-Length": String(html.length),
+                },
+            });
+        const form = new FormData();
+        form.append(
+            "file",
+            new File(
+                [
+                    '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+                ],
+                "poc.svg",
+                { type: "image/svg+xml" },
+            ),
+        );
+        const formRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: form,
+                headers: { Authorization: `Bearer ${VALID_KEY}` },
+            },
+        );
+
+        for (const [uploadRes, disposition] of [
+            [await rawUpload("text/html; charset=utf-8"), "attachment"],
+            // Browsers take the last type in a list.
+            [await rawUpload("image/png,text/html"), "attachment"],
+            [formRes, "attachment; filename*=UTF-8''poc.svg"],
+        ] as const) {
+            expect(uploadRes.status).toBe(200);
+            const upload = (await uploadRes.json()) as UploadResponse;
+            const getRes = await SELF.fetch(upload.url);
+            expect(getRes.headers.get("content-disposition")).toBe(disposition);
+            expect(getRes.headers.get("x-content-type-options")).toBe(
+                "nosniff",
+            );
+            expect(getRes.headers.get("content-security-policy")).toBe(
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            );
+            await getRes.arrayBuffer();
+        }
+    });
+
+    it("strips GPS metadata for privacy on multipart, JSON, and raw uploads", async () => {
+        const stripped = await removeMetadata(GPS_ORIENTATION_JPEG, {
+            preserveOrientation: true,
+            preserveColorProfile: true,
+        });
+        expect(stripped.data).not.toEqual(GPS_ORIENTATION_JPEG);
+
+        const authorization = `Bearer ${VALID_KEY}`;
+        const multipart = new FormData();
+        multipart.append(
+            "file",
+            new File([GPS_ORIENTATION_JPEG], "photo.jpg", {
+                type: "image/jpeg",
+            }),
+        );
+        const base64 = btoa(String.fromCharCode(...GPS_ORIENTATION_JPEG));
+        const requests = [
+            () =>
+                SELF.fetch("https://media.pollinations.ai/upload?safe=true", {
+                    method: "POST",
+                    body: multipart,
+                    headers: {
+                        Authorization: authorization,
+                        Origin: "https://client.example",
+                    },
+                }),
+            () =>
+                SELF.fetch(
+                    "https://media.pollinations.ai/upload?safe=privacy",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: authorization,
+                            "Content-Type": "application/json",
+                            Origin: "https://client.example",
+                        },
+                        body: JSON.stringify({
+                            data: `data:image/jpeg;base64,${base64}`,
+                        }),
+                    },
+                ),
+            () =>
+                SELF.fetch("https://media.pollinations.ai/upload", {
+                    method: "POST",
+                    body: GPS_ORIENTATION_JPEG,
+                    headers: {
+                        Authorization: authorization,
+                        "Content-Type": "image/jpeg",
+                        "Content-Length": String(GPS_ORIENTATION_JPEG.length),
+                        Origin: "https://client.example",
+                        "Pollinations-Safe": "privacy",
+                    },
+                }),
+        ];
+
+        for (const request of requests) {
+            const uploadRes = await request();
+            expect(uploadRes.status).toBe(200);
+            expect(uploadRes.headers.get("X-Safety-Applied")).toBe("privacy");
+            expect(
+                uploadRes.headers.get("Access-Control-Expose-Headers"),
+            ).toContain("X-Safety-Applied");
+            const upload = (await uploadRes.json()) as UploadResponse;
+            const storedRes = await SELF.fetch(upload.url);
+            expect(storedRes.status).toBe(200);
+            expect(new Uint8Array(await storedRes.arrayBuffer())).toEqual(
+                stripped.data,
+            );
+        }
+    });
+
+    it("preserves exact upload bytes without privacy and rejects processing failures", async () => {
+        const form = new FormData();
+        form.append(
+            "file",
+            new File([GPS_ORIENTATION_JPEG], "photo.jpg", {
+                type: "image/jpeg",
+            }),
+        );
+        const uploadRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: form,
+                headers: { Authorization: `Bearer ${VALID_KEY}` },
+            },
+        );
+        expect(uploadRes.status).toBe(200);
+        expect(uploadRes.headers.has("X-Safety-Applied")).toBe(false);
+        const upload = (await uploadRes.json()) as UploadResponse;
+        const storedRes = await SELF.fetch(upload.url);
+        expect(new Uint8Array(await storedRes.arrayBuffer())).toEqual(
+            GPS_ORIENTATION_JPEG,
+        );
+
+        const invalid = await SELF.fetch(
+            "https://media.pollinations.ai/upload?safe=privacy",
+            {
+                method: "POST",
+                body: new TextEncoder().encode("not an image"),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "image/jpeg",
+                    "Content-Length": "12",
+                },
+            },
+        );
+        expect(invalid.status).toBe(400);
+
+        const unknownFeature = await SELF.fetch(
+            "https://media.pollinations.ai/upload?safe=unknown",
+            {
+                method: "POST",
+                body: form,
+                headers: { Authorization: `Bearer ${VALID_KEY}` },
+            },
+        );
+        expect(unknownFeature.status).toBe(400);
+
+        const oversized = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body: new Uint8Array([1]),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "image/jpeg",
+                    "Content-Length": String(32 * 1024 * 1024 + 1),
+                    "Pollinations-Safe": "privacy",
+                },
+            }),
+            createMediaEnv(),
+            createExecutionContext(),
+        );
+        expect(oversized.status).toBe(413);
     });
 
     it("keeps a Unicode raw-upload filename sent as RFC 8187 filename*", async () => {
@@ -571,6 +1088,27 @@ describe("media.pollinations.ai", () => {
             `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
         );
         expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(TINY_PNG);
+    });
+
+    it("keeps a Unicode multipart filename through the download header", async () => {
+        // Browsers and curl send filename parameters as raw UTF-8 (RFC 7578).
+        // Busboy's latin1 default used to mangle every non-ASCII name, and the
+        // download header then encoded the mojibake a second time.
+        for (const name of ["日本語.png", "emoji-🎉.png", "dash-—emdash.png"]) {
+            const { status, body } = await uploadViaForm(VALID_KEY, {
+                fileName: name,
+            });
+            expect(status).toBe(200);
+            const upload = body as UploadResponse;
+
+            const getRes = await SELF.fetch(upload.url);
+            expect(getRes.headers.get("content-disposition")).toBe(
+                `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+            );
+            expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(
+                TINY_PNG,
+            );
+        }
     });
 
     it("reads raw-upload filenames from filename* before X-File-Name", () => {
@@ -655,7 +1193,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("scopes custom IDs by account, not API key or upload format", async () => {
-        const first = await uploadViaForm("pk_alice", {
+        const first = await uploadViaForm("sk_app_alice", {
             extraFields: { id: "cover.png" },
         });
         expect(first.status).toBe(200);
@@ -678,7 +1216,7 @@ describe("media.pollinations.ai", () => {
             },
         );
         expect(duplicate.status).toBe(409);
-        const bob = await uploadViaForm("pk_bob", {
+        const bob = await uploadViaForm("sk_app_bob", {
             extraFields: { id: "cover.png" },
         });
         expect(bob.status).toBe(200);
@@ -713,7 +1251,7 @@ describe("media.pollinations.ai", () => {
     it("atomically rejects concurrent writes to the same custom ID", async () => {
         const attempts = await Promise.all(
             [1, 2, 3, 4].map((seed) =>
-                uploadViaForm("pk_alice", {
+                uploadViaForm("sk_app_alice", {
                     bytes: variant(seed),
                     extraFields: { id: "race" },
                 }),
@@ -742,7 +1280,7 @@ describe("media.pollinations.ai", () => {
             "a".repeat(129),
         ]) {
             expect(
-                (await uploadViaForm("pk_alice", { extraFields: { id } }))
+                (await uploadViaForm("sk_app_alice", { extraFields: { id } }))
                     .status,
             ).toBe(400);
             const json = await SELF.fetch(
@@ -750,7 +1288,7 @@ describe("media.pollinations.ai", () => {
                 {
                     method: "POST",
                     headers: {
-                        Authorization: "Bearer pk_alice",
+                        Authorization: "Bearer sk_app_alice",
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({ id, data: "AQID" }),
@@ -760,8 +1298,17 @@ describe("media.pollinations.ai", () => {
         }
     });
 
+    // Publishable keys ship inside public clients, so they can't host files.
+    it("refuses uploads with publishable keys", async () => {
+        const { status, body } = await uploadViaForm("pk_alice");
+        expect(status).toBe(403);
+        expect(body).toMatchObject({
+            error: "Uploading media requires a secret (sk_) API key",
+        });
+    });
+
     it("requires account identity for custom IDs", async () => {
-        for (const key of ["pk_nouser", "sk_legacy"]) {
+        for (const key of ["sk_nouser", "sk_legacy"]) {
             expect(
                 (await uploadViaForm(key, { extraFields: { id: "cover" } }))
                     .status,
@@ -771,13 +1318,14 @@ describe("media.pollinations.ai", () => {
     });
 
     it("allows an expired unlisted custom ID to be reused", async () => {
-        const first = await uploadViaForm("pk_alice", {
+        const first = await uploadViaForm("sk_app_alice", {
             extraFields: { id: "expiring" },
         });
         const uploaded = first.body as UploadResponse;
         await env.MEDIA_BUCKET.delete(uploaded.id);
-        const second = await uploadViaForm("pk_alice", {
-            bytes: variant(9),
+        const replacement = new Uint8Array([...TINY_PNG, 9]);
+        const second = await uploadViaForm("sk_app_alice", {
+            bytes: replacement,
             extraFields: { id: "expiring" },
         });
         expect(second.status).toBe(200);
@@ -785,19 +1333,455 @@ describe("media.pollinations.ai", () => {
         const retrieved = await SELF.fetch(uploaded.url);
         expect(retrieved.headers.get("cache-control")).toBe("no-store");
         expect(new Uint8Array(await retrieved.arrayBuffer())).toEqual(
-            variant(9),
+            replacement,
         );
+        // The stale catalog row was replaced, not kept beside or under it.
+        const rows = await drizzle(env.DB)
+            .select({ size: mediaItem.size })
+            .from(mediaItem)
+            .where(eq(mediaItem.id, uploaded.id));
+        expect(rows).toEqual([{ size: replacement.byteLength }]);
+    });
+
+    it("keeps a replaced custom upload out of the old app's library if cataloging fails", async () => {
+        const first = await uploadViaForm("sk_app_alice", {
+            extraFields: { id: "cover" },
+        });
+        const { id } = first.body as UploadResponse;
+        await env.MEDIA_BUCKET.delete(id);
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE UPDATE ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        try {
+            const replacement = await uploadViaForm("sk_alice_app2", {
+                extraFields: { id: "cover" },
+            });
+            expect(replacement.status).toBe(200);
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_catalog");
+        }
+        const headers = {
+            Authorization: "Bearer sk_app_alice",
+            "Content-Type": "application/json",
+        };
+        const root = "https://media.pollinations.ai/media";
+        const page = await SELF.fetch(`${root}/mine`, { headers });
+        expect(((await page.json()) as MediaPageResponse).items).toEqual([]);
+        const object = await env.MEDIA_BUCKET.head(id);
+        expect(object).toBeTruthy();
+        expect(
+            (
+                await SELF.fetch(`${root}/${id}/extend`, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({
+                        storedAt: object.customMetadata.uploadedAt,
+                    }),
+                })
+            ).status,
+        ).toBe(404);
+        expect(
+            (await SELF.fetch(`${root}/${id}`, { method: "DELETE", headers }))
+                .status,
+        ).toBe(404);
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(object.version);
+        await retryUploadRecords(env);
+        expect(
+            (
+                await (
+                    await SELF.fetch(`${root}/mine`, {
+                        headers: { Authorization: "Bearer sk_alice_app2" },
+                    })
+                ).json<MediaPageResponse>()
+            ).items.map((row) => row.id),
+        ).toEqual([id]);
+    });
+
+    it("returns stored uploads during a catalog write failure and retries private and gallery indexing", async () => {
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE INSERT ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        const headers = { Authorization: "Bearer sk_app_alice" };
+        let raw: UploadResponse;
+        let tagged: UploadResponse;
+        try {
+            const response = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    headers: {
+                        ...headers,
+                        "Content-Type": "image/png",
+                        "Content-Length": String(TINY_PNG.length),
+                    },
+                    body: TINY_PNG,
+                },
+            );
+            expect(response.status).toBe(200);
+            raw = await response.json<UploadResponse>();
+            const publication = await uploadViaForm("sk_app_alice", {
+                tags: ["retry"],
+            });
+            expect(publication.status).toBe(202);
+            tagged = publication.body as UploadResponse;
+            expect((await SELF.fetch(raw.url)).status).toBe(200);
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_catalog");
+        }
+        const { objects } = await env.MEDIA_BUCKET.list({
+            prefix: PENDING_CATALOG_PREFIX,
+        });
+        expect(objects).toHaveLength(2);
+        // No recovery metadata is accessible through a URL with an encoded slash.
+        const markerPath = encodeURIComponent(objects[0].key);
+        expect(
+            (await SELF.fetch(`https://media.pollinations.ai/${markerPath}`))
+                .status,
+        ).toBe(404);
+        expect(
+            (
+                await SELF.fetch(
+                    `https://media.pollinations.ai/${markerPath}/metadata`,
+                )
+            ).status,
+        ).toBe(404);
+        await retryUploadRecords(env);
+        expect(
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects,
+        ).toHaveLength(0);
+        const page = await SELF.fetch(
+            "https://media.pollinations.ai/media/mine",
+            { headers },
+        );
+        expect(
+            (await page.json<MediaPageResponse>()).items
+                .map((r) => r.id)
+                .sort(),
+        ).toEqual([raw.id, tagged.id].sort());
+        const gallery = await SELF.fetch(
+            "https://media.pollinations.ai/media?tag=retry",
+        );
+        expect(
+            (await gallery.json<MediaPageResponse>()).items.map((r) => r.id),
+        ).toEqual([tagged.id]);
+    });
+
+    it("skips obsolete catalog repairs and isolates one failing record", async () => {
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE INSERT ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        const tagged = {
+            tags: ["old-gallery"],
+            extraFields: { id: "deferred" },
+        };
+        const original = await uploadViaForm("sk_app_alice", tagged);
+        const aborted = await uploadViaForm("sk_app_alice");
+        const recover = await uploadViaForm("sk_app_alice");
+        const bob = await uploadViaForm("sk_bob");
+        expect(bob.status).toBe(200);
+        await env.DB.exec("DROP TRIGGER reject_catalog");
+        const old = (original.body as UploadResponse).id;
+        await env.MEDIA_BUCKET.delete([
+            old,
+            (aborted.body as UploadResponse).id,
+        ]);
+        await env.DB.prepare("DELETE FROM user WHERE id = 'user_bob'").run();
+        const replacement = await uploadViaForm("sk_alice_app2", {
+            extraFields: { id: "deferred" },
+        });
+        expect(replacement.status).toBe(200);
+        const bad = `${PENDING_CATALOG_PREFIX}000-bad`;
+        await env.MEDIA_BUCKET.put(bad, "invalid");
+        await expect(retryUploadRecords(env)).rejects.toThrow(
+            "1 media catalog",
+        );
+        expect(
+            (
+                await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX })
+            ).objects.map((o) => o.key),
+        ).toEqual([bad]);
+        const rows = await drizzle(env.DB).select().from(mediaItem);
+        expect(rows.map((r) => r.id).sort()).toEqual(
+            [old, (recover.body as UploadResponse).id].sort(),
+        );
+        expect(rows.find((r) => r.id === old)?.appKeyId).toBe("pk_app_2");
+        expect(await drizzle(env.DB).select().from(mediaTag)).toEqual([]);
+        // Bob's account went before his upload was cataloged: its file goes too.
+        expect(
+            await env.MEDIA_BUCKET.head((bob.body as UploadResponse).id),
+        ).toBeNull();
+    });
+
+    it("deletes the files of a deleted account's uploads, and nothing else", async () => {
+        const db = drizzle(env.DB);
+        const ids = Array.from({ length: 101 }, (_, i) => `purge-${i}`);
+        for (const id of [...ids, "bob-file", "generated-file"]) {
+            await env.MEDIA_BUCKET.put(id, TINY_PNG);
+        }
+        for (const [i, id] of ids.entries()) {
+            await db.insert(mediaItem).values({
+                id,
+                ownerUserId: "user_alice",
+                contentType: "image/png",
+                createdAt: new Date(i * 1000),
+            });
+        }
+        await db.insert(mediaItem).values({
+            id: "bob-file",
+            ownerUserId: "user_bob",
+            contentType: "image/png",
+            createdAt: new Date(),
+        });
+        await db.insert(mediaTag).values({ itemId: "purge-0", tag: "gallery" });
+
+        // Any path that deletes the account, admin removal included.
+        await db.delete(userTable).where(eq(userTable.id, "user_alice"));
+        expect(
+            (await db.select().from(mediaItem)).map((row) => row.id),
+        ).toEqual(["bob-file"]);
+        // A custom ID reused by another account before the sweep keeps its file.
+        await db.insert(mediaItem).values({
+            id: "purge-0",
+            ownerUserId: "user_bob",
+            contentType: "image/png",
+            createdAt: new Date(),
+        });
+        await purgeDeletedUploads(env);
+        await purgeDeletedUploads(env);
+        const left = await env.MEDIA_BUCKET.list({ prefix: "purge-" });
+        expect(left.objects.map((object) => object.key)).toEqual(["purge-0"]);
+        expect(
+            await env.DB.prepare(
+                "SELECT COUNT(*) AS n FROM media_deleted_upload",
+            ).first("n"),
+        ).toBe(0);
+        // Generated files can be shared with other accounts.
+        expect(await env.MEDIA_BUCKET.head("bob-file")).not.toBeNull();
+        expect(await env.MEDIA_BUCKET.head("generated-file")).not.toBeNull();
+    });
+
+    it("answers a recorded upload even if its repair marker cannot be removed, and drops the marker of a taken ID", async () => {
+        const remove = env.MEDIA_BUCKET.delete.bind(env.MEDIA_BUCKET);
+        const spy = vi
+            .spyOn(env.MEDIA_BUCKET, "delete")
+            .mockImplementation(async (keys) => {
+                if (
+                    [keys]
+                        .flat()
+                        .some((key) => key.startsWith(PENDING_CATALOG_PREFIX))
+                )
+                    throw new Error("R2 unavailable");
+                return remove(keys);
+            });
+        const custom = { extraFields: { id: "taken" } };
+        try {
+            expect((await uploadViaForm("sk_alice", custom)).status).toBe(200);
+        } finally {
+            spy.mockRestore();
+        }
+        const markers = async () =>
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects;
+        expect(await markers()).toHaveLength(1);
+        await retryUploadRecords(env);
+        expect(await markers()).toEqual([]);
+        expect((await uploadViaForm("sk_alice", custom)).status).toBe(409);
+        expect(await markers()).toEqual([]);
+    });
+
+    it("repairs a ready upload queued behind a full page of uploads still storing their bytes", async () => {
+        const record = (id: string, storedAt: string) => ({
+            id,
+            ownerUserId: "user_alice",
+            appKeyId: null,
+            contentType: "image/png",
+            name: "",
+            size: TINY_PNG.byteLength,
+            storedAt,
+            tags: [],
+        });
+        const start = Date.now() - 60_000;
+        for (let i = 0; i < 50; i++) {
+            await deferUploadRecord(env, {
+                ...record(`waiting-${i}`, new Date(start + i).toISOString()),
+                beforeStore: true,
+            });
+        }
+        const storedAt = new Date().toISOString();
+        await env.MEDIA_BUCKET.put("ready", TINY_PNG, {
+            customMetadata: { uploadedAt: storedAt },
+        });
+        await deferUploadRecord(env, record("ready", storedAt));
+
+        await retryUploadRecords(env);
+        const rows = await drizzle(env.DB).select().from(mediaItem);
+        expect(rows.map((row) => row.id)).toEqual(["ready"]);
+        expect(
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects,
+        ).toHaveLength(50);
+    });
+
+    it("deletes an upload stopped before its library row with its account, without a retry", async () => {
+        // The Worker stops between storing the bytes and any library record:
+        // the catalog insert fails, and so does the fallback repair marker.
+        await env.DB.exec(
+            "CREATE TRIGGER reject_catalog BEFORE INSERT ON media_item BEGIN SELECT RAISE(FAIL, 'catalog unavailable'); END;",
+        );
+        const put = env.MEDIA_BUCKET.put.bind(env.MEDIA_BUCKET);
+        let markers = 0;
+        const spy = vi
+            .spyOn(env.MEDIA_BUCKET, "put")
+            .mockImplementation((key, ...rest) => {
+                if (key.startsWith(PENDING_CATALOG_PREFIX) && markers++ % 2)
+                    throw new Error("Worker stopped");
+                return put(key, ...rest);
+            });
+        try {
+            const raw = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_app_alice",
+                        "Content-Type": "image/png",
+                        "Content-Length": String(TINY_PNG.length),
+                    },
+                    body: TINY_PNG,
+                },
+            );
+            expect(raw.status).toBe(500);
+            await raw.arrayBuffer();
+            expect((await uploadViaForm("sk_app_alice")).status).toBe(500);
+        } finally {
+            spy.mockRestore();
+            await env.DB.exec("DROP TRIGGER reject_catalog");
+        }
+        const stored = async () =>
+            (await env.MEDIA_BUCKET.list()).objects.filter(
+                (object) => !object.key.startsWith(PENDING_CATALOG_PREFIX),
+            );
+        expect(await stored()).toHaveLength(2);
+
+        await env.DB.prepare("DELETE FROM user WHERE id = 'user_alice'").run();
+        await retryUploadRecords(env);
+        expect(await stored()).toEqual([]);
+        expect(
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects,
+        ).toEqual([]);
+    });
+
+    it("deletes a chat input stopped before its library row with its account, without a retry", async () => {
+        const id = "e".repeat(64);
+        await expect(chatInputUploader()(id)).rejects.toThrow();
+        expect(await drizzle(env.DB).select().from(mediaItem)).toEqual([]);
+        // The marker of an upload still storing its bytes waits for them.
+        await deferUploadRecord(env, {
+            id: "f".repeat(64),
+            ownerUserId: "user_alice",
+            appKeyId: null,
+            contentType: "image/png",
+            name: "",
+            size: TINY_PNG.byteLength,
+            storedAt: new Date().toISOString(),
+            tags: [],
+            beforeStore: true,
+        });
+        await env.DB.prepare("DELETE FROM user WHERE id = 'user_alice'").run();
+        await retryUploadRecords(env);
+        expect(await env.MEDIA_BUCKET.head(id)).toBeNull();
+        const markers = async () =>
+            (await env.MEDIA_BUCKET.list({ prefix: PENDING_CATALOG_PREFIX }))
+                .objects;
+        expect(await markers()).toHaveLength(1);
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.now() + 2 * 3_600_000);
+        try {
+            await retryUploadRecords(env);
+        } finally {
+            clock.mockRestore();
+        }
+        expect(await markers()).toEqual([]);
+    });
+
+    it("lists an app's chat inputs in the owner's library, even after a failed attempt", async () => {
+        const id = "c".repeat(64);
+        const pdf = "d".repeat(64);
+        const upload = chatInputUploader();
+        await expect(upload(id)).rejects.toThrow();
+        const db = drizzle(env.DB);
+        expect(await db.select().from(mediaItem)).toEqual([]);
+        // Gen's retry records the stored file once.
+        await upload(id);
+        await upload(id);
+        await upload(pdf, "application/pdf");
+        const object = await env.MEDIA_BUCKET.head(id);
+        expect(object?.httpMetadata?.cacheControl).toBe(
+            DELETABLE_CACHE_CONTROL,
+        );
+        const library = createMediaEnv(env.MEDIA_BUCKET);
+        const page = await listLibrary(library, "user_alice", "app-1", {
+            limit: 5,
+            source: "uploaded",
+        });
+        expect(page).toMatchObject({
+            items: expect.arrayContaining([
+                expect.objectContaining({ id, canDelete: true }),
+                expect.objectContaining({ id: pdf }),
+            ]),
+        });
+        expect(
+            await extendLibrary(
+                library,
+                "user_alice",
+                "app-1",
+                id,
+                object?.customMetadata?.uploadedAt ?? "",
+            ),
+        ).toHaveProperty("expiresAt");
+
+        await db.delete(userTable).where(eq(userTable.id, "user_alice"));
+        await purgeDeletedUploads(env);
+        expect(await env.MEDIA_BUCKET.head(id)).toBeNull();
+        expect(await env.MEDIA_BUCKET.head(pdf)).toBeNull();
+    });
+
+    it("prunes missing untagged rows and reschedules live uploads using their latest R2 write", async () => {
+        const [live, gone, tagged] = await Promise.all([
+            uploadViaForm("sk_app_alice"),
+            uploadViaForm("sk_app_alice"),
+            uploadViaForm("sk_app_alice", { tags: ["gallery"] }),
+        ]);
+        const id = (response: typeof live) =>
+            (response.body as UploadResponse).id;
+        await env.MEDIA_BUCKET.delete([id(gone), id(tagged)]);
+        await env.DB.prepare(
+            "UPDATE media_item SET check_after = 1 WHERE check_after IS NOT NULL",
+        ).run();
+        await pruneExpiredUploads(env);
+        const db = drizzle(env.DB);
+        const rows = await db.select().from(mediaItem);
+        expect(rows.map((r) => r.id).sort()).toEqual(
+            [id(live), id(tagged)].sort(),
+        );
+        expect(
+            rows.find((r) => r.id === id(live))?.checkAfter?.getTime(),
+        ).toBeGreaterThan(Date.now() + 29 * 86400000);
+        expect(rows.find((r) => r.id === id(tagged))?.checkAfter).toBeNull();
     });
 
     it("reserves published custom IDs until their gallery entries are deleted", async () => {
-        const first = await uploadViaForm("pk_alice", {
+        const first = await uploadViaForm("sk_app_alice", {
             tags: ["gallery"],
             extraFields: { id: "published" },
         });
         expect(first.status).toBe(200);
         const uploaded = first.body as UploadResponse;
         await env.MEDIA_BUCKET.delete(uploaded.id);
-        const duplicate = await uploadViaForm("pk_alice", {
+        const duplicate = await uploadViaForm("sk_app_alice", {
             extraFields: { id: "published" },
         });
         expect(duplicate.status).toBe(409);
@@ -812,7 +1796,7 @@ describe("media.pollinations.ai", () => {
         expect(removed.status).toBe(200);
         expect(
             (
-                await uploadViaForm("pk_alice", {
+                await uploadViaForm("sk_app_alice", {
                     tags: ["new-gallery"],
                     extraFields: { id: "published" },
                 })
@@ -940,6 +1924,74 @@ describe("media.pollinations.ai", () => {
 
         expect(res.status).toBe(200);
         expect(((await res.json()) as UploadResponse).size).toBe(2);
+    });
+
+    it.each([
+        ["exactly 25 MiB", 25 * 1024 * 1024, true, 200],
+        ["25 MiB and one byte", 25 * 1024 * 1024 + 1, true, 413],
+        [
+            "25 MiB and one byte, no Content-Length",
+            25 * 1024 * 1024 + 1,
+            false,
+            413,
+        ],
+    ])("answers a JSON upload of %s", async (_, size, withLength, status) => {
+        // Base64 of `size` zero bytes, without building the bytes.
+        const tail = ["", "AA==", "AAA="][size % 3];
+        const json = JSON.stringify({
+            data: "A".repeat(Math.floor(size / 3) * 4) + tail,
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body: new Blob([json]).stream(),
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                    // Passed straight to the handler, a body sets no length.
+                    ...(withLength && {
+                        "Content-Length": String(
+                            new TextEncoder().encode(json).byteLength,
+                        ),
+                    }),
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(status);
+        if (status === 200) {
+            expect(((await res.json()) as UploadResponse).size).toBe(size);
+        }
+    });
+
+    it("stops a JSON upload without Content-Length at the buffered limit", async () => {
+        const chunk = new Uint8Array(1024 * 1024).fill(65);
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                // Past the 25 MiB file limit as base64, plus framing slack.
+                if (sent++ < 36) controller.enqueue(chunk);
+                else controller.close();
+            },
+        });
+        const ctx = createExecutionContext();
+        const res = await app.fetch(
+            new Request("https://media.pollinations.ai/upload", {
+                method: "POST",
+                body,
+                headers: {
+                    Authorization: `Bearer ${VALID_KEY}`,
+                    "Content-Type": "application/json",
+                },
+            }),
+            createMediaEnv(),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(res.status).toBe(413);
     });
 
     it("rejects oversized requests before reading their bodies", async () => {
@@ -1142,7 +2194,8 @@ describe("media.pollinations.ai", () => {
 
         expect(uploadRes.status).toBe(200);
         const upload = (await uploadRes.json()) as UploadResponse;
-        expect(bucket.putCount).toBe(1);
+        // The file and its repair marker.
+        expect(bucket.putCount).toBe(2);
 
         const getCtx = createExecutionContext();
         const getRes = await app.fetch(
@@ -1155,7 +2208,67 @@ describe("media.pollinations.ai", () => {
 
         expect(getRes.status).toBe(200);
         expect(body.length).toBe(TINY_PNG.length);
-        expect(bucket.putCount).toBe(2);
+        expect(bucket.putCount).toBe(3);
+    });
+
+    it("real R2 aged seek skips rewrite and byte zero refreshes", async () => {
+        const id = "range-real-r2-probe";
+        const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
+        await env.MEDIA_BUCKET.put(id, bytes);
+        const put = vi.spyOn(env.MEDIA_BUCKET, "put");
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
+        try {
+            for (const range of [undefined, "bytes=0-3"]) {
+                const ctx = createExecutionContext();
+                const response = await app.fetch(
+                    new Request(
+                        `https://media.pollinations.ai/${id}?download=1`,
+                        {
+                            headers: range ? { Range: range } : {},
+                        },
+                    ),
+                    env,
+                    ctx,
+                );
+                expect(response.status).toBe(range ? 206 : 200);
+                expect(response.headers.get("content-disposition")).toMatch(
+                    /^attachment/,
+                );
+                expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+                    range ? bytes.slice(0, 4) : bytes,
+                );
+                await waitOnExecutionContext(ctx);
+                expect(put).not.toHaveBeenCalled();
+            }
+            for (const [range, count] of [
+                ["bytes=4-7", 0],
+                ["bytes=0-3", 1],
+            ] as const) {
+                const ctx = createExecutionContext();
+                const response = await app.fetch(
+                    new Request(`https://media.pollinations.ai/${id}`, {
+                        headers: { Range: range },
+                    }),
+                    env,
+                    ctx,
+                );
+                expect(response.status).toBe(206);
+                await response.arrayBuffer();
+                await waitOnExecutionContext(ctx);
+                expect(put).toHaveBeenCalledTimes(count);
+            }
+            const fullCtx = createExecutionContext();
+            const full = await app.fetch(
+                new Request(`https://media.pollinations.ai/${id}`),
+                env,
+                fullCtx,
+            );
+            expect(full.status).toBe(200);
+            expect(new Uint8Array(await full.arrayBuffer())).toEqual(bytes);
+            await waitOnExecutionContext(fullCtx);
+        } finally {
+            vi.restoreAllMocks();
+        }
     });
 
     it("identical uploads get distinct ids", async () => {
@@ -1222,7 +2335,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("tagged upload is published to the tag gallery, without owner fields", async () => {
-        const { status, body } = await uploadViaForm("pk_alice", {
+        const { status, body } = await uploadViaForm("sk_app_alice", {
             fileName: "gallery-a.png",
             bytes: variant(1),
             tags: ["Sunset "],
@@ -1261,8 +2374,8 @@ describe("media.pollinations.ai", () => {
         expect(upperGallery.items.map((i) => i.url)).toContain(upload.url);
     });
 
-    it("untagged upload is not cataloged: unlisted but retrievable", async () => {
-        const { status, body } = await uploadViaForm("pk_alice", {
+    it("untagged upload is cataloged for its owner but in no gallery", async () => {
+        const { status, body } = await uploadViaForm("sk_app_alice", {
             fileName: "untagged.png",
             bytes: variant(2),
         });
@@ -1270,14 +2383,13 @@ describe("media.pollinations.ai", () => {
         const upload = body as UploadResponse;
         expect(upload.tags).toBeUndefined();
 
-        // No catalog row at all — untagged means unpublished, not "cataloged
-        // but hidden".
+        // A catalog row without tags: listed for its owner, published nowhere.
         const db = drizzle(env.DB);
         const rows = await db
-            .select({ id: mediaItem.id })
+            .select({ ownerUserId: mediaItem.ownerUserId })
             .from(mediaItem)
             .where(eq(mediaItem.id, upload.id));
-        expect(rows).toHaveLength(0);
+        expect(rows).toEqual([{ ownerUserId: "user_alice" }]);
 
         const galleryRes = await SELF.fetch(
             "https://media.pollinations.ai/media?tag=some-other-tag",
@@ -1296,7 +2408,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("stamps owner and app from the verified key, ignoring spoofed form fields", async () => {
-        const alice = await uploadViaForm("pk_alice", {
+        const alice = await uploadViaForm("sk_app_alice", {
             fileName: "spoof-alice.png",
             bytes: variant(3),
             tags: ["spoof-test"],
@@ -1310,7 +2422,7 @@ describe("media.pollinations.ai", () => {
         const aliceUpload = alice.body as UploadResponse;
 
         // The catalog row carries the identity attested by /account/key —
-        // pk_alice → user_alice via app pk_app_1 — not the form fields.
+        // sk_app_alice → user_alice via app pk_app_1 — not the form fields.
         const db = drizzle(env.DB);
         const [row] = await db
             .select({
@@ -1326,7 +2438,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("rejects invalid tags with 400", async () => {
-        const upperCase = await uploadViaForm("pk_alice", {
+        const upperCase = await uploadViaForm("sk_app_alice", {
             fileName: "bad-tag-1.png",
             bytes: variant(5),
             tags: ["UPPER CASE!"],
@@ -1336,7 +2448,7 @@ describe("media.pollinations.ai", () => {
             /UPPER CASE!/,
         );
 
-        const leadingDash = await uploadViaForm("pk_alice", {
+        const leadingDash = await uploadViaForm("sk_app_alice", {
             fileName: "bad-tag-2.png",
             bytes: variant(6),
             tags: ["-leading"],
@@ -1348,7 +2460,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("does not treat singular tag as catalog metadata", async () => {
-        const res = await uploadViaForm("pk_alice", {
+        const res = await uploadViaForm("sk_app_alice", {
             fileName: "singular-tag-ignored.png",
             bytes: variant(30),
             extraFields: { tag: "legacy" },
@@ -1388,7 +2500,7 @@ describe("media.pollinations.ai", () => {
 
     it("rejects more than 8 tags with 400", async () => {
         const tags = Array.from({ length: 9 }, (_, i) => `tag${i}`);
-        const res = await uploadViaForm("pk_alice", {
+        const res = await uploadViaForm("sk_app_alice", {
             fileName: "too-many-tags.png",
             bytes: variant(7),
             tags,
@@ -1397,7 +2509,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("keys without a user can't publish, but plain uploads still work", async () => {
-        const withTag = await uploadViaForm("pk_nouser", {
+        const withTag = await uploadViaForm("sk_nouser", {
             fileName: "nouser-tagged.png",
             bytes: variant(8),
             tags: ["should-fail"],
@@ -1407,13 +2519,19 @@ describe("media.pollinations.ai", () => {
             /requires a user-owned API key/,
         );
 
-        const plain = await uploadViaForm("pk_nouser", {
+        const plain = await uploadViaForm("sk_nouser", {
             fileName: "nouser-plain.png",
             bytes: variant(9),
         });
         expect(plain.status).toBe(200);
         const upload = plain.body as UploadResponse;
         expect(upload.tags).toBeUndefined();
+        // Nobody can delete it, so it stays cacheable forever.
+        const plainRes = await SELF.fetch(upload.url);
+        expect(plainRes.headers.get("cache-control")).toBe(
+            "public, max-age=31536000, immutable",
+        );
+        await plainRes.arrayBuffer();
 
         // An /account/key response predating the identity fields (userId
         // absent, not null) must read as not-user-attached: same behavior.
@@ -1439,7 +2557,7 @@ describe("media.pollinations.ai", () => {
     });
 
     it("re-uploading the same bytes creates a distinct item, not a merge", async () => {
-        const first = await uploadViaForm("pk_alice", {
+        const first = await uploadViaForm("sk_app_alice", {
             fileName: "merge.png",
             bytes: variant(10),
             tags: ["first-tag"],
@@ -1447,7 +2565,7 @@ describe("media.pollinations.ai", () => {
         expect(first.status).toBe(200);
         const firstUpload = first.body as UploadResponse;
 
-        const second = await uploadViaForm("pk_alice", {
+        const second = await uploadViaForm("sk_app_alice", {
             fileName: "merge.png",
             bytes: variant(10),
             tags: ["second-tag"],
@@ -1483,12 +2601,12 @@ describe("media.pollinations.ai", () => {
 
     it("galleries order by upload time (createdAt)", async () => {
         const tag = "order-tag";
-        const first = await uploadViaForm("pk_alice", {
+        const first = await uploadViaForm("sk_app_alice", {
             fileName: "order-a.png",
             bytes: variant(60),
             tags: [tag],
         });
-        const second = await uploadViaForm("pk_alice", {
+        const second = await uploadViaForm("sk_app_alice", {
             fileName: "order-b.png",
             bytes: variant(61),
             tags: [tag],
@@ -1524,7 +2642,7 @@ describe("media.pollinations.ai", () => {
         const tag = "pagination-tag";
         const uploads: UploadResponse[] = [];
         for (let i = 0; i < 3; i++) {
-            const { status, body } = await uploadViaForm("pk_alice", {
+            const { status, body } = await uploadViaForm("sk_app_alice", {
                 fileName: `page-${i}.png`,
                 bytes: variant(20 + i),
                 tags: [tag],
@@ -1625,9 +2743,734 @@ describe("media.pollinations.ai", () => {
         expect(publicGallery.status).toBe(200);
     });
 
+    // R2 rejects more than 8,192 bytes of object metadata, so an uncapped
+    // filename past that made the upload 500.
+    describe("upload filename cap", () => {
+        const longName = `${"n".repeat(9000)}.png`;
+
+        it("multipart upload with a 9 KB filename succeeds with a truncated name", async () => {
+            const { status, body } = await uploadViaForm("sk_app_alice", {
+                fileName: longName,
+                bytes: variant(60),
+            });
+            expect(status).toBe(200);
+            const uploaded = body as UploadResponse;
+            expect(uploaded.id).not.toBe("");
+
+            const getRes = await SELF.fetch(
+                `https://media.pollinations.ai/${uploaded.id}`,
+            );
+            expect(getRes.status).toBe(200);
+            const disposition = getRes.headers.get("content-disposition") || "";
+            expect(disposition.length).toBeLessThan(600);
+            expect(disposition).toContain("n".repeat(200));
+        });
+
+        it("JSON upload with a 9 KB name succeeds with a truncated name", async () => {
+            const res = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        data: Buffer.from(variant(61)).toString("base64"),
+                        contentType: "image/png",
+                        name: longName,
+                    }),
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": "application/json",
+                    },
+                },
+            );
+            expect(res.status).toBe(200);
+            const uploaded = (await res.json()) as UploadResponse;
+
+            const getRes = await SELF.fetch(
+                `https://media.pollinations.ai/${uploaded.id}`,
+            );
+            expect(getRes.status).toBe(200);
+            const disposition = getRes.headers.get("content-disposition") || "";
+            expect(disposition.length).toBeLessThan(600);
+            expect(disposition).toContain("n".repeat(200));
+        });
+
+        it("cuts the name between characters, not inside an emoji", async () => {
+            const kept = `${"a".repeat(252)}😀`;
+            const res = await SELF.fetch(
+                "https://media.pollinations.ai/upload",
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        data: Buffer.from(variant(63)).toString("base64"),
+                        contentType: "image/png",
+                        name: `${kept}.png`,
+                    }),
+                    headers: {
+                        Authorization: `Bearer ${VALID_KEY}`,
+                        "Content-Type": "application/json",
+                    },
+                },
+            );
+            expect(res.status).toBe(200);
+            const { id } = (await res.json()) as UploadResponse;
+
+            const stored = await env.MEDIA_BUCKET.head(id);
+            expect(stored?.customMetadata?.originalName).toBe(kept);
+            const getRes = await SELF.fetch(
+                `https://media.pollinations.ai/${id}`,
+            );
+            expect(getRes.headers.get("content-disposition")).toContain(
+                encodeURIComponent(kept),
+            );
+        });
+    });
+
+    it("removes a generated file from one app's list or from every list, and a later delivery restores it", async () => {
+        const id = "d".repeat(64);
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 40 * 86400000).toISOString(),
+            },
+        });
+        const storedAt = object.customMetadata.uploadedAt;
+        const delivered = Math.floor(Date.now() / 1000) - 100;
+        // Its receipt has expired; one app's Extend row keeps it listed.
+        const keep = env.DB.prepare(
+            "INSERT OR REPLACE INTO media_extension (owner_user_id, app_id, id, stored_at, received_at, expires_at) VALUES ('user_alice', ?, ?, ?, ?, ?)",
+        );
+        const later = Date.now() + 86400000;
+        await keep.bind("app-1", id, storedAt, delivered, later).run();
+        // Stands in for Tinybird: a dashboard removal ('') applies everywhere.
+        const removed: { app: string; id: string; at: number }[] = [];
+        const receipts: {
+            id: string;
+            stored_at: string;
+            received_at: number;
+        }[] = [];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async () => receipts,
+                removals: async (
+                    _user: string,
+                    app: string | null,
+                    ids: string[],
+                ) =>
+                    ids.flatMap((file) => {
+                        const at = Math.max(
+                            0,
+                            ...removed
+                                .filter(
+                                    (row) =>
+                                        row.id === file &&
+                                        (row.app === "" || row.app === app),
+                                )
+                                .map((row) => row.at),
+                        );
+                        return at ? [{ id: file, removed_at: at }] : [];
+                    }),
+                remove: async (
+                    _user: string,
+                    app: string | null,
+                    file: string,
+                ) => {
+                    removed.push({
+                        app: app ?? "",
+                        id: file,
+                        at: Math.floor(Date.now() / 1000),
+                    });
+                },
+            },
+        };
+        const listed = async (app: string | null) => {
+            const page = await listLibrary(library, "user_alice", app, {
+                limit: 5,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items.map((item) => item.id);
+        };
+
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await removeFromLibrary(library, "user_alice", "app-1", id),
+        ).toEqual({ removed: true, id });
+        expect(await listed("app-1")).toEqual([]);
+        // The app's own Extend row still keeps the file in the dashboard.
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await removeFromLibrary(library, "user_bob", null, id),
+        ).toBeNull();
+
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(await listed(null)).toEqual([]);
+        // Removing it again, a retry say, stores no second record.
+        expect(
+            await removeFromLibrary(library, "user_alice", null, id),
+        ).toEqual({ removed: true, id });
+        expect(removed).toHaveLength(2);
+        // An Extend that read the old delivery and writes after the removal
+        // doesn't bring it back, and a new Extend is refused.
+        await keep.bind("", id, storedAt, delivered, later).run();
+        expect(await listed(null)).toEqual([]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toBeNull();
+        // A delivery after the removal shows it again and can be extended,
+        // though the saved Extend rows still predate the removal.
+        receipts.push({
+            id,
+            stored_at: storedAt,
+            received_at: removed[1].at + 1,
+        });
+        expect(await listed(null)).toEqual([id]);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toMatchObject({ expiresAt: expect.any(String) });
+
+        await env.DB.prepare(
+            "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES ('u_kept', 'user_alice', 'image/png', '2026-01-01T00:00:00.000Z', 1)",
+        ).run();
+        expect(
+            await removeFromLibrary(library, "user_alice", null, "u_kept"),
+        ).toBeNull();
+        expect(removed).toHaveLength(2);
+    });
+
+    it("lists a cached file for both recipients and retains only the account that extends it", async () => {
+        const id = "c".repeat(64);
+        const initial = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 16 * 86400000).toISOString(),
+            },
+        });
+        const storedAt = initial.customMetadata.uploadedAt;
+        const receipt = {
+            id,
+            stored_at: storedAt,
+            received_at: Math.floor(Date.now() / 1000),
+        };
+        const receipts = new Map([
+            ["user_alice", [receipt]],
+            ["user_bob", [receipt]],
+        ]);
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
+                list: async (owner: string, app: string | null) =>
+                    app === null || app === "app-1"
+                        ? (receipts.get(owner) ?? [])
+                        : [],
+            },
+        };
+        for (const owner of receipts.keys()) {
+            const page = await listLibrary(library, owner, null, { limit: 5 });
+            expect(page).toMatchObject({
+                items: [
+                    { id, source: "generated", storedAt, canDelete: false },
+                ],
+            });
+        }
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(initial.version);
+        expect(
+            await extendLibrary(library, "user_alice", "app-2", id, storedAt),
+        ).toBeNull();
+
+        const later = initial.uploaded.getTime() + 16 * 86400000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+        await env.DB.exec(
+            "CREATE TRIGGER reject_extension BEFORE INSERT ON media_extension BEGIN SELECT RAISE(FAIL, 'simulate unavailable D1 write'); END;",
+        );
+        try {
+            await expect(
+                extendLibrary(library, "user_alice", "app-1", id, storedAt),
+            ).rejects.toThrow();
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_extension");
+            clock.mockRestore();
+        }
+        const current = await env.MEDIA_BUCKET.head(id);
+        expect(current.version).not.toBe(initial.version);
+        const extended = await extendLibrary(
+            library,
+            "user_alice",
+            "app-1",
+            id,
+            storedAt,
+        );
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(current.version);
+        expect(extended).toHaveProperty(
+            "expiresAt",
+            new Date(current.uploaded.getTime() + 30 * 86400000).toISOString(),
+        );
+        expect(
+            await listLibrary(library, "user_alice", null, { limit: 5 }),
+        ).toHaveProperty("items.length", 1);
+        receipts.clear();
+        expect(
+            await listLibrary(library, "user_alice", null, { limit: 5 }),
+        ).toHaveProperty("items.length", 1);
+        expect(
+            await listLibrary(library, "user_alice", "app-2", { limit: 5 }),
+        ).toHaveProperty("items.length", 0);
+        expect(
+            await listLibrary(library, "user_bob", null, { limit: 5 }),
+        ).toHaveProperty("items.length", 0);
+        await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(later).toISOString(),
+            },
+        });
+        expect(
+            await listLibrary(library, "user_alice", null, { limit: 5 }),
+        ).toHaveProperty("items.length", 0);
+        expect(
+            await extendLibrary(library, "user_alice", null, id, storedAt),
+        ).toBeNull();
+    });
+
+    it("extends a nearly expired receipt on a recently refreshed object and lists a later cache hit once", async () => {
+        const id = "a".repeat(64);
+        const day = 86400000;
+        const old = Math.floor((Date.now() - 29 * day) / 1000);
+        const storedAt = new Date(old * 1000).toISOString();
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: { keyType: "generation", uploadedAt: storedAt },
+        });
+        let receiptTime = old;
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
+                list: async (
+                    _user: string,
+                    _app: string | null,
+                    query: { before_time?: number },
+                ) =>
+                    query.before_time !== undefined &&
+                    receiptTime >= query.before_time
+                        ? []
+                        : [
+                              {
+                                  id,
+                                  received_at: receiptTime,
+                                  stored_at: storedAt,
+                              },
+                          ],
+            },
+        };
+        const before = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+        });
+        expect(before).toHaveProperty(
+            "items.0.expiresAt",
+            new Date(old * 1000 + 30 * day).toISOString(),
+        );
+        const confirmed = await extendLibrary(
+            library,
+            "user_alice",
+            null,
+            id,
+            storedAt,
+        );
+        const expectedExpiry = new Date(
+            object.uploaded.getTime() + 30 * day,
+        ).toISOString();
+        expect(confirmed).toEqual({ expiresAt: expectedExpiry });
+        expect((await env.MEDIA_BUCKET.head(id)).version).toBe(object.version);
+
+        receiptTime = Math.floor(Date.now() / 1000);
+        const first = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+        });
+        if (first === 429 || !first.nextCursor)
+            throw new Error("Missing generation cursor");
+        expect(first.items.map((row) => row.id)).toEqual([id]);
+        expect(first.items[0].expiresAt).toBe(expectedExpiry);
+        expect(first.items[0].createdAt).toBe(
+            new Date(receiptTime * 1000).toISOString(),
+        );
+        const next = await listLibrary(library, "user_alice", null, {
+            limit: 1,
+            cursor: first.nextCursor,
+        });
+        expect(next).toMatchObject({ items: [], hasMore: false });
+    });
+
+    it("does not restore the old object when a generation is replaced during Extend", async () => {
+        const bucket = env.MEDIA_BUCKET;
+        const id = "e".repeat(64);
+        const storedAt = new Date().toISOString();
+        const initial = await bucket.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: { keyType: "generation", uploadedAt: storedAt },
+        });
+        const later = initial.uploaded.getTime() + 16 * 86400000;
+        const replacedTime = new Date(later).toISOString();
+        const nativePut = bucket.put.bind(bucket);
+        vi.spyOn(bucket, "put").mockImplementationOnce(
+            async (key, body, options) => {
+                await nativePut(key, TINY_PNG, {
+                    httpMetadata: { contentType: "image/png" },
+                    customMetadata: {
+                        keyType: "generation",
+                        uploadedAt: replacedTime,
+                    },
+                });
+                return nativePut(key, body, options);
+            },
+        );
+        vi.spyOn(Date, "now").mockReturnValue(later);
+        const result = await extendLibrary(
+            {
+                ...createMediaEnv(bucket),
+                LIBRARY_RECEIPTS: {
+                    removals: async () => [],
+                    remove: async () => {},
+                    list: async () => [
+                        {
+                            id,
+                            stored_at: storedAt,
+                            received_at: Math.floor(
+                                initial.uploaded.getTime() / 1000,
+                            ),
+                        },
+                    ],
+                },
+            },
+            "user_alice",
+            null,
+            id,
+            storedAt,
+        );
+        expect(result).toBeNull();
+        expect((await bucket.head(id)).customMetadata.uploadedAt).toBe(
+            replacedTime,
+        );
+    });
+
+    it("searches upload names and tags, generated models, and filters by source and type", async () => {
+        const upload = async (fileName: string, n: number, tags?: string[]) =>
+            (
+                (
+                    await uploadViaForm("sk_alice", {
+                        fileName,
+                        bytes: variant(n),
+                        tags,
+                    })
+                ).body as UploadResponse
+            ).id;
+        const named = await upload("Beach_100%.png", 70);
+        const lookalike = await upload("beachx100.png", 71);
+        const tagged = await upload("other.png", 72, ["holiday-2026"]);
+
+        const generatedId = "d".repeat(64);
+        const generated = await env.MEDIA_BUCKET.put(generatedId, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date().toISOString(),
+                "header_x-model-used":
+                    "black-forest-labs/flux.1-schnell:deepinfra",
+            },
+        });
+        // Tinybird applies the model and type filters; this stands in for it.
+        const lookups: { model?: string; media_type?: string }[] = [];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                removals: async () => [],
+                remove: async () => {},
+                list: async (
+                    _owner: string,
+                    _app: string | null,
+                    options: { model?: string; media_type?: string },
+                ) => {
+                    lookups.push(options);
+                    const matches =
+                        (!options.model ||
+                            "black-forest-labs/flux.1-schnell:deepinfra".includes(
+                                options.model.toLowerCase(),
+                            )) &&
+                        (!options.media_type || options.media_type === "image");
+                    return matches
+                        ? [
+                              {
+                                  id: generatedId,
+                                  stored_at:
+                                      generated.customMetadata.uploadedAt,
+                                  received_at: Math.floor(Date.now() / 1000),
+                              },
+                          ]
+                        : [];
+                },
+            },
+        };
+        const list = async (options: Partial<ListOptions>) => {
+            const page = await listLibrary(library, "user_alice", null, {
+                limit: 25,
+                ...options,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items;
+        };
+        const ids = async (options: Partial<ListOptions>) =>
+            (await list(options)).map((item) => item.id);
+
+        // Case-insensitive; % and _ match themselves, not any character.
+        expect(await ids({ q: "beach_100%" })).toEqual([named]);
+        expect(await ids({ q: "X100" })).toEqual([lookalike]);
+        expect(await ids({ q: "holiday" })).toEqual([tagged]);
+        expect(await ids({ q: "no-such-file" })).toEqual([]);
+        // A search also asks Tinybird for generated files by model.
+        expect(lookups.at(-1)).toMatchObject({ model: "no-such-file" });
+        expect(await ids({ q: "SCHNELL" })).toEqual([generatedId]);
+        // The whole id is searchable: a suffix can name a distinct model.
+        expect(await ids({ q: "deepinfra" })).toEqual([generatedId]);
+        expect(await ids({ q: "schnell", source: "uploaded" })).toEqual([]);
+        expect(await ids({ type: "audio" })).toEqual([]);
+        expect(lookups.at(-1)).toMatchObject({ media_type: "audio" });
+        expect(await ids({ type: "image", source: "uploaded" })).toEqual(
+            expect.arrayContaining([named, lookalike, tagged]),
+        );
+        const pdf = await SELF.fetch("https://media.pollinations.ai/upload", {
+            method: "POST",
+            body: new TextEncoder().encode("%PDF-1.4"),
+            headers: {
+                Authorization: "Bearer sk_alice",
+                "Content-Type": "application/pdf",
+            },
+        });
+        const { id: pdfId } = (await pdf.json()) as UploadResponse;
+        // Generated files are never "other", so Tinybird isn't asked.
+        const asked = lookups.length;
+        expect(await ids({ type: "other" })).toEqual([pdfId]);
+        expect(lookups).toHaveLength(asked);
+
+        const all = await list({});
+        expect(all.find((item) => item.id === named)?.name).toBe(
+            "Beach_100%.png",
+        );
+        expect(all.find((item) => item.id === generatedId)).toMatchObject({
+            name: null,
+            model: "black-forest-labs/flux.1-schnell:deepinfra",
+        });
+        expect(all.find((item) => item.id === named)?.model).toBeNull();
+        const uploaded = await ids({ source: "uploaded" });
+        expect(uploaded).toContain(named);
+        expect(uploaded).not.toContain(generatedId);
+        const generatedOnly = await ids({ source: "generated" });
+        expect(generatedOnly).toContain(generatedId);
+        expect(generatedOnly).not.toContain(named);
+    });
+
+    it("filters an extended file by its model and type after its receipt expires", async () => {
+        const id = "e".repeat(64);
+        const object = await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+            httpMetadata: { contentType: "image/png" },
+            customMetadata: {
+                keyType: "generation",
+                uploadedAt: new Date(Date.now() - 16 * 86400000).toISOString(),
+                "header_x-model-used": "bytedance/seedream-4.0",
+            },
+        });
+        const storedAt = object.customMetadata.uploadedAt;
+        let receipts = [
+            {
+                id,
+                stored_at: storedAt,
+                received_at: Math.floor(Date.now() / 1000),
+            },
+        ];
+        const library = {
+            ...createMediaEnv(env.MEDIA_BUCKET),
+            LIBRARY_RECEIPTS: {
+                list: async () => receipts,
+                removals: async () => [],
+                remove: async () => {},
+            },
+        };
+        expect(
+            await extendLibrary(
+                library,
+                "user_bob",
+                "app-filter",
+                id,
+                storedAt,
+            ),
+        ).not.toBeNull();
+        receipts = [];
+        const ids = async (options: Partial<ListOptions>) => {
+            const page = await listLibrary(library, "user_bob", "app-filter", {
+                limit: 5,
+                ...options,
+            });
+            if (page === 429) throw new Error("rate limited");
+            return page.items.map((item) => item.id);
+        };
+        expect(await ids({})).toEqual([id]);
+        expect(await ids({ q: "SEEDREAM" })).toEqual([id]);
+        expect(await ids({ q: "flux" })).toEqual([]);
+        expect(await ids({ type: "image" })).toEqual([id]);
+        expect(await ids({ type: "video" })).toEqual([]);
+        expect(await ids({ q: "seedream", type: "image" })).toEqual([id]);
+        expect(await ids({ q: "flux" })).toEqual([]);
+        expect(await ids({ type: "audio" })).toEqual([]);
+    });
+
+    it("backfills names of uploads cataloged without one", async () => {
+        const storedAt = new Date().toISOString();
+        const add = async (id: string, version: string) => {
+            await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+                customMetadata: {
+                    uploadedAt: version,
+                    originalName: "old.png",
+                },
+            });
+            await env.DB.prepare(
+                "INSERT INTO media_item (id, owner_user_id, content_type, stored_at, created_at) VALUES (?, 'user_alice', 'image/png', ?, ?)",
+            )
+                .bind(id, storedAt, Math.floor(Date.now() / 1000))
+                .run();
+        };
+        const current = `u_${crypto.randomUUID()}`;
+        const replaced = `u_${crypto.randomUUID()}`;
+        await add(current, storedAt);
+        // R2 now holds a newer file under this reused custom ID.
+        await add(replaced, new Date(Date.now() + 1000).toISOString());
+
+        await backfillUploadNames(env);
+        const name = async (id: string) =>
+            (
+                await env.DB.prepare("SELECT name FROM media_item WHERE id = ?")
+                    .bind(id)
+                    .first<{ name: string | null }>()
+            )?.name;
+        expect(await name(current)).toBe("old.png");
+        expect(await name(replaced)).toBe("");
+    });
+
+    it("GET /media/mine lists all of the owner's uploads with a secret key", async () => {
+        const untagged = (
+            await uploadViaForm("sk_app_alice", { bytes: variant(50) })
+        ).body as UploadResponse;
+        const tagged = (
+            await uploadViaForm("sk_app_alice", {
+                bytes: variant(51),
+                tags: ["mine-tag"],
+            })
+        ).body as UploadResponse;
+        const rawRes = await SELF.fetch(
+            "https://media.pollinations.ai/upload",
+            {
+                method: "POST",
+                body: variant(52),
+                headers: {
+                    Authorization: "Bearer sk_app_alice",
+                    "Content-Type": "image/png",
+                    "Content-Length": String(TINY_PNG.length),
+                },
+            },
+        );
+        const raw = (await rawRes.json()) as UploadResponse;
+        // Owned uploads can be deleted, so browsers cache them for a day.
+        const rawGet = await SELF.fetch(raw.url);
+        expect(rawGet.headers.get("cache-control")).toBe(
+            "private, max-age=86400",
+        );
+        await rawGet.arrayBuffer();
+        await uploadViaForm("sk_app_bob", { bytes: variant(53) });
+
+        const listMine = async (query: string) => {
+            const res = await SELF.fetch(
+                `https://media.pollinations.ai/media/mine${query}`,
+                { headers: { Authorization: "Bearer sk_alice" } },
+            );
+            expect(res.status).toBe(200);
+            expect(res.headers.get("cache-control")).toBe("private, no-store");
+            return (await res.json()) as MediaPageResponse;
+        };
+        const first = await listMine("?limit=2");
+        expect(first.items).toHaveLength(2);
+        expect(first.hasMore).toBe(true);
+        const second = await listMine(`?limit=2&cursor=${first.nextCursor}`);
+        expect(second.hasMore).toBe(false);
+        const items = [...first.items, ...second.items];
+        expect(items.map((item) => item.id).sort()).toEqual(
+            [untagged.id, tagged.id, raw.id].sort(),
+        );
+        expect(items.find((item) => item.id === tagged.id)?.tags).toEqual([
+            "mine-tag",
+        ]);
+        expect(items.find((item) => item.id === raw.id)?.tags).toEqual([]);
+
+        const storedAt = (await env.MEDIA_BUCKET.head(untagged.id))
+            .customMetadata.uploadedAt;
+        const extend = (key: string, version: string) =>
+            SELF.fetch(
+                `https://media.pollinations.ai/media/${untagged.id}/extend`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ storedAt: version }),
+                },
+            );
+        expect((await extend("sk_alice", storedAt)).status).toBe(200);
+        expect((await extend("sk_bob", storedAt)).status).toBe(404);
+        expect(
+            (await extend("sk_alice", "2000-01-01T00:00:00.000Z")).status,
+        ).toBe(404);
+
+        // A key another app received through Alice's sign-in sees and
+        // deletes only that app's uploads (these came from pk_app_1).
+        const otherApp = await SELF.fetch(
+            "https://media.pollinations.ai/media/mine",
+            { headers: { Authorization: "Bearer sk_alice_app2" } },
+        );
+        expect(((await otherApp.json()) as MediaPageResponse).items).toEqual(
+            [],
+        );
+        const otherAppDelete = await SELF.fetch(
+            `https://media.pollinations.ai/media/${untagged.id}`,
+            {
+                method: "DELETE",
+                headers: { Authorization: "Bearer sk_alice_app2" },
+            },
+        );
+        expect(otherAppDelete.status).toBe(403);
+
+        // Publishable keys ship inside public clients: they can't read the
+        // list. Keys without a user have no list.
+        for (const key of ["pk_alice", "sk_nouser", "ag_alice"]) {
+            const res = await SELF.fetch(
+                "https://media.pollinations.ai/media/mine",
+                { headers: { Authorization: `Bearer ${key}` } },
+            );
+            expect(res.status).toBe(403);
+        }
+        expect(
+            (await SELF.fetch("https://media.pollinations.ai/media/mine"))
+                .status,
+        ).toBe(401);
+    });
+
     describe("DELETE /media/:id", () => {
         it("owner deletes with a secret key: unpublished and gone", async () => {
-            const { status, body } = await uploadViaForm("pk_alice", {
+            const { status, body } = await uploadViaForm("sk_app_alice", {
                 fileName: "delete-me.png",
                 bytes: variant(40),
                 tags: ["delete-flow-tag"],
@@ -1686,7 +3529,7 @@ describe("media.pollinations.ai", () => {
         });
 
         it("rejects non-owners, publishable keys, and missing/invalid keys", async () => {
-            const { status, body } = await uploadViaForm("pk_alice", {
+            const { status, body } = await uploadViaForm("sk_app_alice", {
                 fileName: "delete-authz.png",
                 bytes: variant(41),
                 tags: ["delete-authz-tag"],
@@ -1712,6 +3555,14 @@ describe("media.pollinations.ai", () => {
             });
             expect(publishable.status).toBe(403);
 
+            // Agent run tokens are handed to generated code, so they can't
+            // delete the owner's media even though they report "secret".
+            const agentToken = await SELF.fetch(url, {
+                method: "DELETE",
+                headers: { Authorization: "Bearer ag_alice" },
+            });
+            expect(agentToken.status).toBe(403);
+
             const nonOwner = await SELF.fetch(url, {
                 method: "DELETE",
                 headers: { Authorization: "Bearer sk_bob" },
@@ -1721,7 +3572,7 @@ describe("media.pollinations.ai", () => {
             // A valid key with no attached user has no library to own.
             const noUser = await SELF.fetch(url, {
                 method: "DELETE",
-                headers: { Authorization: "Bearer pk_nouser" },
+                headers: { Authorization: "Bearer sk_nouser" },
             });
             expect(noUser.status).toBe(403);
 
@@ -1742,7 +3593,89 @@ describe("media.pollinations.ai", () => {
             await getRes.arrayBuffer();
         });
 
-        it("unknown and uncataloged (untagged) ids answer 404", async () => {
+        it("canDelete in the list agrees with DELETE", async () => {
+            const upload = async (
+                options: Parameters<typeof uploadViaForm>[1],
+            ) =>
+                (
+                    (await uploadViaForm("sk_alice", options))
+                        .body as UploadResponse
+                ).id;
+            const cases = [
+                [
+                    await upload({ bytes: variant(60), tags: ["can-delete"] }),
+                    200,
+                ],
+                [
+                    await upload({
+                        bytes: variant(61),
+                        extraFields: { id: "can-delete.png" },
+                    }),
+                    200,
+                ],
+                [await upload({ bytes: variant(62) }), 200],
+            ] as const;
+            const list = await SELF.fetch(
+                "https://media.pollinations.ai/media/mine?limit=25",
+                { headers: { Authorization: "Bearer sk_alice" } },
+            );
+            const { items } = (await list.json()) as {
+                items: { id: string; canDelete: boolean }[];
+            };
+            for (const [id, status] of cases) {
+                expect(items.find((item) => item.id === id)?.canDelete).toBe(
+                    status === 200,
+                );
+                const res = await SELF.fetch(
+                    `https://media.pollinations.ai/media/${encodeURIComponent(id)}`,
+                    {
+                        method: "DELETE",
+                        headers: { Authorization: "Bearer sk_alice" },
+                    },
+                );
+                expect(res.status).toBe(status);
+            }
+        });
+
+        it("untagged upload can be deleted and stops being served", async () => {
+            const { status, body } = await uploadViaForm("sk_app_alice", {
+                fileName: "delete-untagged.png",
+                bytes: variant(42),
+            });
+            expect(status).toBe(200);
+            const upload = body as UploadResponse;
+
+            const res = await SELF.fetch(
+                `https://media.pollinations.ai/media/${upload.id}`,
+                {
+                    method: "DELETE",
+                    headers: { Authorization: "Bearer sk_alice" },
+                },
+            );
+            expect(res.status).toBe(200);
+
+            const getRes = await SELF.fetch(upload.url);
+            expect(getRes.status).toBe(404);
+            await getRes.arrayBuffer();
+        });
+
+        it("serves older owned uploads with the one-day header", async () => {
+            const id = crypto.randomUUID();
+            await env.MEDIA_BUCKET.put(id, TINY_PNG, {
+                httpMetadata: {
+                    contentType: "image/png",
+                    cacheControl: "public, max-age=31536000, immutable",
+                },
+                customMetadata: { userId: "user_alice" },
+            });
+            const res = await SELF.fetch(`https://media.pollinations.ai/${id}`);
+            expect(res.headers.get("cache-control")).toBe(
+                "private, max-age=86400",
+            );
+            await res.arrayBuffer();
+        });
+
+        it("unknown and uncataloged (no user) ids answer 404", async () => {
             const unknown = await SELF.fetch(
                 `https://media.pollinations.ai/media/${crypto.randomUUID()}`,
                 {
@@ -1752,11 +3685,11 @@ describe("media.pollinations.ai", () => {
             );
             expect(unknown.status).toBe(404);
 
-            // An untagged upload was never published: no catalog row, no
-            // owner record to authorize a delete against → 404, blob stays.
-            const { status, body } = await uploadViaForm("pk_alice", {
-                fileName: "delete-untagged.png",
-                bytes: variant(42),
+            // An upload from a key without a user has no owner record to
+            // authorize a delete against → 404, blob stays.
+            const { status, body } = await uploadViaForm("sk_nouser", {
+                fileName: "delete-nouser.png",
+                bytes: variant(43),
             });
             expect(status).toBe(200);
             const upload = body as UploadResponse;
@@ -1809,5 +3742,288 @@ describe("media.pollinations.ai", () => {
         const page = (await res.json()) as MediaPageResponse;
         expect(page.items).toHaveLength(100);
         expect(page.hasMore).toBe(true);
+    });
+
+    describe("edge rate limit", () => {
+        /** Counts calls per key within one window, like the Cloudflare binding. */
+        function limiter(limit: number): RateLimit {
+            const counts = new Map<string, number>();
+            return {
+                async limit({ key }) {
+                    const count = (counts.get(key) ?? 0) + 1;
+                    counts.set(key, count);
+                    return { success: count <= limit };
+                },
+            };
+        }
+
+        // Small stand-ins for wrangler's 50 per key and 100 per IP.
+        function limitedEnv() {
+            return {
+                ...createMediaEnv(),
+                EDGE_RATE_LIMITER: limiter(2),
+                EDGE_IP_RATE_LIMITER: limiter(3),
+            };
+        }
+
+        function send(
+            mediaEnv: ReturnType<typeof createMediaEnv>,
+            method: string,
+            path: string,
+            { key, ip }: { key: string; ip: string },
+        ) {
+            return app.request(
+                path,
+                {
+                    method,
+                    body: method === "POST" ? TINY_PNG : undefined,
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "CF-Connecting-IP": ip,
+                        "Content-Type": "image/png",
+                        ...(method === "POST" && {
+                            "Content-Length": String(TINY_PNG.length),
+                        }),
+                    },
+                },
+                mediaEnv,
+            );
+        }
+
+        it("stops rotating bad keys from one IP before the key check", async () => {
+            const mediaEnv = limitedEnv();
+            const statuses = [];
+            for (let i = 0; i < 5; i++) {
+                const res = await send(mediaEnv, "POST", "/upload", {
+                    key: `sk_fake${i}`,
+                    ip: "203.0.113.7",
+                });
+                statuses.push(res.status);
+            }
+            expect(statuses).toEqual([401, 401, 401, 429, 429]);
+            expect(env.ENTER.fetch).toHaveBeenCalledTimes(3);
+
+            const otherIp = await send(mediaEnv, "POST", "/upload", {
+                key: "sk_fake5",
+                ip: "198.51.100.1",
+            });
+            expect(otherIp.status).toBe(401);
+        });
+
+        it("passes Enter's 429 on without counting the key as invalid", async () => {
+            const invalidKeys = vi.fn(async () => ({ success: false }));
+            const mediaEnv = {
+                ...createMediaEnv(),
+                INVALID_KEY_RATE_LIMITER: { limit: invalidKeys },
+            };
+            const ip = "203.0.113.42";
+            for (const retryAfter of ["7", null]) {
+                vi.mocked(env.ENTER.fetch).mockResolvedValueOnce(
+                    new Response(null, {
+                        status: 429,
+                        headers: retryAfter
+                            ? { "Retry-After": retryAfter }
+                            : {},
+                    }),
+                );
+                const res = await send(mediaEnv, "POST", "/upload", {
+                    key: VALID_KEY,
+                    ip,
+                });
+                expect(res.status).toBe(429);
+                expect(res.headers.get("Retry-After")).toBe(retryAfter ?? "10");
+            }
+            expect(invalidKeys).not.toHaveBeenCalled();
+            const next = await send(mediaEnv, "POST", "/upload", {
+                key: VALID_KEY,
+                ip,
+            });
+            expect(next.status).toBe(200);
+        });
+
+        it("refuses an address that keeps sending made-up keys before asking Enter", async () => {
+            const writeDataPoint = vi.fn();
+            const mediaEnv = {
+                REFUSAL_METRICS: { writeDataPoint },
+                REFUSAL_SERVICE: "media",
+                ...createMediaEnv(),
+                INVALID_KEY_RATE_LIMITER: limiter(2),
+            };
+            const ip = "203.0.113.99";
+            try {
+                const statuses = [];
+                for (let i = 0; i < 4; i++) {
+                    const res = await send(mediaEnv, "POST", "/upload", {
+                        key: `sk_fake${i}`,
+                        ip,
+                    });
+                    statuses.push(res.status);
+                }
+                expect(statuses).toEqual([401, 401, 401, 429]);
+                expect(env.ENTER.fetch).toHaveBeenCalledTimes(3);
+                const refused = await send(mediaEnv, "POST", "/upload", {
+                    key: "sk_fake4",
+                    ip,
+                });
+                expect(refused.headers.get("Retry-After")).toBe("60");
+                const elsewhere = await send(mediaEnv, "POST", "/upload", {
+                    key: "sk_fake9",
+                    ip: "198.51.100.9",
+                });
+                expect(elsewhere.status).toBe(401);
+                expect(writeDataPoint).toHaveBeenCalledTimes(2);
+                expect(writeDataPoint).toHaveBeenCalledWith({
+                    doubles: [1],
+                    indexes: ["media:INVALID_KEY_RATE_LIMITER"],
+                    blobs: [
+                        "media",
+                        "/upload",
+                        "INVALID_KEY_RATE_LIMITER",
+                        expect.any(String),
+                    ],
+                });
+            } finally {
+                // The cache outlives a test.
+                const cache = await caches.open("key-guessing");
+                await cache.delete(
+                    `https://media.pollinations.ai/__key-guessing/${ip}`,
+                );
+            }
+        });
+
+        it("counts one stale key once, so its address keeps working", async () => {
+            const mediaEnv = {
+                ...createMediaEnv(),
+                INVALID_KEY_RATE_LIMITER: limiter(2),
+            };
+            const ip = "203.0.113.98";
+            for (let i = 0; i < 6; i++) {
+                const res = await send(mediaEnv, "POST", "/upload", {
+                    key: "sk_stale",
+                    ip,
+                });
+                expect(res.status).toBe(401);
+            }
+            expect(env.ENTER.fetch).toHaveBeenCalledTimes(1);
+            const neighbour = await send(mediaEnv, "POST", "/upload", {
+                key: "sk_alice",
+                ip,
+            });
+            expect(neighbour.status).toBe(200);
+        });
+
+        it("caps public tag listings across addresses", async () => {
+            const mediaEnv = {
+                ...createMediaEnv(),
+                LIST_RATE_LIMITER: limiter(2),
+            };
+            const statuses = [];
+            for (let i = 0; i < 3; i++) {
+                const res = await app.request(
+                    `/media?tag=flood${i}`,
+                    { headers: { "CF-Connecting-IP": `203.0.113.${i}` } },
+                    mediaEnv,
+                );
+                statuses.push(res.status);
+            }
+            expect(statuses).toEqual([200, 200, 429]);
+        });
+
+        it("stops one key across IPs before the delete key check", async () => {
+            const mediaEnv = limitedEnv();
+            const statuses = [];
+            for (let i = 0; i < 3; i++) {
+                const res = await send(mediaEnv, "DELETE", "/media/any-id", {
+                    key: "sk_fake",
+                    ip: `198.51.100.${i}`,
+                });
+                statuses.push(res.status);
+            }
+            expect(statuses).toEqual([401, 401, 429]);
+            expect(env.ENTER.fetch).toHaveBeenCalledTimes(2);
+        });
+
+        it("caps uploads per account across its keys", async () => {
+            const bucket = createTestR2Bucket();
+            const mediaEnv = {
+                ...createMediaEnv(bucket),
+                UPLOAD_RATE_LIMITER: limiter(2),
+            };
+            const upload = (key: string) =>
+                send(mediaEnv, "POST", "/upload", { key, ip: "203.0.113.7" });
+            const statuses = [];
+            for (const key of ["sk_app_alice", "sk_alice", "sk_app_alice"]) {
+                statuses.push((await upload(key)).status);
+            }
+            expect(statuses).toEqual([200, 200, 429]);
+            expect((await upload("sk_alice")).headers.get("retry-after")).toBe(
+                "60",
+            );
+            expect((await upload("sk_bob")).status).toBe(200);
+            // Each accepted upload writes its file and its repair marker.
+            expect(bucket.putCount).toBe(6);
+        });
+
+        it("shares the private list and Extend budget across keys, apps and dashboard RPC", async () => {
+            const mediaEnv = {
+                ...createMediaEnv(),
+                PRIVATE_LIBRARY_RATE_LIMITER: limiter(2),
+            };
+            const rpc = new MediaLibrary(createExecutionContext(), mediaEnv);
+            const list = (key: string, limit: number) =>
+                app.request(
+                    `/media/mine?limit=${limit}`,
+                    { headers: { Authorization: `Bearer ${key}` } },
+                    mediaEnv,
+                );
+            expect((await list("sk_alice", 26)).status).toBe(400);
+            expect((await list("sk_app_alice", 25)).status).toBe(200);
+            expect(
+                await rpc.listLibrary("user_alice", null, { limit: 25 }),
+            ).toMatchObject({ items: [] });
+            const storedAt = new Date().toISOString();
+            expect(
+                await rpc.extendLibrary(
+                    "user_alice",
+                    null,
+                    "missing",
+                    storedAt,
+                ),
+            ).toBe(429);
+            const extend = await app.request(
+                "/media/missing/extend",
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer sk_alice_app2",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ storedAt }),
+                },
+                mediaEnv,
+            );
+            const limited = await list("sk_alice", 25);
+            for (const response of [limited, extend]) {
+                expect(response.status).toBe(429);
+                expect(response.headers.get("retry-after")).toBe("60");
+            }
+            expect((await list("sk_bob", 25)).status).toBe(200);
+        });
+
+        it("caps public gallery reads per IP before D1", async () => {
+            const mediaEnv = limitedEnv();
+            const list = (ip: string) =>
+                app.request(
+                    "/media?tag=flood",
+                    { headers: { "CF-Connecting-IP": ip } },
+                    mediaEnv,
+                );
+            const statuses = [];
+            for (let i = 0; i < 3; i++) {
+                statuses.push((await list("203.0.113.7")).status);
+            }
+            expect(statuses).toEqual([200, 200, 429]);
+            expect((await list("198.51.100.1")).status).toBe(200);
+        });
     });
 });

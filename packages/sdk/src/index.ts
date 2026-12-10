@@ -17,6 +17,7 @@
 
 // Main client class
 export { Pollinations } from "./client.js";
+export { isOutageError } from "./error-response.js";
 // Extra utilities
 export {
     type AudioResponseExt,
@@ -39,6 +40,8 @@ export {
     configure,
     createKey,
     decision,
+    deleteSite,
+    deploySite,
     editImage,
     embeddings,
     generateAudio,
@@ -55,6 +58,7 @@ export {
     imageGenerate,
     imageUrl,
     listKeys,
+    listSites,
     resetClient,
     revokeKey,
     transcribe,
@@ -68,7 +72,16 @@ export {
     fetchModelCatalog,
     type ModelCatalog,
 } from "./models.js";
-
+// Realtime sessions
+export {
+    base64ToPcm16,
+    connectRealtime,
+    DEFAULT_REALTIME_MODEL,
+    pcm16ToBase64,
+    type RealtimeEvent,
+    type RealtimeOptions,
+    type RealtimeSession,
+} from "./realtime.js";
 // Export all types
 export type {
     AccountBalance,
@@ -86,6 +99,8 @@ export type {
     AudioModel,
     AudioResponse,
     AudioSpeechOptions,
+    AudioSpeechWithTimestampsOptions,
+    AudioSpeechWithTimestampsResponse,
     AudioTransformOptions,
     AudioVoice,
     AuthorizeDeviceOptions,
@@ -138,16 +153,24 @@ export type {
     KeyAccountPermission,
     KeyInfo,
     KeyUsageOptions,
+    MediaJobResult,
+    MediaJobStatus,
+    MediaJobSubmission,
     Message,
     MessageContent,
     MessageContentPart,
     MessageRole,
+    Model3dGenerateOptions,
+    Model3dResponse,
     // Models
     ModelCategory,
     ModelInfo,
     ModelInputModality,
     ModelKind,
     ModelOutputModality,
+    ModelStatusOptions,
+    ModelStatusResponse,
+    ModelStatusRow,
     NoulAnswer,
     NoulQuestion,
     // Config
@@ -158,6 +181,12 @@ export type {
     ResponseFormat,
     ScoreAnswer,
     ScoreQuestion,
+    Site,
+    SiteFile,
+    SitesResponse,
+    SpeechAlignment,
+    SpeechWordTiming,
+    StemSeparationOptions,
     TextContentPart,
     TextGenerateOptions,
     // Text
@@ -182,6 +211,5 @@ export type {
     VideoModel,
     VideoResponse,
 } from "./types.js";
-
 // Export runtime constants and the error class
 export { CHAT_ROUTING_CAPABILITIES, PollinationsError } from "./types.js";

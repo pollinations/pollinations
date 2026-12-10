@@ -7,7 +7,7 @@ Official SDK for [pollinations.ai](https://pollinations.ai) - Generate images, t
 
 > [!WARNING]
 > **The `alpha` release line (`5.1.0-alpha.x`) is unstable and breakage-prone.**
-> It ships the in-progress rebuild (model-catalog helper and provider changes) and its API may change between alpha versions without notice. The stable `latest` line is `5.0.0`. Opt into the alpha only deliberately, and pin an exact version.
+> It ships the in-progress rebuild (model-catalog helper and provider changes) and its API may change between alpha versions without notice. The stable `latest` line is `5.0.x`. Opt into the alpha only deliberately, and pin an exact version.
 
 ## Installation
 
@@ -229,9 +229,143 @@ inside a `"use client"` component:
   }
   ```
 
+### React generation hooks
+
+`useImageGeneration`, `useTextGeneration`, `useAudioGeneration`,
+`useVideoGeneration`, and `useTranscription` run one request with the signed-in
+user's key and render nothing. Each returns `{ data, isLoading, error, run, rerun, cancel }`.
+Nothing is sent until `run(...)`; calling `run` again cancels the request in
+flight. A logout, a key change, or unmounting cancels it too, so a late response
+never reaches the next user. `cancel()` keeps the last result.
+
+Call `run` from an event handler, not during render.
+
+```tsx
+import { useMemo } from 'react';
+import { useImageGeneration } from '@pollinations/sdk/react';
+
+function ImageButton() {
+  const { data, isLoading, error, run } = useImageGeneration();
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
+  return (
+    <>
+      <button disabled={isLoading} onClick={() => run('a red fox', { model: 'black-forest-labs/flux.1-schnell' })}>Generate</button>
+      {error && <p>{error.message}</p>}
+      {src && <img src={src} alt="" />}
+    </>
+  );
+}
+```
+
+```tsx
+import { useTextGeneration } from '@pollinations/sdk/react';
+
+function Haiku() {
+  const { data, isLoading, run } = useTextGeneration();
+  return (
+    <>
+      <button disabled={isLoading} onClick={() => run('Write a haiku about rain', { model: 'openai/gpt-5.4-nano' })}>Write</button>
+      <p>{data}</p>
+    </>
+  );
+}
+```
+
+```tsx
+import { useMemo } from 'react';
+import { useAudioGeneration } from '@pollinations/sdk/react';
+
+function Speak() {
+  const { data, run } = useAudioGeneration();
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
+  return (
+    <>
+      <button onClick={() => run('Hello from Pollinations', { voice: 'nova' })}>Speak</button>
+      {src && <audio src={src} controls />}
+    </>
+  );
+}
+```
+
+```tsx
+import { useMemo } from 'react';
+import { useVideoGeneration } from '@pollinations/sdk/react';
+
+function Clip() {
+  const { data, run } = useVideoGeneration();
+  const src = useMemo(
+    () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
+    [data],
+  );
+  return (
+    <>
+      <button onClick={() => run('a paper boat drifting on a pond', { duration: 4 })}>Render</button>
+      {src && <video src={src} controls />}
+    </>
+  );
+}
+```
+
+```tsx
+import { useTranscription } from '@pollinations/sdk/react';
+
+function Transcribe() {
+  const { data, isLoading, run } = useTranscription();
+  return (
+    <>
+      <input type="file" accept="audio/*" disabled={isLoading} onChange={(e) => {
+        const file = e.target.files?.[0];
+        if (file) void run(file, { model: 'whisper-large-v3' });
+      }} />
+      <p>{data?.text}</p>
+    </>
+  );
+}
+```
+
+### React chat transport (`useChat`)
+
+`usePollinationsChatTransport` returns a transport for the Vercel AI SDK
+`useChat`. It streams `/v1/responses` from the browser with the signed-in
+user's key. Text arrives as text parts, server-run MCP tool calls arrive as tool
+parts with their results, and `message.metadata.usage` holds the usage of the
+reply. Assistant output is kept in `message.metadata.output` and sent back on
+later turns, preserving server tool results. Stream failures become `error`
+chunks. A rejected request makes the send
+fail, which `useChat` reports as an error. Caller-run function tools are not
+supported.
+
+`ai` is an optional peer dependency; install it, and `@ai-sdk/react`, to use
+`useChat`.
+
+```tsx
+import { useChat } from '@ai-sdk/react';
+import { usePollinationsChatTransport } from '@pollinations/sdk/react';
+
+function Chat() {
+  const transport = usePollinationsChatTransport({ model: 'openai/gpt-5.4-nano' });
+  const { messages, sendMessage, status } = useChat({ transport });
+  return (
+    <>
+      {messages.map((m) => (
+        <p key={m.id}>{m.role}: {m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')}</p>
+      ))}
+      <button disabled={status !== 'ready'} onClick={() => sendMessage({ text: 'Hi' })}>Send</button>
+    </>
+  );
+}
+```
+
 ### Managing API keys
 
-Programmatically create, list, and revoke keys for your account. Useful for BYOP ("bring your own pollen") flows, multi-tenant apps, and automation:
+Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay integrations, multi-tenant apps, and automation:
 
 ```javascript
 import { listKeys, createKey, revokeKey } from '@pollinations/sdk';
@@ -255,6 +389,26 @@ await revokeKey(created.id);
 
 Without `accountPermissions`, scoped keys can generate media but cannot read account state (balance, usage).
 
+### Hosting static sites
+
+Publish files at `https://<name>.pollinations.app`. Send every file inline, up to 5 MB per request; `index.html` is required. The key needs the `machines` account permission.
+
+```javascript
+import { deploySite, listSites, deleteSite } from '@pollinations/sdk';
+
+const site = await deploySite('my-app', [
+  { file: 'index.html', data: '<h1>Hello</h1><script src="app.js"></script>' },
+  { file: 'app.js', data: 'console.log("hi")' },
+  { file: 'logo.png', data: pngBase64, encoding: 'base64' },
+]);
+console.log(site.url); // https://my-app.pollinations.app
+
+const { data } = await listSites();
+await deleteSite('my-app');
+```
+
+For bigger sites, use `polli sites deploy ./dist --name my-app`.
+
 ## Image Generation
 
 ```javascript
@@ -272,7 +426,7 @@ await image.saveToFile('robot.png');
 const base64 = image.toBase64();
 const dataUrl = image.toDataURL();
 
-// Just get the URL (no download)
+// Stored media URL to share, e.g. in <img src>
 const url = await imageUrl('a sunset');
 ```
 
@@ -365,7 +519,6 @@ console.log(result.actualModel); // actual model used
 | `presencePenalty` | number | - | Encourage new topics (-2 to 2) |
 | `seed` | number | random | Reproducible results |
 | `json` | boolean | `false` | JSON output mode |
-| `private` | boolean | `false` | Keep generation private |
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
@@ -418,6 +571,64 @@ Reference media must use public HTTP(S) URLs. See `video_capabilities` in
 [`/models`](https://gen.pollinations.ai/models) for model support. Whether frame
 controls and guidance media can be combined depends on the selected model.
 
+## 3D Generation
+
+```javascript
+import { Pollinations } from '@pollinations/sdk';
+import { writeFile } from 'node:fs/promises';
+
+const client = new Pollinations();
+const model = await client.model3d('chair', {
+  referenceImage: 'https://example.com/chair.png',
+  resolution: 'low',
+});
+await writeFile('chair.glb', new Uint8Array(model.buffer));
+```
+
+The default model requires a public reference image and ignores the prompt.
+Use `client.models('3d')` for available models and input requirements. Options
+include `model`, `referenceImage` (one URL or an array), `resolution`, `seed`,
+`safe`, and `signal`. The result contains `buffer`, `contentType` and a URL
+without an API key. The server's MIME type is preserved for GLB and PLY files.
+3D shares video's 20-minute timeout; override it with `videoTimeout` on the client.
+Check each model's `paid_only` flag before using it with the Quest balance.
+
+## Async media jobs
+
+Leave a slow generation running after disconnecting, then check and download it
+with the same account. Supported by `imageAsync`, `videoAsync`, `audioAsync`,
+and `model3dAsync` on the client.
+
+```javascript
+import { Pollinations } from '@pollinations/sdk';
+import { writeFile } from 'node:fs/promises';
+
+const client = new Pollinations(); // reads POLLINATIONS_API_KEY from the environment
+const submitted = await client.videoAsync('a paper boat on a river', {
+  model: 'google/veo-3.1-fast',
+});
+let file;
+if ('result' in submitted) {
+  file = submitted.result; // already cached; no job id needed
+} else {
+  let job;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    job = await client.job(submitted.id);
+  } while (job.status === 'pending');
+  if (job.status === 'failed') throw new Error(job.error?.message || 'Generation failed');
+  file = await client.jobResult(submitted.id);
+}
+await writeFile('boat.mp4', new Uint8Array(file.buffer));
+```
+
+Submission returns a job id and 202 response immediately unless a cached file
+is returned directly. Only accounts that submitted the job may poll or download
+it; polling does not charge again. Status records last 24 hours after completion.
+Pass an `AbortSignal` to cancel the HTTP request; this does not cancel a job
+already running in the durable coordinator. The SDK authenticates with a
+header and does not put the credential in a media URL.
+
 ## Audio (Text-to-Speech & Music)
 
 ```javascript
@@ -448,13 +659,93 @@ audioEl.play();
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `voice` | string | `'alloy'` | Voice to use (see voices below) |
-| `model` | string | `'elevenlabs/eleven-v3'` | `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
+| `model` | string | `'openai/tts-1'` | `'openai/tts-1'`, `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
 | `duration` | number | - | Duration in seconds (for music models) |
 | `seed` | number | random | Reproducible results |
 
 ### Available Voices
 
 alloy, echo, fable, onyx, nova, shimmer, ash, ballad, coral, sage, verse, rachel, domi, bella, elli, charlotte, dorothy, sarah, emily, lily, matilda, adam, antoni, arnold, josh, sam, daniel, charlie, james, fin, callum, liam, george, brian, bill
+
+### Speech with timestamps
+
+```javascript
+const client = new Pollinations();
+const speech = await client.audioSpeechWithTimestamps('Hello world', {
+  voice: 'nova',
+  responseFormat: 'mp3',
+});
+console.log(speech.words);
+const audio = new Audio(`data:audio/mpeg;base64,${speech.audio_base64}`);
+```
+
+`words` groups the normalized text on whitespace and reports each word's
+`start` and `end` in seconds. Punctuation stays attached to the word.
+`alignment` and `normalized_alignment` preserve the API's character timings.
+When normalized timings are absent or null, `words` is empty; the audio is still returned.
+Other options are `model`, `seed` and `signal`. Use models that advertise
+`/v1/audio/speech/with-timestamps` in `client.models('audio')`.
+
+## Realtime Voice
+
+Talk to `openai/gpt-realtime-2.1` over the OpenAI Realtime WebSocket. The
+helper opens the session and passes the protocol events through, so
+everything the API supports works:
+
+```javascript
+import { connectRealtime, pcm16ToBase64 } from '@pollinations/sdk';
+
+const session = await connectRealtime({
+  apiKey: process.env.POLLINATIONS_API_KEY,
+  session: {
+    type: 'realtime',
+    instructions: 'You are a concise voice assistant.',
+    audio: {
+      input: { format: { type: 'audio/pcm', rate: 24000 } },
+      output: { format: { type: 'audio/pcm', rate: 24000 } },
+    },
+  },
+});
+
+session.on('response.output_audio_transcript.delta', (event) => {
+  process.stdout.write(event.delta);
+});
+
+// 24 kHz mono PCM16, base64 encoded
+session.send({ type: 'input_audio_buffer.append', audio: pcm16ToBase64(samples) });
+```
+
+In React, `useRealtime()` opens the session on the signed-in user's key:
+
+```jsx
+const { status, session, error, connect, close } = useRealtime({
+  onEvent: (event) => console.log(event.type),
+});
+```
+
+A browser cannot set headers on a WebSocket handshake, so the key travels in
+the query string: use a secret key (`sk_`), not an App Key (`pk_`). Without an
+`apiKey`, the key comes from `POLLINATIONS_API_KEY` in the environment.
+`examples/realtime-voice.html` streams the microphone and plays the reply.
+
+Browsers hide the HTTP response to a failed WebSocket upgrade. To diagnose a `REALTIME_CONNECT_FAILED` error, use a server-side WebSocket client that exposes the handshake status and body.
+
+Live transcription runs over the same helper with a transcription model:
+
+```javascript
+const session = await connectRealtime({
+  apiKey: process.env.POLLINATIONS_API_KEY,
+  model: 'openai/gpt-live-transcribe',
+  session: {
+    type: 'transcription',
+    audio: { input: { format: { type: 'audio/pcm', rate: 24000 } } },
+  },
+});
+
+session.on('conversation.item.input_audio_transcription.completed', (event) => {
+  console.log(event.transcript);
+});
+```
 
 ## Vision (Image Input)
 
@@ -536,9 +827,30 @@ const videoModels = await getModels('video'); // also 'audio', 'embeddings'
 console.log(textModels.map(m => m.name));
 ```
 
+Any `model` option also takes a comma-separated list of up to four models of the same category. They are tried in order on retryable upstream failures; each is charged at its own price, and only the model that answers is charged. See [Model lists](https://gen.pollinations.ai/docs#tag/errors) for when the next model is tried.
+
+```javascript
+const text = await generateText('Say hello.', {
+  model: 'openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash',
+});
+```
+
+### Model status
+
+```javascript
+const client = new Pollinations();
+const { data } = await client.modelStatus({ traffic: 'regular', minutes: 60 });
+console.log(data.filter(row => row.is_rollup && row.errors_5xx > 0));
+```
+
+This returns the raw `/models/status` response with typed `data`, `meta`,
+`rows` and optional `statistics`. Latency and throughput can be `null`.
+`traffic` accepts `all` or `regular`; `minutes` is a rolling window from 1
+to 10080. Both use server defaults when omitted. Pass `signal` to cancel.
+
 ## Media Upload
 
-Uploads use multipart form data, accept up to 100MB of file bytes, and return a
+Uploads use multipart form data, accept up to 400 MiB of file bytes, and return a
 public URL. Adding tags publishes the upload to those public tag galleries.
 
 ```javascript
@@ -570,7 +882,7 @@ try {
 }
 ```
 
-Common error codes: `400` invalid params, `401` missing/invalid key, `402` insufficient balance, `403` permission denied, `500` server error.
+Common HTTP statuses include `400` for invalid parameters, `401` for a missing or invalid key, `402` for budget or balance restrictions, `403` for denied permissions, and `500` for a server error. For `402`, `err.message` gives the recovery steps.
 
 ## Advanced: Client Class
 
@@ -646,10 +958,6 @@ const client = new Pollinations({
 });
 ```
 
-### Rate Limiting
-
-Publishable keys (`pk_`) have rate limits. Use a secret key (`sk_`) for unlimited requests.
-
 ### Network Errors
 
 The SDK returns network and API errors directly and does not retry requests
@@ -662,7 +970,7 @@ rate limits.
 - [Pollinations.AI](https://pollinations.ai)
 - [API Documentation](https://gen.pollinations.ai/docs) - Full API reference
 - [Get API Key](https://enter.pollinations.ai/keys)
-- [Discord](https://discord.gg/pollinations-ai-885844321461485618)
+- [Discord](https://discord.gg/k9F7SyTgqn)
 - [GitHub](https://github.com/pollinations/pollinations)
 
 ## License

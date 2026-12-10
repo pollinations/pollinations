@@ -153,7 +153,6 @@ describe("Convenience helpers", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json,
-                private: true,
             };
 
             await expect(generateText("hello", options)).resolves.toBe(
@@ -181,7 +180,6 @@ describe("Convenience helpers", () => {
                 frequency_penalty: 0.25,
                 presence_penalty: -0.25,
                 seed: -1,
-                private: true,
                 stream: false,
                 ...(json ? { response_format: { type: "json_object" } } : {}),
             };
@@ -360,32 +358,35 @@ describe("Pollinations request attempts", () => {
         await expect(stream.next()).resolves.toMatchObject({ done: true });
     });
 
-    it("keeps video requests alive until the 20-minute default timeout", async () => {
-        vi.useFakeTimers();
-        let aborted = false;
-        fetchMock.mockImplementation(
-            (_url: string, init: RequestInit) =>
-                new Promise<Response>((_, reject) => {
-                    init.signal?.addEventListener("abort", () => {
-                        aborted = true;
-                        reject(new DOMException("Aborted", "AbortError"));
-                    });
-                }),
-        );
+    it.each(["video", "model3d"] as const)(
+        "keeps %s requests alive until the 20-minute default timeout",
+        async (method) => {
+            vi.useFakeTimers();
+            let aborted = false;
+            fetchMock.mockImplementation(
+                (_url: string, init: RequestInit) =>
+                    new Promise<Response>((_, reject) => {
+                        init.signal?.addEventListener("abort", () => {
+                            aborted = true;
+                            reject(new DOMException("Aborted", "AbortError"));
+                        });
+                    }),
+            );
 
-        const request = newClient().video("a long-running scene");
-        const assertion = expect(request).rejects.toMatchObject({
-            code: "TIMEOUT",
-            status: 408,
-            message: "Request timed out after 1200000ms",
-        });
+            const request = newClient()[method]("a long-running scene");
+            const assertion = expect(request).rejects.toMatchObject({
+                code: "TIMEOUT",
+                status: 408,
+                message: "Request timed out after 1200000ms",
+            });
 
-        await vi.advanceTimersByTimeAsync(1_200_000 - 1);
-        expect(aborted).toBe(false);
-        await vi.advanceTimersByTimeAsync(1);
-        await assertion;
-        expect(aborted).toBe(true);
-    });
+            await vi.advanceTimersByTimeAsync(1_200_000 - 1);
+            expect(aborted).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await assertion;
+            expect(aborted).toBe(true);
+        },
+    );
 
     it("does not retry uploads after a network failure", async () => {
         const client = newClient();
@@ -473,6 +474,22 @@ describe("Pollinations media upload", () => {
 });
 
 describe("audio inputs", () => {
+    it("sends a reference video in the speech body", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse(null, { contentType: "audio/mpeg" }),
+        );
+        const referenceVideo = "https://media.pollinations.ai/clip.mp4";
+        await newClient().audioSpeech("footsteps", {
+            model: "sfx-model",
+            referenceVideo,
+        });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+            input: "footsteps",
+            model: "sfx-model",
+            reference_video: referenceVideo,
+        });
+    });
+
     it("sends reference audio, duration and seed in the speech body", async () => {
         fetchMock.mockResolvedValue(
             makeResponse(null, { contentType: "audio/mpeg" }),
@@ -491,6 +508,23 @@ describe("audio inputs", () => {
             duration: 3,
             seed: 42,
         });
+    });
+
+    it("sends the selected stem variation as multipart and returns a ZIP", async () => {
+        fetchMock.mockResolvedValue(
+            new Response(new Blob(["archive"], { type: "application/zip" })),
+        );
+        const zip = await newClient().separateStems(
+            new File(["music"], "music.wav"),
+            { model: "catalog-model", stemVariationId: "two_stems_v1" },
+        );
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("https://example.test/alpha/audio/stem-separation");
+        expect(init.body.get("file").name).toBe("music.wav");
+        expect(init.body.get("stem_variation_id")).toBe("two_stems_v1");
+        expect(init.body.get("model")).toBe("catalog-model");
+        expect(zip.type).toBe("application/zip");
+        expect(await zip.text()).toBe("archive");
     });
 
     it.each(["voice-changer", "voice-isolator"] as const)(
@@ -660,7 +694,72 @@ describe("Pollinations server-owned defaults", () => {
     });
 });
 
+describe("Pollinations media credentials", () => {
+    it("sends the key only in the Authorization header", async () => {
+        const storedUrl = "https://media.pollinations.ai/stored-media";
+        fetchMock.mockResolvedValue(
+            makeResponse(null, {
+                kind: "binary",
+                headers: { link: `<${storedUrl}>; rel="enclosure"` },
+            }),
+        );
+        const client = newClient();
+
+        const image = await client.image("an owl", { seed: 1 });
+        const video = await client.video("an owl flies", { duration: 4 });
+        await client.audio("hello", { voice: "nova" });
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        for (const [url, init] of fetchMock.mock.calls) {
+            expect(new URL(url as string).searchParams.has("key")).toBe(false);
+            expect((init as RequestInit).headers).toMatchObject({
+                Authorization: "Bearer sk_test",
+            });
+        }
+        expect(image.url).toBe(storedUrl);
+        expect(video.url).toBe(storedUrl);
+    });
+});
+
 describe("Pollinations video reference media", () => {
+    it("videoUrl returns the stored media enclosure URL for sharing", async () => {
+        const storedUrl = "https://media.pollinations.ai/0123456789abcdef.mp4";
+        fetchMock
+            .mockResolvedValueOnce(
+                new Response(new Uint8Array([0, 1]), {
+                    headers: {
+                        "Content-Type": "video/mp4",
+                        Link: `<${storedUrl}>; rel="enclosure"`,
+                    },
+                }),
+            )
+            .mockImplementation(() =>
+                Promise.resolve(
+                    new Response(new Uint8Array([0, 1]), {
+                        headers: { "Content-Type": "video/mp4" },
+                    }),
+                ),
+            );
+        const client = newClient();
+        // The gateway's enclosure identifies the stored file, not a generation request.
+        expect(
+            await client.videoUrl("A cat playing piano", {
+                model: "veo",
+                duration: 4,
+            }),
+        ).toBe(storedUrl);
+        expect(await client.video("A cat playing piano")).toEqual({
+            buffer: new Uint8Array([0, 1]).buffer,
+            contentType: "video/mp4",
+            url: undefined,
+        });
+        await expect(
+            client.videoUrl("A cat playing piano"),
+        ).rejects.toMatchObject({
+            code: "NO_VIDEO_URL",
+        });
+    });
+
     it.each([false, true])(
         "sends guidance URLs (arrays: %s)",
         async (arrays) => {
@@ -698,7 +797,6 @@ describe("Pollinations video reference media", () => {
             );
             expect([...url.searchParams.keys()].sort()).toEqual([
                 "image",
-                "key",
                 "reference_audios",
                 "reference_images",
                 "reference_videos",
@@ -731,6 +829,29 @@ describe("Pollinations video reference media", () => {
             }
         },
     );
+
+    it("sends animation parameters only when requested", async () => {
+        fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
+        const client = newClient();
+        await client.image("a loop", {
+            outputFormat: "gif",
+            frameCount: 8,
+            frameDurationMs: 120,
+        });
+        await client.image("a loop");
+
+        const queries = fetchMock.mock.calls.map(
+            ([url]) => new URL(url as string).searchParams,
+        );
+        for (const [key, value] of Object.entries({
+            output_format: "gif",
+            frame_count: "8",
+            frame_duration_ms: "120",
+        })) {
+            expect(queries[0].get(key)).toBe(value);
+            expect(queries[1].has(key)).toBe(false);
+        }
+    });
 
     it("serializes multiple reference images using pipe delimiter for image generation", async () => {
         fetchMock.mockResolvedValue(makeResponse(null, { kind: "binary" }));
@@ -1393,7 +1514,6 @@ describe("Pollinations simple text facade", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json: true,
-                private: true,
             }),
         ).resolves.toBe("ok");
 
@@ -1409,7 +1529,6 @@ describe("Pollinations simple text facade", () => {
             frequency_penalty: 0.25,
             presence_penalty: -0.25,
             seed: -1,
-            private: true,
             stream: false,
             response_format: { type: "json_object" },
         });
@@ -1434,7 +1553,6 @@ describe("Pollinations simple text facade", () => {
         const chunks: string[] = [];
         for await (const chunk of client.textStream("hello", {
             json: true,
-            private: true,
         })) {
             chunks.push(chunk);
         }
@@ -1444,7 +1562,6 @@ describe("Pollinations simple text facade", () => {
         expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            private: true,
             response_format: { type: "json_object" },
         });
     });
@@ -1628,6 +1745,25 @@ describe("Pollinations simple text facade", () => {
 });
 
 describe("Pollinations.imageEdit — response resolution (characterization)", () => {
+    it("maps an image array to the OpenAI { image_url } shape the edits endpoint accepts", async () => {
+        const client = newClient();
+
+        // "AAAA" base64 decodes to 3 zero bytes — no follow-up download.
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({ data: [{ b64_json: "AAAA" }] }),
+        );
+
+        await client.imageEdit("combine these", {
+            image: ["https://in.test/a.png", "https://in.test/b.png"],
+        });
+
+        const request = fetchMock.mock.calls[0][1] as RequestInit;
+        expect(JSON.parse(String(request.body)).image).toEqual([
+            { image_url: "https://in.test/a.png" },
+            { image_url: "https://in.test/b.png" },
+        ]);
+    });
+
     it("returns the resolved image item for a normal url response", async () => {
         const client = newClient();
 
@@ -1751,6 +1887,21 @@ describe("Pollinations model discovery", () => {
             "https://example.test/video/models",
         );
     });
+
+    it("keeps an untyped kind or operation inside one path segment", async () => {
+        const client = newClient();
+        const value = "account/keys?" as never;
+        fetchMock.mockResolvedValue(makeResponse([]));
+
+        await client.models(value);
+        await client.audioTransform(new File(["a"], "a.wav"), {
+            operation: value,
+        });
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "https://example.test/account%2Fkeys%3F/models",
+            "https://example.test/v1/audio/account%2Fkeys%3F",
+        ]);
+    });
 });
 
 describe("Pollinations.authorizeDevice", () => {
@@ -1829,6 +1980,39 @@ describe("Pollinations.accountQuests", () => {
     });
 });
 
+describe("Pollinations sites", () => {
+    it("deploys inline files, lists and deletes sites", async () => {
+        const client = newClient();
+        const site = {
+            name: "my-app",
+            url: "https://my-app.pollinations.app",
+            createdAt: "2026-10-22T00:00:00.000Z",
+            publishedAt: "2026-10-22T00:00:00.000Z",
+            blocked: false,
+        };
+        fetchMock
+            .mockResolvedValueOnce(makeResponse(site))
+            .mockResolvedValueOnce(makeResponse({ data: [site], limits: {} }))
+            .mockResolvedValueOnce(makeResponse({ name: "my-app" }));
+        const files = [{ file: "index.html", data: "<h1>Hi</h1>" }];
+
+        await expect(client.deploySite("my-app", files)).resolves.toEqual(site);
+        await expect(client.listSites()).resolves.toMatchObject({
+            data: [site],
+        });
+        await client.deleteSite("my-app");
+
+        const [deploy, list, remove] = fetchMock.mock.calls;
+        expect(deploy?.[0]).toBe("https://example.test/account/sites/my-app");
+        expect(deploy?.[1]).toMatchObject({
+            method: "PUT",
+            body: JSON.stringify({ files }),
+        });
+        expect(list?.[0]).toBe("https://example.test/account/sites");
+        expect(remove?.[1]).toMatchObject({ method: "DELETE" });
+    });
+});
+
 describe("usage CSV export", () => {
     const csv = "timestamp,model\n2026-10-08,openai\n";
     const csvResponse = () =>
@@ -1853,6 +2037,237 @@ describe("usage CSV export", () => {
             "https://example.test/account/usage/daily?format=csv",
         );
     });
+});
+
+describe("3D, model status and timestamped speech", () => {
+    const alignment = {
+        characters: ["H", "i", "\t", " ", "🌻", "!"],
+        character_start_times_seconds: [0, 0.1, 0.2, 0.3, 0.4, 0.5],
+        character_end_times_seconds: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+    };
+    const speech = {
+        audio_base64: "QUJD",
+        alignment: {
+            ...alignment,
+            characters: ["h", "i", "\t", " ", "🌻", "!"],
+        },
+        normalized_alignment: alignment,
+    };
+
+    it.each(["model/gltf-binary", "application/octet-stream"])(
+        "returns 3D bytes and the server MIME type (%s) without putting the key in URLs",
+        async (contentType) => {
+            fetchMock.mockResolvedValue(makeResponse(null, { contentType }));
+            const result = await newClient().model3d("a chair / blue?", {
+                model: "microsoft/trellis-2",
+                referenceImage: [
+                    "https://a.test/x?a=1&b=2",
+                    "https://b.test/y",
+                ],
+                resolution: "low",
+                seed: 0,
+                safe: false,
+            });
+            const [url, init] = fetchMock.mock.calls[0];
+            const parsed = new URL(url);
+            expect(parsed.pathname).toBe("/3d/a%20chair%20%2F%20blue%3F");
+            expect(Object.fromEntries(parsed.searchParams)).toEqual({
+                model: "microsoft/trellis-2",
+                image: "https://a.test/x?a=1&b=2|https://b.test/y",
+                resolution: "low",
+                seed: "0",
+                safe: "false",
+            });
+            expect(init.headers.Authorization).toBe("Bearer sk_test");
+            expect(result).toEqual({
+                buffer: new ArrayBuffer(8),
+                contentType,
+                url,
+            });
+        },
+    );
+
+    it("leaves 3D model defaults to the server and lists 3D models", async () => {
+        fetchMock.mockResolvedValue(makeResponse([]));
+        await newClient().model3d("chair");
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            "https://example.test/3d/chair",
+        );
+        await newClient().models("3d");
+        expect(fetchMock.mock.calls[1][0]).toBe(
+            "https://example.test/3d/models",
+        );
+    });
+
+    it.each([
+        [{ timeout: 50 }, 50],
+        [{ timeout: 50, videoTimeout: 20 }, 20],
+    ] as const)(
+        "uses the configured 3D timeout (%j)",
+        async (config, timeout) => {
+            vi.useFakeTimers();
+            fetchMock.mockImplementation(
+                (_url: string, init: RequestInit) =>
+                    new Promise<Response>((_resolve, reject) => {
+                        init.signal?.addEventListener("abort", () =>
+                            reject(new DOMException("Aborted", "AbortError")),
+                        );
+                    }),
+            );
+            const client = new Pollinations({ apiKey: "test", ...config });
+            const assertion = expect(
+                client.model3d("test"),
+            ).rejects.toMatchObject({ code: "TIMEOUT", status: 408 });
+            await vi.advanceTimersByTimeAsync(timeout);
+            await assertion;
+        },
+    );
+
+    it("returns model status metadata and nullable metrics without reshaping them", async () => {
+        const body = {
+            meta: [],
+            data: [{ model: "test", latency_p50_ms: null }],
+            rows: 1,
+        };
+        fetchMock.mockResolvedValue(makeResponse(body));
+        await expect(
+            newClient().modelStatus({ traffic: "regular", minutes: 1 }),
+        ).resolves.toEqual(body);
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe(
+            "https://example.test/models/status?traffic=regular&minutes=1",
+        );
+        expect(init.headers.Authorization).toBe("Bearer sk_test");
+        await newClient().modelStatus();
+        expect(fetchMock.mock.calls[1][0]).toBe(
+            "https://example.test/models/status",
+        );
+    });
+
+    it("posts speech options and derives words from normalized character timings", async () => {
+        fetchMock.mockResolvedValue(makeResponse(speech));
+        const result = await newClient().audioSpeechWithTimestamps("hi 🌻!", {
+            voice: "nova",
+            model: "elevenlabs/eleven-v3",
+            responseFormat: "pcm",
+            seed: 0,
+        });
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe(
+            "https://example.test/v1/audio/speech/with-timestamps",
+        );
+        expect(init.method).toBe("POST");
+        expect(init.headers).toEqual({
+            Authorization: "Bearer sk_test",
+            "Content-Type": "application/json",
+        });
+        expect(JSON.parse(init.body)).toEqual({
+            input: "hi 🌻!",
+            voice: "nova",
+            model: "elevenlabs/eleven-v3",
+            response_format: "pcm",
+            seed: 0,
+        });
+        expect(result).toEqual({
+            ...speech,
+            words: [
+                { word: "Hi", start: 0, end: 0.2 },
+                { word: "🌻!", start: 0.4, end: 0.6 },
+            ],
+        });
+    });
+
+    it.each([
+        null,
+        { audio_base64: 123 },
+        {
+            ...speech,
+            normalized_alignment: {
+                ...alignment,
+                character_end_times_seconds: [],
+            },
+        },
+        {
+            ...speech,
+            normalized_alignment: {
+                ...alignment,
+                character_start_times_seconds: ["0", 0, 0, 0, 0, 0],
+            },
+        },
+    ])("rejects malformed timestamp data (%j)", async (body) => {
+        fetchMock.mockResolvedValue(makeResponse(body));
+        await expect(
+            newClient().audioSpeechWithTimestamps("hi"),
+        ).rejects.toMatchObject({ code: "INVALID_RESPONSE", status: 502 });
+    });
+
+    it.each([null, undefined])(
+        "preserves audio when normalized timings are %s",
+        async (normalized_alignment) => {
+            const body = {
+                audio_base64: speech.audio_base64,
+                alignment: null,
+                normalized_alignment,
+            };
+            fetchMock.mockResolvedValue(makeResponse(body));
+            await expect(
+                newClient().audioSpeechWithTimestamps("hi"),
+            ).resolves.toEqual({ ...body, words: [] });
+        },
+    );
+
+    it("uses normalized timings even when original alignment is missing", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({ ...speech, alignment: null }),
+        );
+        const result = await newClient().audioSpeechWithTimestamps("hi 🌻!");
+        expect(result.words).toEqual([
+            { word: "Hi", start: 0, end: 0.2 },
+            { word: "🌻!", start: 0.4, end: 0.6 },
+        ]);
+        expect(result.audio_base64).toBe(speech.audio_base64);
+        expect(result.alignment).toBeNull();
+    });
+
+    it.each(["model3d", "audioSpeechWithTimestamps"] as const)(
+        "%s rejects empty input before fetching",
+        async (method) => {
+            await expect(newClient()[method]("")).rejects.toMatchObject({
+                code: "INVALID_INPUT",
+                status: 400,
+            });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["model3d", "modelStatus", "audioSpeechWithTimestamps"] as const)(
+        "%s preserves API errors and rejects pre-aborted requests",
+        async (method) => {
+            fetchMock.mockResolvedValue(
+                makeResponse(
+                    { error: { message: "Try later", code: "UNAVAILABLE" } },
+                    { ok: false, status: 503 },
+                ),
+            );
+            const client = newClient();
+            const run = (signal?: AbortSignal) =>
+                method === "modelStatus"
+                    ? client.modelStatus({ signal })
+                    : client[method]("hi", { signal });
+            await expect(run()).rejects.toMatchObject({
+                status: 503,
+                message: "Try later",
+            });
+            fetchMock.mockClear();
+            const controller = new AbortController();
+            controller.abort();
+            await expect(run(controller.signal)).rejects.toMatchObject({
+                code: "CANCELLED",
+                status: 499,
+            });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
 });
 
 describe("response body cancellation", () => {
@@ -1895,7 +2310,13 @@ describe("response body cancellation", () => {
         );
     });
 
-    for (const method of ["chat", "image"] as const) {
+    for (const method of [
+        "chat",
+        "image",
+        "model3d",
+        "modelStatus",
+        "audioSpeechWithTimestamps",
+    ] as const) {
         for (const responseStatus of [200, 503]) {
             for (const cancellation of ["abort", "timeout"] as const) {
                 it(`${method} ${cancellation} after actual ${responseStatus} headers interrupts the body`, async () => {
@@ -1926,9 +2347,13 @@ describe("response body cancellation", () => {
                             ? client.chat([{ role: "user", content: "test" }], {
                                   signal: controller.signal,
                               })
-                            : client.image("test", {
-                                  signal: controller.signal,
-                              });
+                            : method === "modelStatus"
+                              ? client.modelStatus({
+                                    signal: controller.signal,
+                                })
+                              : client[method]("test", {
+                                    signal: controller.signal,
+                                });
                     await expect(request).rejects.toMatchObject({
                         code:
                             cancellation === "abort" ? "CANCELLED" : "TIMEOUT",
@@ -1943,4 +2368,214 @@ describe("response body cancellation", () => {
             }
         }
     }
+});
+
+describe("async media jobs", () => {
+    const id = "b".repeat(64);
+
+    it("submits all four media kinds with Prefer and no credential in the URL", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse(
+                {
+                    id,
+                    status: "pending",
+                    status_url: `https://example.test/v1/jobs/${id}`,
+                },
+                { status: 202 },
+            ),
+        );
+        const client = newClient();
+        for (const submit of [
+            () => client.imageAsync("an owl", { seed: 1 }),
+            () => client.videoAsync("an owl flies", { duration: 4 }),
+            () => client.audioAsync("hello", { voice: "nova" }),
+            () => client.model3dAsync("an owl sculpture", { seed: 2 }),
+        ]) {
+            expect(await submit()).toMatchObject({ id, status: "pending" });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+        for (const [url, init] of fetchMock.mock.calls) {
+            expect(new URL(url as string).searchParams.has("key")).toBe(false);
+            expect((init as RequestInit).headers).toMatchObject({
+                Authorization: "Bearer sk_test",
+                Prefer: "respond-async",
+            });
+        }
+    });
+
+    it("reads status and binary result, handling an immediate cache hit", async () => {
+        fetchMock
+            .mockResolvedValueOnce(
+                makeResponse({
+                    id,
+                    status: "succeeded",
+                    created_at: 1,
+                    result_url: `https://example.test/v1/jobs/${id}/result`,
+                }),
+            )
+            .mockResolvedValueOnce(
+                makeResponse(null, {
+                    contentType: "image/png",
+                    kind: "binary",
+                }),
+            )
+            .mockResolvedValueOnce(
+                makeResponse(null, {
+                    contentType: "image/png",
+                    kind: "binary",
+                }),
+            );
+        const client = newClient();
+        expect((await client.job(id)).status).toBe("succeeded");
+        const result = await client.jobResult(id);
+        expect(result.contentType).toBe("image/png");
+        expect(result.buffer.byteLength).toBe(8);
+        expect(await client.imageAsync("cached owl")).toMatchObject({
+            status: "succeeded",
+            result: { contentType: "image/png" },
+        });
+        await expect(client.job("../other-account")).rejects.toMatchObject({
+            code: "INVALID_INPUT",
+            status: 400,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe("stored image URL", () => {
+    it("returns the enclosure URL from imageUrl", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse("", {
+                contentType: "image/jpeg",
+                headers: {
+                    link: '<https://media.pollinations.ai/example.jpg>; rel="enclosure"',
+                },
+            }),
+        );
+        await expect(newClient().imageUrl("A sunflower")).resolves.toBe(
+            "https://media.pollinations.ai/example.jpg",
+        );
+    });
+
+    it("throws NO_IMAGE_URL when the response has no enclosure URL", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse("", { contentType: "image/jpeg" }),
+        );
+        await expect(newClient().imageUrl("A sunflower")).rejects.toMatchObject(
+            { code: "NO_IMAGE_URL" },
+        );
+    });
+});
+
+describe("usage pagination", () => {
+    it("forwards before_event_id with before", async () => {
+        fetchMock.mockResolvedValue(makeResponse({ usage: [], count: 0 }));
+        const cursor = {
+            before: "2026-10-27 10:00:00",
+            before_event_id: "evt_42",
+        };
+        await newClient().accountUsage(cursor);
+        await newClient().accountKeyUsage(cursor);
+        for (const [path, call] of [
+            ["/account/usage", fetchMock.mock.calls[0]],
+            ["/account/key/usage", fetchMock.mock.calls[1]],
+        ] as const) {
+            const url = new URL(call?.[0] as string);
+            expect(url.pathname).toBe(path);
+            expect(url.searchParams.get("before")).toBe(cursor.before);
+            expect(url.searchParams.get("before_event_id")).toBe("evt_42");
+        }
+    });
+});
+
+describe("device login cancellation", () => {
+    it("aborts the pending token request and rejects instead of returning a token", async () => {
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        let finishToken: (res: Response) => void = () => {};
+        fetchMock
+            .mockResolvedValueOnce(
+                Response.json({
+                    device_code: "dev",
+                    user_code: "ABCD",
+                    verification_uri_complete: "https://example.test/device",
+                    expires_in: 60,
+                    interval: 5,
+                }),
+            )
+            .mockImplementationOnce(
+                () =>
+                    new Promise<Response>((resolve) => (finishToken = resolve)),
+            );
+        const auth = await Pollinations.authorizeDevice({
+            signal: controller.signal,
+        });
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(5000);
+        expect((fetchMock.mock.calls[1][1] as RequestInit).signal).toBe(
+            controller.signal,
+        );
+        controller.abort();
+        finishToken(Response.json({ access_token: "sk_device" }));
+        await expect(result).rejects.toMatchObject({ code: "CANCELLED" });
+    });
+});
+
+describe("refusal-only completions", () => {
+    const refusal = "I cannot help with that request.";
+
+    it("returns the refusal from text()", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null, refusal },
+                        finish_reason: "stop",
+                    },
+                ],
+            }),
+        );
+        await expect(newClient().text("hello")).resolves.toBe(refusal);
+    });
+
+    it("yields refusal deltas from textStream()", async () => {
+        fetchMock.mockResolvedValueOnce(
+            makeResponse(
+                `data: ${JSON.stringify({ choices: [{ delta: { refusal } }] })}\n\ndata: [DONE]\n\n`,
+                { kind: "stream", contentType: "text/event-stream" },
+            ),
+        );
+        const chunks: string[] = [];
+        for await (const chunk of newClient().textStream("hello"))
+            chunks.push(chunk);
+        expect(chunks).toEqual([refusal]);
+    });
+});
+
+describe("buffered chat completion errors", () => {
+    it("rejects partial completions with finish_reason=error", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({
+                choices: [
+                    {
+                        message: {
+                            role: "assistant",
+                            content: "Partial answer",
+                        },
+                        finish_reason: "error",
+                    },
+                ],
+            }),
+        );
+        const client = newClient();
+        await expect(client.text("Write a report")).rejects.toMatchObject({
+            code: "STREAM_ERROR",
+            status: 502,
+        });
+        await expect(
+            client.chat([{ role: "user", content: "Write a report" }]),
+        ).rejects.toMatchObject({ code: "STREAM_ERROR", status: 502 });
+    });
 });

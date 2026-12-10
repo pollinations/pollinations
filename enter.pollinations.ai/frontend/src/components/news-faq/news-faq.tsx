@@ -1,24 +1,8 @@
-import { GitHubIcon, InlineLink, Section, TabButton } from "@pollinations/ui";
+import { InlineLink, Section, TabButton } from "@pollinations/ui";
 import { type FC, type ReactNode, useState } from "react";
 import { FAQ } from "./faq.tsx";
-import {
-    Announcements,
-    Changelog,
-    currentAnnouncements,
-    NEWS_MORE_URL,
-    Updates,
-} from "./news-banner.tsx";
-import { newsHighlights, useNewsIndex } from "./news-index.ts";
-
-const GITHUB_LINK = (
-    <InlineLink href={NEWS_MORE_URL} size="sm">
-        <GitHubIcon
-            aria-hidden="true"
-            className="mr-1.5 inline-block h-4 w-4 align-text-bottom"
-        />
-        More on GitHub
-    </InlineLink>
-);
+import { Changelog, Updates } from "./news-banner.tsx";
+import { newsDaily, useNewsIndex } from "./news-index.ts";
 
 const CHANGELOG_LINKS = (
     <div className="flex gap-4">
@@ -36,22 +20,10 @@ type Tab = { label: string; links?: ReactNode; panel: ReactNode };
 export const NewsFaq: FC = () => {
     // Fetched on load, so the index tabs are ready when opened.
     const index = useNewsIndex();
-    const today = new Date().toISOString().slice(0, 10);
-    const announcements = currentAnnouncements(today);
-    // Announcements lead while one is current; the index tabs always show.
     const tabs: Tab[] = [
-        ...(announcements.length > 0
-            ? [
-                  {
-                      label: "Announcements",
-                      panel: <Announcements items={announcements} />,
-                  },
-              ]
-            : []),
         {
             label: "Updates",
-            links: GITHUB_LINK,
-            panel: <Updates items={index ? newsHighlights(index) : []} />,
+            panel: <Updates items={index ? newsDaily(index) : []} />,
         },
         {
             label: "Changelog",
@@ -78,7 +50,6 @@ export const NewsFaq: FC = () => {
                             key={label}
                             active={label === tab.label}
                             onClick={() => setActive(label)}
-                            size="sm"
                         >
                             {label}
                         </TabButton>

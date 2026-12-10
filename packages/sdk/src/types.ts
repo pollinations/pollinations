@@ -9,7 +9,7 @@ export interface PollinationsConfig {
     textTimeout?: number;
     /** Timeout in ms for image requests (default: 600000 = 10min) */
     imageTimeout?: number;
-    /** Timeout in ms for video requests (default: 1200000 = 20min) */
+    /** Timeout in ms for video and 3D requests (default: 1200000 = 20min) */
     videoTimeout?: number;
 }
 
@@ -51,6 +51,12 @@ export interface ImageGenerateOptions extends RequestOptions {
     safe?: boolean;
     /** Output quality (default: 'medium') */
     quality?: ImageQuality;
+    /** Output format on models that accept an explicit format */
+    outputFormat?: "png" | "webp" | "gif";
+    /** Number of frames for animated GIF output */
+    frameCount?: number;
+    /** Display time for each GIF frame in milliseconds */
+    frameDurationMs?: number;
     /** Reference image URL(s) for image-to-image generation */
     referenceImage?: string | string[];
     /** Enable transparent background - outputs PNG (default: false) */
@@ -79,8 +85,28 @@ export interface ImageResponse {
     buffer: ArrayBuffer;
     /** Content type (image/jpeg or image/png) */
     contentType: string;
-    /** The URL that was used to generate the image */
+    /** Stored media URL of the image, or "" if the response has none */
     url: string;
+}
+
+/** A finished async media job's binary file (image, video, audio, or 3D). */
+export interface MediaJobResult {
+    buffer: ArrayBuffer;
+    contentType: string;
+}
+
+/** A cached request may complete immediately instead of returning an id. */
+export type MediaJobSubmission =
+    | { id: string; status: "pending" | "succeeded"; status_url: string }
+    | { status: "succeeded"; result: MediaJobResult };
+
+export interface MediaJobStatus {
+    id: string;
+    status: "pending" | "succeeded" | "failed";
+    created_at: number;
+    completed_at?: number;
+    result_url?: string;
+    error?: { httpStatus: number; message: string };
 }
 
 // ============================================================================
@@ -119,7 +145,21 @@ export interface VideoResponse {
     buffer: ArrayBuffer;
     /** Content type (video/mp4) */
     contentType: string;
-    /** The URL that was used to generate the video */
+    /** Stored media URL from the rel="enclosure" Link header, or undefined if absent */
+    url?: string;
+}
+
+export interface Model3dGenerateOptions extends RequestOptions {
+    model?: string;
+    referenceImage?: string | string[];
+    resolution?: "low" | "medium" | "high";
+    seed?: number;
+    safe?: boolean;
+}
+
+export interface Model3dResponse {
+    buffer: ArrayBuffer;
+    contentType: string;
     url: string;
 }
 
@@ -200,7 +240,9 @@ export type MessageContent = string | MessageContentPart[];
 /** A chat message */
 export interface Message {
     role: MessageRole;
-    content: MessageContent;
+    content: MessageContent | null;
+    /** Assistant tool calls, replayed before the matching tool results. */
+    tool_calls?: ToolCall[];
     name?: string;
     /** For tool messages */
     tool_call_id?: string;
@@ -226,8 +268,6 @@ export interface TextGenerateOptions extends RequestOptions {
     presencePenalty?: number;
     /** Enable streaming response (default: false) */
     stream?: boolean;
-    /** Keep generation private (default: false) */
-    private?: boolean;
 }
 
 /** Response format options */
@@ -305,8 +345,6 @@ export interface ChatOptions extends RequestOptions {
     stop?: string | string[];
     /** Seed for reproducible generation */
     seed?: number;
-    /** Keep generation private (default: false) */
-    private?: boolean;
     /** Enable streaming response (default: false) */
     stream?: boolean;
     /** Include usage stats in streaming response */
@@ -384,6 +422,7 @@ export interface ChatChoice {
     message: {
         role: "assistant";
         content: string | null;
+        refusal?: string | null;
         tool_calls?: ToolCall[];
         audio?: {
             transcript: string;
@@ -478,7 +517,7 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 export interface AudioGenerateOptions extends RequestOptions {
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
-    /** Audio model to use (server default: 'elevenlabs/eleven-v3') */
+    /** Audio model to use (server default: 'openai/tts-1') */
     model?: AudioModel;
     /** Duration in seconds (for music models like elevenmusic) */
     duration?: number;
@@ -490,6 +529,35 @@ export interface AudioGenerateOptions extends RequestOptions {
 export interface AudioSpeechOptions extends AudioGenerateOptions {
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
+}
+
+export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
+    model?: AudioModel;
+    voice?: AudioVoice;
+    responseFormat?: "mp3" | "opus" | "aac" | "wav" | "pcm";
+    seed?: number;
+}
+
+export interface SpeechAlignment {
+    characters: string[];
+    character_start_times_seconds: number[];
+    character_end_times_seconds: number[];
+}
+
+export interface SpeechWordTiming {
+    word: string;
+    start: number;
+    end: number;
+}
+
+export interface AudioSpeechWithTimestampsResponse {
+    audio_base64: string;
+    alignment?: SpeechAlignment | null;
+    normalized_alignment?: SpeechAlignment | null;
+    /** Words from normalized text, or [] when normalized timings are unavailable. */
+    words: SpeechWordTiming[];
 }
 
 /** File-based voice conversion or speech isolation. */
@@ -498,6 +566,12 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+}
+
+/** Multipart options for the stem separation endpoint. */
+export interface StemSeparationOptions extends RequestOptions {
+    model?: AudioModel;
+    stemVariationId?: "two_stems_v1" | "six_stems_v1";
 }
 
 /** Response from dedicated audio endpoints (binary audio data) */
@@ -777,7 +851,7 @@ export interface DecisionResponse {
 // ============================================================================
 
 /** Account permission scopes */
-export type AccountPermission = "profile" | "usage" | "keys";
+export type AccountPermission = "profile" | "usage" | "keys" | "machines";
 
 /** Options for building a BYOP authorization URL */
 export interface AuthorizeOptions {
@@ -791,7 +865,7 @@ export interface AuthorizeOptions {
     authBaseUrl?: string;
     /** Model categories (e.g. `image`, `text`) or model IDs the key can use; a model ID allows only that model */
     models?: string[];
-    /** Numeric pollen cap. Omit for the default cap. */
+    /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
     /** Key lifetime in days (default: 30) */
     expiry?: number;
@@ -816,7 +890,7 @@ export interface AccountProfile {
 /** Account balance */
 export interface AccountBalance {
     /**
-     * Pollen remaining for this caller. Budgeted API keys see the key budget
+     * Balance remaining for this caller, in US dollars. Budgeted API keys see the key budget
      * here, not the account total.
      */
     balance: number;
@@ -864,6 +938,8 @@ export interface AccountQuestsResponse {
 /** Usage record */
 export interface UsageRecord {
     timestamp: string;
+    /** Next page: pass as `before_event_id`, with `timestamp` as `before` */
+    cursor_event_id: string;
     type: string;
     model: string;
     api_key: string;
@@ -901,6 +977,8 @@ export interface UsageOptions {
     limit?: number;
     /** ISO timestamp cursor for pagination */
     before?: string;
+    /** Last record's `cursor_event_id`, used with `before` so same-second records are not skipped */
+    before_event_id?: string;
     /** Exact period granularity */
     granularity?: "day" | "week" | "month";
     /** Exact period, e.g. YYYY-MM-DD, YYYY-WNN, or YYYY-MM */
@@ -985,7 +1063,6 @@ export interface KeyInfo {
     };
     pollenBudget?: number | null;
     questPollenOnly?: boolean;
-    rateLimitEnabled?: boolean;
 }
 
 /** Detailed key record returned by GET /account/keys (list) */
@@ -1022,7 +1099,7 @@ export interface CreateKeyOptions {
     expiresIn?: number;
     /** Restrict to model categories (text, image, ...) or model IDs; a model ID allows only that model */
     allowedModels?: string[];
-    /** Pollen budget cap */
+    /** Budget cap in US dollars */
     pollenBudget?: number;
     /**
      * Account permissions to grant (e.g. `["profile", "usage"]`).
@@ -1031,7 +1108,7 @@ export interface CreateKeyOptions {
      * `"keys"` lets the new key create, list, and revoke keys.
      */
     accountPermissions?: KeyAccountPermission[];
-    /** Never spend paid Pollen; requests stop when Quest Pollen runs out */
+    /** Never spend the paid balance; requests stop when the Quest balance runs out */
     questPollenOnly?: boolean;
     /**
      * Allowed OAuth redirect URIs for publishable app keys. Required when
@@ -1045,6 +1122,37 @@ export interface CreateKeyOptions {
      * `false` server-side; only meaningful on `type: "publishable"` keys.
      */
     earningsEnabled?: boolean;
+}
+
+/** A static site at `https://<name>.pollinations.app` */
+export interface Site {
+    name: string;
+    url: string;
+    createdAt: string;
+    publishedAt: string | null;
+    /** Taken down for breaking the terms; the name stays reserved */
+    blocked: boolean;
+}
+
+/** One file of an inline site deploy, in Vercel's deployment shape */
+export interface SiteFile {
+    /** Path, e.g. `index.html` (required) or `assets/app.js` */
+    file: string;
+    data: string;
+    /** Default `utf-8`; use `base64` for images and other binary files */
+    encoding?: "utf-8" | "base64";
+}
+
+/** Response from GET /account/sites */
+export interface SitesResponse {
+    data: Site[];
+    limits: {
+        sites: number;
+        bytesPerSite: number;
+        filesPerSite: number;
+        bytesPerFile: number;
+        bytesPerInlineDeploy: number;
+    };
 }
 
 /**
@@ -1078,6 +1186,7 @@ export const MODEL_CATEGORIES = [
     "image",
     "video",
     "text",
+    "decision",
     "audio",
     "3d",
     "embedding",
@@ -1119,7 +1228,47 @@ export type ModelCapability =
 
 /** Model information */
 /** Model catalog to list: `/<kind>/models` on the API. */
-export type ModelKind = "text" | "image" | "video" | "audio" | "embeddings";
+export type ModelKind =
+    | "text"
+    | "image"
+    | "video"
+    | "audio"
+    | "3d"
+    | "embeddings";
+
+export interface ModelStatusOptions extends RequestOptions {
+    traffic?: "all" | "regular";
+    minutes?: number;
+}
+
+export interface ModelStatusRow {
+    model: string;
+    event_type: string;
+    model_used: string;
+    provider: string;
+    is_rollup: number;
+    fallback_used: boolean;
+    total_requests: number;
+    status_2xx: number;
+    errors_4xx: number;
+    errors_5xx: number;
+    served: number;
+    fallback_rescues: number;
+    retried_503s: number;
+    last_error_at: string;
+    latency_p50_ms: number | null;
+    latency_p95_ms: number | null;
+    avg_latency_ms: number | null;
+    last_request_at: string;
+    tokens_per_second: number | null;
+}
+
+export interface ModelStatusResponse {
+    meta: { name: string; type: string }[];
+    data: ModelStatusRow[];
+    rows: number;
+    statistics?: { elapsed: number; rows_read: number; bytes_read: number };
+}
 
 export interface ModelInfo {
     /** Fields added by the model registry pass through without an SDK release. */
@@ -1134,10 +1283,27 @@ export interface ModelInfo {
     description?: string;
     aliases?: string[];
     community?: boolean;
+    health?: {
+        status: "healthy" | "degraded" | "down" | "unknown";
+        success_rate: number | null;
+        requests: number;
+    };
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
+    /** Verified output formats. Omission means unspecified. */
+    output_formats?: Record<
+        string,
+        {
+            /** Default is returned without output_format. Native is the model's only output. Selectable formats require output_format. */
+            mode: "default" | "native" | "selectable";
+            input_modalities: ModelInputModality[];
+            frame_defaults?: { frame_count: number; frame_duration_ms: number };
+        }
+    >;
     output_modalities?: ModelOutputModality[];
+    /** Safety checks the gateway always applies to text input; callers cannot disable them. */
+    required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
     min_duration?: number;
@@ -1159,7 +1325,7 @@ export interface ModelInfo {
     supported_endpoints?: string[];
     supportsSystemMessages?: boolean;
     is_specialized?: boolean;
-    /** True when only Paid Pollen can be spent on this model; false when Quest Pollen also works. */
+    /** True when only the paid balance can be spent on this model; false when the Quest balance also works. */
     paid_only: boolean;
     pricing?: Record<string, string> & { currency: "pollen" };
 }

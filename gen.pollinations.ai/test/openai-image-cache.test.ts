@@ -2,10 +2,14 @@ import {
     createExecutionContext,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { CreateImageRequestSchema } from "@shared/schemas/openai.ts";
+import {
+    CreateImageEditRequestSchema,
+    CreateImageRequestSchema,
+} from "@shared/schemas/openai.ts";
 import { createTestR2Bucket } from "@shared/test/mocks/r2.ts";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
@@ -33,7 +37,68 @@ const testLog = {
     error() {},
 } as unknown as Logger;
 
+function generationIdentityApp() {
+    return new Hono<Env>()
+        .use("*", async (c, next) => {
+            c.set("model", {
+                requested: "flux",
+                resolved: "flux",
+                definition: {} as Env["Variables"]["model"]["definition"],
+            });
+            await next();
+        })
+        .post(
+            "/v1/images/generations",
+            validator("json", CreateImageRequestSchema),
+            prepareOpenAIImageGeneration,
+            (c) =>
+                c.json({
+                    body: c.var.generationRequestBody,
+                    identity: c.var.generationCacheBody,
+                    input: c.req.valid("json" as never),
+                }),
+        );
+}
+
 describe("OpenAI image cache", () => {
+    it("preserves provider-only billing when wrapping a fallback image in JSON", async () => {
+        const model = "openai/gpt-image-2.6-flare";
+        const receipt = {
+            "x-usage-provider-billable-units": "0.0248",
+            "x-usage-provider-unit-cost": "1",
+            "x-model-used": `${model}:fal`,
+        };
+        const app = new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("model", {
+                    requested: model,
+                    resolved: model,
+                    definition: {} as never,
+                });
+                c.req.addValidatedData("json", {
+                    prompt: "a circle",
+                    response_format: "b64_json",
+                });
+                await next();
+            })
+            .post(
+                "/v1/images/generations",
+                formatOpenAIImageResponse,
+                () =>
+                    new Response("image", {
+                        headers: { "content-type": "image/png", ...receipt },
+                    }),
+            );
+        const response = await app.request("/v1/images/generations", {
+            method: "POST",
+        });
+        expect(response.status).toBe(200);
+        for (const [name, value] of Object.entries(receipt))
+            expect(response.headers.get(name)).toBe(value);
+        expect(response.headers.has("x-usage-completion-image-tokens")).toBe(
+            false,
+        );
+    });
     it.each(["json", "multipart"])(
         "rejects an invalid %s edit response format",
         async (encoding) => {
@@ -65,6 +130,268 @@ describe("OpenAI image cache", () => {
             expect(response.status).toBe(400);
         },
     );
+    it.each(["json", "multipart"])(
+        "rejects an unparseable size instead of falling back to the default",
+        async (encoding) => {
+            const app = new Hono<Env>().post(
+                "/v1/images/edits",
+                prepareOpenAIImageEdit,
+                () => new Response("unexpected"),
+            );
+            const form = new FormData();
+            form.set("prompt", "make it blue");
+            form.set("size", "1024 by 1024");
+            form.append(
+                "image",
+                new Blob(["first"], { type: "image/png" }),
+                "one.png",
+            );
+            const input = {
+                prompt: "make it blue",
+                image: "https://example.com/one.png",
+                size: "1024 by 1024",
+            };
+            const response = await app.fetch(
+                new Request("https://gen.pollinations.ai/v1/images/edits", {
+                    method: "POST",
+                    ...(encoding === "json"
+                        ? {
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(input),
+                          }
+                        : { body: form }),
+                }),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(400);
+        },
+    );
+
+    it("accepts a well-formed size on generation and edit requests", () => {
+        for (const size of ["512x512", "1024x1024", "512 x 768", "auto"]) {
+            expect(
+                CreateImageRequestSchema.safeParse({ prompt: "x", size })
+                    .success,
+            ).toBe(true);
+            expect(
+                CreateImageEditRequestSchema.safeParse({
+                    prompt: "x",
+                    image: "https://example.com/image.png",
+                    size,
+                }).success,
+            ).toBe(true);
+        }
+        const overflow = "9".repeat(309);
+        for (const size of [
+            "abc",
+            "1024 by 1024",
+            "1024",
+            "x",
+            "",
+            `${overflow}x768`,
+            `${overflow}x${overflow}`,
+        ]) {
+            expect(
+                CreateImageRequestSchema.safeParse({ prompt: "x", size })
+                    .success,
+            ).toBe(false);
+        }
+    });
+
+    it("generates an uppercase X size at both requested dimensions", async () => {
+        const app = new Hono<Env>()
+            .use("*", async (c, next) => {
+                c.set("model", {
+                    requested: "flux",
+                    resolved: "flux",
+                    definition: {} as Env["Variables"]["model"]["definition"],
+                });
+                await next();
+            })
+            .post(
+                "/v1/images/generations",
+                validator("json", CreateImageRequestSchema),
+                prepareOpenAIImageGeneration,
+                (c) => c.json(c.req.valid("json" as never)),
+            );
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/v1/images/generations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    prompt: "a paper boat",
+                    size: "1024X768",
+                }),
+            }),
+            {} as CloudflareBindings,
+        );
+        expect(await response.json()).toMatchObject({
+            width: 1024,
+            height: 768,
+        });
+    });
+
+    it("keeps a seed-less generation identity stable and out of the cache body", async () => {
+        const app = generationIdentityApp();
+        const results: {
+            body: string;
+            identity: string;
+            input: Record<string, unknown>;
+        }[] = [];
+        for (let i = 0; i < 2; i++) {
+            const response = await app.fetch(
+                new Request(
+                    "https://gen.pollinations.ai/v1/images/generations",
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            prompt: "a sunflower",
+                            response_format: "url",
+                        }),
+                    },
+                ),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(200);
+            results.push(await response.json());
+        }
+        // The same seed-less request must join the first generation instead of
+        // hashing a fresh random seed into every cache identity.
+        expect(results[0].identity).toBe(results[1].identity);
+        expect(JSON.parse(results[0].body)).not.toHaveProperty("seed");
+        expect(JSON.parse(results[0].identity)).not.toHaveProperty("seed");
+        expect(results[0].input).not.toHaveProperty("seed");
+    });
+
+    it("keeps an explicit seed in the generation identity", async () => {
+        const response = await generationIdentityApp().fetch(
+            new Request("https://gen.pollinations.ai/v1/images/generations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    prompt: "a sunflower",
+                    response_format: "url",
+                    seed: 123,
+                }),
+            }),
+            {} as CloudflareBindings,
+        );
+        expect(response.status).toBe(200);
+        const result = await response.json<{
+            body: string;
+            identity: string;
+        }>();
+        expect(JSON.parse(result.body).seed).toBe(123);
+        expect(JSON.parse(result.identity).seed).toBe(123);
+    });
+
+    it.each(["json", "multipart"])(
+        "passes an explicit seed through %s edits",
+        async (encoding) => {
+            const app = new Hono<Env>()
+                .use("*", async (c, next) => {
+                    c.set("model", {
+                        requested: "flux",
+                        resolved: "flux",
+                        definition:
+                            {} as Env["Variables"]["model"]["definition"],
+                    });
+                    await next();
+                })
+                .post("/v1/images/edits", prepareOpenAIImageEdit, (c) =>
+                    c.json({ input: c.req.valid("json" as never) }),
+                );
+            const form = new FormData();
+            form.set("prompt", "make it blue");
+            form.set("seed", "123");
+            form.append(
+                "image",
+                new Blob(["first"], { type: "image/png" }),
+                "one.png",
+            );
+            const response = await app.fetch(
+                new Request("https://gen.pollinations.ai/v1/images/edits", {
+                    method: "POST",
+                    ...(encoding === "json"
+                        ? {
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                  prompt: "make it blue",
+                                  seed: 123,
+                                  image: [
+                                      {
+                                          image_url:
+                                              "https://example.com/one.png",
+                                      },
+                                  ],
+                              }),
+                          }
+                        : { body: form }),
+                }),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(200);
+            const result = await response.json<{ input: { seed?: number } }>();
+            expect(result.input.seed).toBe(123);
+        },
+    );
+    it.each(["0", "2", "1.5", "many"])(
+        "rejects unsupported multipart image count %s before generation",
+        async (count) => {
+            let generated = false;
+            const app = new Hono<Env>()
+                .use("*", async (c, next) => {
+                    c.set("model", {
+                        requested: "flux",
+                        resolved: "flux",
+                        definition:
+                            {} as Env["Variables"]["model"]["definition"],
+                    });
+                    await next();
+                })
+                .post("/v1/images/edits", prepareOpenAIImageEdit, () => {
+                    generated = true;
+                    return new Response("generated");
+                });
+            const form = new FormData();
+            form.set("prompt", "make it blue");
+            form.set("image", "https://example.com/image.png");
+            form.set("n", count);
+            const response = await app.fetch(
+                new Request("https://gen.pollinations.ai/v1/images/edits", {
+                    method: "POST",
+                    body: form,
+                }),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(400);
+            expect(generated).toBe(false);
+        },
+    );
+    it("rejects an invalid seed on multipart edits", async () => {
+        const app = new Hono<Env>().post(
+            "/v1/images/edits",
+            prepareOpenAIImageEdit,
+            () => new Response("unexpected"),
+        );
+        const form = new FormData();
+        form.set("prompt", "make it blue");
+        form.set("seed", "not-a-number");
+        form.append(
+            "image",
+            new Blob(["first"], { type: "image/png" }),
+            "one.png",
+        );
+        const response = await app.fetch(
+            new Request("https://gen.pollinations.ai/v1/images/edits", {
+                method: "POST",
+                body: form,
+            }),
+            {} as CloudflareBindings,
+        );
+        expect(response.status).toBe(400);
+    });
     it.each(["json", "multipart"])(
         "keeps %s edit identity stable across response formats and executor replay",
         async (encoding) => {
@@ -100,6 +427,8 @@ describe("OpenAI image cache", () => {
             for (const response_format of ["b64_json", "url"]) {
                 const form = new FormData();
                 form.set("prompt", "make it blue");
+                form.set("duration", "3");
+                form.set("audio", "false");
                 form.set("response_format", response_format);
                 form.append(
                     "image",
@@ -122,6 +451,8 @@ describe("OpenAI image cache", () => {
                                   },
                                   body: JSON.stringify({
                                       prompt: "make it blue",
+                                      duration: 3,
+                                      audio: false,
                                       image: [
                                           {
                                               image_url:
@@ -149,6 +480,10 @@ describe("OpenAI image cache", () => {
                     contentType: string;
                     input: { image: string[]; response_format: string };
                 }>();
+                expect(JSON.parse(result.body)).toMatchObject({
+                    duration: encoding === "json" ? 3 : "3",
+                    audio: encoding === "json" ? false : "false",
+                });
                 expect(result.input.response_format).toBe(response_format);
                 expect(result.input.image).toHaveLength(2);
                 expect(JSON.parse(result.body)).not.toHaveProperty("seed");
@@ -316,6 +651,48 @@ describe("OpenAI image cache", () => {
         expect(originHits).toBe(0);
     });
 
+    it("rejects out-of-range seeds before they can reach the POST cache", async () => {
+        let originHits = 0;
+        const app = new Hono<Env>();
+        app.onError((error) => {
+            if (error instanceof ValidationError) {
+                return new Response(error.message, { status: 400 });
+            }
+            return new Response("unexpected error", { status: 500 });
+        });
+        app.post(
+            "/v1/images/generations",
+            validator("json", CreateImageRequestSchema),
+            prepareOpenAIImageGeneration,
+            imageCache,
+            () => {
+                originHits += 1;
+                return new Response("origin");
+            },
+        );
+
+        for (const seed of [-5, 3000000000, 12.5, "not-a-number"]) {
+            const response = await app.fetch(
+                new Request(
+                    "https://gen.pollinations.ai/v1/images/generations",
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            prompt: "a paper boat",
+                            seed,
+                        }),
+                    },
+                ),
+                {} as CloudflareBindings,
+            );
+
+            expect(response.status, String(seed)).toBe(400);
+        }
+
+        expect(originHits).toBe(0);
+    });
+
     it.each(["url", "b64_json"])(
         "serves %s and a file link for objects cached before model metadata was stored",
         async (response_format) => {
@@ -388,6 +765,7 @@ describe("OpenAI image cache", () => {
                 {
                     MEDIA: new MediaUpload(ctx, {
                         MEDIA_BUCKET: bucket,
+                        DB: env.DB,
                         MAX_FILE_SIZE: "104857600",
                     }),
                 } as unknown as CloudflareBindings,
@@ -413,11 +791,13 @@ describe("OpenAI image cache", () => {
             expect(response.headers.has("X-Media-URL")).toBe(false);
             if (response_format === "url") {
                 expect(result.data[0]?.url).toBe(url);
-                expect(result.data[0]?.media_type).toBe("image/jpeg");
             } else {
                 expect(result.data[0]?.b64_json).toBe(btoa("legacy-image"));
                 expect(result.data[0]?.url).toBeUndefined();
             }
+            // Base64 bytes arrive without a Content-Type, so the declared type
+            // is how a caller names the file; it must be present for JPEG too.
+            expect(result.data[0]?.media_type).toBe("image/jpeg");
             expect(result.usage.total_tokens).toBe(0);
         },
     );

@@ -1,7 +1,7 @@
 import { runtimeModule, sdkModules } from "virtual:code-agent-sdk";
 import { generateText, jsonSchema, tool } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createWorker as createComposioWorker } from "../../apps/composio-mcp/worker.js";
+import { createWorker as createComposioWorker } from "../../apps/mcp/composio/worker.js";
 import { functionOutputText } from "../../shared/schemas/response-function-items.ts";
 import {
     deleteCodeAgent,
@@ -278,6 +278,113 @@ describe("code agent AI SDK", () => {
             expect(conversions).toBe(fail ? 0 : 2);
         },
     );
+
+    it("hands caller function calls back and resumes with their output", async () => {
+        const bodies: {
+            tools?: unknown[];
+            messages: Record<string, unknown>[];
+        }[] = [];
+        vi.stubGlobal("fetch", async (_url, init) => {
+            bodies.push(JSON.parse(init.body));
+            const first = bodies.length === 1;
+            const message = first
+                ? {
+                      role: "assistant",
+                      content: null,
+                      tool_calls: [
+                          {
+                              id: "note-call",
+                              type: "function",
+                              function: {
+                                  name: "read_note",
+                                  arguments: '{"title":"groceries"}',
+                              },
+                          },
+                      ],
+                  }
+                : { role: "assistant", content: "Done." };
+            return Response.json({
+                choices: [
+                    {
+                        index: 0,
+                        message,
+                        finish_reason: first ? "tool_calls" : "stop",
+                    },
+                ],
+                usage: {
+                    prompt_tokens: 4,
+                    completion_tokens: 2,
+                    total_tokens: 6,
+                },
+            });
+        });
+        const worker = createCodeAgentWorker(({ model, respond }) =>
+            respond({ model: model("test-model") }),
+        );
+        const tools = [
+            {
+                type: "function",
+                name: "read_note",
+                parameters: {
+                    type: "object",
+                    properties: { title: { type: "string" } },
+                },
+            },
+        ];
+        const first = await worker.fetch(
+            request({ model: "example/agent", input: "Read my note", tools }),
+            runtimeEnv,
+        );
+        expect(first.status).toBe(200);
+        const { output } = await first.json();
+        expect(bodies[0].tools).toEqual([
+            expect.objectContaining({
+                type: "function",
+                function: expect.objectContaining({ name: "read_note" }),
+            }),
+        ]);
+        // Only the call: no step-limit notice, and nothing ran it.
+        expect(output).toEqual([
+            expect.objectContaining({
+                type: "function_call",
+                call_id: "note-call",
+                name: "read_note",
+                arguments: '{"title":"groceries"}',
+            }),
+        ]);
+
+        const second = await worker.fetch(
+            request({
+                model: "example/agent",
+                input: [
+                    ...output,
+                    {
+                        type: "function_call_output",
+                        call_id: "note-call",
+                        output: "buy apples",
+                    },
+                ],
+                tools,
+            }),
+            runtimeEnv,
+        );
+        expect(await second.json()).toMatchObject({
+            status: "completed",
+            output: [
+                {
+                    type: "message",
+                    content: [{ type: "output_text", text: "Done." }],
+                },
+            ],
+        });
+        expect(bodies[1].messages.at(-1)).toMatchObject({
+            role: "tool",
+            tool_call_id: "note-call",
+        });
+        expect(JSON.stringify(bodies[1].messages.at(-1))).toContain(
+            "buy apples",
+        );
+    });
 
     it.each([
         undefined,
@@ -583,6 +690,57 @@ export default async ({ request }: AgentContext) => new Response(request.url);`;
             message: "agent.ts contains invalid TypeScript",
         });
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("tells the owner why Cloudflare rejected the upload", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json(
+                    {
+                        success: false,
+                        errors: [
+                            {
+                                code: 10021,
+                                message:
+                                    "Uncaught ReferenceError: x is not defined\n  at agent.mjs:1:1",
+                            },
+                        ],
+                    },
+                    { status: 400 },
+                ),
+            ),
+        );
+
+        await expect(
+            deployCodeAgent(
+                deploymentEnv,
+                "agent-id",
+                "export default () => x;",
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            message:
+                "Code agent deployment failed: Uncaught ReferenceError: x is not defined\n  at agent.mjs:1:1",
+        });
+    });
+
+    it("keeps the status when Cloudflare gives no reason", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => new Response("bad gateway", { status: 500 })),
+        );
+
+        await expect(
+            deployCodeAgent(
+                deploymentEnv,
+                "agent-id",
+                "export default () => new Response();",
+            ),
+        ).rejects.toMatchObject({
+            status: 502,
+            message: "Code agent deployment failed (500)",
+        });
     });
 
     it("treats an already absent Worker as deleted", async () => {

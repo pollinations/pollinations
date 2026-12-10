@@ -3,51 +3,90 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { test as baseTest } from "@shared/test/fixtures/index.ts";
+import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    test as baseTest,
+    createTestApiKey,
+} from "@shared/test/fixtures/index.ts";
 import {
     createFetchMock,
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { afterEach, expect } from "vitest";
+import { drizzle } from "drizzle-orm/d1";
+import { afterEach, expect, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
+import { prunaOverLimit, prunaSource } from "./fixtures/pruna-source-videos.ts";
 
 const INPUT_IMAGE_URL = "https://media.example.test/input.png";
 const OUTPUT_IMAGE_URL = "https://media.example.test/output.png";
 const OUTPUT_VIDEO_URL = "https://media.example.test/output.mp4";
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const LIPSYNC_MODEL = "prunaai/p-video-2-pro-lipsync";
+const LIPSYNC_VIDEO = "https://media.example.test/source.mp4";
+const LIPSYNC_AUDIO = "https://media.example.test/speech.wav";
+const LIPSYNC_PATH = `/video/lip-sync?model=${LIPSYNC_MODEL}&seed=196&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}&reference_audios=${encodeURIComponent(LIPSYNC_AUDIO)}`;
+
+const UPSCALE_MODEL = "prunaai/p-video-upscale";
+const UPSCALE_PATH = `/video/upscale?model=${UPSCALE_MODEL}&resolution=720p&fps=60&seed=197&reference_videos=${encodeURIComponent(LIPSYNC_VIDEO)}`;
+const VIDEO_BYTES = new Uint8Array([0, 0, 0, 24]);
+
 type ReplicateCall = {
     model: string;
+    cancelAfter: string | null;
     input: Record<string, unknown>;
 };
 
 function createBillingVariantMocks() {
-    const replicateState: { calls: ReplicateCall[] } = { calls: [] };
-    const openRouterState: { calls: Record<string, unknown>[] } = { calls: [] };
+    const replicateState: {
+        calls: ReplicateCall[];
+        omitLipsyncUsage: boolean;
+    } = { calls: [], omitLipsyncUsage: false };
+    const mediaState = { truncateVideo: false };
+    const openRouterState: {
+        calls: Record<string, unknown>[];
+        failFlux31: boolean;
+    } = { calls: [], failFlux31: false };
+    const xaiState: { calls: Record<string, unknown>[] } = { calls: [] };
     const falState = { submissions: 0 };
     return createFetchMock({
         fal: {
             state: falState,
             handlerMap: {
-                "api.fal.ai": async (request: Request) =>
-                    Response.json({
+                "api.fal.ai": async (request: Request) => {
+                    const endpoint = new URL(request.url).searchParams.get(
+                        "endpoint_id",
+                    );
+                    return Response.json({
                         prices: [
                             {
-                                endpoint_id: new URL(
-                                    request.url,
-                                ).searchParams.get("endpoint_id"),
+                                endpoint_id: endpoint,
                                 unit: "seconds",
                                 currency: "USD",
-                                unit_price: 0.05,
+                                unit_price: endpoint?.includes("flux-3.1/fast/")
+                                    ? 0.015
+                                    : 0.05,
                             },
                         ],
-                    }),
+                    });
+                },
                 "queue.fal.run": async (request: Request) => {
                     if (request.method === "POST") {
                         falState.submissions++;
+                        if (request.url.includes("flux-3.1/fast/")) {
+                            expect(await request.json()).toMatchObject({
+                                resolution: "1k",
+                            });
+                            return Response.json({
+                                status_url:
+                                    "https://queue.fal.run/flux-test/status",
+                                response_url:
+                                    "https://queue.fal.run/flux-test/result",
+                            });
+                        }
                         return Response.json({
                             status_url: "https://queue.fal.run/test/status",
                             response_url: "https://queue.fal.run/test/result",
@@ -55,6 +94,12 @@ function createBillingVariantMocks() {
                     }
                     if (request.url.endsWith("/status"))
                         return Response.json({ status: "COMPLETED" });
+                    if (request.url.endsWith("/flux-test/result")) {
+                        return Response.json(
+                            { images: [{ url: OUTPUT_IMAGE_URL }] },
+                            { headers: { "x-fal-billable-units": "1" } },
+                        );
+                    }
                     return Response.json(
                         { video: { url: OUTPUT_VIDEO_URL } },
                         { headers: { "x-fal-billable-units": "21.28" } },
@@ -73,6 +118,15 @@ function createBillingVariantMocks() {
                     openRouterState.calls.push(
                         (await request.json()) as Record<string, unknown>,
                     );
+                    const flux31 =
+                        openRouterState.calls.at(-1)?.model ===
+                        "black-forest-labs/flux-3-1-image";
+                    if (flux31 && openRouterState.failFlux31) {
+                        return Response.json(
+                            { error: { message: "Unavailable" } },
+                            { status: 503 },
+                        );
+                    }
                     return Response.json({
                         data: [
                             {
@@ -81,12 +135,33 @@ function createBillingVariantMocks() {
                                 media_type: "image/png",
                             },
                         ],
-                        usage: { cost: 0.06 },
+                        usage: {
+                            cost:
+                                openRouterState.calls.at(-1)?.model ===
+                                "black-forest-labs/flux-3-1-image"
+                                    ? 0.0075
+                                    : 0.06,
+                        },
                     });
                 },
             },
             reset: () => {
                 openRouterState.calls = [];
+                openRouterState.failFlux31 = false;
+            },
+        },
+        xai: {
+            state: xaiState,
+            handlerMap: {
+                "api.x.ai": async (request: Request) => {
+                    xaiState.calls.push(
+                        (await request.json()) as Record<string, unknown>,
+                    );
+                    return Response.json({ data: [{ url: OUTPUT_IMAGE_URL }] });
+                },
+            },
+            reset: () => {
+                xaiState.calls = [];
             },
         },
         replicate: {
@@ -106,9 +181,35 @@ function createBillingVariantMocks() {
                     };
                     replicateState.calls.push({
                         model: match[1],
+                        cancelAfter: request.headers.get("cancel-after"),
                         input: body.input,
                     });
-                    const isVideo = match[1] === "prunaai/p-video";
+                    if (match[1] === UPSCALE_MODEL) {
+                        return Response.json({
+                            id: "upscale-prediction",
+                            status: "succeeded",
+                            output: OUTPUT_VIDEO_URL,
+                            metrics: {
+                                resolution_target: "720p",
+                                billing: {
+                                    resolution_target: "4k",
+                                    video_output_duration_seconds: 15,
+                                },
+                            },
+                        });
+                    }
+                    const isLipsync = match[1] === LIPSYNC_MODEL;
+                    const isVideo =
+                        isLipsync ||
+                        match[1] === "prunaai/p-video" ||
+                        match[1] === "prunaai/p-video-2-pro-replace";
+                    const billableSeconds = isLipsync
+                        ? replicateState.omitLipsyncUsage
+                            ? undefined
+                            : 6
+                        : match[1] === "prunaai/p-video-2-pro-replace"
+                          ? 10
+                          : 5;
                     return Response.json({
                         id: `prediction-${replicateState.calls.length}`,
                         status: "succeeded",
@@ -116,7 +217,8 @@ function createBillingVariantMocks() {
                         metrics: isVideo
                             ? {
                                   predict_time: 1,
-                                  video_output_duration_seconds: 5,
+                                  video_output_duration_seconds:
+                                      billableSeconds,
                               }
                             : { predict_time: 1 },
                     });
@@ -124,10 +226,11 @@ function createBillingVariantMocks() {
             },
             reset: () => {
                 replicateState.calls = [];
+                replicateState.omitLipsyncUsage = false;
             },
         },
         media: {
-            state: {},
+            state: mediaState,
             handlerMap: {
                 "media.example.test": async (request: Request) => {
                     const pathname = new URL(request.url).pathname;
@@ -136,9 +239,34 @@ function createBillingVariantMocks() {
                             headers: { "content-type": "image/png" },
                         });
                     }
+                    if (
+                        pathname === "/source.mp4" ||
+                        pathname === "/over-limit.mp4"
+                    ) {
+                        const fixture =
+                            pathname === "/source.mp4"
+                                ? prunaSource
+                                : prunaOverLimit;
+                        const data = Uint8Array.from(atob(fixture), (byte) =>
+                            byte.charCodeAt(0),
+                        );
+                        return new Response(data, {
+                            status: 206,
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-range": `bytes 0-${data.byteLength - 1}/${data.byteLength}`,
+                            },
+                        });
+                    }
                     if (pathname.endsWith(".mp4")) {
-                        return new Response(new Uint8Array([0, 0, 0, 24]), {
-                            headers: { "content-type": "video/mp4" },
+                        return new Response(VIDEO_BYTES, {
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-length": String(
+                                    VIDEO_BYTES.length +
+                                        Number(mediaState.truncateVideo),
+                                ),
+                            },
                         });
                     }
                     return new Response("unexpected media URL", {
@@ -146,7 +274,9 @@ function createBillingVariantMocks() {
                     });
                 },
             },
-            reset: () => {},
+            reset: () => {
+                mediaState.truncateVideo = false;
+            },
         },
     });
 }
@@ -181,7 +311,11 @@ async function generate(path: string, apiKey: string, init?: RequestInit) {
                 authorization: `Bearer ${apiKey}`,
             },
         }),
-        withInlineGenerationCoordinator(env),
+        withInlineGenerationCoordinator({
+            ...env,
+            FAL_KEY: "fal-test-key",
+            OPENROUTER_API_KEY: "openrouter-test-key",
+        }),
         ctx,
     );
     const failureBody =
@@ -233,7 +367,7 @@ test("qwen-image selects text-to-image and edit billing from the real handler in
     });
 });
 
-test("p-video sends the selected resolution upstream and bills its variant", async ({
+test("P-Video fallback preserves the requested resolution and settles once", async ({
     paidApiKey,
     mocks,
 }) => {
@@ -249,10 +383,19 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
         model: "prunaai/p-video",
         input: { resolution: "1080p", duration: 5 },
     });
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
+    const events = mocks.tinybird.state.events;
+    expect(events).toHaveLength(2);
+    expect(events.find((event) => !event.isFinal)).toMatchObject({
+        modelProviderUsed: "deepinfra",
+        isBilledUsage: false,
+        totalPrice: 0,
+    });
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        modelProviderUsed: "replicate",
+        fallbackUsed: true,
+        isBilledUsage: true,
         modelRequested: "prunaai/p-video",
-        modelUsed: "prunaai/p-video",
+        modelUsed: "prunaai/p-video:replicate",
         costVariant: "1080p",
         tokenCountCompletionVideoSeconds: 5,
         tokenPriceCompletionVideoSeconds: 0.04,
@@ -261,15 +404,241 @@ test("p-video sends the selected resolution upstream and bills its variant", asy
     });
 });
 
+test("Pro Replace bills the 4K boundary clip once from the provider receipt", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const model = "prunaai/p-video-2-pro-replace";
+    const video = "https://media.example.test/source.mp4";
+    const url = `/video/replace-the-rider?model=${model}&resolution=4k&seed=105&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`;
+
+    const first = await generate(url, key);
+    const replay = await generate(url, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(replay.headers.get("content-type")).toContain("video/mp4");
+    expect(mocks.replicate.state.calls).toHaveLength(1);
+    expect(mocks.replicate.state.calls[0]).toMatchObject({
+        model,
+        cancelAfter: "285s",
+        input: {
+            video,
+            images: [expect.stringMatching(/^data:image\/png;base64,/)],
+            resolution: "4k",
+            save_audio: true,
+            enable_safety_filter: true,
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "replicate",
+        costVariant: "4k",
+        tokenCountCompletionVideoSeconds: 10,
+        totalCost: expect.closeTo(1.8, 8),
+        totalPrice: 1.8,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(98.2, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Pro Replace rejects an oversized source before submitting to Replicate", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("replicate", "media");
+    const video = "https://media.example.test/over-limit.mp4";
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(
+            `https://gen.pollinations.ai/video/replace-the-rider?model=prunaai/p-video-2-pro-replace&resolution=4k&reference_videos=${encodeURIComponent(video)}&reference_images=${encodeURIComponent(INPUT_IMAGE_URL)}`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        ),
+        withInlineGenerationCoordinator(env),
+        context,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("seconds or shorter");
+    expect(mocks.replicate.state.calls).toHaveLength(0);
+    await waitOnExecutionContext(context);
+});
+
+test("Lipsync bills reported seconds once and preserves Quest Pollen", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const first = await generate(LIPSYNC_PATH, key);
+    const replay = await generate(LIPSYNC_PATH, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(first.headers.get("x-usage-completion-video-seconds")).toBe("6");
+    expect(replay.headers.get("x-cache")).toBe("HIT");
+    expect(mocks.replicate.state.calls).toEqual([
+        {
+            model: LIPSYNC_MODEL,
+            cancelAfter: "285s",
+            input: {
+                video: LIPSYNC_VIDEO,
+                audio: LIPSYNC_AUDIO,
+                enable_safety_filter: true,
+                seed: 196,
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: LIPSYNC_MODEL,
+        modelProviderUsed: "replicate",
+        tokenCountCompletionVideoSeconds: 6,
+        totalCost: expect.closeTo(0.15, 8),
+        totalPrice: 0.15,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(99.85, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Lipsync rejects missing audio and fails closed on missing billing usage", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    const missingAudio = new URL(`https://gen.pollinations.ai${LIPSYNC_PATH}`);
+    missingAudio.searchParams.delete("reference_audios");
+    const missingAudioContext = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(missingAudio, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        missingAudioContext,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("one replacement audio track");
+    expect(mocks.replicate.state.calls).toHaveLength(0);
+    await waitOnExecutionContext(missingAudioContext);
+
+    mocks.replicate.state.omitLipsyncUsage = true;
+    const missingUsageContext = createExecutionContext();
+    const noUsage = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${LIPSYNC_PATH}`, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        missingUsageContext,
+    );
+    expect(noUsage.status).toBe(502);
+    expect(await noUsage.text()).toContain("no valid billable video duration");
+    await waitOnExecutionContext(missingUsageContext);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
+    expect((await getUserBalance(drizzle(env.DB), userId)).packBalance).toBe(
+        100,
+    );
+});
+
+test("Upscale Turbo bills the returned 4K tier when 720p is requested", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 100, packBalance: 100 },
+    });
+    const first = await generate(UPSCALE_PATH, key);
+    const replay = await generate(UPSCALE_PATH, key);
+
+    expect(first.headers.get("content-type")).toContain("video/mp4");
+    expect(first.headers.get("x-usage-completion-video-seconds")).toBe("15");
+    expect(replay.headers.get("x-cache")).toBe("HIT");
+    expect(mocks.replicate.state.calls).toEqual([
+        {
+            model: UPSCALE_MODEL,
+            cancelAfter: "285s",
+            input: {
+                video: LIPSYNC_VIDEO,
+                target: "720p",
+                fps: 60,
+                turbo: true,
+                enable_safety_filter: true,
+            },
+        },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: UPSCALE_MODEL,
+        modelProviderUsed: "replicate",
+        costVariant: "4k",
+        tokenCountCompletionVideoSeconds: 15,
+        totalCost: expect.closeTo(0.42, 8),
+        totalPrice: 0.42,
+    });
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(99.58, 8);
+    expect(balance.tierBalance).toBe(100);
+});
+
+test("Upscale Turbo rejects a truncated video before billing and permits a retry", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "replicate", "media");
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 100 },
+    });
+    mocks.media.state.truncateVideo = true;
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(`https://gen.pollinations.ai${UPSCALE_PATH}`, {
+            headers: { authorization: `Bearer ${key}` },
+        }),
+        withInlineGenerationCoordinator(env),
+        context,
+    );
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    await response.arrayBuffer();
+    await waitOnExecutionContext(context);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
+    expect((await getUserBalance(drizzle(env.DB), userId)).packBalance).toBe(
+        100,
+    );
+
+    mocks.media.state.truncateVideo = false;
+    await generate(UPSCALE_PATH, key);
+    expect(mocks.replicate.state.calls).toHaveLength(2);
+    expect(
+        (await getUserBalance(drizzle(env.DB), userId)).packBalance,
+    ).toBeCloseTo(99.58, 8);
+});
+
 test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", async ({
     paidApiKey,
     mocks,
 }) => {
-    await mocks.enable("tinybird", "openrouter");
-    syncImageEnv(
-        { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
-        ["OPENROUTER_API_KEY"],
-    );
+    await mocks.enable("tinybird", "xai", "media");
+    syncImageEnv({ XAI_API_KEY: "xai-test-key" } as CloudflareBindings, [
+        "XAI_API_KEY",
+    ]);
 
     await generate("/v1/images/edits", paidApiKey, {
         method: "POST",
@@ -284,18 +653,12 @@ test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", as
         }),
     });
 
-    expect(mocks.openrouter.state.calls).toEqual([
+    expect(mocks.xai.state.calls).toEqual([
         expect.objectContaining({
-            model: "x-ai/grok-imagine-image-2.0",
+            model: "grok-imagine-image-2.0",
             quality: "low",
-            resolution: "2K",
-            provider: { only: ["xai"], allow_fallbacks: false },
-            input_references: [
-                {
-                    type: "image_url",
-                    image_url: { url: INPUT_IMAGE_URL },
-                },
-            ],
+            resolution: "2k",
+            images: [{ url: INPUT_IMAGE_URL, type: "image_url" }],
         }),
     ]);
     expect(mocks.tinybird.state.events).toHaveLength(1);
@@ -304,11 +667,11 @@ test("Grok Imagine Image 2.0 forwards and bills its quality-resolution tier", as
         modelUsed: "x-ai/grok-imagine-image-2.0",
         costVariant: "low_2k",
         tokenCountPromptImage: 1,
-        tokenPricePromptImage: 0.01 * 1.055,
+        tokenPricePromptImage: 0.01,
         tokenCountCompletionImage: 1,
-        tokenPriceCompletionImage: 0.06 * 1.055,
-        totalCost: expect.closeTo(0.07 * 1.055, 8),
-        totalPrice: 0.07385,
+        tokenPriceCompletionImage: 0.06,
+        totalCost: expect.closeTo(0.07, 8),
+        totalPrice: 0.07,
     });
 });
 
@@ -338,3 +701,105 @@ test("H3 Max bills reference provider units without inflating video duration", a
         isBilledUsage: true,
     });
 });
+
+// fal's FLUX 3 Max units are resolution-weighted (about 2 per second at 720p,
+// 3.41 at 1080p), so charges use fal's units at fal's live unit price.
+test("FLUX 3 Max bills fal's units at fal's live unit price at 1080p", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "fal", "media");
+    const response = await generate(
+        `/image/flux-3-max-1080p?model=black-forest-labs/flux-3-max&seed=15392&duration=5&resolution=1080p`,
+        paidApiKey,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-usage-provider-billable-units")).toBe(
+        "21.28",
+    );
+    expect(response.headers.get("x-usage-provider-unit-cost")).toBe("0.05");
+    expect(mocks.fal.state.submissions).toBe(1);
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        modelUsed: "black-forest-labs/flux-3-max",
+        costVariant: "1080p",
+        tokenCountCompletionVideoSeconds: 5,
+        totalCost: 1.064,
+        totalPrice: 1.064,
+        isBilledUsage: true,
+    });
+});
+
+test("FLUX 3 Max bills fal's units at the default resolution", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "fal", "media");
+    const response = await generate(
+        `/image/flux-3-max-720p?model=black-forest-labs/flux-3-max&seed=15392&duration=5`,
+        paidApiKey,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        modelUsed: "black-forest-labs/flux-3-max",
+        tokenCountCompletionVideoSeconds: 5,
+        totalCost: 1.064,
+        totalPrice: 1.064,
+        isBilledUsage: true,
+    });
+});
+
+test.for(["primary", "unavailable", "9:21"] as const)(
+    "FLUX 3.1 bills the primary quote and serving receipt (%s)",
+    // The real fal queue client waits five seconds before the first status poll.
+    { timeout: 12_000 },
+    async (scenario, { mocks }) => {
+        const clock = vi
+            .spyOn(Date, "now")
+            .mockReturnValue(Date.parse("2026-12-04T00:00:00Z"));
+        try {
+            await mocks.enable("fal", "openrouter", "tinybird", "media");
+            const fallback = scenario === "unavailable";
+            mocks.openrouter.state.failFlux31 = fallback;
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            const model = "black-forest-labs/flux-3-1-image";
+            const aspectQuery =
+                scenario === "9:21" ? "&aspectRatio=9%3A21" : "";
+            const response = await generate(
+                `/image/openrouter-flux-billing-${scenario}?model=${model}&seed=616${aspectQuery}`,
+                key,
+            );
+            expect(
+                response.headers.get("x-usage-provider-billable-units"),
+            ).toBe(fallback ? "1" : "0.0075");
+            expect(mocks.fal.state.submissions).toBe(fallback ? 1 : 0);
+            expect(mocks.openrouter.state.calls).toHaveLength(1);
+            if (scenario === "9:21") {
+                expect(mocks.openrouter.state.calls[0]).toMatchObject({
+                    aspect_ratio: "9:21",
+                });
+            }
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0]).toMatchObject({
+                modelRequested: model,
+                modelProviderUsed: fallback ? "fal" : "openrouter",
+                modelUsed: fallback ? `${model}:fal` : model,
+                totalPrice: 0.0079125,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(
+                fallback ? 0.015 : 0.0079125,
+                9,
+            );
+            const balance = await getUserBalance(drizzle(env.DB), userId);
+            expect(balance.packBalance).toBeCloseTo(100 - 0.0079125, 9);
+        } finally {
+            clock.mockRestore();
+        }
+    },
+);

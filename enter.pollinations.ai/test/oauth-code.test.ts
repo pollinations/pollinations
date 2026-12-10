@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, vi } from "vitest";
-import { test } from "./fixtures.ts";
+import { expireKeyCreationCooldown, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 
@@ -73,6 +73,13 @@ describe("OAuth authorization server metadata", () => {
         expect(meta.device_authorization_endpoint).toBe(
             `${BASE}/api/device/code`,
         );
+        expect(meta.scopes_supported).toEqual([
+            "generate",
+            "profile",
+            "usage",
+            "keys",
+            "machines",
+        ]);
         expect(meta.response_types_supported).toEqual(["code"]);
         expect(meta.grant_types_supported).toEqual([
             "authorization_code",
@@ -229,6 +236,17 @@ describe("POST /api/oauth/token (authorization_code + PKCE)", () => {
         expect(body.error).toBe("invalid_request");
     });
 
+    test("a JSON null body returns unsupported_grant_type, not 500", async () => {
+        const res = await SELF.fetch(`${BASE}/api/oauth/token`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "null",
+        });
+        expect(res.status).toBe(400);
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toBe("unsupported_grant_type");
+    });
+
     test("device_code grant works through the standard token endpoint", async () => {
         const db = drizzle(env.DB, { schema });
         const deviceCode = crypto.randomUUID();
@@ -379,6 +397,66 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
                 user_id: expect.any(String),
             }),
         ]);
+    }, 30000);
+
+    test("keyless client: code binds to its redirect and PKCE, not to a pk_", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "github");
+
+        async function createKeylessCode(): Promise<string> {
+            const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                body: JSON.stringify({
+                    apiKey: "sk_minted_by_consent",
+                    redirectUri: REDIRECT_URI,
+                    codeChallenge: await s256(VERIFIER),
+                    codeChallengeMethod: "S256",
+                }),
+            });
+            expect(res.status).toBe(200);
+            return ((await res.json()) as { code: string }).code;
+        }
+
+        // The SDK sends an empty client_id when the app has no App Key.
+        const tokenRes = await SELF.fetch(
+            `${BASE}/api/oauth/token`,
+            formPost({
+                ...validTokenParams(await createKeylessCode()),
+                client_id: "",
+            }),
+        );
+        expect(tokenRes.status).toBe(200);
+        expect(
+            ((await tokenRes.json()) as { access_token: string }).access_token,
+        ).toBe("sk_minted_by_consent");
+
+        // A keyless code can't be redeemed as some App Key's code...
+        const asKeyed = await SELF.fetch(
+            `${BASE}/api/oauth/token`,
+            formPost(validTokenParams(await createKeylessCode())),
+        );
+        expect(((await asKeyed.json()) as { error: string }).error).toBe(
+            "invalid_grant",
+        );
+
+        // ...and an App Key's code can't be redeemed without its client_id.
+        const keyedCode = crypto.randomUUID();
+        await putCode(keyedCode);
+        const { client_id: _, ...withoutClientId } =
+            validTokenParams(keyedCode);
+        const asKeyless = await SELF.fetch(
+            `${BASE}/api/oauth/token`,
+            formPost(withoutClientId),
+        );
+        expect(((await asKeyless.json()) as { error: string }).error).toBe(
+            "invalid_grant",
+        );
     }, 30000);
 
     test("rejects an unregistered redirect_uri", async ({
@@ -631,6 +709,7 @@ describe("GET /api/oauth/userinfo", () => {
         expect(bare).not.toHaveProperty("email");
 
         // profile scope granted → PII included
+        await expireKeyCreationCooldown();
         const profileKey = await mint(["profile"]);
         const profileRes = await SELF.fetch(`${BASE}/api/oauth/userinfo`, {
             headers: { Authorization: `Bearer ${profileKey}` },

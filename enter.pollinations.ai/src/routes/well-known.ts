@@ -1,4 +1,5 @@
-import { CONSENT_PERMISSIONS } from "@shared/auth/authorize-config.ts";
+import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
+import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -30,7 +31,7 @@ export const wellKnownRoutes = new Hono<Env>()
             token_endpoint: `${origin}/api/oauth/token`,
             userinfo_endpoint: `${origin}/api/oauth/userinfo`,
             device_authorization_endpoint: `${origin}/api/device/code`,
-            scopes_supported: [...CONSENT_PERMISSIONS],
+            scopes_supported: [...OAUTH_SCOPES],
             response_types_supported: ["code"],
             grant_types_supported: ["authorization_code", DEVICE_CODE_GRANT],
             code_challenge_methods_supported: ["S256"],
@@ -48,4 +49,16 @@ export const wellKnownRoutes = new Hono<Env>()
             `${getCurrentGenOrigin(c)}/.well-known/api-catalog`,
             308,
         );
+    })
+    .get("/x402", (c) => {
+        // x402scan fan-out discovery: the payable prepaid-key URLs. Most x402
+        // payments are cents, so a $1 key comes before the Pollen packs.
+        const origin = getPublicOrigin(c);
+        c.header("Cache-Control", "public, max-age=3600");
+        return c.json({
+            version: 1,
+            resources: ["1", ...POLLEN_PACKS.map(({ packKey }) => packKey)].map(
+                (amount) => `${origin}/api/x402/keys/${amount}`,
+            ),
+        });
     });

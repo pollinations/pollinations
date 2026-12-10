@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { isD1Overloaded } from "./d1-calls.ts";
 import {
     getTinybirdDatasourceIngestUrl,
     sendErrorEventToTinybird,
@@ -50,7 +51,7 @@ type UpstreamErrorOptions = {
      * surface a stable, machine-readable code (e.g. `content_policy_violation`)
      * that callers can detect regardless of the HTTP status.
      */
-    errorCode?: string;
+    errorCode?: OverrideErrorCode;
     /**
      * Usage the provider billed even though the request failed, such as an
      * xAI video rejected after generation. Tracking charges it.
@@ -66,7 +67,7 @@ export class UpstreamError extends HTTPException {
     public readonly upstreamStatus?: number;
     public readonly responseBody?: string;
     public readonly upstreamHeaders?: UpstreamHeaders;
-    public readonly errorCode?: string;
+    public readonly errorCode?: OverrideErrorCode;
     public readonly billedUsage?: Usage;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
@@ -162,22 +163,40 @@ export type ImageInputErrorCode =
 /**
  * Codes we emit in place of the status-derived code, keyed by the status they
  * are emitted with. The response envelope's `code` is therefore not always
- * `getErrorCode(status)`, and the published schema must say so.
+ * `getErrorCode(status)`, and the published schema must say so. `errorCode`
+ * is typed from this map, so a code missing here fails the typecheck.
  */
-const OVERRIDE_ERROR_CODES: Record<number, readonly string[]> = {
-    402: ["KEY_BUDGET_EXHAUSTED", "INSUFFICIENT_BALANCE", "QUEST_POLLEN_ONLY"],
+const OVERRIDE_ERROR_CODES = {
+    402: [
+        "KEY_BUDGET_EXHAUSTED",
+        "INSUFFICIENT_BALANCE",
+        "QUEST_POLLEN_RESTRICTED",
+        "QUEST_POLLEN_ONLY",
+    ],
     400: [
         "content_blocked",
+        // Vertex, Vercel Google and xAI video moderation; the rest use 422.
+        "content_policy_violation",
         "failed_to_download_image",
         "invalid_image_url",
         "image_too_large",
         "unsupported_image_media_type",
+        "context_length_exceeded",
+        "output_token_limit_exceeded",
+        "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-};
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
+    502: ["empty_response"],
+    503: ["provider_rate_limit"],
+} as const;
+
+export type OverrideErrorCode =
+    (typeof OVERRIDE_ERROR_CODES)[keyof typeof OVERRIDE_ERROR_CODES][number];
 
 export function getErrorCodesForStatus(status: number): [string, ...string[]] {
-    return [getErrorCode(status), ...(OVERRIDE_ERROR_CODES[status] ?? [])];
+    const overrides: Record<number, readonly string[]> = OVERRIDE_ERROR_CODES;
+    return [getErrorCode(status), ...(overrides[status] ?? [])];
 }
 
 const GenericErrorDetailsSchema = z
@@ -212,9 +231,11 @@ const FixUrlSchema = z
 export function createErrorResponseSchema(
     status: ContentfulStatusCode,
 ): z.ZodObject {
+    // An upstream input error keeps its 400 status but carries upstream details,
+    // so a 400 has two possible shapes.
     const errorDetailsSchema =
         status === 400
-            ? ValidationErrorDetailsSchema
+            ? z.union([ValidationErrorDetailsSchema, GenericErrorDetailsSchema])
             : GenericErrorDetailsSchema;
     return z.object({
         status: z.literal(status),
@@ -285,6 +306,10 @@ const MAX_ERROR_MESSAGE_LENGTH = 2000;
 const MAX_STACK_LENGTH = 12000;
 const MAX_UPSTREAM_BODY_LENGTH = 16000;
 
+// Drizzle/D1 errors embed the failing SQL text and its bound parameters, which
+// include stored API key hashes. They belong in the logs, never in a response.
+const QUERY_ERROR_PATTERN = /Failed query:|\nparams: /;
+
 export async function handleError<TEnv extends ErrorHandlerEnv>(
     err: Error,
     c: Context<TEnv>,
@@ -298,6 +323,15 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
     // Set the error on the context for it to be tracked
     c.set("error", err);
 
+    // D1 runs one query at a time and refuses work while its queue is full,
+    // usually for a few seconds. Ask clients to back off instead of retrying,
+    // whichever error wraps the overload.
+    if (isD1Overloaded(err)) {
+        await emitServerError(c, err, 503, timestamp, log);
+        c.header("Retry-After", "5");
+        return c.json(createInternalErrorResponse(err, 503, timestamp), 503);
+    }
+
     if (err instanceof UpstreamError) {
         const status = err.status;
         if (status >= 500)
@@ -306,6 +340,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("UpstreamError: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (err.errorCode === "provider_rate_limit") {
+            const retryAfter = providerRetryAfter(err);
+            if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
             createUpstreamErrorResponse(err, status, timestamp),
@@ -321,6 +359,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("HttpException: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
@@ -370,16 +414,18 @@ function createErrorResponse(
         details,
         code,
         fixUrl,
+        message,
     }: {
         details?: Record<string, unknown>;
-        code?: string;
+        code?: OverrideErrorCode;
         fixUrl?: string;
+        message?: string;
     } = {},
 ): ErrorResponse {
     return {
         success: false,
         error: {
-            message: error.message || getDefaultErrorMessage(status),
+            message: message ?? publicErrorMessage(error, status),
             code: code ?? getErrorCode(status),
             timestamp,
             ...(details && { details }),
@@ -387,6 +433,22 @@ function createErrorResponse(
         },
         status,
     };
+}
+
+/**
+ * A 5xx body may carry the error message, but a database failure describes the
+ * query and its bound parameters. `emitServerError` has already logged the full
+ * error, so answer with the generic message instead of leaking the SQL text and
+ * stored API key hashes.
+ */
+function publicErrorMessage(
+    error: Error,
+    status: ContentfulStatusCode,
+): string {
+    const message = error.message || getDefaultErrorMessage(status);
+    return status >= 500 && QUERY_ERROR_PATTERN.test(message)
+        ? getDefaultErrorMessage(status)
+        : message;
 }
 
 function createValidationErrorResponse(
@@ -400,6 +462,8 @@ function createValidationErrorResponse(
     });
 }
 
+// Unexpected errors can carry any internal detail, not only query dumps.
+// Callers get the default message; the server_error log keeps the error.
 function createInternalErrorResponse(
     error: Error,
     status: ContentfulStatusCode,
@@ -407,7 +471,30 @@ function createInternalErrorResponse(
 ): ErrorResponse {
     return createErrorResponse(error, status, timestamp, {
         details: { name: error.name },
+        message: getDefaultErrorMessage(status),
     });
+}
+
+/** Providers can supply Retry-After, milliseconds, or a delay in the TPM error. */
+function providerRetryAfter(error: UpstreamError): string | undefined {
+    const standard = error.upstreamHeaders?.["retry-after"];
+    if (
+        standard &&
+        (/^\d+$/.test(standard) || Number.isFinite(Date.parse(standard)))
+    )
+        return standard;
+    const ms = error.upstreamHeaders?.["retry-after-ms"];
+    if (ms && /^\d+$/.test(ms)) return String(Math.ceil(Number(ms) / 1000));
+    const delay = /please try again in (\d+(?:\.\d+)?)(ms|s)\b/i.exec(
+        error.message,
+    );
+    if (delay)
+        return String(
+            Math.ceil(
+                Number(delay[1]) / (delay[2].toLowerCase() === "ms" ? 1000 : 1),
+            ),
+        );
+    return undefined;
 }
 
 function createUpstreamErrorResponse(
@@ -423,12 +510,18 @@ function createUpstreamErrorResponse(
             upstreamBody: error.responseBody,
         },
         code: error.errorCode,
+        message:
+            error.errorCode === "context_length_exceeded"
+                ? "The input exceeds the model’s context window. Shorten it before retrying."
+                : error.errorCode === "provider_rate_limit"
+                  ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
+                  : undefined,
     });
 }
 
 /**
  * Remap upstream statuses that are our operational concern (auth, routing,
- * quota, conflicts, proxy timeouts) to 502 Bad Gateway. Leaves input-content
+ * quota, conflicts, deleted upstreams, proxy timeouts) to 502 Bad Gateway. Leaves input-content
  * errors (400/413/415/422) as-is since those can reflect user input we failed to
  * validate.
  */
@@ -436,7 +529,7 @@ export function remapUpstreamStatus(status: number): ContentfulStatusCode {
     // A timeout waiting on our provider is a gateway failure, not a caller's
     // incomplete request. Keep upstreamStatus separately for retry decisions.
     if (status === 408) return 504;
-    const remapTo502 = new Set([401, 402, 403, 404, 409, 429, 524]);
+    const remapTo502 = new Set([401, 402, 403, 404, 409, 410, 429, 524]);
     if (remapTo502.has(status)) return 502;
     return status as ContentfulStatusCode;
 }
@@ -476,7 +569,7 @@ export function getDefaultErrorMessage(status: number): string {
     const messages: Record<number, string> = {
         400: "Something was wrong with the input data, check the details for more info.",
         401: "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
-        402: "Insufficient pollen balance or API key budget exhausted.",
+        402: "Check the account balance and key budget.",
         403: "Access denied! You don't have the required permissions for this resource or model.",
         404: "Oh no, there's nothing here.",
         405: "That HTTP method isn't supported here. Please check the API docs.",
@@ -496,18 +589,36 @@ export function getDefaultErrorMessage(status: number): string {
     return messages[status] || "UNKNOWN_ERROR";
 }
 
+/**
+ * Reports a 5xx that never reached `handleError`, such as one Better Auth
+ * answered itself. Its request inputs stay out: auth requests carry OAuth
+ * codes and client secrets.
+ */
+export async function reportServerError<TEnv extends ErrorHandlerEnv>(
+    c: Context<TEnv>,
+    error: Error,
+    status: number,
+): Promise<void> {
+    const timestamp = new Date().toISOString();
+    await emitServerError(c, error, status, timestamp, getLogger(["hono"]), {
+        withInputs: false,
+    });
+}
+
 async function emitServerError<TEnv extends ErrorHandlerEnv>(
     c: Context<TEnv>,
     error: Error,
     status: number,
     timestamp: string,
     log: Logger,
+    { withInputs = true } = {},
 ): Promise<void> {
     const envelope = await createServerErrorEnvelope(
         c,
         error,
         status,
         timestamp,
+        withInputs,
     );
     log.error(
         "server_error route={routePath} status={status} class={errorClass}",
@@ -532,6 +643,7 @@ async function createServerErrorEnvelope<TEnv extends ErrorHandlerEnv>(
     error: Error,
     status: number,
     timestamp: string,
+    withInputs: boolean,
 ): Promise<ServerErrorEnvelope> {
     const vars = c.var as Partial<{
         auth: {
@@ -589,7 +701,7 @@ async function createServerErrorEnvelope<TEnv extends ErrorHandlerEnv>(
             error instanceof UpstreamError ? error.upstreamHeaders : undefined,
         modelRequested: vars.model?.requested,
         resolvedModelRequested: vars.model?.resolved,
-        requestInputs: await collectRequestInputs(c),
+        requestInputs: withInputs ? await collectRequestInputs(c) : undefined,
         userId: vars.auth?.user?.id,
         userTier: vars.auth?.user?.tier,
         apiKeyId: vars.auth?.apiKey?.id,

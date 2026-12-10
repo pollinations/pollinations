@@ -125,6 +125,27 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
         });
     });
 
+    it("sends Grok Imagine Video 1.5 to its own xAI model at xAI rates", async () => {
+        setXaiEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockXai(requests);
+
+        const result = await createAndReturnVideo("a calm ocean", {
+            ...baseParams,
+            model: "x-ai/grok-imagine-video-1.5",
+            resolution: "480p",
+        });
+
+        expect(requests[0].model).toBe("grok-imagine-video-1.5");
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-imagine-video-1.5",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["x-ai/grok-imagine-video-1.5"],
+            input: { resolution: "480p" },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(5 * 0.08, 10);
+    });
+
     it("bills the duration xAI reports and prices it per resolution", async () => {
         setXaiEnv();
         mockXai([], {
@@ -159,7 +180,36 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
 
         await expect(
             createAndReturnVideo("a calm ocean", baseParams),
-        ).rejects.toMatchObject({ status: 400 });
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
+    it("bills a video xAI charged for before moderation rejected it", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", duration: 4, respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({
+            status: 400,
+            billedUsage: { completionVideoSeconds: 4 },
+        });
+    });
+
+    it("does not bill a moderated video without a reported duration", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
     });
 
     it("maps an invalid_argument failure to a 400", async () => {

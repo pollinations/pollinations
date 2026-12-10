@@ -1,4 +1,5 @@
 import { isUserBanned } from "@shared/auth/ban.ts";
+import { isOfficialAgentPublisherGithubId } from "@shared/auth/official-agent-publishers.ts";
 import { communityResponsesUrl } from "@shared/community-endpoint-urls.ts";
 import {
     type CommunityEndpointRuntime,
@@ -19,6 +20,7 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { AgentCatalogConfig } from "./agent-catalog.ts";
+import type { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 
 export type CommunityModelRegistryEntry = {
     id: string;
@@ -29,28 +31,67 @@ export type CommunityModelRegistryEntry = {
     agentConfig?: AgentCatalogConfig;
 };
 
-export type CommunityModelEnv = Pick<CloudflareBindings, "DB" | "KV">;
+export type CommunityModelEnv = Pick<
+    CloudflareBindings,
+    "DB" | "KV" | "COMMUNITY_CATALOG"
+>;
 
-// One shared copy of the catalog for every gen isolate: each isolate running
-// the full-table query on its own 60s expiry was most of the D1 load. Bump
-// the version when the entry shape changes, or Workers mid-deploy serve each
-// other's entries.
-const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v2";
-const COMMUNITY_CATALOG_CACHE_TTL_SECONDS = 60;
+// The minute cron refreshes this shared catalog before expiry. Request-driven
+// expiry alone fans out the full-table query across KV's cached misses.
+// Bump the version when the entry shape changes.
+export const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v3";
+export function communityCatalog(env: CommunityModelEnv) {
+    return env.COMMUNITY_CATALOG.getByName(
+        "catalog",
+    ) as DurableObjectStub<CommunityCatalog>;
+}
 
-export async function getCommunityModelRegistryEntries(
+export type CommunityModelSnapshot = {
+    entries: CommunityModelRegistryEntry[];
+    expiresAt: number;
+};
+
+const CATALOG_READ_WAIT_MS = 2_000;
+
+export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
-): Promise<CommunityModelRegistryEntry[]> {
-    const cached = await env.KV.get<CommunityModelRegistryEntry[]>(
-        COMMUNITY_CATALOG_CACHE_KEY,
-        "json",
-    ).catch(() => null);
-    if (cached) return cached;
-    const entries = await queryCommunityModelRegistryEntries(env.DB);
-    await env.KV.put(COMMUNITY_CATALOG_CACHE_KEY, JSON.stringify(entries), {
-        expirationTtl: COMMUNITY_CATALOG_CACHE_TTL_SECONDS,
-    }).catch(() => {});
-    return entries;
+): Promise<CommunityModelSnapshot | null> {
+    const deadline = Date.now() + CATALOG_READ_WAIT_MS;
+    async function read() {
+        const cached = await env.KV.get<CommunityModelSnapshot>(
+            COMMUNITY_CATALOG_CACHE_KEY,
+            { type: "json", cacheTtl: 30 },
+        ).catch(() => null);
+        if (cached && cached.expiresAt > Date.now()) return cached;
+        if (Date.now() >= deadline) return null;
+        // A location can still cache a KV miss after another one publishes.
+        const response = await communityCatalog(env).read(deadline);
+        const snapshot = await response?.json<CommunityModelSnapshot>();
+        return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
+    }
+
+    return waitForCatalogRead(read(), deadline);
+}
+
+/** The edge and the shared coordinator use the same caller deadline. */
+export async function waitForCatalogRead<T>(
+    read: Promise<T>,
+    deadline: number,
+): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            read,
+            new Promise<null>((resolve) => {
+                timer = setTimeout(
+                    () => resolve(null),
+                    Math.max(0, deadline - Date.now()),
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export async function resetCommunityModelRegistryCache(
@@ -59,7 +100,7 @@ export async function resetCommunityModelRegistryCache(
     await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
 }
 
-async function queryCommunityModelRegistryEntries(
+export async function queryCommunityModelRegistryEntries(
     dbBinding: CloudflareBindings["DB"],
 ): Promise<CommunityModelRegistryEntry[]> {
     const db = drizzle(dbBinding, { schema });
@@ -70,6 +111,7 @@ async function queryCommunityModelRegistryEntries(
             banned: schema.user.banned,
             banExpires: schema.user.banExpires,
             ownerGithubUsername: schema.user.githubUsername,
+            ownerGithubId: schema.user.githubId,
             providerName: schema.user.communityProviderName,
             providerUrl: schema.user.communityProviderUrl,
             providerIconUrl: schema.user.communityProviderIconUrl,
@@ -243,9 +285,12 @@ async function queryCommunityModelRegistryEntries(
             ...runtimeEndpoint,
             addedDate: row.createdAt.getTime(),
         });
+        const isAgent = usesAgentRunToken(communityEndpoint);
         const info = modelInfoFromDefinition(modelId, definition, {
             community: true,
-            agent: usesAgentRunToken(communityEndpoint),
+            agent: isAgent,
+            verified:
+                isAgent && isOfficialAgentPublisherGithubId(row.ownerGithubId),
         });
         // Definitions carry only provider traits. An endpoint agent's own
         // declared traits, such as calling Pollinations models through its

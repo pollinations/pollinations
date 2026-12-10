@@ -1,4 +1,5 @@
 import { ModelCapabilitySchema } from "@shared/registry/model-info.ts";
+import { MODEL_CATEGORIES } from "@shared/registry/registry.ts";
 import { z } from "zod";
 
 export const splitList = (value: string) =>
@@ -10,7 +11,7 @@ export const splitList = (value: string) =>
 export const ModelListQueryParamsSchema = z.object({
     reliability: z.enum(["reliable", "all"]).optional().meta({
         description:
-            "Defaults to reliable: public community proxy models need more than 80% success across the last 50 eligible requests within seven days, or no observations. Official models, agents, and private models are unaffected. Fallback rescues count as successes. Use all to bypass only this discovery filter; permissions and private visibility still apply. Exact-ID calls and fallback routing are unaffected.",
+            "Defaults to reliable: public community models and agents need more than 80% success across the last 50 eligible requests within seven days, or no observations; an agent whose base model no longer exists is hidden. Official models and private models are unaffected. Fallback rescues count as successes. Use all to bypass only this discovery filter; permissions and private visibility still apply. Exact-ID calls and fallback routing are unaffected.",
     }),
     source: z.enum(["official", "community"]).optional().meta({
         description:
@@ -23,6 +24,9 @@ export const ModelListQueryParamsSchema = z.object({
     query: z.string().optional().meta({
         description:
             "Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match.",
+    }),
+    category: z.enum(MODEL_CATEGORIES).optional().meta({
+        description: "Filter by model category.",
     }),
     capabilities: z
         .string()

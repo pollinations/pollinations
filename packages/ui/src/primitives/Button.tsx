@@ -4,6 +4,7 @@ import type {
     ReactNode,
 } from "react";
 import { cn } from "../lib/cn.ts";
+import { CheckIcon } from "./icons/index.tsx";
 
 /** Semantic action roles. Label recipes live on Chip. */
 type ButtonIntent =
@@ -38,22 +39,22 @@ const appearanceClasses: Record<ButtonAppearance, string> = {
         "polli:border-theme-text-strong/20 polli:hover:border-theme-text-strong/45",
 };
 
-// Cascade-driven base — reads [data-theme] vars.
+// Cascade-driven base — reads [data-theme] vars. The filled button is the
+// fill / on-fill pair: the same honey with dark text as a selected tab, in both
+// modes (grey inside neutral chrome). Quiet buttons use `neutral`.
 const themeClasses =
-    "polli:bg-theme-bg-active polli:text-theme-text-strong " +
-    "polli:hover:bg-theme-bg-hover polli:hover:text-theme-text-hover polli:transition-colors";
+    "polli:bg-theme-fill polli:text-theme-on-fill " +
+    "polli:hover:bg-theme-fill-hover polli:transition-colors";
 
-// Primary actions have a soft accent fill in light mode and an outline in dark.
-// `brand` keeps a calm hover; `commit` strengthens the fill on hover and focus.
-const outlined =
-    "polli:border polli:border-theme-text-soft polli:bg-theme-bg-active/30 polli:text-theme-text-strong " +
-    "polli:transition-colors polli:[.dark_&]:bg-transparent";
+// Primary actions (`brand`, `commit`) are the nectar style: an ink outline that
+// fills with honey on hover and focus, and Polli waggles while busy. The look
+// lives in styles/index.css (.polli-nectar). `done` holds the honey fill, shows
+// a check and puffs pollen once an action has succeeded.
+const nectarIntents: ButtonIntent[] = ["brand", "commit"];
 const intentClasses: Record<ButtonIntent, string> = {
-    brand: `${outlined} polli:hover:bg-theme-bg-active/50 polli:[.dark_&]:hover:bg-theme-text-soft/10`,
-    commit:
-        `${outlined} polli:hover:border-theme-bg-active polli:hover:bg-theme-bg-active ` +
-        "polli:focus-visible:border-theme-bg-active polli:focus-visible:bg-theme-bg-active " +
-        "polli:[.dark_&]:hover:bg-theme-bg-active polli:[.dark_&]:focus-visible:bg-theme-bg-active",
+    // `relative` holds the rising fill; as a utility a caller can override it.
+    brand: "polli-nectar polli:relative",
+    commit: "polli-nectar polli:relative",
     danger:
         "polli:border polli:border-intent-danger-text polli:bg-intent-danger-bg-light polli:text-intent-danger-text " +
         "polli:hover:bg-intent-danger-bg-hover polli:focus-visible:bg-intent-danger-bg-hover polli:transition-colors " +
@@ -61,16 +62,18 @@ const intentClasses: Record<ButtonIntent, string> = {
     info:
         "polli:bg-intent-info-bg-light polli:text-intent-info-text " +
         "polli:hover:bg-intent-info-bg-hover polli:transition-colors",
-    // A quiet white pill on the desk, like the colour toggle; hover previews
-    // the accent as the ambient button does.
+    // A quiet white pill on the desk, like the colour toggle; hover is the
+    // same pale wash of the fill as an unselected tab or menu row.
     surface:
         "polli:bg-surface-opaque polli:text-theme-text-strong " +
-        "polli:hover:bg-theme-bg-hover polli:hover:text-theme-text-hover polli:transition-colors",
+        "polli:hover:bg-theme-fill-wash polli:transition-colors",
     // Secondary actions never take the accent: one step stronger grey on hover.
     neutral:
         "polli:bg-theme-bg-subtle polli:text-theme-text-base " +
         "polli:hover:bg-theme-text-muted/25 polli:hover:text-theme-text-strong polli:transition-colors",
 };
+
+const pollenGrains = [0, 1, 2, 3, 4, 5, 6, 7];
 
 type BaseButtonProps = {
     icon?: ReactNode;
@@ -80,7 +83,13 @@ type BaseButtonProps = {
     appearance?: ButtonAppearance;
     size?: keyof typeof pillSizes;
     className?: string;
+    /** Unavailable: dimmed and skipped by the keyboard. */
     disabled?: boolean;
+    /** Working on the action: full strength, still focusable, Polli waggles,
+     * clicks are ignored. Not the same as unavailable, so it never dims. */
+    loading?: boolean;
+    /** The action just succeeded; shown briefly before the flow moves on. */
+    done?: boolean;
 };
 
 const buttonClasses = ({
@@ -89,15 +98,18 @@ const buttonClasses = ({
     size,
     className,
     disabled,
-    busy,
-}: BaseButtonProps & { disabled?: boolean; busy?: boolean }) => {
+    loading,
+    done,
+}: BaseButtonProps) => {
     const colorClasses = intent ? intentClasses[intent] : themeClasses;
     const sizeClasses = appearance === "raised" ? raisedSizes : pillSizes;
     return cn(
         "polli-control polli:inline-flex polli:items-center polli:justify-center polli:self-center polli:font-body polli:text-sm polli:font-medium polli:leading-normal polli:box-border polli:border polli:border-transparent",
-        // A busy button is working, not unavailable: it keeps its strength.
-        busy
-            ? "polli:cursor-progress"
+        // A loading or done button is not unavailable: it keeps its strength.
+        loading || done
+            ? done
+                ? "polli:cursor-default"
+                : "polli:cursor-progress"
             : disabled
               ? "polli:opacity-50 polli:cursor-not-allowed"
               : "polli:hover:filter polli:hover:brightness-105 polli:cursor-pointer",
@@ -108,10 +120,23 @@ const buttonClasses = ({
     );
 };
 
+/** Busy and disabled state come from `loading` / `disabled`. Declared as
+ * `never` because TypeScript does not check unknown hyphenated JSX
+ * attributes, so omitting them alone would not reject them. Wrappers that
+ * pass their props through to Button intersect this too. */
+export type NoRawBusyProps = {
+    "aria-busy"?: never;
+    "aria-disabled"?: never;
+};
+
 export type ButtonProps<T extends React.ElementType = "button"> =
     PropsWithChildren<BaseButtonProps> & {
         as?: T;
-    } & Omit<React.ComponentPropsWithoutRef<T>, keyof BaseButtonProps | "as">;
+    } & NoRawBusyProps &
+        Omit<
+            React.ComponentPropsWithoutRef<T>,
+            keyof BaseButtonProps | "as" | "aria-busy" | "aria-disabled"
+        >;
 
 export function Button<T extends React.ElementType = "button">({
     as,
@@ -122,6 +147,8 @@ export function Button<T extends React.ElementType = "button">({
     size,
     className,
     disabled,
+    loading,
+    done,
     ...buttonProps
 }: ButtonProps<T>) {
     const Component: React.ElementType = as || "button";
@@ -137,26 +164,36 @@ export function Button<T extends React.ElementType = "button">({
             onClick?: (event: ReactMouseEvent) => void;
         }
     ).onClick;
-    const ariaBusy = (
-        buttonProps as { "aria-busy"?: boolean | "true" | "false" }
-    )["aria-busy"];
-    const busy = ariaBusy === true || ariaBusy === "true";
-    const handleClick = disabled
-        ? (event: ReactMouseEvent) => {
-              event.preventDefault();
-              event.stopPropagation();
-          }
-        : onClick;
+    const nectar = intent !== undefined && nectarIntents.includes(intent);
+    // Loading and done keep focus (no native `disabled`), so keyboard and
+    // screen-reader users stay on the button; clicks are dropped instead.
+    const working = Boolean(loading || done);
+    const unavailable = Boolean(disabled) && !working;
+    const handleClick =
+        disabled || working
+            ? (event: ReactMouseEvent) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+              }
+            : onClick;
 
     return (
         <Component
             {...buttonProps}
             data-intent={intent}
-            {...(isButton ? { type: buttonType ?? "button", disabled } : {})}
-            {...(!isButton && disabled
-                ? { "aria-disabled": true, tabIndex: -1 }
+            data-done={done || undefined}
+            aria-busy={loading || undefined}
+            aria-disabled={working || (!isButton && unavailable) || undefined}
+            {...(isButton
+                ? { type: buttonType ?? "button", disabled: unavailable }
                 : {})}
-            {...(isAnchor && disabled ? { href: undefined } : {})}
+            {...(!isButton && unavailable ? { tabIndex: -1 } : {})}
+            {...(isAnchor && unavailable ? { href: undefined } : {})}
+            // A working link drops its href so no click (middle-click
+            // included) can follow it, but stays a focusable link.
+            {...(isAnchor && working
+                ? { href: undefined, role: "link", tabIndex: 0 }
+                : {})}
             onClick={handleClick}
             className={buttonClasses({
                 intent,
@@ -164,22 +201,35 @@ export function Button<T extends React.ElementType = "button">({
                 size,
                 className,
                 disabled,
-                busy,
+                loading,
+                done,
             })}
         >
-            {icon && (
+            {nectar && <span aria-hidden="true" className="polli-nectar-fx" />}
+            {(icon || loading || (nectar && done)) && (
                 <span
                     aria-hidden="true"
-                    className="polli:mr-2 polli:flex polli:size-4 polli:shrink-0 polli:[&>svg]:size-full"
+                    className="polli:relative polli:mr-2 polli:flex polli:size-4 polli:shrink-0 polli:[&>svg]:size-full"
                 >
-                    {busy ? (
-                        <span className="polli:block polli:size-full polli:animate-spin polli:rounded-full polli:border-2 polli:border-current polli:border-r-transparent polli:motion-reduce:animate-none" />
+                    {/* One loading sign everywhere: Polli waggles in the
+                        icon slot of any loading button, icon or not. */}
+                    {done && nectar ? (
+                        <CheckIcon />
+                    ) : loading ? (
+                        <span className="polli-bee" />
                     ) : (
                         icon
                     )}
                 </span>
             )}
             {children}
+            {nectar && done && (
+                <span aria-hidden="true" className="polli-burst">
+                    {pollenGrains.map((grain) => (
+                        <i key={grain} />
+                    ))}
+                </span>
+            )}
         </Component>
     );
 }

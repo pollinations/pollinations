@@ -74,6 +74,84 @@ test.for(["text", "empty"])(
     },
 );
 
+test("transcription refuses an upload over 50 MB before parsing it", async ({
+    paidApiKey,
+}) => {
+    const mocks = createFetchMock({ tinybird: createMockTinybird() });
+    await mocks.enable("tinybird");
+    const form = new FormData();
+    form.set("model", "google/gemini-3.5-transcribe");
+    form.set(
+        "file",
+        new File([new Uint8Array(51 * 1024 * 1024 + 1)], "long.wav", {
+            type: "audio/wav",
+        }),
+    );
+    // Sent with Content-Length, as real clients do.
+    const encoded = new Response(form);
+    const body = await encoded.arrayBuffer();
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request("https://gen.pollinations.ai/v1/audio/transcriptions", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${paidApiKey}`,
+                "content-type": encoded.headers.get("content-type") ?? "",
+                "content-length": String(body.byteLength),
+            },
+            body,
+        }),
+        withInlineGenerationCoordinator(env),
+        ctx,
+    );
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+        error: { message: "Transcription audio must be 50 MB or smaller." },
+    });
+    await waitOnExecutionContext(ctx);
+    expect(
+        mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+    ).toHaveLength(0);
+});
+
+test.for([
+    ["abc", "temperature must be a number"],
+    ["0.5abc", "temperature must be a number"],
+    ["5", "temperature must be between 0 and 1"],
+    ["-1", "temperature must be between 0 and 1"],
+])(
+    "transcription rejects temperature=%s before calling the provider",
+    async ([value, message], { paidApiKey }) => {
+        const mocks = createFetchMock({ tinybird: createMockTinybird() });
+        await mocks.enable("tinybird");
+        const form = new FormData();
+        form.set("model", "openai/whisper-large-v3");
+        form.set(
+            "file",
+            new File(["audio"], "test.mp3", { type: "audio/mpeg" }),
+        );
+        form.set("temperature", value);
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/audio/transcriptions", {
+                method: "POST",
+                headers: { authorization: `Bearer ${paidApiKey}` },
+                body: form,
+            }),
+            withInlineGenerationCoordinator(env),
+            ctx,
+        );
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+            error: { message },
+        });
+        await waitOnExecutionContext(ctx);
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+    },
+);
+
 test("transcription enforces the API key's allowed models", async ({
     restrictedApiKey,
 }) => {

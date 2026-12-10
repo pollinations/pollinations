@@ -6,7 +6,7 @@ allowed-tools: Bash(polli *)
 
 # polli — Pollinations CLI
 
-Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and invite-only my-models.
+Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and your own community models (my-models).
 
 If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary).
 
@@ -17,7 +17,7 @@ If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides t
 - User wants to **transcribe speech** or run TTS
 - User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
-- User wants to inspect **quests** or manage invite-only **my-models**
+- User wants to inspect **quests** or manage or check the health of their own community models (**my-models**)
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
@@ -54,7 +54,8 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Developer earnings | `polli earnings` (`--days <n>`) |
 | List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
-| Manage invite-only community models | `polli my-models list` |
+| Manage your community models | `polli my-models list` |
+| Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
 | Use Pollinations agents in Zed or JetBrains (ACP) | `polli acp [agent]` as the editor's agent server command; editor MCP servers become agent tools |
 | Connect a coding harness to Pollinations | `polli harness <bloom\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
@@ -226,8 +227,9 @@ polli my-models update <id> --description "Updated description"
 polli my-models update <id> --paid-only            # only accept the paid balance; --no-paid-only reverts
 polli my-models update <id> --required-safety privacy,secrets,sexual,violence,shield
 polli my-models delete <id>
+polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
-`my-models` manages owned community text, image, and transcription models. Any account can create private models; `communityEndpointsAllowed: true` is required only to publish them. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
+`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
 
 ### Register an image my-model
 ```bash
@@ -280,7 +282,7 @@ polli keys update <id> --all-models  # remove the model restriction
 polli keys revoke <id>                                             # id comes from `keys list --verbose`
 ```
 `--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
-`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models where that invite-only feature is enabled, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
+`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
 
 ### Connect a coding harness
 Polli defaults to `openai/gpt-6-sol`; `--model <id>` overrides it. Bloom is key-only and keeps its own model selection.

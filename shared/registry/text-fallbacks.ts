@@ -658,17 +658,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "qwen/qwen3.8-2.4t-a95b": {
-        // SiliconFlow FP8 rates include OpenRouter's 5.5% credit-purchase fee.
-        "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8": {
-            provider: "openrouter",
-            cost: {
-                promptTextTokens: perMillion(2) * 1.055,
-                promptCachedTokens: perMillion(0.25) * 1.055,
-                completionTextTokens: perMillion(6) * 1.055,
-            },
-        },
-    },
     "qwen/qwen3.7-plus": {
         "qwen/qwen3.7-plus:alibaba": {
             provider: "alibaba",
@@ -1475,19 +1464,6 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15) * 1.055,
                 completionTextTokens: perMillion(0.6) * 1.055,
-            },
-        },
-    },
-    "qwen/qwen3-vl-235b-a22b-thinking": {
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16": {
-            supportedParameters: CHAT_PARAMETERS.openRouterQwenVl,
-            provider: "openrouter",
-            addedDate: new Date("2026-09-01").getTime(),
-            cost: {
-                promptTextTokens: perMillion(0.98) * 1.055,
-                promptImageTokens: perMillion(0.98) * 1.055,
-                completionTextTokens: perMillion(3.95) * 1.055,
-                completionReasoningTokens: perMillion(3.95) * 1.055,
             },
         },
     },

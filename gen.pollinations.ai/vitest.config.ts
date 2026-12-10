@@ -381,24 +381,39 @@ export default defineConfig(async ({ mode }) => {
                                 jsonrpc: string;
                                 id?: string | number;
                                 method?: string;
+                                params?: {
+                                    name?: string;
+                                    arguments?: { urls?: string[] };
+                                };
                             };
                             const headers = new Headers({
                                 "Content-Type": "application/json",
                             });
                             if (payload.method === "tools/call") {
-                                headers.set("x-pollinations-mcp-cost", "0.007");
+                                // Exa's list rates: a search, or a page each.
+                                const pages =
+                                    payload.params?.name === "web_fetch_exa"
+                                        ? (payload.params.arguments?.urls
+                                              ?.length ?? 0)
+                                        : 0;
+                                headers.set(
+                                    "x-pollinations-mcp-cost",
+                                    String(pages ? pages / 1000 : 0.007),
+                                );
                                 headers.set(
                                     "x-pollinations-mcp-tool",
-                                    "web_search_exa",
+                                    pages ? "web_fetch_exa" : "web_search_exa",
                                 );
                                 headers.set("x-pollinations-mcp-status", "200");
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-id",
-                                    "exa.search.v1",
+                                    pages
+                                        ? "exa.contents.text.v1"
+                                        : "exa.search.v1",
                                 );
                                 headers.set(
                                     "x-pollinations-mcp-adjustment-units",
-                                    "1",
+                                    String(pages || 1),
                                 );
                             }
                             return Response.json(

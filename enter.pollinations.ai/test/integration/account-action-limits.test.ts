@@ -82,6 +82,7 @@ test("account mutations and the public sync webhook reject bursts before D1", as
     });
     const limit = vi.fn(async () => ({ success: false }));
     for (const [method, path, headers] of [
+        ["POST", "/keys", { Authorization: "Bearer sk_example" }],
         ["PATCH", "/keys/example"],
         ["PATCH", "/keys/example", { Authorization: "Bearer sk_example" }],
         ["DELETE", "/keys/example"],

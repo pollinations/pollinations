@@ -307,11 +307,6 @@ const OPENROUTER_ROUTES = [
         "google/gemini-3.1-pro-preview",
         "google-vertex/global",
     ],
-    [
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ],
 ] as const;
 
 function fallbackRoutes(fallbacks: Record<string, Record<string, unknown>>) {

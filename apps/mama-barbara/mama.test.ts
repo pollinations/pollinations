@@ -3,8 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
-const { budgetWarning, checkSignIns, expiryWarning, load, onUpdate } =
-    await import("./mama.ts");
+const {
+    budgetWarning,
+    checkSignIns,
+    expiryWarning,
+    load,
+    onUpdate,
+    signInUrl,
+} = await import("./mama.ts");
 
 const inDays = (days: number) =>
     new Date(Date.now() + days * 86_400_000).toISOString();
@@ -165,7 +171,27 @@ test("Delete her removes a Barbara whose key the sign-in may not revoke", async 
     assert.equal(saves, 1);
 });
 
-test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
+test("the sign-in link fills in a $10 budget and keeps the code a string", () => {
+    const url = new URL(signInUrl("2E345678"));
+    assert.equal(url.pathname, "/authorize");
+    // The consent page reads each search value as JSON when it can.
+    const search = Object.fromEntries(
+        [...url.searchParams].map(([k, v]) => {
+            try {
+                return [k, JSON.parse(v)];
+            } catch {
+                return [k, v];
+            }
+        }),
+    );
+    assert.deepEqual(search, {
+        user_code: "2E345678",
+        scope: "generate profile usage machines keys",
+        budget: 10,
+    });
+});
+
+test("a new Barbara gets what the sign-in has left after a day of rent", async (t) => {
     const owner = { key: "sk_owner", barbaras: [] as unknown[] };
     await load({
         get: async () => ({ 42: owner }),
@@ -204,7 +230,14 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
                 return Response.json({
                     data: [{ id: "k1", name: "polli-sandbox-inew" }],
                 });
-            if (pathname === "/account/keys/k1") return Response.json({});
+            // Enter takes her key's budget out of the sign-in's up front.
+            if (pathname === "/account/keys/k1") {
+                const { pollenBudget } = JSON.parse(String(init.body));
+                return signIn.pollenBudget !== null &&
+                    pollenBudget > signIn.pollenBudget - 0.02
+                    ? new Response("over budget", { status: 403 })
+                    : Response.json({});
+            }
             // Her box's envd: setting her up stops here.
             return new Response("unreachable", { status: 502 });
         },
@@ -223,24 +256,25 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
             },
         });
 
-    // Her 10 Pollen alone isn't enough: the box's first lease comes first.
-    for (const pollenBudget of [5, 10, 11.5]) {
+    // A day of rent plus $1 for her is the least that starts her box.
+    for (const pollenBudget of [0, 1.5, 2.9]) {
         signIn = { expiresAt: null, pollenBudget };
         await newBot();
         assert.match(
             sent.at(-1) ?? "",
-            /It pays for the \$10 she can spend and her computer, about \$2\.0 a day.*Send \/signin and clear the budget/,
+            /costs about \$2\.0 a day, and she needs at least \$1 on top.*Send \/signin and raise or clear the budget/,
         );
         assert.ok(
-            sent.at(-1)?.includes(`budget of $${pollenBudget.toFixed(2)}`),
+            sent.at(-1)?.includes(`has $${pollenBudget.toFixed(2)} left`),
         );
     }
     assert.ok(!calls.some((call) => call.startsWith("POST /alpha/e2b")));
 
-    // A budget that covers both sets her up.
-    signIn = { expiresAt: null, pollenBudget: 12 };
+    // The $10 the sign-in page starts with sets her up with what's left
+    // after a day of rent.
+    signIn = { expiresAt: null, pollenBudget: 10 };
     await newBot();
-    assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
+    assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":8}'));
     calls.length = 0;
 
     // Signed in without a budget: her box is made and its key gets hers.

@@ -3,11 +3,12 @@ import {
     BotIcon,
     ClockIcon,
     EditableCombobox,
+    FileIcon,
     ImageIcon,
     InlineLink,
     Section,
+    ShieldCheckIcon,
     SparklesIcon,
-    SpeakerIcon,
     TabButton,
     TokensIcon,
     UsageIcon,
@@ -700,18 +701,29 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         </span>
                     </p>
                     <p className="flex items-start gap-1.5">
-                        <SpeakerIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <FileIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                            <strong>/K chars · /K bytes:</strong> speech priced
-                            per thousand characters or UTF-8 bytes of input
-                            text.
+                            <strong>/K chars · /K bytes</strong> means per 1,000
+                            characters or 1,000 UTF-8 bytes of input text.
+                        </span>
+                    </p>
+                    <p className="flex items-start gap-1.5">
+                        <ShieldCheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                            <strong>Prompt safety</strong> charges for each
+                            started block of 1,000 characters checked, even if
+                            the request is blocked. Fully cached checks are
+                            free.
                         </span>
                     </p>
                     <p className="flex items-start gap-1.5">
                         <UsageIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                            <strong>requests /$1:</strong> estimated from the
-                            median observed cost over the last 7 days.
+                            <strong>Requests /$1</strong> estimates how many
+                            typical requests $1 buys, including prompt safety.
+                            It uses the median price of successful paid requests
+                            over the last 7 days. A dash means there isn’t
+                            enough pricing data yet.
                         </span>
                     </p>
                 </div>

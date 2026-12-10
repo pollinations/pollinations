@@ -8,15 +8,19 @@
 import { formatCount } from "@pollinations/ui";
 import type { ModelInfo } from "./registry/model-info.ts";
 
+type CatalogPricing = Partial<
+    Pick<
+        ModelInfo,
+        | "agent"
+        | "pricing"
+        | "pricing_variants"
+        | "pricing_adjustments"
+        | "capabilities"
+    >
+>;
+
 /** Agents can spend on downstream calls even when their wrapper has no price. */
-export function hasFreePricing(
-    model: Partial<
-        Pick<
-            ModelInfo,
-            "agent" | "pricing" | "pricing_variants" | "pricing_adjustments"
-        >
-    >,
-): boolean {
+export function hasFreeGeneration(model: CatalogPricing): boolean {
     const hasRate = (rates: Record<string, string>) =>
         Object.values(rates).some((value) => Number(value) > 0);
     return (
@@ -24,7 +28,19 @@ export function hasFreePricing(
         model.pricing !== undefined &&
         !hasRate(model.pricing) &&
         !model.pricing_variants?.some(({ pricing }) => hasRate(pricing)) &&
-        !model.pricing_adjustments?.some(({ price }) => Number(price) > 0)
+        !model.pricing_adjustments?.some(
+            ({ kind, price }) => kind !== "safety" && Number(price) > 0,
+        )
+    );
+}
+
+export function hasFreePricing(model: CatalogPricing): boolean {
+    return (
+        hasFreeGeneration(model) &&
+        !model.capabilities?.includes("pollinations_models") &&
+        !model.pricing_adjustments?.some(
+            ({ kind, price }) => kind === "safety" && Number(price) > 0,
+        )
     );
 }
 

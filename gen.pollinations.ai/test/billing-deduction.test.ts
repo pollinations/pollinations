@@ -17,6 +17,10 @@ import {
 } from "@shared/billing/internal-automation.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import {
+    reserveWalletHold,
+    settleWalletHold,
+} from "@shared/billing/wallet-holds.ts";
+import {
     apikey as apiKeyTable,
     rewards as rewardsTable,
     user as userTable,
@@ -60,6 +64,31 @@ async function getApiKeyBalance(apiKeyId: string) {
 }
 
 describe("billing deduction", () => {
+    it("settles the scan and finite key budget once, including when two requests compete for the last unit", async () => {
+        const userId = await createUser({ tierBalance: 1, packBalance: 0 });
+        const { id: key } = await createTestApiKey({
+            userId,
+            pollenBudget: 0.0001,
+        });
+        const holds = [crypto.randomUUID(), crypto.randomUUID()];
+        for (const id of holds) {
+            expect(
+                await reserveWalletHold(db, {
+                    id,
+                    userId,
+                    bucket: "tier",
+                    amount: 0.0001,
+                }),
+            ).toBe(true);
+        }
+        const settle = (id: string) =>
+            settleWalletHold(db, userId, id, 0.0001, key);
+        const settled = await Promise.all(holds.map(settle));
+        expect(settled.filter(Boolean)).toHaveLength(1);
+        for (const id of holds) expect(await settle(id)).toBeUndefined();
+        expect(await getApiKeyBalance(key)).toBe(0);
+        expect((await getUserBalance(db, userId)).tierBalance).toBe(0.9999);
+    });
     it("freezes previously earned Quest Pollen at preflight and settlement, preserving paid usage and manual clears", async () => {
         const userId = await createUser({ tierBalance: 35.5, packBalance: 2 });
         // The flag is applied after the wallet was funded, as in the backfill.

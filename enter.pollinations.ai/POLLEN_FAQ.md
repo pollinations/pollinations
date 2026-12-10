@@ -29,13 +29,15 @@ For a [GitHub contribution quest](https://github.com/pollinations/pollinations/b
 
 Pollinations is prepaid. Depending on the model, you might pay per token, image, or second. [Models](https://enter.pollinations.ai/models) shows rates in US dollars. [Activity](https://enter.pollinations.ai/activity) shows what you spent by model or API key.
 
+A community publisher can require prompt checks. The usual request payer covers the scan even when it blocks generation. Look for **Prompt safety** in the model catalog. Fully reused checks cost $0.
+
 Top-ups are one-time purchases with no subscription. Stripe Checkout shows the payment methods available to you. You can enable automatic top-ups in [Credits](https://enter.pollinations.ai/pollen) with a supported saved payment method.
 
 ## What are Quest and Paid balances? {#what-are-quest-and-paid-balances #how-does-my-pollen-wallet-work}
 
 Quests earn **Quest balance**. Top-ups add **Paid balance**. Earnings from apps and models go to the same balance type the caller used. Credit cannot be transferred between accounts or redeemed outside Pollinations.
 
-Each request charges one balance. For most models, Quest balance pays when it covers the final cost. Otherwise, available Paid balance pays the whole charge. Paid-only models always use Paid balance.
+Each charge uses one balance. A prompt scan and its generation are separate charges. For most models, Quest balance pays when it covers the final cost. Otherwise, available Paid balance pays the whole charge. Paid-only models always use Paid balance.
 
 ## Why was my request refused when I still have credit?
 
@@ -51,7 +53,7 @@ Connect works without an App Key. Register a publishable App Key (`pk_`) to show
 
 ## Who pays when someone uses my app? {#what-is-pollinations-pay}
 
-With [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay), users approve a spending limit and pay for their requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
+With [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay), users approve a spending limit and pay for their requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. Publisher-selected scan fees earn no app markup. You can track your developer earnings in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
 
 ## Can I host my app or run code here? {#is-pollinations-a-coding-tool-or-app-builder}
 
@@ -64,7 +66,7 @@ Publish a static site for free at `<name>.pollinations.app` with [Sites](https:/
 Open [My listings](https://enter.pollinations.ai/my-models) and choose what you want to build or publish.
 
 - **Agent** — Create a [prompt or code agent](https://gen.pollinations.ai/docs/tag/publish-an-agent), then copy its model ID from the listing. Callers pay for the models and tools the agent uses.
-- **Model** — [Register an endpoint](https://gen.pollinations.ai/docs/tag/publish-a-model) you operate for text, images, video, transcription, speech, or embeddings. A priced public model earns you 75% of what users spend on it, as Pollinations credit.
+- **Model** — [Register an endpoint](https://gen.pollinations.ai/docs/tag/publish-a-model) you operate for text, images, video, transcription, speech, or embeddings. A priced public model earns you 75% of its generation charges, as Pollinations credit.
 - **App** — Submit your app for review to appear in the [app catalog](https://pollinations.ai/apps).
 
 Link GitHub to create agents or model listings. You can keep them private or [request publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) to make them public.

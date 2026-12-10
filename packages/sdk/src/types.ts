@@ -1313,6 +1313,17 @@ export interface ModelInfo {
     duration_step?: number;
     max_reference_images?: number;
     max_reference_videos?: number;
+    max_reference_audios?: number;
+    /** Verified provider limits on input audio. Omission means unspecified. */
+    audio_input_constraints?: {
+        min_seconds?: number;
+        max_seconds?: number;
+        max_total_seconds?: number;
+        /** Reference audio must come with a reference image or video. */
+        requires_reference_visual?: boolean;
+    };
+    /** Omission means unspecified. An empty array means neither is accepted. */
+    transcription_options?: ("language" | "prompt")[];
     capabilities?: ModelCapability[];
     tools?: boolean;
     vision?: boolean;

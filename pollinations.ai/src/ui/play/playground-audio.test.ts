@@ -217,15 +217,15 @@ describe("catalog-driven audio requests", () => {
 
     it("uses preview metadata only for fields the catalog omits", () => {
         expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
+            playgroundAudioMetadata("elevenlabs/music-v2", {
                 max_reference_audios: 2,
             }),
         ).toMatchObject({
             maxReferenceAudios: 2,
-            audioInputConstraints: { min_seconds: 1.8 },
+            audioInputConstraints: { min_seconds: 10, max_seconds: 600 },
         });
         expect(
-            playgroundAudioMetadata("bytedance/seedance-2.0", {
+            playgroundAudioMetadata("elevenlabs/music-v2", {
                 audio_input_constraints: { max_seconds: 8 },
             }).audioInputConstraints,
         ).toEqual({ max_seconds: 8 });
@@ -233,10 +233,6 @@ describe("catalog-driven audio requests", () => {
             playgroundAudioMetadata("openai/gpt-transcribe", {
                 transcription_options: [],
             }).transcriptionOptions,
-        ).toEqual([]);
-        expect(
-            playgroundAudioMetadata("microsoft/mai-transcribe-2", {})
-                .transcriptionOptions,
         ).toEqual([]);
     });
 

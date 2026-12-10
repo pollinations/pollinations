@@ -133,6 +133,9 @@ function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
         ],
         maxReferenceImages: 1,
         maxReferenceVideos: 1,
+        // params.ts requires exactly one audio clip plus a photo or video.
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
     } as const satisfies ModelDefinition;
 }
 
@@ -1449,6 +1452,12 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1735,6 +1744,13 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 5,
+        // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
+        audioInputConstraints: {
+            min_seconds: 1,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2478,6 +2494,12 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2, // Video keyframe slots: start + end.
+        maxReferenceAudios: 10,
+        // Replicate: total 30 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 30,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 4,
         defaultDuration: 4,
@@ -3006,6 +3028,13 @@ const IMAGE_BASE_SERVICES = {
             "reference_audios",
         ],
         maxReferenceImages: 2,
+        maxReferenceAudios: 3,
+        // fal reference-to-video: 2-15 s per clip, 15 s total.
+        audioInputConstraints: {
+            min_seconds: 2,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -3293,6 +3322,8 @@ const IMAGE_BASE_SERVICES = {
         ],
         maxReferenceImages: 0,
         maxReferenceVideos: 1,
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
         minDuration: 1,
         maxDuration: 60,
         defaultDuration: 5, // Estimate only. The shorter input sets the output length.

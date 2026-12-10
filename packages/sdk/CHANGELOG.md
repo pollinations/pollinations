@@ -2,6 +2,15 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.47] - 2026-12-10
+
+### Added
+
+- `ModelInfo` adds `max_reference_audios`, `audio_input_constraints` (per-clip
+  and combined length limits, and whether reference audio needs a reference
+  image or video) and `transcription_options` (whether a transcription model
+  uses `language` and `prompt`).
+
 ## [5.1.0-alpha.46] - 2026-12-10
 
 ### Fixed

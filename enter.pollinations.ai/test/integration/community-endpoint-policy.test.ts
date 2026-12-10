@@ -995,10 +995,12 @@ describe("community endpoint configuration policy", () => {
                 day: "1970-01-01",
                 failure_group: 1,
                 status: 400,
-                code: "BAD_REQUEST",
+                code: "invalid_image_url",
+                host: "caller-media.example.net",
                 counted: 2,
                 last_at: "2026-10-15 16:00:00",
-                message: "Invalid messages",
+                message:
+                    "Bad image https://caller-media.example.net/secret.png",
             },
             {
                 ...row,
@@ -1008,7 +1010,27 @@ describe("community endpoint configuration policy", () => {
                 code: "INSUFFICIENT_BALANCE",
                 counted: 7,
                 last_at: "2026-10-15 15:00:00",
-                message: "This model uses the paid balance only.",
+                message: "Your paid balance has $0.0042.",
+            },
+            {
+                ...row,
+                day: "1970-01-01",
+                failure_group: 1,
+                status: 400,
+                code: "provider_echo_prompt_secret",
+                counted: 1,
+                last_at: "2026-10-15 13:00:00",
+                message: "Prompt 'my secret plan' rejected",
+            },
+            {
+                ...row,
+                day: "1970-01-01",
+                failure_group: 1,
+                status: 400,
+                code: "another_provider_code",
+                counted: 2,
+                last_at: "2026-10-15 12:00:00",
+                message: "",
             },
             {
                 ...row,
@@ -1025,32 +1047,45 @@ describe("community endpoint configuration policy", () => {
             headers: { Authorization: `Bearer ${accountToken}` },
         });
         expect(health.status).toBe(200);
-        const body = (await health.json()) as {
+        const text = await health.text();
+        const body = JSON.parse(text) as {
             days: { day: string; succeeded: number; failed: number }[];
             failures: unknown[];
             refusals: unknown[];
             runs: unknown[];
         };
         expect(body.runs).toEqual([]);
-        // 4xx are refusals, most common first; retried ones are left out.
+        // 4xx are refusals by status and Gen's own code, most common first;
+        // retried ones are left out and unknown codes merge into OTHER. The
+        // caller's host and messages never reach the owner.
         expect(body.refusals).toEqual([
             {
                 status: 402,
                 code: "INSUFFICIENT_BALANCE",
-                host: "",
                 refused: 7,
                 lastAt: "2026-10-15T15:00:00.000Z",
-                message: "This model uses the paid balance only.",
             },
             {
                 status: 400,
-                code: "BAD_REQUEST",
-                host: "",
+                code: "OTHER",
+                refused: 3,
+                lastAt: "2026-10-15T13:00:00.000Z",
+            },
+            {
+                status: 400,
+                code: "invalid_image_url",
                 refused: 2,
                 lastAt: "2026-10-15T16:00:00.000Z",
-                message: "Invalid messages",
             },
         ]);
+        for (const leak of [
+            "caller-media",
+            "$0.0042",
+            "my secret plan",
+            "provider_echo_prompt_secret",
+        ]) {
+            expect(text).not.toContain(leak);
+        }
         expect(mocks.tinybird.state.pipeCalls.at(-1)?.query).toMatchObject({
             model: created.modelId,
         });

@@ -182,7 +182,7 @@ const REFUSAL_HINTS: Record<string, string> = {
         "Callers’ accounts are unverified, so their Quest balance is locked.",
     KEY_BUDGET_EXHAUSTED: "Callers’ keys reached the budget their owner set.",
     CONCURRENCY_LIMIT: "Callers sent more requests at once than allowed.",
-    400: "The request was invalid; the message says why.",
+    400: "The request was invalid, for example a bad parameter or input.",
     403: "Callers’ keys are not allowed to use this model.",
     429: "Callers hit a rate limit.",
 };
@@ -200,7 +200,7 @@ function Refusals({ refusals }: { refusals: Health["refusals"] }) {
             <ul className="grid gap-2">
                 {refusals.map((refusal) => (
                     <RefusalRow
-                        key={`${refusal.status}-${refusal.code}-${refusal.host}`}
+                        key={`${refusal.status}-${refusal.code}`}
                         refusal={refusal}
                     />
                 ))}
@@ -217,7 +217,6 @@ function RefusalRow({ refusal }: { refusal: Health["refusals"][number] }) {
                 <span className="font-mono text-xs text-theme-text-strong [overflow-wrap:anywhere]">
                     {refusal.status}
                     {refusal.code && ` · ${refusal.code}`}
-                    {refusal.host && ` · from ${refusal.host}`}
                 </span>
                 <span className="text-xs text-theme-text-muted">
                     {formatCount(refusal.refused)} refused · last{" "}
@@ -225,11 +224,6 @@ function RefusalRow({ refusal }: { refusal: Health["refusals"][number] }) {
                 </span>
             </div>
             {hint && <p className="text-xs text-theme-text-base">{hint}</p>}
-            {refusal.message && (
-                <p className="font-mono text-xs text-theme-text-muted [overflow-wrap:anywhere]">
-                    {refusal.message}
-                </p>
-            )}
         </li>
     );
 }

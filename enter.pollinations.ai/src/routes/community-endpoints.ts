@@ -17,6 +17,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import * as schema from "@shared/db/better-auth.ts";
+import { getErrorCodesForStatus } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import {
     getModels,
@@ -340,6 +341,35 @@ type RunRow = {
 // Tinybird returns DateTime as "YYYY-MM-DD hh:mm:ss" in UTC.
 const tinybirdTimeToIso = (value: string) =>
     new Date(`${value.replace(" ", "T")}Z`).toISOString();
+
+// Refused (4xx) calls that were a caller's final answer, most common first.
+// The owner is a third party to the caller, so only the status, Gen's own
+// error code (anything else becomes OTHER), the count and the latest time
+// leave Enter; hosts and messages carry the caller's data.
+function summarizeRefusals(rows: HealthRow[]) {
+    const groups = new Map<
+        string,
+        { status: number; code: string; refused: number; lastAt: string }
+    >();
+    for (const row of rows) {
+        if (row.status >= 500 || !row.counted) continue;
+        const code = getErrorCodesForStatus(row.status).includes(row.code)
+            ? row.code
+            : "OTHER";
+        const key = `${row.status} ${code}`;
+        const lastAt = tinybirdTimeToIso(row.last_at);
+        const seen = groups.get(key);
+        groups.set(key, {
+            status: row.status,
+            code,
+            refused: (seen?.refused ?? 0) + row.counted,
+            lastAt: seen && seen.lastAt > lastAt ? seen.lastAt : lastAt,
+        });
+    }
+    return [...groups.values()]
+        .sort((a, b) => b.refused - a.refused)
+        .slice(0, 5);
+}
 
 type EndpointProbeKind = "models" | "test";
 
@@ -950,7 +980,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Get Model Health",
             description:
-                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Up to five groups of 4xx refusals that were a caller's final answer, most common first; they do not count toward the success rate. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
+                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Up to five groups of 4xx refusals that were a caller's final answer, by status and Pollinations error code only, most common first; they do not count toward the success rate. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Model health",
@@ -1032,20 +1062,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                         lastAt: tinybirdTimeToIso(row.last_at),
                         message: row.message,
                     })),
-                // Refused calls, most common first. Informational only: they
-                // stay out of the success rate and the listing rule.
-                refusals: groups
-                    .filter((row) => row.status < 500 && row.counted > 0)
-                    .sort((a, b) => b.counted - a.counted)
-                    .slice(0, 5)
-                    .map((row) => ({
-                        status: row.status,
-                        code: row.code,
-                        host: row.host,
-                        refused: row.counted,
-                        lastAt: tinybirdTimeToIso(row.last_at),
-                        message: row.message,
-                    })),
+                refusals: summarizeRefusals(groups),
                 runs: runs.map((run) => ({
                     id: run.run_id,
                     startedAt: tinybirdTimeToIso(run.started_at),

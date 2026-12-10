@@ -102,6 +102,17 @@ if (process.argv.length <= 2) {
     program.help();
 }
 
+// A closed pipe (`polli models | head`) is a successful query with nowhere
+// to write, not a failure: swallow EPIPE and exit 0 so the published output
+// contract ("non-zero only on auth failure, rate limit, network error, or
+// invalid args") holds. Any other stream error still surfaces.
+for (const stream of [process.stdout, process.stderr]) {
+    stream.on("error", (err) => {
+        if (err.code === "EPIPE") process.exit(0);
+        throw err;
+    });
+}
+
 program.parseAsync(process.argv).catch((err) => {
     if (err instanceof ExitSignal) {
         // Set the code and let the event loop drain: an immediate

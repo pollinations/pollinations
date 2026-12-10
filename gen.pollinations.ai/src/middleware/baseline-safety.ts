@@ -156,9 +156,23 @@ export async function enforceImageBaselinePreCheck(
     const config = resolveActiveConfig(c);
     if (!config) return {};
 
+    // Cap what the moderation legs actually scan: the wired image path is
+    // otherwise the one route that forwards unbounded prompt bytes — a
+    // megabyte-scale prompt deterministically overruns the decision
+    // worker (2.5 s AbortSignal or a 4xx/502), which under the default
+    // open fail-mode degrades to an error_bypass verdict instead of the
+    // policy decision a scanned window would have returned. Same window
+    // convention as the text path (selectTextScanWindow keeps the last
+    // MAX_TEXT_SCAN_CHARS); the fingerprint below still identifies the
+    // full prompt.
+    const scanPrompt =
+        prompt.length > MAX_TEXT_SCAN_CHARS
+            ? prompt.slice(-MAX_TEXT_SCAN_CHARS)
+            : prompt;
+
     let promptVerdict: BaselineModerationVerdict;
     try {
-        promptVerdict = await moderatePromptBaseline(prompt, {
+        promptVerdict = await moderatePromptBaseline(scanPrompt, {
             hasEditImages: referenceImages.length > 0,
             config,
         });
@@ -182,7 +196,7 @@ export async function enforceImageBaselinePreCheck(
                 referenceImages.map((image) =>
                     moderateImageBaseline(image.buffer, image.mimeType, {
                         stage: "pre_image",
-                        prompt,
+                        prompt: scanPrompt,
                         promptBucket: promptVerdict.bucket,
                         config,
                     }),

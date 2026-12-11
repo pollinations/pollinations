@@ -12,9 +12,6 @@ const MIN_SUCCESS = 0.9;
 // DEGRADED also needs this many failed requests: 2 failures out of 13 is
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
-// A primary route below this, while callers stay above MIN_SUCCESS thanks
-// to a fallback, is "primary weak".
-const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
 
 // Final user-visible outcome per model: the rollup rows.
@@ -36,46 +33,12 @@ function modelHealth(rows) {
 // provider was called. Those failures are ours, never the primary's.
 export const NO_PROVIDER = "pollinations";
 
-// Each model's backend routes (attempts per provider), primaries first.
-function modelRoutes(rows) {
-    const routes = {};
-    for (const row of rows) {
-        if (row.is_rollup) continue;
-        routes[row.model] ??= [];
-        routes[row.model].push({
-            provider: row.provider,
-            fallback: Boolean(row.fallback_used),
-            ok: row.status_2xx,
-            attempts: row.total_requests - row.errors_4xx,
-        });
-    }
-    for (const list of Object.values(routes))
-        list.sort((a, b) => a.fallback - b.fallback || b.attempts - a.attempts);
-    return routes;
-}
-
-const primaryOf = (routes = []) => {
-    const primaries = routes.filter(
-        (r) => !r.fallback && r.provider !== NO_PROVIDER,
-    );
-    const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
-    const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
-    return { attempts, success: attempts > 0 ? ok / attempts : 1 };
-};
-
 export function modelCondition(info) {
     if (info.nonClient < MIN_REQUESTS) return null;
-    if (info.success < MIN_SUCCESS)
-        return info.nonClient - info.ok >= MIN_FAILURES
-            ? { ...info, kind: "DEGRADED" }
-            : null;
-    const primary = primaryOf(info.routes);
-    if (
-        primary.attempts >= MIN_REQUESTS &&
-        primary.success < PRIMARY_MIN_SUCCESS
-    )
-        return { ...info, kind: "PRIMARY_WEAK" };
-    return null;
+    if (info.success >= MIN_SUCCESS) return null;
+    return info.nonClient - info.ok >= MIN_FAILURES
+        ? { ...info, kind: "DEGRADED" }
+        : null;
 }
 
 const totalRequests = (rows) =>
@@ -104,14 +67,9 @@ export function conditions({
         found.analytics = { kind: "ANALYTICS_DOWN" };
         return found;
     }
-    const routes = modelRoutes(recent);
     for (const [model, h] of Object.entries(modelHealth(recent))) {
         if (!official.has(model)) continue;
-        const issue = modelCondition({
-            model,
-            ...h,
-            routes: routes[model] ?? [],
-        });
+        const issue = modelCondition({ model, ...h });
         if (issue) found[`model:${model}`] = issue;
     }
     const now10 = totalRequests(last10);
@@ -368,11 +326,6 @@ export const modelOf = (key) =>
 // status data or the platform. It opens once confirmed, updates on every
 // check that still finds it, and closes once clean; a closed incident is
 // never touched again. Returns what happened to each, and the next state.
-// A model's statuses from mild to bad: a closed card's title names the worst
-// one its incident reached.
-const SEVERITY = ["PRIMARY_WEAK", "DEGRADED"];
-const worse = (a, b) => (SEVERITY.indexOf(b) > SEVERITY.indexOf(a) ? b : a);
-
 export function step(state, found, now) {
     // Enter and GPU registry checks are independent of gen and analytics.
     // With analytics down, hostname checks can still be judged too.
@@ -393,7 +346,6 @@ export function step(state, found, now) {
             if (streak < (confirm ? CONFIRM_CHECKS : 1)) continue;
             open[key] = {
                 kind: info.kind,
-                worst: info.kind,
                 openedAt: now,
                 start: info,
                 info,
@@ -417,7 +369,6 @@ export function step(state, found, now) {
         open[key] = {
             ...incident,
             kind,
-            worst: worse(incident.worst ?? incident.kind, kind),
             pending: moved ? null : pending,
             info,
         };
@@ -579,7 +530,6 @@ const LABEL = {
     ANALYTICS_DOWN: "BLIND",
     PLATFORM_DROP: "DEGRADED",
     DEGRADED: "DEGRADED",
-    PRIMARY_WEAK: "PRIMARY WEAK",
     WATCH_DOWN: "DOWN",
     SIGNUP_BURST: "QUEST BALANCE RESTRICTED",
     LEGACY_DOWN: "DEGRADED",
@@ -625,9 +575,11 @@ function titleOf(key, info) {
     return "requests without a model label";
 }
 
-// An open card's colour by severity: red down, orange degraded, amber weak
-// primary. A recovered model is always green.
+// An open card's colour by severity: red down, orange degraded. A recovered
+// model is always green.
 const RED = 0xe24b4a;
+// Amber: a model card whose failures reached no caller, and community cards.
+export const AMBER = 0xef9f27;
 export const COLOR = {
     GEN_DOWN: RED,
     PUBLIC_DOWN: RED,
@@ -638,7 +590,6 @@ export const COLOR = {
     ANALYTICS_DOWN: RED,
     PLATFORM_DROP: RED,
     DEGRADED: 0xd85a30,
-    PRIMARY_WEAK: 0xef9f27,
     WATCH_DOWN: RED,
     // A farm signing up stands out like an outage, without the ping.
     SIGNUP_BURST: RED,
@@ -669,7 +620,7 @@ export const lineColor = (incident) =>
 const BADGE = {
     [RED]: "🔴",
     [COLOR.DEGRADED]: "🟠",
-    [COLOR.PRIMARY_WEAK]: "🟡",
+    [AMBER]: "🟡",
     [GREEN]: "🟢",
     [NEUTRAL]: "⚪",
 };
@@ -685,15 +636,13 @@ export const waiting = (record, now) =>
     record.pendingAt != null &&
     now - record.pendingAt < PENDING_MS;
 
-// Who an opening card pings: a weak primary never (the fallback keeps
-// callers whole), a model failing for a single caller neither, a Myceli-only
+// Who an opening card pings: a model failing for a single caller never, a Myceli-only
 // hostname neither (users are fine), a lone small error burst neither, a
 // burst of mostly D1 errors neither while the D1 card, which pinged for the
 // same stall, is open; a stale job as STALE_JOBS says; every other alert does.
 export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["PRIMARY_WEAK", "UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind))
-        return false;
+    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
     if (calm(incident)) return false;
     if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
         return false;
@@ -1008,7 +957,7 @@ function modelCard(model, incident) {
           ? RED
           : lastCountUnavailable
             ? NEUTRAL
-            : COLOR.PRIMARY_WEAK;
+            : AMBER;
     const label = closed ? "RECOVERED" : "OPEN";
     const title = `${label} · ${model}`;
     const panelRows = [];

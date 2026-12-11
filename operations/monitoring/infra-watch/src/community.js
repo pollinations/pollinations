@@ -2,7 +2,7 @@
 // picks this cycle's incidents and keeps their quiet periods, and draws each
 // one's card; one AI call only sorts them into posts and writes a sentence
 // under each. No Cloudflare imports, so it is testable with plain Node.
-import { COLOR, panel } from "./rules.js";
+import { AMBER, panel } from "./rules.js";
 
 // Traffic and fallbacks are read over the last 4 hours.
 export const WINDOW_MINUTES = 240;
@@ -557,7 +557,7 @@ const CARD_MAX = 3500;
 const card = (i) => {
     for (let shown = SHOWN; ; shown--) {
         const text = [
-            panel(TITLE[i.kind], ROWS[i.kind](i, shown), COLOR.PRIMARY_WEAK, {
+            panel(TITLE[i.kind], ROWS[i.kind](i, shown), AMBER, {
                 whole: true,
             }),
             ...(i.link ? [`[Full results](${i.link})`] : []),
@@ -624,7 +624,7 @@ export function decision(text, found, observedAt = Date.now()) {
                 text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
                 owners: i.owners,
                 incidents: [i],
-                color: COLOR.PRIMARY_WEAK,
+                color: AMBER,
             }));
         });
     };

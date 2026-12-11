@@ -108,10 +108,6 @@ export async function checkRecurrence(model, since, now, tinybird) {
         nonClient: sample.requests,
         ok,
         success: sample.requests ? ok / sample.requests : 1,
-        routes: sample.routes.map((route) => ({
-            ...route,
-            ok: route.attempts - route.failures,
-        })),
     });
 }
 

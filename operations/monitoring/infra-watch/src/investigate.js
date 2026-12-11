@@ -85,7 +85,6 @@ How to read a status row:
 - retried_503s: attempts that got a 503 and were retried on another backend. The retry may still have failed, so this is not a count of saved requests.
 - fallback_rescues: requests that finally succeeded through a fallback.
 - Latencies are in milliseconds; times are UTC.
-- A PRIMARY_WEAK alert means callers are fine thanks to a fallback, but the model's primary route fails often: explain why the primary fails and whether the fallback keeps up.
 - A platform-drop alert lists the models whose traffic fell the most: now10 is the last 10 minutes, baseline10 the average 10 minutes before.
 - An alert without a model is about the platform: gen or one of its hostnames, Enter (API keys, sign-in, billing), the status data, payments, a background job or feed, the community monitor or a legacy bridge. Start with recent_errors without a model.
 - EARLY_ERRORS counts server errors without a model label and D1 errors. r2 counts confirmed failures to save generation results to Cloudflare R2; d1 counts Enter database failures. A missing model label does not tell you when the request failed. Attribute impact on API keys, sign-in or billing only with evidence from those services. worst is the failed requests of the worst minute, worstOk the requests served in that minute and worstSeconds how many of its seconds had a failure; failures and ok are the same counts over the 30-minute window. minutes lists the bad minutes (":MM"): a steady rhythm points at a scheduled job. severe is false for a lone small burst, which pings nobody. route is the worst minute's most frequent route, firstAt and lastAt the first and last bad minute (epoch ms).
@@ -157,7 +156,7 @@ const TOOL_SPECS = [
 
 // Model cards use measured timeline entries. Sign-up bursts use account facts.
 export const investigates = (kind) =>
-    !["DEGRADED", "PRIMARY_WEAK", "SIGNUP_BURST"].includes(kind);
+    !["DEGRADED", "SIGNUP_BURST"].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

@@ -1650,8 +1650,10 @@ class DeploymentReadinessTest(unittest.TestCase):
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
-        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z"},
-                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z"}]
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
         jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
                 2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
@@ -1666,19 +1668,30 @@ class DeploymentReadinessTest(unittest.TestCase):
     def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
-                      "required": [f"{legacy}:deploy (text)"]}}
-        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T09:00:00Z"}
+                      "required": [f"{legacy}:deploy (text)"]},
+                # Still waiting, so the scan reaches the older run.
+                "8": {"merge_sha": "m8", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (image)"]}}
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"},
+                # Finished before the merge: its jobs are never fetched.
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
         job = {"name": "deploy (text)", "conclusion": "success",
                "started_at": "2026-10-21T11:00:00Z",
                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        fetched = []
 
         def api(path, **params):
             if path.endswith("/runs"):
-                return {"workflow_runs": [run]}
-            return {"jobs": [job]}
+                return {"workflow_runs": runs}
+            fetched.append(path)
+            return {"jobs": [job] if path == "actions/runs/2/jobs" else []}
 
         with patch("deploy_posts.github", side_effect=api):
-            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+            self.assertEqual(deploy_posts.waiting_for(held),
+                             {"7": [], "8": [f"{legacy}:deploy (image)"]})
+        self.assertEqual(fetched, ["actions/runs/2/jobs"])
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"

@@ -92,7 +92,7 @@ const HONEY_CENSUS: Survey = {
     ],
     minWrittenChars: 100,
 };
-// Buying only the smallest pack (2 Pollen) doesn't qualify for the Honey Census
+// Buying only the smallest pack (2 credits) doesn't qualify for the Honey Census
 // or pay a referral.
 export const MIN_POLLEN_BOUGHT = 2;
 
@@ -749,7 +749,7 @@ function writtenAnswerLength(body: string, survey: Survey): number {
     return length;
 }
 
-// Pollen bought in total: Stripe checkouts, paid auto top-ups, and Polar
+// Total credit purchased: Stripe checkouts, paid auto top-ups, and Polar
 // orders from before Stripe. `userId` is a value or an outer query's column.
 // `+status` keeps SQLite on the user_id index; the status index reads every
 // paid top-up for each user (up to 280k rows per referral check).

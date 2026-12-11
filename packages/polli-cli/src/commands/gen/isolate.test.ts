@@ -16,7 +16,7 @@ afterEach(() => {
     process.chdir(originalCwd);
 });
 
-describe("gen isolate", () => {
+describe("gen audio-isolate", () => {
     it("uploads the source file and saves the isolated speech", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-isolate-test-"));
         try {

@@ -104,6 +104,21 @@ function validateApps(apps, filePath = APP_FILE) {
         }
     }
 
+    // One row per submission: two rows with the same issue and app name split
+    // the app's metrics and count it twice wherever the catalog is summed.
+    const submissions = new Map();
+    for (const [index, app] of apps.entries()) {
+        if (!app.issueUrl) continue;
+        const identity = `${app.issueUrl}::${app.name.trim().toLowerCase()}`;
+        const first = submissions.get(identity);
+        if (first !== undefined) {
+            throw new Error(
+                `${filePath}[${index}] duplicates ${filePath}[${first}]: ${app.name} is already listed for ${app.issueUrl}`,
+            );
+        }
+        submissions.set(identity, index);
+    }
+
     return apps;
 }
 

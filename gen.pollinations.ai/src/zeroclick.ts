@@ -140,8 +140,9 @@ export async function zeroClickRefusal(
 ): Promise<Response | undefined> {
     const serviceSlug = headers.get("zc-service");
     const zcRequestId = headers.get("zc-request-id");
-    const maxQuantity = microDollars(cost);
-    if (!serviceSlug || !zcRequestId || maxQuantity === 0) return undefined;
+    if (!serviceSlug || !zcRequestId) return undefined;
+    // A zero estimate (a model without price history) still needs a funded buyer.
+    const maxQuantity = Math.max(1, microDollars(cost));
 
     const price = { serviceSlug, usage: [{ meterSlug: METER, maxQuantity }] };
     if (!headers.get("zc-agent-id")) return paymentRequired(price);

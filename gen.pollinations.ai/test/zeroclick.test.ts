@@ -222,6 +222,21 @@ describe("ZeroClick storefront requests", () => {
         expect(bearer(fetchSpy.mock.calls[0][1])).toBe("Bearer zc_read");
     });
 
+    test("a request without a price estimate still needs a buyer", async () => {
+        const refusal = await zeroClickRefusal(
+            new Headers({
+                "zc-service": "text-generation",
+                "zc-request-id": "zcreq_test",
+            }),
+            zeroClickEnv("sk_house"),
+            0,
+        );
+        expect(refusal?.status).toBe(402);
+        await expect(refusal?.json()).resolves.toMatchObject({
+            usage: [{ maxQuantity: 1 }],
+        });
+    });
+
     test("usage is reported at our cost in millionths of a dollar", async () => {
         const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
             Response.json({

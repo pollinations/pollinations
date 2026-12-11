@@ -51,7 +51,9 @@ export async function getText(
             signal,
             headers: {
                 "User-Agent": USER_AGENT,
-                Accept: "application/json, application/atom+xml, application/rss+xml, text/xml",
+                // Feed discovery reads an HTML page, and strict servers answer
+                // 406 without text/html; q=0.9 keeps feeds and JSON preferred.
+                Accept: "application/json, application/atom+xml, application/rss+xml, text/xml, text/html;q=0.9",
             },
         });
         if ([301, 302, 303, 307, 308].includes(response.status)) {

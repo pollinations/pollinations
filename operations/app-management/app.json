@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "FieldLens",
+    "url": "https://marcus-mok-gh.github.io/fieldlens",
+    "description": "Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Marcus-Mok-GH",
+    "githubUserId": "133474899",
+    "repositoryUrl": "https://github.com/Marcus-Mok-GH/fieldlens",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20148",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/a6f0bdc8-aead-4ca3-a9c7-f33c7a9eef99"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pollinations Postcard",
     "url": null,

@@ -124,12 +124,12 @@ async function settleUsage(
     c: Context<Env>,
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
     usage: McpUsageReceipt,
+    cost: number,
     startedAt: Date,
     hold?: WalletHold,
 ): Promise<void> {
     const user = c.var.auth.requireUser();
     const db = drizzle(c.env.DB);
-    const cost = usageCost(server, usage);
     const price = cost * server.priceMultiplier;
     let deduction: Awaited<ReturnType<typeof handleBalanceDeduction>> | null =
         null;
@@ -368,10 +368,33 @@ export const mcpRoutes = new Hono<Env>()
                 throw error;
             });
         if (server.billing === "usage_receipt") {
-            const usage = parseMcpUsageHeaders(response.headers);
+            // A receipt Gen can't bill is the server's bug: fail the call
+            // loudly and charge nothing, so the server gets fixed.
+            let usage: McpUsageReceipt | undefined;
+            let cost = 0;
+            try {
+                usage = parseMcpUsageHeaders(response.headers);
+                if (usage) cost = usageCost(server, usage);
+            } catch (error) {
+                await releaseHold();
+                c.var.log.error("Invalid MCP usage receipt: {error}", {
+                    server: server.id,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                    receipt: Object.fromEntries(
+                        Object.values(MCP_USAGE_HEADERS).map((header) => [
+                            header,
+                            response.headers.get(header),
+                        ]),
+                    ),
+                });
+                throw new HTTPException(502, {
+                    message: `${server.name} returned an invalid usage receipt, so this call was not charged.`,
+                });
+            }
             if (usage) {
                 try {
-                    await settleUsage(c, server, usage, startedAt, hold);
+                    await settleUsage(c, server, usage, cost, startedAt, hold);
                 } catch (error) {
                     c.var.log.error("MCP billing failed: {error}", {
                         error:

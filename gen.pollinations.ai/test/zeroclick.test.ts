@@ -18,8 +18,9 @@ const SECRET = "zcsec_test_secret";
 const zeroClickEnv = (houseKey: string) =>
     ({
         ...env,
-        ZEROCLICK_SIGNING_SECRETS: JSON.stringify({ hsec_test: SECRET }),
-        ZEROCLICK_API_KEY: "zc_test",
+        ZEROCLICK_SIGNING_SECRETS: `hsec_test:${SECRET}`,
+        ZEROCLICK_USAGE_READ_KEY: "zc_read",
+        ZEROCLICK_USAGE_WRITE_KEY: "zc_write",
         ZEROCLICK_HOUSE_KEY: houseKey,
     }) as CloudflareBindings;
 
@@ -86,6 +87,9 @@ async function fetchWorker(
 afterEach(() => {
     vi.restoreAllMocks();
 });
+
+const bearer = (init?: RequestInit) =>
+    new Headers(init?.headers).get("authorization");
 
 describe("ZeroClick storefront requests", () => {
     test("a signed model list shows prices with the markup", async ({
@@ -200,9 +204,11 @@ describe("ZeroClick storefront requests", () => {
     });
 
     test("a buyer without funds is refused before generation", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({ allowed: false, reason: "usage_exhausted" }),
-        );
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                Response.json({ allowed: false, reason: "usage_exhausted" }),
+            );
         const refusal = await zeroClickRefusal(
             new Headers({
                 "zc-service": "text-generation",
@@ -213,6 +219,7 @@ describe("ZeroClick storefront requests", () => {
             0.002,
         );
         expect(refusal?.status).toBe(402);
+        expect(bearer(fetchSpy.mock.calls[0][1])).toBe("Bearer zc_read");
     });
 
     test("usage is reported at our cost in millionths of a dollar", async () => {
@@ -244,6 +251,7 @@ describe("ZeroClick storefront requests", () => {
         );
         const [url, init] = fetchSpy.mock.calls[0];
         expect(String(url)).toBe("https://api.zeroclick.io/v1/usage");
+        expect(bearer(init)).toBe("Bearer zc_write");
         expect(JSON.parse(String(init?.body))).toEqual({
             zcAgentId: "agt_test",
             idempotencyKey: "zcreq_test",

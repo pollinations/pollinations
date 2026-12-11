@@ -23,9 +23,12 @@ interface CloudflareBindings {
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
     ASSEMBLYAI_API_KEY?: string;
-    /** JSON object of ZeroClick signing secrets by key id (`hsec_…`). */
+    /** ZeroClick signing secrets as comma-separated `kid:secret` pairs. */
     ZEROCLICK_SIGNING_SECRETS?: string;
-    ZEROCLICK_API_KEY?: string;
+    /** Checks a buyer's allowance. */
+    ZEROCLICK_USAGE_READ_KEY?: string;
+    /** Reports served usage. */
+    ZEROCLICK_USAGE_WRITE_KEY?: string;
     /** API key of the internal account that ZeroClick requests run on. */
     ZEROCLICK_HOUSE_KEY?: string;
     OVHCLOUD_API_KEY: string;

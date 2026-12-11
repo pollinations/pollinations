@@ -43,19 +43,29 @@ const SERVICES: [service: string, route: RegExp][] = [
 
 type ZeroClickEnv = Pick<
     CloudflareBindings,
-    "ZEROCLICK_SIGNING_SECRETS" | "ZEROCLICK_API_KEY" | "ZEROCLICK_HOUSE_KEY"
+    | "ZEROCLICK_SIGNING_SECRETS"
+    | "ZEROCLICK_USAGE_READ_KEY"
+    | "ZEROCLICK_USAGE_WRITE_KEY"
+    | "ZEROCLICK_HOUSE_KEY"
 >;
 
 function seller(env: ZeroClickEnv) {
     if (
         !env.ZEROCLICK_SIGNING_SECRETS ||
-        !env.ZEROCLICK_API_KEY ||
+        !env.ZEROCLICK_USAGE_READ_KEY ||
+        !env.ZEROCLICK_USAGE_WRITE_KEY ||
         !env.ZEROCLICK_HOUSE_KEY
     )
         return undefined;
     return createSeller({
-        signingSecrets: JSON.parse(env.ZEROCLICK_SIGNING_SECRETS),
-        apiKey: env.ZEROCLICK_API_KEY,
+        // ZeroClick's own format: comma-separated `kid:secret` pairs
+        signingSecrets: Object.fromEntries(
+            env.ZEROCLICK_SIGNING_SECRETS.split(",").map((pair) =>
+                pair.split(":"),
+            ),
+        ),
+        usageReadKey: env.ZEROCLICK_USAGE_READ_KEY,
+        usageWriteKey: env.ZEROCLICK_USAGE_WRITE_KEY,
     });
 }
 

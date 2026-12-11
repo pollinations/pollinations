@@ -68,9 +68,10 @@ const OPTIONAL_SECRET_KEYS = [
     "KILO_API_KEY",
     "QUIVER_API_KEY",
     "WEFT_SELLER_API_KEY",
-    "ZEROCLICK_API_KEY",
     "ZEROCLICK_HOUSE_KEY",
     "ZEROCLICK_SIGNING_SECRETS",
+    "ZEROCLICK_USAGE_READ_KEY",
+    "ZEROCLICK_USAGE_WRITE_KEY",
 ];
 
 // Keep the existing upload contract for local development.

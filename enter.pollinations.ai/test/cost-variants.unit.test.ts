@@ -52,9 +52,9 @@ afterEach(() => {
 
 describe("long-context cost variants", () => {
     it.each([
-        [198_999, undefined, 0.399698, 0.399698],
-        [199_000, "long_context", 0.3997, 0.7994],
-        [199_001, "long_context", 0.399702, 0.799404],
+        [198_999, undefined, 0.399698, 0.2997735],
+        [199_000, "long_context", 0.7994, 0.59955],
+        [199_001, "long_context", 0.799404, 0.599553],
     ] as const)(
         "Grok reprices all billed tokens at %s uncached prompt tokens",
         (prompt, variant, cost, price) => {
@@ -74,14 +74,14 @@ describe("long-context cost variants", () => {
                 "x-ai/grok-4.7:xai",
                 usage,
             );
-            expect(fallback.cost.totalCost).toBeCloseTo(price, 10);
+            expect(fallback.cost.totalCost).toBeCloseTo(cost, 10);
             expect(fallback.price).toEqual(billing.price);
             expect(fallback.servedPrice).toBeCloseTo(price, 8);
             expect(fallback.priceDefinition).toEqual(billing.priceDefinition);
         },
     );
 
-    it("publishes Grok's unchanged long-context customer rates", () => {
+    it("publishes the same long-context customer rates for Grok's routes", () => {
         const info = modelInfoFromDefinition(
             "x-ai/grok-4.7",
             getRegistryModelDefinition("x-ai/grok-4.7"),

@@ -26,9 +26,26 @@ const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
 
 describe("quoteMediaRequest", () => {
+    it("quotes FLUX 3.1 Video references at fal's reference rate", () => {
+        const model = "black-forest-labs/flux-3.1-video";
+        expect(quote(model)).toBeCloseTo(0.3);
+        expect(
+            quote(model, { reference_audios: [referenceVideo] }),
+        ).toBeCloseTo(0.325);
+        expect(
+            quote(model, {
+                resolution: "1080p",
+                reference_images: [referenceImage],
+            }),
+        ).toBeCloseTo(0.596);
+    });
+
     it("quotes a flat-rate image at the billed price of one image", () => {
         expect(quote("tongyi-mai/z-image-turbo")).toBe(
             billed("tongyi-mai/z-image-turbo", { completionImageTokens: 1 }),
+        );
+        expect(quote("openmoss/moss-image")).toBe(
+            billed("openmoss/moss-image", { completionImageTokens: 1 }),
         );
     });
 

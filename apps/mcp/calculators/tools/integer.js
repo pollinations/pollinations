@@ -23,13 +23,19 @@ function parseInteger(value, operand) {
     return BigInt(text);
 }
 
-// Decimal digits in |base| ** exponent, without building the value. Only the exponent bound
-// needs this, and there an estimate that is never too small is enough.
+// Decimal digits in |base| ** exponent, without building the value. Counting the
+// base's digits times the exponent rejects results that fit: 10**50001 has 50002
+// digits, not the 100002 that bound suggests. log10 of the leading digits plus the
+// trailing digits is accurate to about one part in 10**15, and consecutive powers
+// of an integer base differ by at least log10(2) in that product, so the floor is
+// exact for every power that can sit on the MAX_RESULT_DIGITS boundary.
 function estimatedDigits(base, exponent) {
     const magnitude = base < 0n ? -base : base;
     if (magnitude <= 1n) return 1;
-    const digitCount = magnitude.toString().length;
-    return Math.ceil(digitCount * Number(exponent));
+    const text = magnitude.toString();
+    const leading = text.slice(0, 16);
+    const log10 = Math.log10(Number(leading)) + text.length - leading.length;
+    return Math.floor(Number(exponent) * log10) + 1;
 }
 
 function gcd(a, b) {

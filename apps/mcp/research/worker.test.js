@@ -912,6 +912,21 @@ test("self-closing break tags separate abstract words", () => {
     );
 });
 
+test("literal less-than comparisons stay in abstract text", () => {
+    // Published abstracts contain comparisons such as "p < 0.05" and
+    // "(<30%)"; the previous scanner treated every < as an opening tag and
+    // dropped the following prose until the next >.
+    assert.equal(
+        abstractToText("rate < 0.05, p < .001 and 30% (<30%)"),
+        "rate < 0.05, p < .001 and 30% (<30%)",
+    );
+    assert.equal(
+        abstractToText("approach (0.72,<i>p</i>< 0.001)."),
+        "approach (0.72,p< 0.001).",
+    );
+    assert.equal(abstractToText("A</⩾B"), "A</⩾B");
+});
+
 test("PubChem looks up by name, CID or InChIKey and rejects malformed identifiers before fetch", async (t) => {
     const urls = [];
     mock.method(globalThis, "fetch", async (input, init) => {

@@ -8,6 +8,8 @@
     "deploy": "wrangler deploy",
     "deploy:staging": "wrangler deploy --env staging",
     "deploy:production": "wrangler deploy --env production",
+    "push-secrets:staging": "sops exec-file --no-fifo secrets/staging.vars.json 'wrangler secret bulk {} --env staging'",
+    "push-secrets:production": "sops exec-file --no-fifo secrets/prod.vars.json 'wrangler secret bulk {} --env production'",
     "migrate:production": "wrangler d1 migrations apply DB --remote --env production",
     "apply-lifecycle:production": "wrangler r2 bucket lifecycle set pollinations-media --file r2-lifecycle.json --force",
     "tail": "wrangler tail",

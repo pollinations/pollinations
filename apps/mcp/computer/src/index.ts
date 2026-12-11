@@ -16,7 +16,6 @@ import jqModules from "@cloudflare/computer/shell/jq";
 import xanModules from "@cloudflare/computer/shell/xan";
 import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { roundPollenLedgerAmount } from "../../../../shared/billing/precision.ts";
 import { MCP_MAX_BODY_BYTES } from "../../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../../shared/mcp-usage.ts";
 import {
@@ -190,7 +189,10 @@ export class Computer extends withWorkspace(
         }
         const workspace = await getWorkspace(this);
         await seedReadme(workspace);
-        const server = createComputerMcpServer(workspace);
+        let executed = 0;
+        const server = createComputerMcpServer(workspace, () => {
+            executed += 1;
+        });
         // JSON responses (not SSE) so the usage receipt can be attached once
         // the tool has finished.
         const transport = new WebStandardStreamableHTTPServerTransport({
@@ -202,7 +204,7 @@ export class Computer extends withWorkspace(
         });
         return withMcpUsageHeaders(
             response,
-            await toolCallUsage(payload, response),
+            toolCallUsage(payload, response, executed),
         );
     }
 }
@@ -212,75 +214,30 @@ type JsonRpcPayload = {
     method?: string;
     params?: { name?: string };
 };
-type JsonRpcPayloadOrBatch = JsonRpcPayload | JsonRpcPayload[];
-type JsonRpcReply = {
-    id?: string | number | null;
-    error?: unknown;
-    result?: {
-        isError?: boolean;
-        structuredContent?: { executed?: boolean };
-    };
-};
 
-function parseJsonRpc(text: string): JsonRpcPayloadOrBatch {
+function parseJsonRpc(text: string): JsonRpcPayload {
     try {
-        return JSON.parse(text) as JsonRpcPayloadOrBatch;
+        return JSON.parse(text) as JsonRpcPayload;
     } catch {
         return {};
     }
 }
 
-async function responseReplies(
+// Flat rate per tool call whose command started, whatever its exit code.
+// Discovery, notifications (the handler never runs), invalid arguments and
+// failures before the command starts are free. Gen refuses JSON-RPC batches.
+function toolCallUsage(
+    payload: JsonRpcPayload,
     response: Response,
-): Promise<JsonRpcReply[] | undefined> {
-    if (!response.ok) return undefined;
-    const body = await response
-        .clone()
-        .json()
-        .catch(() => undefined);
-    if (Array.isArray(body)) return body as JsonRpcReply[];
-    if (body && typeof body === "object") return [body as JsonRpcReply];
-    return undefined;
-}
-
-function toolCalls(payload: JsonRpcPayloadOrBatch): JsonRpcPayload[] {
-    const messages = Array.isArray(payload) ? payload : [payload];
-    return messages.filter((message) => message?.method === "tools/call");
-}
-
-// Flat rate per executed tool call; discovery requests are free. A batch
-// request runs every tools/call in it, so bill the executed ones together.
-// Invalid arguments and sandbox failures before the command starts are free;
-// a non-zero exit code is caller-chosen, so it never zeroes an executed call.
-async function toolCallUsage(
-    payload: JsonRpcPayloadOrBatch,
-    response: Response,
+    executed: number,
 ) {
-    const calls = toolCalls(payload);
-    if (calls.length === 0 || !response.ok) return undefined;
-    const replies = await responseReplies(response);
-    let units = 0;
-    for (const call of calls) {
-        if (call.id === undefined || call.id === null) continue;
-        const reply = replies?.find((candidate) => candidate.id === call.id);
-        if (!reply || reply.error) continue;
-        const result = reply.result;
-        if (
-            result?.isError === true &&
-            result.structuredContent?.executed !== true
-        )
-            continue;
-        units += 1;
-    }
+    if (payload.method !== "tools/call" || !response.ok) return undefined;
     return {
-        cost: roundPollenLedgerAmount(COMPUTER_TOOL_CALL_PRICE * units),
-        tool:
-            calls.length === 1
-                ? (calls[0]?.params?.name ?? "unknown")
-                : "batch",
+        cost: COMPUTER_TOOL_CALL_PRICE * executed,
+        tool: payload.params?.name ?? "unknown",
         status: response.status,
         adjustmentId: TOOL_CALL_RATE,
-        adjustmentUnits: units,
+        adjustmentUnits: executed,
     };
 }
 

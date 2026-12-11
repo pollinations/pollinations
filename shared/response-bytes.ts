@@ -13,6 +13,7 @@ export async function readResponseBytes(
     if (contentLength) {
         const declaredSize = Number.parseInt(contentLength, 10);
         if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+            await response.body?.cancel().catch(() => undefined);
             throw tooLarge(declaredSize);
         }
     }
@@ -33,7 +34,10 @@ export async function readResponseBytes(
             const { done, value } = await reader.read();
             if (done) break;
             total += value.byteLength;
-            if (total > maxBytes) throw tooLarge(total);
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => undefined);
+                throw tooLarge(total);
+            }
             chunks.push(value);
         }
     } finally {

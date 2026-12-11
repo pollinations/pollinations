@@ -5,6 +5,7 @@ import {
     invalidZeroClickSignature,
     paymentRequired,
 } from "@zeroclickai/sellers";
+import { getPath } from "hono/utils/url";
 
 /**
  * ZeroClick sells this API to agents on its storefront and forwards their
@@ -34,7 +35,7 @@ const SERVICES: [service: string, route: RegExp][] = [
     ],
     [
         "audio-generation",
-        /^(POST \/v1\/audio\/(speech|speech\/with-timestamps|transcriptions|voice-changer|voice-isolator)|GET \/audio\/.+)$/,
+        /^(POST \/v1\/audio\/(speech|speech\/with-timestamps|transcriptions|voice-changer|voice-isolator)|GET \/audio\/[^/]+)$/,
     ],
     ["embeddings", /^POST \/v1\/embeddings$/],
     ["video-generation", /^GET \/video\/.+$/],
@@ -49,7 +50,15 @@ type ZeroClickEnv = Pick<
     | "ZEROCLICK_HOUSE_KEY"
 >;
 
-function seller(env: ZeroClickEnv) {
+/** The largest upload a storefront route takes is 50 MB of audio. */
+const MAX_SIGNED_BODY = 64 * 1024 * 1024;
+
+/**
+ * Signing secrets by key id, from ZeroClick's comma-separated `kid:secret`
+ * pairs. Nothing unless all four secrets are set and every pair is whole, so
+ * a half-configured Worker refuses signed requests instead of serving them.
+ */
+function signingSecrets(env: ZeroClickEnv): Record<string, string> | undefined {
     if (
         !env.ZEROCLICK_SIGNING_SECRETS ||
         !env.ZEROCLICK_USAGE_READ_KEY ||
@@ -57,16 +66,39 @@ function seller(env: ZeroClickEnv) {
         !env.ZEROCLICK_HOUSE_KEY
     )
         return undefined;
-    return createSeller({
-        // ZeroClick's own format: comma-separated `kid:secret` pairs
-        signingSecrets: Object.fromEntries(
-            env.ZEROCLICK_SIGNING_SECRETS.split(",").map((pair) =>
-                pair.split(":"),
-            ),
-        ),
-        usageReadKey: env.ZEROCLICK_USAGE_READ_KEY,
-        usageWriteKey: env.ZEROCLICK_USAGE_WRITE_KEY,
+    const pairs = env.ZEROCLICK_SIGNING_SECRETS.split(",").map((pair) =>
+        /^([^:]+):(.+)$/.exec(pair)?.slice(1),
+    );
+    return pairs.every((pair) => pair !== undefined)
+        ? Object.fromEntries(pairs)
+        : undefined;
+}
+
+function seller(env: ZeroClickEnv) {
+    const secrets = signingSecrets(env);
+    return (
+        secrets &&
+        createSeller({
+            signingSecrets: secrets,
+            usageReadKey: env.ZEROCLICK_USAGE_READ_KEY,
+            usageWriteKey: env.ZEROCLICK_USAGE_WRITE_KEY,
+        })
+    );
+}
+
+/** The signature covers the whole body, so it is read into memory: cap it. */
+function capBody(request: Request): Request {
+    if (!request.body) return request;
+    let size = 0;
+    const cap = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size > MAX_SIGNED_BODY)
+                controller.error(new Error("Signed body too large"));
+            else controller.enqueue(chunk);
+        },
     });
+    return new Request(request, { body: request.body.pipeThrough(cap) });
 }
 
 const microDollars = (cost: number) =>
@@ -108,16 +140,30 @@ export async function withZeroClick(
         return serve(new Request(request, { headers }));
     }
 
-    const verified = await seller(env)?.verifyRequest(request);
-    if (!verified?.ok) return verified?.response ?? invalidZeroClickSignature();
-    const route = `${request.method} ${new URL(request.url).pathname}`;
+    // Cheap checks first: an unknown key id or route never has its body read.
+    const kid = /(?:^|,)kid=([^,]+)/.exec(
+        headers.get("zc-signature") ?? "",
+    )?.[1];
+    if (!kid || !Object.hasOwn(signingSecrets(env) ?? {}, kid))
+        return invalidZeroClickSignature();
+    // The router's own decoding, so `/image/%6dodels` is the model list here too.
+    const route = `${request.method} ${getPath(request)}`;
     const service = SERVICES.find(([, pattern]) => pattern.test(route))?.[0];
     if (!service) return Response.json({ error: "not_found" }, { status: 404 });
+    const capped = capBody(request);
+    const verified = await seller(env)
+        ?.verifyRequest(capped)
+        .catch(() => undefined);
+    if (!verified)
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+    if (!verified.ok) return verified.response;
 
     headers.delete("zc-signature");
+    // An async job's result lives outside the storefront's routes.
+    headers.delete("prefer");
     headers.set("zc-service", service);
     headers.set("authorization", `Bearer ${env.ZEROCLICK_HOUSE_KEY}`);
-    const response = await serve(new Request(request, { headers }));
+    const response = await serve(new Request(capped, { headers }));
     if (service !== "model-lists" || !response.ok) return response;
     // Buyers pay ZeroClick's price, so the list shows that price.
     const listHeaders = new Headers(response.headers);
@@ -153,7 +199,11 @@ export async function zeroClickRefusal(
     return allowance.allowed ? undefined : paymentRequired(price);
 }
 
-/** Charges the buyer what the request cost us; ZeroClick adds its markup. */
+/**
+ * Charges the buyer what the request was billed here; ZeroClick adds its
+ * markup. An unreported request is one we paid for, so a failure ZeroClick may
+ * recover from is tried again.
+ */
 export async function reportZeroClickUsage(
     headers: Headers,
     env: ZeroClickEnv,
@@ -163,13 +213,27 @@ export async function reportZeroClickUsage(
     const zcAgentId = headers.get("zc-agent-id");
     const zcRequestId = headers.get("zc-request-id");
     const quantity = microDollars(cost);
-    if (!serviceSlug || !zcAgentId || !zcRequestId || quantity === 0) return;
-    // The request id makes a repeated report the same charge, not a second one.
-    await seller(env)?.reportUsage({
-        zcAgentId,
-        idempotencyKey: zcRequestId,
-        serviceSlug,
-        meterSlug: METER,
-        quantity,
-    });
+    const client = seller(env);
+    if (!client || !serviceSlug || !zcAgentId || !zcRequestId || !quantity)
+        return;
+    for (const wait of [500, 2000, undefined]) {
+        try {
+            // The request id makes a repeated report the same charge, not a second one.
+            await client.reportUsage({
+                zcAgentId,
+                idempotencyKey: zcRequestId,
+                serviceSlug,
+                meterSlug: METER,
+                quantity,
+            });
+            return;
+        } catch (error) {
+            // A 4xx is ZeroClick's final answer; a timeout or 5xx may pass.
+            const status = (error as { context?: { status?: number } }).context
+                ?.status;
+            const final = status && status < 500 && status !== 429;
+            if (wait === undefined || final) throw error;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+    }
 }

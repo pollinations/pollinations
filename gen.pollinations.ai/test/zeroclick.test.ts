@@ -15,10 +15,13 @@ import {
 const ORIGIN = "https://staging.gen.pollinations.ai";
 const SECRET = "zcsec_test_secret";
 
-const zeroClickEnv = (houseKey: string) =>
+const zeroClickEnv = (
+    houseKey: string,
+    signingSecrets = `hsec_test:${SECRET}`,
+) =>
     ({
         ...env,
-        ZEROCLICK_SIGNING_SECRETS: `hsec_test:${SECRET}`,
+        ZEROCLICK_SIGNING_SECRETS: signingSecrets,
         ZEROCLICK_USAGE_READ_KEY: "zc_read",
         ZEROCLICK_USAGE_WRITE_KEY: "zc_write",
         ZEROCLICK_HOUSE_KEY: houseKey,
@@ -35,8 +38,9 @@ async function signed(
     {
         agentId,
         secret = SECRET,
+        kid = "hsec_test",
         body,
-    }: { agentId?: string; secret?: string; body?: string } = {},
+    }: { agentId?: string; secret?: string; kid?: string; body?: string } = {},
 ): Promise<Request> {
     const method = body === undefined ? "GET" : "POST";
     const encode = (text: string) => new TextEncoder().encode(text);
@@ -66,7 +70,7 @@ async function signed(
         method,
         body,
         headers: {
-            "zc-signature": `t=${t},kid=hsec_test,v1=${v1}`,
+            "zc-signature": `t=${t},kid=${kid},v1=${v1}`,
             "zc-request-id": "zcreq_test",
             ...(agentId && { "zc-agent-id": agentId }),
             ...(body && { "content-type": "application/json" }),
@@ -90,6 +94,47 @@ afterEach(() => {
 
 const bearer = (init?: RequestInit) =>
     new Headers(init?.headers).get("authorization");
+
+/** The price a signed request without a buyer is told it needs. */
+async function probePrice(
+    path: string,
+    houseKey: string,
+    body?: string,
+): Promise<number> {
+    const response = await fetchWorker(
+        await signed(path, { body }),
+        zeroClickEnv(houseKey),
+    );
+    expect(response.status).toBe(402);
+    const refusal = (await response.json()) as {
+        usage: { maxQuantity: number }[];
+    };
+    return refusal.usage[0].maxQuantity;
+}
+
+const usageRecorded = () =>
+    Response.json({
+        recorded: true,
+        duplicate: false,
+        usageEvent: {
+            id: "use_test",
+            zcAgentId: "agt_test",
+            zcRequestId: null,
+            idempotencyKey: "zcreq_test",
+            meterSlug: "pollen_micros",
+            quantity: 12346,
+            totalCostUsd: "0.013581",
+            source: "async",
+            occurredAt: "2026-12-11T00:00:00.000Z",
+        },
+    });
+
+const buyerHeaders = () =>
+    new Headers({
+        "zc-service": "text-generation",
+        "zc-request-id": "zcreq_test",
+        "zc-agent-id": "agt_test",
+    });
 
 describe("ZeroClick storefront requests", () => {
     test("a signed model list shows prices with the markup", async ({
@@ -140,6 +185,153 @@ describe("ZeroClick storefront requests", () => {
         );
         expect(response.status).toBe(404);
         await expect(response.json()).resolves.toEqual({ error: "not_found" });
+    });
+
+    test("an encoded path is the route the router serves", async ({
+        paidApiKey,
+    }) => {
+        const response = await fetchWorker(
+            await signed("/image/%6dodels"),
+            zeroClickEnv(paidApiKey),
+        );
+        const plain = await fetchWorker(
+            new Request(`${ORIGIN}/image/models`),
+            zeroClickEnv(paidApiKey),
+        );
+        type Model = { name: string; pricing: Record<string, string> };
+        const price = (models: Model[], name?: string) =>
+            models.find((model) =>
+                name
+                    ? model.name === name
+                    : Number(model.pricing.completionImageTokens) > 0,
+            ) as Model;
+        const base = price((await plain.json()) as Model[]);
+        const sold = price((await response.json()) as Model[], base.name);
+        expect(Number(sold.pricing.completionImageTokens)).toBeCloseTo(
+            Number(base.pricing.completionImageTokens) * 1.1,
+            15,
+        );
+    });
+
+    test("an unknown key id is refused before the body is read", async () => {
+        const request = await signed("/v1/chat/completions", {
+            kid: "hsec_unknown",
+            body: "{}",
+        });
+        const response = await withZeroClick(
+            request,
+            zeroClickEnv("sk_house"),
+            () => new Response("served"),
+        );
+        expect(response.status).toBe(401);
+        expect(request.bodyUsed).toBe(false);
+    });
+
+    test("a signed body over the cap is refused", async () => {
+        const megabyte = new Uint8Array(1024 * 1024);
+        let sent = 0;
+        const request = new Request(`${ORIGIN}/v1/chat/completions`, {
+            method: "POST",
+            headers: (await signed("/v1/chat/completions", { body: "" }))
+                .headers,
+            body: new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    if (sent++ < 70) controller.enqueue(megabyte);
+                    else controller.close();
+                },
+            }),
+            duplex: "half",
+        } as RequestInit);
+        const response = await withZeroClick(
+            request,
+            zeroClickEnv("sk_house"),
+            () => new Response("served"),
+        );
+        expect(response.status).toBe(400);
+    });
+
+    test("signing secrets that are not whole pairs switch the storefront off", async () => {
+        for (const secrets of [`hsec_test:${SECRET},`, "hsec_test", ":x"]) {
+            const response = await withZeroClick(
+                await signed("/text/models"),
+                zeroClickEnv("sk_house", secrets),
+                () => new Response("served"),
+            );
+            expect(response.status).toBe(401);
+        }
+    });
+
+    test("a signing secret may contain a colon", async () => {
+        const response = await withZeroClick(
+            await signed("/text/models", { secret: "zcsec:with:colons" }),
+            zeroClickEnv("sk_house", "hsec_test:zcsec:with:colons"),
+            () => Response.json([]),
+        );
+        expect(response.status).toBe(200);
+    });
+
+    test("a verified request runs as the internal account, never async", async () => {
+        const request = await signed("/image/cat");
+        request.headers.set("prefer", "respond-async");
+        request.headers.set("authorization", "Bearer sk_buyer");
+        let served: Request | undefined;
+        await withZeroClick(request, zeroClickEnv("sk_house"), (request) => {
+            served = request;
+            return new Response("ok");
+        });
+        expect(served?.headers.get("authorization")).toBe("Bearer sk_house");
+        expect(served?.headers.get("zc-service")).toBe("image-generation");
+        expect(served?.headers.has("prefer")).toBe(false);
+        expect(served?.headers.has("zc-signature")).toBe(false);
+    });
+
+    test("speech is priced from its text before any work", async ({
+        paidApiKey,
+    }) => {
+        const short = await probePrice(
+            "/audio/zeroclick-probe-short?model=openai/tts-1-hd",
+            paidApiKey,
+        );
+        const long = await probePrice(
+            `/audio/${"zeroclick-probe-long-".repeat(40)}?model=openai/tts-1-hd`,
+            paidApiKey,
+        );
+        expect(long).toBeGreaterThan(short * 10);
+    });
+
+    test("a model list needs a buyer who can pay for its dearest model", async ({
+        paidApiKey,
+    }) => {
+        const prices = await Promise.all(
+            ["zimage", "sd3.5-large", "zimage,sd3.5-large"].map((model) =>
+                probePrice(
+                    `/image/zeroclick-probe-list?model=${model}`,
+                    paidApiKey,
+                ),
+            ),
+        );
+        expect(prices[2]).toBe(Math.max(prices[0], prices[1]));
+        expect(prices[1]).not.toBe(prices[0]);
+    });
+
+    test("the Messages API returns the price as ZeroClick reads it", async ({
+        paidApiKey,
+    }) => {
+        const response = await fetchWorker(
+            await signed("/v1/messages", {
+                body: JSON.stringify({
+                    model: "openai/gpt-5-nano",
+                    max_tokens: 16,
+                    messages: [{ role: "user", content: "zeroclick probe" }],
+                }),
+            }),
+            zeroClickEnv(paidApiKey),
+        );
+        expect(response.status).toBe(402);
+        await expect(response.json()).resolves.toMatchObject({
+            error: "payment_required",
+            serviceSlug: "text-generation",
+        });
     });
 
     test("an unsigned request cannot claim to come from ZeroClick", async () => {
@@ -237,30 +429,12 @@ describe("ZeroClick storefront requests", () => {
         });
     });
 
-    test("usage is reported at our cost in millionths of a dollar", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            Response.json({
-                recorded: true,
-                duplicate: false,
-                usageEvent: {
-                    id: "use_test",
-                    zcAgentId: "agt_test",
-                    zcRequestId: null,
-                    idempotencyKey: "zcreq_test",
-                    meterSlug: "pollen_micros",
-                    quantity: 12346,
-                    totalCostUsd: "0.013581",
-                    source: "async",
-                    occurredAt: "2026-12-11T00:00:00.000Z",
-                },
-            }),
-        );
+    test("usage is reported at our price in millionths of a dollar", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(usageRecorded());
         await reportZeroClickUsage(
-            new Headers({
-                "zc-service": "text-generation",
-                "zc-request-id": "zcreq_test",
-                "zc-agent-id": "agt_test",
-            }),
+            buyerHeaders(),
             zeroClickEnv("sk_house"),
             0.0123456,
         );
@@ -274,5 +448,37 @@ describe("ZeroClick storefront requests", () => {
             meterSlug: "pollen_micros",
             quantity: 12346,
         });
+    });
+
+    test("a usage report that fails is sent again as the same charge", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+            .mockResolvedValueOnce(usageRecorded());
+        await reportZeroClickUsage(
+            buyerHeaders(),
+            zeroClickEnv("sk_house"),
+            0.0123456,
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(fetchSpy.mock.calls[1][1]?.body).toBe(
+            fetchSpy.mock.calls[0][1]?.body,
+        );
+    });
+
+    test("a usage report ZeroClick rejects is not sent again", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                Response.json({ error: "unknown_agent" }, { status: 404 }),
+            );
+        await expect(
+            reportZeroClickUsage(
+                buyerHeaders(),
+                zeroClickEnv("sk_house"),
+                0.0123456,
+            ),
+        ).rejects.toThrow();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 });

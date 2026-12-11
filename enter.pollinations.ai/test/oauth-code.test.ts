@@ -485,6 +485,27 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         });
     }, 30000);
 
+    test("keyless client rejects a browser-run redirect scheme", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "github");
+        const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                apiKey: "sk_minted_by_consent",
+                redirectUri: "javascript:alert(1)",
+                codeChallenge: await s256(VERIFIER),
+                codeChallengeMethod: "S256",
+            }),
+        });
+        expect(res.status).toBe(400);
+    }, 30000);
+
     test("keyless client still accepts a loopback http redirect", async ({
         sessionToken,
         mocks,

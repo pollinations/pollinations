@@ -43,10 +43,7 @@ import {
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { fixLink, type RefusalContext } from "@shared/http/fix-link.ts";
-import {
-    PermissionRequiredError,
-    permissionRequired,
-} from "@shared/http/permission-required-error.ts";
+import { PermissionRequiredError } from "@shared/http/permission-required-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { actionRateLimit } from "@shared/rate-limit.ts";
 import {
@@ -1589,21 +1586,7 @@ export const accountRoutes = new Hono<Env>()
             const canViewAccount = hasAccountPermission(apiKey, "usage");
 
             // Unbudgeted keys cannot see any balance without account:usage.
-            if (keyBudget == null && !canViewAccount) {
-                // Agent run tokens never carry account permissions
-                // (api-key.ts), so a grant link would widen the parent key
-                // without letting the agent in.
-                if (c.var.auth.agentRun) {
-                    throw new HTTPException(403, {
-                        message: "Agent runs can't use 'account:usage'.",
-                    });
-                }
-                throw permissionRequired(
-                    c,
-                    { permission: "usage" },
-                    "API key does not have 'account:usage' permission and no budget of its own to show instead.",
-                );
-            }
+            if (keyBudget == null) requireAccountPermission(c, "usage");
 
             let accountBalance:
                 | z.infer<typeof accountBalanceSchema>

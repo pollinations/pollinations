@@ -138,8 +138,9 @@ export function textCapabilityError(
     )
         return `This model supports at most ${definition.maxCompletionTokens} output tokens`;
     const referenceImages = countParts(request, ["image_url", "input_image"]);
-    const referenceVideos = countParts(request, ["video_url"]);
-    const referenceAudios = countParts(request, ["input_audio"]);
+    // OpenRouter Responses and Fireworks-style Chat use other part names.
+    const referenceVideos = countParts(request, ["video_url", "input_video"]);
+    const referenceAudios = countParts(request, ["input_audio", "audio_url"]);
     // Agents hand media to their own base model or code, which decides.
     const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
     const textOnly = definition.inputModalities?.includes("image") === false;

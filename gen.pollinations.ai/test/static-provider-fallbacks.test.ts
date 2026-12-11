@@ -2594,10 +2594,8 @@ describe("static provider fallbacks", () => {
                     role: "user",
                     content: [
                         {
-                            type: "video_url",
-                            video_url: {
-                                url: "https://example.com/clip.mp4",
-                            },
+                            type: "input_video",
+                            video_url: "https://example.com/clip.mp4",
                         },
                     ],
                 },
@@ -2658,8 +2656,21 @@ describe("static provider fallbacks", () => {
                 },
             ],
         };
+        const audioUrl = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "audio_url",
+                            audio_url: { url: "https://example.com/a.mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
         const definitions: Record<string, ModelDefinition> = TEXT_SERVICES;
-        for (const request of [chat, responses]) {
+        for (const request of [chat, responses, audioUrl]) {
             for (const model of [
                 "openai/gpt-oss-20b",
                 "inclusionai/ling-3.0-flash-vl",

@@ -11,6 +11,7 @@ import { embeddingTools } from "./services/embeddingService.js";
 import { imageTools } from "./services/imageService.js";
 import { jobTools } from "./services/jobService.js";
 import { model3dTools } from "./services/model3dService.js";
+import { publishedSkills } from "./services/skillsService.js";
 import { textTools } from "./services/textService.js";
 import { validateApiBaseUrl } from "./utils/coreUtils.js";
 
@@ -52,6 +53,7 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - isolateSpeech removes background noise and music from a spoken audio or video URL; changeVoice transforms the speaker's identity while keeping the words and timing.
 - separateStems splits a song into vocal and instrument stems and returns them as a ZIP.
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
+- MCP Skills clients can discover Pollinations' published skills with skills/list and read the Markdown over MCP.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.
 
@@ -78,6 +80,8 @@ export function buildServer() {
             },
         },
     );
+
+    publishedSkills.attach(server);
 
     for (const tool of tools) {
         const [name, description, inputSchema, handler] = tool;

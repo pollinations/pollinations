@@ -52,6 +52,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Discover voices | `polli models --type audio --voices` (one line per model) |
 | Filter models by type | `polli models --type image` (text, decision, image, audio, video, 3d, embedding, realtime) |
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
+| List the published Agent Skills | `polli skills` (add a name, e.g. `polli skills polli`, to print that skill's markdown) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
 | List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |

@@ -1,6 +1,7 @@
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import type { GenerateTextRequestQueryParams } from "@/schemas/text.ts";
 import type { ChatMessage, RequestData } from "./types.js";
+import { isPlainObject } from "./utils/objectCleaners.js";
 
 function normalizeTextSeed(seed: number): number {
     return seed === -1 ? Math.floor(Math.random() * 2147483648) : seed;
@@ -42,37 +43,23 @@ export function withoutCallerMetadata<T extends Record<string, unknown>>(
 }
 
 /**
- * Prompt-cache markers are supported at the documented 5-minute TTL only
- * (`docs/text-generation.md`: "custom cache TTLs are not supported"). The
- * strict `CacheControlSchema` strips `ttl` wherever it parses the marker,
- * but unknown message keys (`content_blocks`) and unknown content-part
- * types ride the schema's passthrough branches into the provider request —
- * and the gateway forwards assistant content items verbatim, so an
- * assistant-turn marker with `ttl: "1h"` reaches Anthropic, which bills
- * the platform the 1-hour write (2x base) while the caller pays the
- * 5-minute rate (1.25x). `/v1/messages` already rewrites every marker to
- * `{type: "ephemeral"}` (`messages/translate.ts`); the chat surface does
- * the same here so the no-custom-TTL contract holds platform-side.
+ * Cache markers keep the documented 5-minute TTL only, as on `/v1/messages`.
+ * Passthrough fields (assistant `content_blocks`, unknown part types) reach
+ * Anthropic verbatim, where `ttl: "1h"` costs 2x input but bills as 1.25x.
  */
-function normalizeCacheControlMarkers<T>(value: T): T {
-    if (Array.isArray(value)) {
-        return value.map(normalizeCacheControlMarkers) as T;
-    }
-    if (value !== null && typeof value === "object") {
-        const normalized: Record<string, unknown> = {};
-        for (const [key, child] of Object.entries(
-            value as Record<string, unknown>,
-        )) {
-            normalized[key] =
-                key === "cache_control" &&
-                child !== null &&
-                typeof child === "object"
-                    ? { type: "ephemeral" }
-                    : normalizeCacheControlMarkers(child);
-        }
-        return normalized as T;
-    }
-    return value;
+function withoutCacheTtl<T>(value: T): T {
+    if (Array.isArray(value)) return value.map(withoutCacheTtl) as T;
+    if (!isPlainObject(value)) return value;
+    return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+            key,
+            key === "cache_control" &&
+            isPlainObject(child) &&
+            child.type === "ephemeral"
+                ? { type: "ephemeral" }
+                : withoutCacheTtl(child),
+        ]),
+    ) as T;
 }
 
 export function getChatRequestData(
@@ -116,7 +103,7 @@ export function getChatRequestData(
         ...requestData,
         ...seed,
         ...responseFormat,
-        messages: normalizeCacheControlMarkers(messages),
+        messages: withoutCacheTtl(messages),
     } as RequestData;
 }
 

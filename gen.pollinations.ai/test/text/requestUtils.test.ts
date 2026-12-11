@@ -269,7 +269,7 @@ describe("getSimpleTextRequestData", () => {
     });
 });
 
-describe("prompt-cache marker normalization (issue 158)", () => {
+describe("prompt-cache marker normalization", () => {
     it("rewrites an assistant content_blocks marker that smuggles ttl: 1h", () => {
         // The route parses the body through CreateChatCompletionRequestSchema;
         // the assistant message schema is .passthrough() and content_blocks is
@@ -291,9 +291,7 @@ describe("prompt-cache marker normalization (issue 158)", () => {
                 { role: "user", content: "continue" },
             ],
         });
-        const request = getChatRequestData(
-            parsed as never,
-        );
+        const request = getChatRequestData(parsed as never);
         const smuggled = (request.messages[0] as Record<string, unknown>)
             .content_blocks as { cache_control?: unknown }[];
         expect(smuggled[0].cache_control).toEqual({ type: "ephemeral" });
@@ -360,5 +358,29 @@ describe("prompt-cache marker normalization (issue 158)", () => {
             { role: "system", content: "be brief" },
             { role: "user", content: "hello" },
         ]);
+    });
+
+    it("keeps caller data that only shares the key name", () => {
+        const parsed = CreateChatCompletionRequestSchema.parse({
+            model: "anthropic/claude-haiku-5.5",
+            messages: [
+                {
+                    role: "assistant",
+                    content: [
+                        {
+                            type: "tool_use",
+                            id: "toolu_1",
+                            name: "save",
+                            input: { cache_control: { policy: "keep" } },
+                        },
+                    ],
+                },
+                { role: "user", content: "continue" },
+            ],
+        });
+        const request = getChatRequestData(parsed as never);
+        const parts = (request.messages[0] as Record<string, unknown>)
+            .content as { input?: unknown }[];
+        expect(parts[0].input).toEqual({ cache_control: { policy: "keep" } });
     });
 });

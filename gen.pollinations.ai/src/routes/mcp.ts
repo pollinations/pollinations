@@ -378,9 +378,7 @@ export const mcpRoutes = new Hono<Env>()
             } catch (error) {
                 c.var.log.error("MCP receipt was invalid: {error}", {
                     error:
-                        error instanceof Error
-                            ? error.message
-                            : String(error),
+                        error instanceof Error ? error.message : String(error),
                 });
             }
             if (usage) {
@@ -391,7 +389,7 @@ export const mcpRoutes = new Hono<Env>()
                         error:
                             error instanceof Error
                                 ? error.message
-                            : String(error),
+                                : String(error),
                     });
                 }
             }

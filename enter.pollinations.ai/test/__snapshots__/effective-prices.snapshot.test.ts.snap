@@ -6236,14 +6236,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "tencent/hy4": {
     "cost": {
-      "completionTextTokens": 0.0000013192775,
-      "promptCachedTokens": 0.000000022155,
-      "promptTextTokens": 0.000000439935,
+      "completionTextTokens": 0.000002638555,
+      "promptCachedTokens": 0.00000004431,
+      "promptTextTokens": 0.00000087987,
     },
     "price": {
-      "completionTextTokens": 0.0000013192775,
-      "promptCachedTokens": 0.000000022155,
-      "promptTextTokens": 0.000000439935,
+      "completionTextTokens": 0.000002638555,
+      "promptCachedTokens": 0.00000004431,
+      "promptTextTokens": 0.00000087987,
     },
   },
   "tencent/hy4-flash": {

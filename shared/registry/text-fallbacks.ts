@@ -873,8 +873,6 @@ export const TEXT_FALLBACKS = {
         },
     },
     "tencent/hy4": {
-        // Tencent's discount doesn't apply here: this route costs about 1.9x
-        // what the caller pays while the discount lasts.
         "tencent/hy4:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
             provider: "deepinfra",

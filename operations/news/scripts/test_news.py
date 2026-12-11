@@ -1704,5 +1704,52 @@ class GithubRetryTest(unittest.TestCase):
         sleep.assert_not_called()
 
 
+class DeployPostFailureIsolationTest(unittest.TestCase):
+    def test_one_pr_that_cannot_prepare_does_not_stop_later_ready_posts(self):
+        state = {"held": {
+            "7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z", "required": []},
+            "8": {"merge_sha": "m8", "merged_at": "2026-10-21T11:00:00Z", "required": []},
+        }}
+
+        def pr(number):
+            return {"number": number, "merged_at": f"2026-10-21T{number:02d}:00:00Z",
+                    "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"}}
+
+        saved = []
+
+        def save_state(value, sha):
+            saved.append(copy.deepcopy(value))
+            return "sha2"
+
+        def deliver(folder, post, prepare):
+            if post == "pr-7":
+                raise RuntimeError("Dev project lookup failed")
+            return "done"
+
+        def github(path, **_params):
+            return {
+                f"pulls/{deploy_posts.CUTOVER_PR}": {
+                    "merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"},
+                "branches/master": {"commit": {"sha": "master"}},
+                "commits": [{"sha": "start"}],
+                "pulls/7": pr(7), "pulls/8": pr(8),
+            }[path]
+
+        with patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.read_news", return_value=(json.dumps(state).encode(), "sha")), \
+             patch("deploy_posts.discover"), \
+             patch("deploy_posts.waiting_for", return_value={"7": [], "8": []}), \
+             patch("deploy_posts.save_state", side_effect=save_state), \
+             patch("deploy_posts.deliver", side_effect=deliver) as sent, \
+             patch("deploy_posts.get_env", side_effect=lambda _name: "test"), \
+             patch("deploy_posts.subprocess.check_output", return_value="production"), \
+             patch("sys.argv", ["deploy_posts.py", "--production", "production"]):
+            with self.assertRaisesRegex(SystemExit, r"#7"):
+                deploy_posts.main()
+
+        self.assertEqual([call.args[1] for call in sent.call_args_list], ["pr-7", "pr-8"])
+        self.assertEqual(list(saved[-1]["held"]), ["7"])
+
+
 if __name__ == "__main__":
     unittest.main()

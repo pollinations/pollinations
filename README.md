@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Pollinations Postcard](https://github.com/rekty/pollinations-postcard) | An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard. | [@rekty](https://github.com/rekty) |
 | [💼 HiveRise](https://pollen-hiverise-tower.jm716111.chatgpt.site) | Run projects across five AI company floors. Pollinations agents prepare deliverables, and a decision queue lets you approve, hold, or request revisions using your own balance. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [🎬 idea-to-video](https://github.com/isalpeyem98-ux/idea-to-video) | An Agent Skill that turns one idea into a short narrated video with subtitles. Free-tier image and speech models by default; paid video and music are optional. Sign in with polli auth login . | [@isalpeyem98-ux](https://github.com/isalpeyem98-ux) |
 | [📚 VoiceCraft Coach](https://ericbatistasilva.github.io/voicecraft-coach) | Frontend-only vocal and public speaking coach with real-time Web Audio pitch tracking, reference piano tones, WPM & filler metrics, and AI coaching via Pollinations Pay. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
@@ -30,7 +31,6 @@
 | [🎮 Dream Game](https://scalyxapp-jpg.github.io/dream-game) | Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay with their own credits. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Song Coach](https://scalyxapp-jpg.github.io/song-coach) | Practise speaking or singing in the browser: Pollinations transcribes and coaches your delivery, and your pitch contour is scored locally. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Polli Field Lens](https://oberoiraz-svg.github.io/polli-field-lens) | Point your camera or upload any photo to get clickable visual callout pins, science and geology breakdowns, follow-up Q&A, and neural audio narration with Pollinations Pay. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
-| [📚 Scale Lab](https://scale-lab.jm716111.chatgpt.site) | Compare edges in a photo using a reference of known length. Pollinations vision suggests what to measure and explains how the camera angle can affect the result. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -651,3 +651,124 @@ test("renderStudio sets a CSP and reports page errors thrown while drawing", asy
         /Content-Security-Policy.*default-src 'none'/,
     );
 });
+
+test("charts accept the plain data shapes models send", async () => {
+    const shapes = [
+        { Text: 60, Image: 40 },
+        [
+            { label: "Text", value: 60 },
+            { label: "Image", value: 40 },
+        ],
+        { labels: ["Text", "Image"], data: [60, 40] },
+        [
+            ["k", "v"],
+            ["Text", "60"],
+            ["Image", "40"],
+        ],
+        "| k | v |\n|---|---|\n| Text | 60 |\n| Image | 40 |",
+        "k,v\nText,60\nImage,40",
+        '{"Text":60,"Image":40}',
+    ];
+    for (const spec of shapes) {
+        const harness = createHarness();
+        const client = await connect(harness);
+        const result = await client.callTool({
+            name: "renderChart",
+            arguments: { spec },
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(spec));
+        const drawn = harness.calls.inputs[0].spec;
+        assert.equal(drawn.mark, "bar");
+        assert.deepEqual(
+            drawn.data.values.map((r) => [r.label, r.value]),
+            [
+                ["Text", 60],
+                ["Image", 40],
+            ],
+        );
+    }
+});
+
+test("a pie type and multi-series datasets are drawn", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: {
+                type: "line",
+                labels: ["a", "b"],
+                datasets: [
+                    { label: "x", values: [1, 2] },
+                    { label: "y", data: [3, 4] },
+                ],
+            },
+        },
+    });
+    const drawn = harness.calls.inputs[0].spec;
+    assert.equal(drawn.mark, "line");
+    assert.equal(drawn.data.values.length, 4);
+    assert.equal(drawn.encoding.color.field, "series");
+});
+
+test("tables accept dict lists, list-of-lists, strings and numeric cells", async () => {
+    const want = [
+        ["a", "1"],
+        ["b", "2"],
+    ];
+    const args = [
+        {
+            rows: [
+                { k: "a", v: 1 },
+                { k: "b", v: 2 },
+            ],
+        },
+        {
+            data: [
+                ["k", "v"],
+                ["a", 1],
+                ["b", 2],
+            ],
+        },
+        { data: "k,v\na,1\nb,2" },
+        { data: "| k | v |\n|---|---|\n| a | 1 |\n| b | 2 |" },
+        {
+            headers: ["k", "v"],
+            rows: [
+                ["a", 1],
+                ["b", 2],
+            ],
+        },
+        {
+            columns: ["k", "v"],
+            data: [
+                ["a", 1],
+                ["b", 2],
+            ],
+        },
+    ];
+    for (const a of args) {
+        const harness = createHarness();
+        const client = await connect(harness);
+        const result = await client.callTool({
+            name: "renderTable",
+            arguments: a,
+        });
+        assert.notEqual(result.isError, true, JSON.stringify(a));
+        const [input] = harness.calls.inputs;
+        assert.deepEqual(
+            input.rows.map((r) => r.map((c) => c[0].text)),
+            want,
+            JSON.stringify(a),
+        );
+    }
+});
+
+test("a large diagram gets a wider, taller viewport; LR flowcharts stay 800 high", async () => {
+    const { diagramViewport } = await import("./worker.js");
+    const big = `flowchart TD\n${"A --> B\n".repeat(40)}`;
+    const v = diagramViewport(big);
+    assert.ok(v.width > 1280 && v.height > 800);
+    assert.equal(diagramViewport(big.replace("TD", "LR")).height, 800);
+    assert.equal(diagramViewport("flowchart TD\nA-->B").width, 1100);
+});

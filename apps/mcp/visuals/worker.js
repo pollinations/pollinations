@@ -7,6 +7,7 @@ import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { VISUALS_BROWSER_PRICE_PER_SECOND } from "../../../shared/registry/mcp.ts";
+import { coerceChartSpec, coerceTableInput } from "./coerce.js";
 
 const ADJUSTMENT_ID = "cloudflare.browser_run.v1";
 const RENDER_TIMEOUT_MS = 30_000;
@@ -619,6 +620,25 @@ export function chartSizeError(spec) {
         : undefined;
 }
 
+// Old Polli sized the Mermaid viewport from the source: wider for more nodes,
+// taller for more lines, LR/RL flowcharts capped at 800.
+export function diagramViewport(source) {
+    const lines = source.split("
+").length;
+    const nodes =
+        Math.max(
+            source.split("-->").length - 1,
+            source.split("---").length - 1,
+            source.split("participant").length - 1,
+        ) + 1;
+    const width = Math.min(1920, Math.max(1100, 900 + nodes * 35));
+    let height = Math.min(1080, Math.max(800, 650 + lines * 12));
+    if (/^\s*(flowchart|graph)\s+(LR|RL)/m.test(source)) {
+        height = Math.min(height, 800);
+    }
+    return { width, height, deviceScaleFactor: 2 };
+}
+
 const BILLING = `Billed at $${VISUALS_BROWSER_PRICE_PER_SECOND.toFixed(8)} per second of browser time, usually 3 to 6 seconds.`;
 
 function buildServer(env, deps, reportUsage) {
@@ -635,29 +655,32 @@ function buildServer(env, deps, reportUsage) {
         {
             description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values (at most ${MAX_CHART_ROWS}, or ${MAX_HEATMAP_CELLS} cells for a rect heatmap: aggregate excess detail first); data.url cannot load. Never use dual axes, rainbow scales or 3D; keep pie and donut charts to 8 slices or fewer. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
-                spec: z
-                    .looseObject(
-                        {
-                            data: z
-                                .looseObject({
-                                    url: z
-                                        .never({
-                                            error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
-                                        })
-                                        .optional(),
-                                })
-                                .optional(),
-                        },
-                        {
-                            error: 'spec must be a Vega-Lite spec object, not a string or array: {"data":{"values":[{"x":"a","y":1}]},"mark":"bar","encoding":{"x":{"field":"x","type":"nominal"},"y":{"field":"y","type":"quantitative"}}}.',
-                        },
-                    )
-                    .refine((spec) => !chartSizeError(spec), {
-                        error: ({ input }) => chartSizeError(input),
-                    })
-                    .describe(
-                        'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',
-                    ),
+                spec: z.preprocess(
+                    coerceChartSpec,
+                    z
+                        .looseObject(
+                            {
+                                data: z
+                                    .looseObject({
+                                        url: z
+                                            .never({
+                                                error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
+                                            })
+                                            .optional(),
+                                    })
+                                    .optional(),
+                            },
+                            {
+                                error: 'spec must be a Vega-Lite spec object, not a string or array: {"data":{"values":[{"x":"a","y":1}]},"mark":"bar","encoding":{"x":{"field":"x","type":"nominal"},"y":{"field":"y","type":"quantitative"}}}.',
+                            },
+                        )
+                        .refine((spec) => !chartSizeError(spec), {
+                            error: ({ input }) => chartSizeError(input),
+                        })
+                        .describe(
+                            'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}. Plain data is also accepted and drawn as a bar chart: {"Text":60,"Image":40}, [{"label":"Text","value":60}], {"labels":[..],"data":[..]}, a markdown/CSV table or JSON string; add "type":"line"|"area"|"pie"|"donut" to change the mark.',
+                        ),
+                ),
             }),
         },
         ({ spec }) =>
@@ -691,6 +714,7 @@ function buildServer(env, deps, reportUsage) {
                     scripts: ["mermaid"],
                     draw: drawDiagram,
                     input: { source, palette: DARK },
+                    viewport: diagramViewport(source),
                 },
             ]),
     );
@@ -732,39 +756,42 @@ function buildServer(env, deps, reportUsage) {
     server.registerTool(
         "renderTable",
         {
-            description: `Render a table as PNG images and return their hosted links. Cells accept inline markup: \`code\`, **bold**, *italic*, ***bold italic*** and __underline__; links become numbered "[1] (domain)" references listed in the result. Set align per column. Up to ${MAX_TABLE_COLUMNS} columns and ${TABLE_ROWS_PER_PAGE * MAX_TABLE_PAGES} rows; every ${TABLE_ROWS_PER_PAGE} rows make one image (page), returned in order in urls. ${BILLING}`,
-            inputSchema: z
-                .object({
-                    title: z.string().max(200).optional(),
-                    headers: z
-                        .array(z.string().max(1000), {
-                            error: 'headers must be an array of strings, with rows an array of string arrays: {"headers":["a","b"],"rows":[["1","2"]]}.',
-                        })
-                        .min(1)
-                        .max(MAX_TABLE_COLUMNS),
-                    rows: z
-                        .array(z.array(z.string().max(1000)), {
-                            error: 'rows must be an array of string arrays, one per row: {"headers":["a","b"],"rows":[["1","2"]]}. Convert numbers to strings.',
-                        })
-                        .min(1)
-                        .max(TABLE_ROWS_PER_PAGE * MAX_TABLE_PAGES),
-                    align: z
-                        .array(z.enum(["left", "center", "right"]))
-                        .max(MAX_TABLE_COLUMNS)
-                        .optional()
-                        .describe(
-                            'One entry per column, e.g. ["left","right"]. Missing entries are left.',
-                        ),
-                })
-                .refine(
-                    ({ headers, rows }) =>
-                        rows.every((row) => row.length <= headers.length),
-                    {
-                        message:
-                            "A row has more cells than there are headers. Add a header for each column.",
-                        path: ["rows"],
-                    },
-                ),
+            description: `Render a table as PNG images and return their hosted links. Cells accept inline markup: \`code\`, **bold**, *italic*, ***bold italic*** and __underline__; links become numbered "[1] (domain)" references listed in the result. Set align per column. Also accepts a list of objects, a list of lists with a header row, {columns,data}, or a markdown/CSV/JSON string in data; numbers become text. Up to ${MAX_TABLE_COLUMNS} columns and ${TABLE_ROWS_PER_PAGE * MAX_TABLE_PAGES} rows; every ${TABLE_ROWS_PER_PAGE} rows make one image (page), returned in order in urls. ${BILLING}`,
+            inputSchema: z.preprocess(
+                coerceTableInput,
+                z
+                    .object({
+                        title: z.string().max(200).optional(),
+                        headers: z
+                            .array(z.string().max(1000), {
+                                error: 'headers must be an array of strings, with rows an array of string arrays: {"headers":["a","b"],"rows":[["1","2"]]}.',
+                            })
+                            .min(1)
+                            .max(MAX_TABLE_COLUMNS),
+                        rows: z
+                            .array(z.array(z.string().max(1000)), {
+                                error: 'rows must be an array of string arrays, one per row: {"headers":["a","b"],"rows":[["1","2"]]}. ',
+                            })
+                            .min(1)
+                            .max(TABLE_ROWS_PER_PAGE * MAX_TABLE_PAGES),
+                        align: z
+                            .array(z.enum(["left", "center", "right"]))
+                            .max(MAX_TABLE_COLUMNS)
+                            .optional()
+                            .describe(
+                                'One entry per column, e.g. ["left","right"]. Missing entries are left.',
+                            ),
+                    })
+                    .refine(
+                        ({ headers, rows }) =>
+                            rows.every((row) => row.length <= headers.length),
+                        {
+                            message:
+                                "A row has more cells than there are headers. Add a header for each column.",
+                            path: ["rows"],
+                        },
+                    ),
+            ),
         },
         ({ title, headers, rows, align = [] }) => {
             const links = [];

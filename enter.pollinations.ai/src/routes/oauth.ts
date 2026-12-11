@@ -4,7 +4,10 @@ import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
 } from "@shared/auth/authorize-config.ts";
-import { redirectUriMatchesAllowlistExact } from "@shared/auth/redirect-uri.ts";
+import {
+    parseAuthorizeRedirectUrl,
+    redirectUriMatchesAllowlistExact,
+} from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -139,6 +142,15 @@ export const oauthRoutes = new Hono<Env>()
                             "redirect_uri is not registered for this client_id",
                     });
                 }
+            } else if (!parseAuthorizeRedirectUrl(body.redirectUri)) {
+                // A keyless client registers nothing, so the consent page is
+                // its only binding. Enforce the same target policy here: the
+                // code (and the key behind it) must not travel to a remote
+                // plaintext URL or a browser-run scheme.
+                throw new HTTPException(400, {
+                    message:
+                        "redirect_uri must be https://, a loopback http:// URL, or an app scheme",
+                });
             }
 
             const code = generateCode(CODE_LENGTH);

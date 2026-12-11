@@ -63,16 +63,24 @@ const BROWSER_SCHEMES = new Set([
 ]);
 
 /**
- * Parse the redirect target of the consent screen: a website, a loopback
- * server or a native app's own scheme (e.g. `myapp://callback`). Null when the
- * URL is unparseable or uses a scheme the browser handles itself, so such a
- * target never reaches window.location. The URL parser normalizes the scheme,
- * and callers navigate to the parsed URL, so case or whitespace tricks in the
- * raw string cannot slip past the check.
+ * Parse the redirect target of the consent screen: a website over HTTPS, a
+ * loopback server over HTTP, or a native app's own scheme (e.g.
+ * `myapp://callback`). Null when the URL is unparseable or uses a scheme the
+ * browser handles itself, so such a target never reaches window.location. The
+ * URL parser normalizes the scheme, and callers navigate to the parsed URL, so
+ * case or whitespace tricks in the raw string cannot slip past the check.
+ *
+ * The API key or authorization code travels in this redirect, so a website
+ * must use TLS, the same rule registration applies. Only loopback development
+ * may use plain HTTP; custom app schemes are handed to the OS, not fetched.
  */
 export function parseAuthorizeRedirectUrl(url: string): URL | null {
     const parsed = safeParse(url);
-    return parsed && !BROWSER_SCHEMES.has(parsed.protocol) ? parsed : null;
+    if (!parsed || BROWSER_SCHEMES.has(parsed.protocol)) return null;
+    if (parsed.protocol === "http:" && !isLoopbackHostname(parsed.hostname)) {
+        return null;
+    }
+    return parsed;
 }
 
 export function isAllowedRedirectUrl(url: URL): boolean {

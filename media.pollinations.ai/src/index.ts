@@ -23,6 +23,7 @@ import {
 } from "@shared/schemas/safety.ts";
 import { mediaResponseHeaders } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -1361,6 +1362,9 @@ api.post(
         },
     }),
     keyCheckRateLimit,
+    // The extend body is one datetime; refuse oversized bodies before the
+    // JSON validator buffers and parses them, and before any key is checked.
+    bodyLimit({ maxSize: 4096 }),
     validateInput("json", z.object({ storedAt: z.iso.datetime() })),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Extending media");

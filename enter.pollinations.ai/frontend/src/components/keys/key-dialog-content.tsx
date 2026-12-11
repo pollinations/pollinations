@@ -136,7 +136,8 @@ export function KeyDialogContent({
                 icon={<KeyTypeIcon />}
                 type="submit"
                 intent="commit"
-                disabled={isSubmitting || (mode === "create" && !name.trim())}
+                disabled={mode === "create" && !name.trim()}
+                loading={isSubmitting}
             >
                 {isSubmitting
                     ? mode === "create"
@@ -190,8 +191,8 @@ export function KeyDialogContent({
                                 <InlineLink
                                     href={genDocsUrl(
                                         app
-                                            ? "#tag/pollinations-pay"
-                                            : "#tag/authentication",
+                                            ? "/tag/pollinations-pay"
+                                            : "/tag/authentication",
                                     )}
                                 >
                                     Read the guide

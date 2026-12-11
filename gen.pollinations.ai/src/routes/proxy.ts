@@ -12,6 +12,7 @@ import { getRequiredSafetyFeatures, resolveModel } from "@/middleware/model.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { textCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
+import { model3dRequestCost } from "@/model3d/handler.ts";
 import {
     MediaChatCompletionSchema,
     MediaResponseSchema,
@@ -116,6 +117,7 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -239,7 +241,7 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dCache,
-    generationAccess,
+    every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
     apiKeyBudgetReservation,
     generateModel3d,
@@ -255,7 +257,7 @@ const chatCompletionHandlers = factory.createHandlers(
     }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateChatCompletion,
 );
@@ -269,7 +271,7 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateDecision,
 );
@@ -294,7 +296,7 @@ const responsesHandlers = factory.createHandlers(
     resolveModel("generate.text", { supportedEndpoint: "/v1/responses" }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     apiKeyBudgetReservation,
     generateCreateResponse,
 );
@@ -409,6 +411,7 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         title: entry.info.title,
         description: entry.info.description,
         input_modalities: entry.info.input_modalities,
+        output_formats: entry.info.output_formats,
         output_modalities: entry.info.output_modalities,
         required_safety: getRequiredSafetyFeatures(entry),
         supported_endpoints: entry.supportedEndpoints,
@@ -422,9 +425,19 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         paid_only: entry.info.paid_only,
         pricing: entry.info.pricing,
         pricing_units: entry.info.pricing_units,
+        ...(entry.info.pricing_variants && {
+            pricing_variants: entry.info.pricing_variants,
+        }),
+        ...(entry.info.pricing_default_label && {
+            pricing_default_label: entry.info.pricing_default_label,
+        }),
+        ...(entry.info.pricing_dimensions && {
+            pricing_dimensions: entry.info.pricing_dimensions,
+        }),
         ...(entry.info.pricing_adjustments && {
             pricing_adjustments: entry.info.pricing_adjustments,
         }),
+        ...(entry.info.is_specialized && { is_specialized: true }),
         top_provider: {
             max_completion_tokens: entry.info.max_completion_tokens ?? null,
         },
@@ -448,6 +461,8 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         default_duration: entry.info.default_duration,
         allowed_durations: entry.info.allowed_durations,
         resolutions: entry.info.resolutions,
+        aspect_ratios: entry.info.aspect_ratios,
+        sizes: entry.info.sizes,
         voices: entry.info.voices,
         max_reference_images: entry.info.max_reference_images,
         max_reference_videos: entry.info.max_reference_videos,
@@ -498,7 +513,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models (OpenAI-compatible)",
             description:
-                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
+                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
             responses: {
                 200: {
                     description: "Success",
@@ -574,7 +589,7 @@ export const proxyRoutes = new Hono<Env>()
             }
             // Same shared mapper as the list endpoint, so retrieve and list
             // return byte-identical entries for the same model.
-            const lookup = await getModelHealthLookup([entry]);
+            const lookup = await getModelHealthLookup(c.env, [entry]);
             return c.json(toOpenAIModelEntry(attachModelHealth(entry, lookup)));
         },
     )
@@ -585,7 +600,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Models",
             description:
-                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -607,7 +622,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List 3D Models",
             description:
-                "Returns all available 3D model generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available 3D model generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -629,7 +644,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Image & Video Models",
             description:
-                "Returns all available image and video generation models with pricing, capabilities, and metadata. Video models are included here. Check the `output_modalities` field to distinguish image vs video models. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available image and video generation models with pricing, capabilities, and metadata. Video models are included here. Check the `output_modalities` field to distinguish image vs video models. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -651,7 +666,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Video Models",
             description:
-                "Returns all available video generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available video generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -673,7 +688,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Text Models (Detailed)",
             description:
-                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -697,7 +712,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Audio Models",
             description:
-                "Returns all available audio models (text-to-speech, music generation, and transcription) with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available audio models (text-to-speech, music generation, and transcription) with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -721,7 +736,7 @@ export const proxyRoutes = new Hono<Env>()
             security: [],
             summary: "List Embedding Models",
             description:
-                "Returns available embedding models with pricing, capabilities, and supported input modalities. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents at or below 80% success, and agents whose base model no longer exists, are omitted from lists; official models and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns available embedding models with pricing, capabilities, and supported input modalities. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -770,13 +785,13 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf) and base64 input_audio.data on thinkingmachines/inkling. For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
                 "Metadata is passed unchanged to endpoint agents; see the agent’s documentation for supported keys.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
                 "",
                 mediaResponseDescription,
             ].join("\n"),
@@ -958,7 +973,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Use `/v1/chat/completions` when you need the full OpenAI-compatible JSON response.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -973,7 +988,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateTextContent,
@@ -988,7 +1003,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "This is a simplified alternative to the OpenAI-compatible `/v1/chat/completions` endpoint for quick prototyping or simple integrations.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new answer.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -1015,7 +1030,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
         apiKeyBudgetReservation,
         generateSimpleText,
@@ -1031,7 +1046,7 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate an image from a text prompt. Returns JPEG, PNG, WebP, GIF, or SVG depending on the selected model.",
                 "",
-                "Identical requests may be answered from a shared cache, also for callers without an API key. Change the prompt or `seed` to get a new image.",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new image.",
                 "",
                 `**Available models:** ${imageModelNames}. \`${DEFAULT_IMAGE_MODEL}\` is the default.`,
                 "",
@@ -1231,7 +1246,7 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
         track("generate.image"),
         every(prepareGenerationRequest, model3dCache),
-        generationAccess,
+        every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
         every(apiKeyBudgetReservation, generateModel3d),
     )
@@ -1314,7 +1329,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         validator("json", CreateImageRequestSchema),
@@ -1370,7 +1385,7 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         // Editing defaults to a cheap model that reads the source image; the

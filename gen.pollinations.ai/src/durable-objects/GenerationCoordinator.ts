@@ -82,7 +82,22 @@ function unavailable(message: string): GenerationOutcome {
     };
 }
 
-export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
+/** The API error's own message, so a refused job reads like a refused request. */
+function errorMessage(body: Uint8Array): string {
+    const text = new TextDecoder().decode(body);
+    try {
+        const message = (JSON.parse(text) as { error?: { message?: unknown } })
+            .error?.message;
+        if (typeof message === "string") return message;
+    } catch {}
+    return text.slice(0, 500);
+}
+
+/**
+ * Lives in its own namespace: objects created before deleteAll() stayed
+ * behind in the old one, about 83 million of them, and nothing wakes them.
+ */
+export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
     private handoff?: { nonce: string; job: GenerationJobHead };
 
@@ -131,6 +146,23 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         if (immediate) return immediate;
         if (!wait) throw new Error("Generation waiter was not registered");
         return wait;
+    }
+
+    /**
+     * Waits on a run that is already admitted, never starting one: a caller
+     * whose RPC failed mid-run still receives the outcome it is billed for.
+     * Null means no run is left to join.
+     */
+    async join(
+        cache: GenerationCacheIdentity,
+    ): Promise<GenerationOutcome | null> {
+        if (await cacheExists(this.env, cache)) return { status: "cached" };
+        let wait: Promise<GenerationOutcome> | undefined;
+        await this.ctx.blockConcurrencyWhile(async () => {
+            if (!(await this.ctx.storage.get<PersistedJob>(JOB_KEY))) return;
+            wait = new Promise((resolve) => this.waiters.add(resolve));
+        });
+        return wait ?? null;
     }
 
     /** Submit without waiting. The existing alarm owns execution and billing. */
@@ -207,7 +239,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.readRecord();
+                await this.releaseOrExpire(true);
                 return;
             }
 
@@ -355,6 +387,11 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
+            // Waiters learn whose request a failure ran for, so one who only
+            // joined it can tell another account's refusal from its own.
+            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
+                ?.requestId;
+            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -366,15 +403,13 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: new TextDecoder()
-                                .decode(outcome.error.body)
-                                .slice(0, 500),
+                            message: errorMessage(outcome.error.body),
                         },
                     }),
                 });
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
             }
             this.resolveWaiters(outcome);
+            await this.releaseOrExpire();
         });
     }
 
@@ -387,13 +422,40 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     /** A cache-hit join settles the pending record when the alarm cannot. */
     private async settleCacheHitRecord(): Promise<void> {
         const record = await this.readRecord();
-        if (record?.status !== "pending") return;
-        await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
-            ...record,
-            status: "succeeded",
-            completedAt: Date.now(),
-        });
-        await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+        if (record?.status === "pending") {
+            await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
+                ...record,
+                status: "succeeded",
+                completedAt: Date.now(),
+            });
+        }
+        await this.releaseOrExpire();
+    }
+
+    /**
+     * Runs once the job is gone. A SQLite-backed object keeps about 12 KB of
+     * metadata after its last key is deleted, until deleteAll(), and every
+     * request gets its own object. An async record stays until it expires;
+     * a sync run may have replaced the alarm that expires it.
+     *
+     * deleteAll() always holds outgoing responses until it reaches disk, and
+     * a failed write drops them. Paths that answer callers only schedule an
+     * alarm, which reclaims the storage once it finds no job.
+     */
+    private async releaseOrExpire(reclaimNow = false): Promise<void> {
+        const record = await this.readRecord();
+        if (record) {
+            await this.ctx.storage.setAlarm(
+                (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
+            );
+        } else if (!reclaimNow) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else {
+            // Before the 2026-02-24 compatibility date, deleteAll() keeps
+            // the alarm.
+            await this.ctx.storage.deleteAlarm();
+            await this.ctx.storage.deleteAll();
+        }
     }
 
     private async clear(
@@ -404,3 +466,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.delete([JOB_KEY, ...bodyChunkKeys(bodyChunks)]);
     }
 }
+
+/**
+ * The pre-V2 namespace, kept for one day so in-flight jobs finish and async
+ * job records stay readable until they expire. Delete the class afterwards
+ * with a deleted_classes migration; that drops its stored objects.
+ */
+export class GenerationCoordinator extends GenerationCoordinatorV2 {}

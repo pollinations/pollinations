@@ -27,10 +27,19 @@ Guild ID `885844321461485618` (https://discord.gg/k9F7SyTgqn) — use for Discor
 - `packages/sdk/` — `@pollinations/sdk` (client + React hooks)
 - `packages/mcp/` — shared handlers for the hosted stateless MCP server (see `packages/mcp/AGENTS.md`)
 - `shared/` — auth, registry, IP queue; `shared/registry/` holds model registries
-- `apps/` — Applications maintained in this repository
+- `apps/` — Applications maintained in this repository. Hosted agent source lives in `apps/agents/`.
 - `operations/app-management/` — Community app catalog and automation
 - `operations/` — Internal dashboards, monitoring, data sync, news, app management and infrastructure; folder map in `operations/README.md`
 - `operations/news/` — News pipeline: daily, weekly and monthly posts, per-PR Discord posts and the News page data
+
+## Domains
+
+- `pollinations.ai` is the public name of the product, its APIs (including the Classic `image.`/`text.` hosts), docs, investor pages, Model Monitor and internal dashboards.
+- Those Workers and dashboards also keep a `<name>.myceli.ai` address; Cloudflare limits heavy traffic on `pollinations.ai`, so heavy callers use `myceli.ai`. Keep both addresses, with `pollinations.ai` as the canonical one.
+- Community and side apps, including collective memory, live only on `<name>.pollinations.app`. An old `.ai` address keeps a path-preserving 301 to the `.app` address.
+- MCP servers reached only through Gen's service bindings (`gen.pollinations.ai/mcp/<id>`) get no address of their own.
+- Internal and investor hosts (`kpi`, `economics`, `docs`, `pitch`, `observability`, staging) stay out of search on both domains through the "Noindex" response-header rules; add new internal hosts there. Model Monitor stays indexable.
+- Before deleting a host, check its traffic. A redirect-only host uses a proxied `A 192.0.2.1` record; give kept records a Cloudflare comment saying what they serve.
 
 ## API Gateway
 
@@ -50,7 +59,8 @@ Primary: `https://gen.pollinations.ai` → routes to `enter.pollinations.ai` for
 - Successful billable text responses must contain valid provider usage. Reject
   non-stream responses without it; streamed protocols must contain terminal
   usage and fail the stream otherwise.
-- Wallet: users earn Quest credit by completing Quests. Balances live in the `tier_balance` (Quest balance) and `pack_balance` (paid balance) buckets. The legacy `tier` D1 column and `tier_balance` wire name are kept for compatibility; see `shared/db/better-auth.ts`.
+- Use **credits**, **paid credit** and **quest credit** in replies, documentation and product copy. Quote amounts in US dollars. Never use legacy field names as currency names.
+- Top-ups add paid credit (`pack_balance`). Completing quests earns quest credit (`tier_balance`). Keep the legacy `tier` D1 column and `tier_balance` wire name for compatibility. See `shared/db/better-auth.ts`.
 - Referral links must use the canonical landing page with a short `?ref=` value; record analytics behind the page instead of exposing a tracking API as the destination URL.
 
 ### Local Development
@@ -117,9 +127,10 @@ curl "http://localhost:8788/v1/chat/completions" -H "Authorization: Bearer $TOKE
 ## Production D1 Query Safety (CRITICAL)
 
 - Gen and Enter share the production D1 database. A slow query can delay requests that use D1. If the queue fills, D1 returns `D1_OVERLOADED` errors.
-- This policy applies to every manual query path, including the Cloudflare dashboard D1 console, Wrangler, and the D1 REST API. Query production D1 directly only for live support or incident checks. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
+- Agents never query production D1. A hook (`.claude/hooks/prod-d1-guard.mjs`, wired in `.claude/settings.json` and `.codex/hooks.json`) refuses remote `wrangler d1 execute`, `export` and `migrations apply` unless they target the staging or development environment or database, `migrate:production`, and the D1 REST query API. Use the Tinybird `d1_*` snapshots or staging D1 instead. Never route production D1 access through a script, alias or allowlisted wrapper: the hook sees only the command line, so a wrapper hides the query from it.
+- This policy applies to every manual query path, including the Cloudflare dashboard D1 console, Wrangler, and the D1 REST API. A maintainer queries production D1 directly only for live support or incident checks. Run one read-only `SELECT` for one known record or account using equality on an indexed column such as a primary key, `user.email` or `apikey.user_id`. Select only the columns needed. For non-unique keys, use the smallest `LIMIT` needed for the check. Never batch, loop, run production queries in parallel, or retry on overload. Writes follow the existing production approval and migration rules.
 - Before a new query shape, run `EXPLAIN QUERY PLAN` for the exact SQL on staging. Use it on production only if the plan shows `SEARCH` on the lookup key. Any `SCAN`, including `SCAN … USING COVERING INDEX`, is prohibited. Recheck the plan after changing the query. A `LIMIT` or a small result can still read many rows.
-- Never run audits, backfill dry runs, or exploratory SQL against live production D1, even if read-only. Run counts, joins, `json_extract` filters, and other multi-account analysis on staging D1 or an existing snapshot with the required tables. Tinybird snapshots (`d1_user`, `d1_apikey`, `d1_account`, `d1_session`) lag production.
+- Never run audits, backfill dry runs, or exploratory SQL against live production D1, even if read-only. Run counts, joins, `json_extract` filters, and other multi-account analysis on staging D1 or an existing snapshot with the required tables. Tinybird snapshots (`d1_user`, `d1_apikey`, `d1_account`, `d1_session`, `d1_community_model`) refresh every 4 hours, so they lag production.
 - To find a slow query, use D1 Query Insights for timing (it is sampled) and the Cloudflare account audit log to see who sent it.
 
 ## Tinybird Deployment Safety (CRITICAL)
@@ -228,6 +239,7 @@ npx vitest run test/file.test.ts
 - For support email, use `.claude/skills/pollinations-support-triage/SKILL.md`.
 - Plan non-trivial work and re-plan when assumptions change.
 - Delegate only large, independent work; handle small tasks and self-verification locally.
+- Before fanning work out to other agents or models, or asking one for a second opinion, read `.claude/skills/multi-model-work/SKILL.md`.
 - For competing community quest implementations, read and follow `.claude/skills/quest-solution-review/SKILL.md`.
 - After a correction, check whether existing guidance already covers it. Propose a narrow update for a repeated pattern or material safety failure; keep one-off product decisions in the relevant issue/PR. Replace superseded guidance instead of adding another rule.
 - Fix reported bugs and failing CI; use logs, errors, or failing tests as evidence.
@@ -272,9 +284,9 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 - Myceli.AI OÜ is the registered legal entity and data controller. Preserve its legal name, copyright and ownership attribution, contributor identities, provider-account identities, infrastructure hostnames, and entity-specific operational contacts.
 - Never replace Myceli entity or infrastructure references merely because they differ from the Pollinations product brand. Change them only as part of an explicitly requested legal-entity or infrastructure migration.
 
-## GitHub Project Manager
+## GitHub Project Manager (Weaver)
 
-A bot sets the Dev project Area on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and Priority on issues, following `apps/agent-weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, `MERGE-HOLD`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
+Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, `NEWS`, the community quest label, `DRAFT-QUEST`, `VOTING`, and the reward labels `reward-1`, `reward-3`, `reward-5`, `reward-10`, `reward-15`, `reward-25`, `reward-50`, which set a PR's or a quest's reward) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
 
 ## Contributor Attribution
 

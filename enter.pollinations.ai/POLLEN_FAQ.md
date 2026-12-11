@@ -4,7 +4,7 @@
 
 Open [Play](https://pollinations.ai/play) to make an image, video, or audio clip, or ask a decision model to choose between options. You can also [try a community app](https://pollinations.ai/apps).
 
-Through the API you can also generate text, edit images, transcribe speech, use realtime voice, create embeddings, and generate 3D models. Browse the [models](https://enter.pollinations.ai/models) or make your first request with the [API quick start](https://gen.pollinations.ai/docs#tag/quick-start).
+Through the API you can also generate text, edit images, transcribe speech, use realtime voice, create embeddings, and generate 3D models. Browse the [models](https://enter.pollinations.ai/models) or make your first request with the [API quick start](https://gen.pollinations.ai/docs/tag/quick-start).
 
 ## Can I try Pollinations without a credit card?
 
@@ -23,7 +23,7 @@ For a [GitHub contribution quest](https://github.com/pollinations/pollinations/b
 - Buy a top-up in [Credits](https://enter.pollinations.ai/pollen).
 - Complete [Quests](https://enter.pollinations.ai/quests).
 - Enable developer earnings on your [App Key](https://enter.pollinations.ai/keys?tab=app) to earn from usage through your app.
-- [Publish a model](https://gen.pollinations.ai/docs#tag/publish-a-model) with a price to earn when people use it.
+- [Publish a model](https://gen.pollinations.ai/docs/tag/publish-a-model) with a price to earn when people use it.
 
 ## What does it cost, and where can I see what I spent? {#how-much-does-a-generation-cost #what-is-pollen #what-payment-options-are-available}
 
@@ -45,31 +45,41 @@ The final charge can exceed the estimate or the key's budget and can take a bala
 
 ## Which API key should I use?
 
-Keep your personal Secret Key (`sk_`) on your server. For a browser or mobile app, use [Pollinations Connect](https://gen.pollinations.ai/docs#tag/pollinations-pay). Each user approves a budget, expiry, models, and permissions. Your app receives a scoped `sk_` for their requests. Users can edit or revoke access in [Keys](https://enter.pollinations.ai/keys).
+Keep your personal Secret Key (`sk_`) on your server. For a browser or mobile app, use [Pollinations Connect](https://gen.pollinations.ai/docs/tag/pollinations-pay). Each user approves a budget, expiry, models, and permissions. Your app receives a scoped `sk_` for their requests. Users can edit or revoke access in [Keys](https://enter.pollinations.ai/keys).
 
 Connect works without an App Key. Register a publishable App Key (`pk_`) to show your app's name at consent, attribute usage to it, or enable developer earnings.
 
 ## Who pays when someone uses my app? {#what-is-pollinations-pay}
 
-With [Pollinations Pay](https://gen.pollinations.ai/docs#tag/pollinations-pay) (BYOP), users authorize your app to pay for requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
+With [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay), users approve a spending limit and pay for their requests from their Pollinations balance. Developer earnings are optional. If you enable them on your App Key, a $1 model request costs the user $1.25 and earns you $0.25 in the same balance type they used. You can track that credit in [Activity](https://enter.pollinations.ai/activity?tab=earnings) and spend it on Pollinations.
 
 ## Can I host my app or run code here? {#is-pollinations-a-coding-tool-or-app-builder}
 
-Publish a static site for free at `<name>.pollinations.app` with [Sites](https://gen.pollinations.ai/docs#tag/sites). If you need a Linux machine to install software or run a process, open a [Sandbox](https://enter.pollinations.ai/sandboxes) over SSH or in VS Code. Runtime is prepaid. Pausing stops further runtime charges.
+Publish a static site for free at `<name>.pollinations.app` with [Sites](https://gen.pollinations.ai/docs/tag/sites). If you need a Linux machine to install software or run a process, open a [Sandbox](https://enter.pollinations.ai/sandboxes) over SSH or in VS Code. Runtime is prepaid. Pausing stops further runtime charges.
 
-## Can I build an agent, bring my own model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
+<a name="can-i-build-an-agent-bring-my-own-model-or-list-my-app-can-i-build-my-own-agent-can-i-bring-my-own-model"></a>
+
+## Can I build an agent, publish a model, or list my app? {#can-i-build-my-own-agent #can-i-bring-my-own-model}
 
 Open [My listings](https://enter.pollinations.ai/my-models) and choose what you want to build or publish.
 
-- **Agent** — Create a [prompt or code agent](https://gen.pollinations.ai/docs#tag/publish-an-agent), then copy its model ID from the listing. Callers pay for the models and tools the agent uses.
-- **Model** — [Register an endpoint](https://gen.pollinations.ai/docs#tag/publish-a-model) you operate for text, images, video, transcription, speech, or embeddings. A priced public model earns you 75% of what users spend on it, as Pollinations credit.
+- **Agent** — Create a [prompt or code agent](https://gen.pollinations.ai/docs/tag/publish-an-agent), then copy its model ID from the listing. Callers pay for the models and tools the agent uses.
+- **Model** — [Register an endpoint](https://gen.pollinations.ai/docs/tag/publish-a-model) you operate for text, images, video, transcription, speech, or embeddings. A priced public model earns you 75% of what users spend on it, as Pollinations credit.
 - **App** — Submit your app for review to appear in the [app catalog](https://pollinations.ai/apps).
 
 Link GitHub to create agents or model listings. You can keep them private or [request publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml) to make them public.
 
 ## Who can see my uploaded files?
 
-Anyone with the file URL can open it. Untagged uploads stay out of public galleries. Adding a tag publishes the file to that tag's gallery. Storage is temporary, so download anything you want to keep. If you send a file to an externally hosted community model, its operator receives it. See [Media storage](https://gen.pollinations.ai/docs#tag/media-storage) and the [Privacy Policy](https://pollinations.ai/privacy).
+Anyone with the file URL can open it. Untagged uploads stay out of public galleries. Adding a tag publishes the file to that tag's gallery. Storage is temporary, so download anything you want to keep. If you send a file to an externally hosted community model, its operator receives it. See [Media storage](https://gen.pollinations.ai/docs/tag/media-storage) and the [Privacy Policy](https://pollinations.ai/privacy).
+
+## How long are my files kept?
+
+Uploaded and generated files are kept for 30 days. Opening a file in its last 15 days can renew it. In [Media](https://enter.pollinations.ai/media) you can Extend a file for 30 more days once 15 days or less remain. Deleting your account deletes your uploads. Download anything you want to keep.
+
+## Why can't I delete a generated file?
+
+Generated files are shared: anyone who sends the exact same request gets the same file at the same link. Deleting it would break it for them, so you can only remove it from your library. It expires on its own. Requesting it again puts it back in your library. To get a different result, change the seed or the prompt.
 
 ## Where can I get help?
 

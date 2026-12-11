@@ -365,7 +365,7 @@ function Chat() {
 
 ### Managing API keys
 
-Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay (BYOP) flows, multi-tenant apps, and automation:
+Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay integrations, multi-tenant apps, and automation:
 
 ```javascript
 import { listKeys, createKey, revokeKey } from '@pollinations/sdk';
@@ -519,7 +519,6 @@ console.log(result.actualModel); // actual model used
 | `presencePenalty` | number | - | Encourage new topics (-2 to 2) |
 | `seed` | number | random | Reproducible results |
 | `json` | boolean | `false` | JSON output mode |
-| `private` | boolean | `false` | Keep generation private |
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
@@ -826,6 +825,14 @@ const imageModels = await getModels('image');
 const videoModels = await getModels('video'); // also 'audio', 'embeddings'
 
 console.log(textModels.map(m => m.name));
+```
+
+Any `model` option also takes a comma-separated list of up to four models of the same category. They are tried in order on retryable upstream failures; each is charged at its own price, and only the model that answers is charged. See [Model lists](https://gen.pollinations.ai/docs#tag/errors) for when the next model is tried.
+
+```javascript
+const text = await generateText('Say hello.', {
+  model: 'openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash',
+});
 ```
 
 ### Model status

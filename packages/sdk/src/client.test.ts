@@ -153,7 +153,6 @@ describe("Convenience helpers", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json,
-                private: true,
             };
 
             await expect(generateText("hello", options)).resolves.toBe(
@@ -181,7 +180,6 @@ describe("Convenience helpers", () => {
                 frequency_penalty: 0.25,
                 presence_penalty: -0.25,
                 seed: -1,
-                private: true,
                 stream: false,
                 ...(json ? { response_format: { type: "json_object" } } : {}),
             };
@@ -1516,7 +1514,6 @@ describe("Pollinations simple text facade", () => {
                 presencePenalty: -0.25,
                 seed: -1,
                 json: true,
-                private: true,
             }),
         ).resolves.toBe("ok");
 
@@ -1532,7 +1529,6 @@ describe("Pollinations simple text facade", () => {
             frequency_penalty: 0.25,
             presence_penalty: -0.25,
             seed: -1,
-            private: true,
             stream: false,
             response_format: { type: "json_object" },
         });
@@ -1557,7 +1553,6 @@ describe("Pollinations simple text facade", () => {
         const chunks: string[] = [];
         for await (const chunk of client.textStream("hello", {
             json: true,
-            private: true,
         })) {
             chunks.push(chunk);
         }
@@ -1567,7 +1562,6 @@ describe("Pollinations simple text facade", () => {
         expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
             messages: [{ role: "user", content: "hello" }],
             stream: true,
-            private: true,
             response_format: { type: "json_object" },
         });
     });
@@ -1893,6 +1887,21 @@ describe("Pollinations model discovery", () => {
             "https://example.test/video/models",
         );
     });
+
+    it("keeps an untyped kind or operation inside one path segment", async () => {
+        const client = newClient();
+        const value = "account/keys?" as never;
+        fetchMock.mockResolvedValue(makeResponse([]));
+
+        await client.models(value);
+        await client.audioTransform(new File(["a"], "a.wav"), {
+            operation: value,
+        });
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "https://example.test/account%2Fkeys%3F/models",
+            "https://example.test/v1/audio/account%2Fkeys%3F",
+        ]);
+    });
 });
 
 describe("Pollinations.authorizeDevice", () => {
@@ -2001,6 +2010,50 @@ describe("Pollinations sites", () => {
         });
         expect(list?.[0]).toBe("https://example.test/account/sites");
         expect(remove?.[1]).toMatchObject({ method: "DELETE" });
+    });
+});
+
+describe("SDK delete response cleanup", () => {
+    function trackedResponse() {
+        let cancelled = false;
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"ok":true}'));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return {
+            response: new Response(stream, {
+                headers: { "content-type": "application/json" },
+            }),
+            wasCancelled: () => cancelled,
+        };
+    }
+
+    it("cancels the body of a successful deleteSite response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().deleteSite("my-app");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
+    });
+
+    it("cancels the body of a successful revokeKey response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().revokeKey("key_abc");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
     });
 });
 
@@ -2542,6 +2595,25 @@ describe("refusal-only completions", () => {
         for await (const chunk of newClient().textStream("hello"))
             chunks.push(chunk);
         expect(chunks).toEqual([refusal]);
+    });
+
+    it("returns the refusal as text from chat() and raw generateText()", async () => {
+        configure({ apiKey: "sk_test", baseUrl: "https://example.test" });
+        fetchMock.mockImplementation(async () =>
+            makeResponse({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: null, refusal },
+                        finish_reason: "stop",
+                    },
+                ],
+            }),
+        );
+        const response = await chat([{ role: "user", content: "hello" }]);
+        expect(response.text).toBe(refusal);
+        const raw = await generateText("hello", { raw: true });
+        expect(typeof raw === "string" ? raw : raw.text).toBe(refusal);
     });
 });
 

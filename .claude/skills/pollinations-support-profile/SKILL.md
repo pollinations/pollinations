@@ -1,6 +1,6 @@
 ---
 name: pollinations-support-profile
-description: Review Pollinations GitHub support issues and draft public replies using the issue discussion, related PRs, and deployed behavior. Use for the Express queue and individual GitHub support cases.
+description: Review Pollinations GitHub support issues and draft public replies using the issue discussion, related PRs, and deployed behavior. Use for the Urgent and High Community support queue and individual GitHub support cases.
 ---
 
 # Pollinations GitHub support

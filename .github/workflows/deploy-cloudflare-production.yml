@@ -24,10 +24,11 @@ on:
       - '.claude/skills/pollinations-api/SKILL.md'
       - '.claude/skills/pollinations-sdk/SKILL.md'
       - '.claude/skills/quest-contributor/SKILL.md'
-      - 'apps/*-mcp/**'
+      - 'apps/mcp/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy-cloudflare-production.yml'
+      - '.github/scripts/production-d1-schema.py'
   workflow_dispatch:
     inputs:
       service:
@@ -48,9 +49,11 @@ concurrency:
 
 permissions:
   contents: read
+  deployments: read
 
 jobs:
   changes:
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     outputs:
       enter: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'enter') || steps.filter.outputs.enter == 'true' }}
@@ -87,12 +90,15 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/deploy-cloudflare-production.yml'
+              - '.github/scripts/production-d1-schema.py'
             gen:
               - 'gen.pollinations.ai/**'
+              # Bundled into Gen's code-agent outbound Worker.
+              - 'enter.pollinations.ai/src/services/code-agent-outbound.ts'
               - 'packages/mcp/**'
               - 'packages/ui/src/styles/tokens.css'
               - 'packages/ui/src/brand/lockup-horizontal-white.svg'
-              - 'packages/ui/src/brand/lockup-horizontal.svg'
+              - 'packages/ui/src/brand/mark.svg'
               - 'BRING_YOUR_OWN_MODEL.md'
               - 'BRING_YOUR_OWN_POLLEN.md'
               - 'BUILD_YOUR_OWN_AGENT.md'
@@ -120,6 +126,7 @@ jobs:
               - '.github/workflows/deploy-cloudflare-production.yml'
             infra_watch:
               - 'operations/monitoring/infra-watch/**'
+              - 'shared/registry/**'
               - 'shared/gpu-registry.ts'
               - '.github/workflows/deploy-cloudflare-production.yml'
 
@@ -144,10 +151,26 @@ jobs:
       needs.changes.outputs.infra_watch == 'true' &&
       (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     defaults:
       run:
         working-directory: operations/monitoring/infra-watch
     steps:
+      - &require-current-migration
+        name: Recheck the latest schema record when retrying a failed Worker
+        if: needs.migrate.result == 'success' && needs.migrate.outputs.checked_attempt != github.run_attempt
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKED_ID: ${{ needs.migrate.outputs.deployment_id }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&task=d1-migration&per_page=1" --jq '.[0].id // empty')
+          if [[ -z "$CHECKED_ID" || "$latest" != "$CHECKED_ID" ]]; then
+            echo "::error::A migration intervened. Choose Re-run all jobs to recheck the current production schema."
+            exit 1
+          fi
+
       - name: Checkout code
         uses: actions/checkout@v5
 
@@ -226,25 +249,81 @@ jobs:
        needs.changes.outputs.gen == 'true' ||
        needs.changes.outputs.media == 'true')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+    outputs:
+      checked_attempt: ${{ steps.schema.outputs.checked_attempt }}
+      deployment_id: ${{ steps.attempt.outputs.id || steps.schema.outputs.applied_id }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check the recorded production migration
+        id: schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/production-d1-schema.py
 
       - name: Setup Node.js
+        if: steps.schema.outputs.migrate == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
           check-latest: true
 
       - name: Install root dependencies
+        if: steps.schema.outputs.migrate == 'true'
         run: npm ci
 
+      - name: Record migration attempt before touching production D1
+        if: steps.schema.outputs.migrate == 'true'
+        id: attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.schema.outputs.target }}
+          TREE: ${{ steps.schema.outputs.tree }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" -f ref="$GITHUB_SHA" \
+            -f task=d1-migration -f environment=production -F auto_merge=false -F 'required_contexts[]' \
+            -f "payload[target]=$TARGET" -f "payload[tree]=$TREE" -F "payload[run_id]=$GITHUB_RUN_ID" --jq .id)
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "$TREE" > "$RUNNER_TEMP/production-d1-migration-tree"
+
       - name: Run database migrations
+        if: steps.schema.outputs.migrate == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run migrate:production --workspace pollinations-enter
+
+      - name: Save successful migration receipt
+        if: steps.schema.outputs.migrate == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-d1-${{ steps.attempt.outputs.id }}
+          path: ${{ runner.temp }}/production-d1-migration-tree
+          if-no-files-found: error
+
+      - name: Report migration attempt status on GitHub
+        if: always() && steps.attempt.outputs.id != ''
+        # The receipt above authorizes a hotfix. This status is for operators.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.attempt.outputs.id }}
+          STATE: ${{ job.status == 'success' && 'success' || job.status == 'cancelled' && 'error' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state="$STATE" -F auto_inactive=false \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --silent
 
   deploy-enter:
     needs: [changes, migrate, deploy-mcp-apps]
@@ -255,9 +334,12 @@ jobs:
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
+      - *require-current-migration
+
       - name: Checkout code
         uses: actions/checkout@v5
 
@@ -288,12 +370,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: npm run push-secrets:production --workspace pollinations-enter
 
-  # Gen can roll out as soon as Enter is deployed. Refresh the code agents
-  # independently so their propagation wait stays off the migration path.
+  # Refresh the code agents after Gen's rollout (or its skip), so the call
+  # never lands while a Gen deploy is cutting over (#20954).
   redeploy-code-agents:
-    needs: deploy-enter
+    needs: [deploy-enter, deploy-gen]
     if: ${{ !cancelled() && needs.deploy-enter.result == 'success' }}
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v5
       - uses: nhedger/setup-sops@v3
@@ -326,9 +409,12 @@ jobs:
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
     steps:
+      - *require-current-migration
+
       - name: Checkout code
         uses: actions/checkout@v5
 
@@ -366,6 +452,30 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
         run: npm run push-secrets:production --workspace pollinations-gen
 
+      # A Gen deploy can leave Enter answering Cloudflare 1105 (Worker never
+      # invoked) until Enter itself reloads (#20954). It happened again on
+      # 6 Dec after Enter stopped being Gen's code-agent outbound Worker
+      # (#21057). Re-saving Enter's unchanged observability settings reloads
+      # it within seconds. Reload every time: a single health probe can run
+      # before the unplug and skip a needed reload. Delete this step once
+      # Gen deploys stop warning here.
+      - name: Reload Enter after Gen's deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+        run: |
+          set -euo pipefail
+          # The unplug follows the deploy by about a second. The probe only
+          # records whether it happened; the reload runs either way.
+          sleep 5
+          status=$(curl --silent --show-error --max-time 5 --output /dev/null \
+            --write-out '%{http_code}' https://enter.pollinations.ai/api/auth/ok || true)
+          [ "$status" = 200 ] || echo "::warning::Enter answers HTTP $status after Gen's deploy"
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/pollinations-enter-production/script-settings"
+          curl -fsS "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            | jq '{observability: .result.observability}' \
+            | curl -fsS -X PATCH "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                -H "Content-Type: application/json" --data @- --output /dev/null
+
       - name: Verify production VPC binding
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
@@ -376,12 +486,16 @@ jobs:
           ./node_modules/.bin/wrangler versions view "$version_id" --config gen.pollinations.ai/wrangler.toml --env production --json \
             | jq -e '.resources.bindings | any(.name == "KLEIN_VPC")'
 
-      - name: Verify account access through Gen
+      - name: Verify Enter answers after Gen's deploy
         run: |
-          status=$(curl --silent --show-error --max-time 10 --output /dev/null \
-            --write-out '%{http_code}' https://gen.pollinations.ai/account/balance)
-          echo "GET /account/balance without credentials returned HTTP $status (expected 401)"
-          test "$status" = 401
+          for attempt in $(seq 1 12); do
+            status=$(curl --silent --show-error --max-time 10 --output /dev/null \
+              --write-out '%{http_code}' https://enter.pollinations.ai/api/auth/ok || true)
+            echo "Attempt $attempt: GET enter /api/auth/ok returned HTTP $status (expected 200)"
+            [ "$status" = 200 ] && exit 0
+            sleep 5
+          done
+          exit 1
 
       - name: Apply R2 lifecycle rules
         env:
@@ -397,7 +511,10 @@ jobs:
       needs.changes.outputs.media == 'true' &&
       needs.migrate.result == 'success'
     runs-on: ubuntu-latest
+    environment: production
     steps:
+      - *require-current-migration
+
       - name: Checkout code
         uses: actions/checkout@v5
 
@@ -428,6 +545,20 @@ jobs:
         run: npm run deploy:production
         working-directory: ./media.pollinations.ai
 
+      - name: Setup SOPS
+        uses: nhedger/setup-sops@v3
+
+      # Deploy first so the secret push edits the deployed version (see
+      # deploy-gen). Re-applies secrets/prod.vars.json; a new or changed value
+      # goes through the Secret Mutation Safety gate before it is merged.
+      - name: Push media secrets
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: npm run push-secrets:production
+        working-directory: ./media.pollinations.ai
+
   # A Worker must exist before Gen or Enter can deploy a service binding to it.
   # Deploy changed private MCP applications first. The automatic Applications
   # workflow excludes MCP Workers so it cannot race this dependency chain.
@@ -435,16 +566,18 @@ jobs:
     needs: [changes, deploy-media]
     if: >-
       always() &&
+      needs.changes.result == 'success' &&
       needs.changes.outputs.mcp_apps != '[]' &&
       (needs.deploy-media.result == 'success' ||
        needs.deploy-media.result == 'skipped')
     runs-on: ubuntu-latest
+    environment: production
     strategy:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(needs.changes.outputs.mcp_apps) }}
     concurrency:
-      group: deploy-${{ matrix.app.path }}
+      group: deploy-${{ matrix.app.deploymentId }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
@@ -462,7 +595,7 @@ jobs:
         if: matrix.app.docker
         run: docker info
 
-      - name: Deploy ${{ matrix.app.path }}
+      - name: Deploy ${{ matrix.app.deploymentId }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}

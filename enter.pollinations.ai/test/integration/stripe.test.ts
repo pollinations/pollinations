@@ -95,7 +95,7 @@ test("eight failed cards are recorded without a webhook account ban", async ({
     ).toBe(302);
 });
 
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { createHmac } from "node:crypto";
 import {
     stripeCardFingerprintAttempt as stripeCardFingerprintAttemptTable,
@@ -116,6 +116,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
 import { expect, vi } from "vitest";
+import worker from "../../src/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
 import { test } from "../fixtures.ts";
@@ -129,6 +130,45 @@ const base = "http://localhost:3000/api/stripe";
 const stripeWebhookUrl = "http://localhost:3000/api/webhooks/stripe";
 const stripePmcId = "pmc_1SrYT96O03AauPe8ijLy6sZU";
 const checkoutAmounts = POLLEN_PACKS.map((pack) => `/checkout/${pack.packKey}`);
+
+test("limits all billing session creation for the same buyer while purchase status stays accessible", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const limit = vi.fn(async () => ({ success: false }));
+    const request = (path: string, method: string) =>
+        worker.fetch(
+            new Request(`${base}${path}`, {
+                method,
+                headers: {
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            }),
+            { ...env, ACTION_RATE_LIMITER: { limit } },
+            createExecutionContext(),
+        );
+
+    const hosted = await request("/checkout/p10", "GET");
+    expect(hosted.status).toBe(302);
+    const back = new URL(hosted.headers.get("location") ?? "");
+    expect(back.searchParams.get("checkout_error")).toBe("rate_limited");
+    for (const path of ["/checkout/p5/session", "/billing/portal"]) {
+        const response = await request(path, "POST");
+        expect(response.status).toBe(429);
+        expect(response.headers.get("retry-after")).toBe("60");
+        expect(await response.json()).toMatchObject({
+            error: expect.any(String),
+        });
+    }
+    const status = await request("/checkout/sessions/missing", "GET");
+    expect(status.status).toBe(404);
+    expect(limit.mock.calls).toEqual(
+        Array(3).fill([{ key: `stripe-session:user:${userId}` }]),
+    );
+    expect(mocks.stripe.state.checkoutSessions).toHaveLength(0);
+});
 
 function signStripeWebhookPayload(payload: string): string {
     const timestamp = Math.floor(Date.now() / 1000);
@@ -705,7 +745,7 @@ test("GET /api/stripe/checkout marks new-card gate locked after four distinct fa
     );
 });
 
-test("GET /api/stripe/checkout/p2 uses the plain Pollen label", async ({
+test("GET /api/stripe/checkout/p2 uses the top-up label", async ({
     sessionToken,
     mocks,
 }) => {
@@ -937,7 +977,7 @@ test("POST /api/stripe/billing/portal opens adding a card and comes back to the 
     ).toBe(false);
 });
 
-test("POST /api/stripe/billing/portal returns to Pollen for any other return value", async ({
+test("POST /api/stripe/billing/portal returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -1797,7 +1837,7 @@ test("POST /api/stripe/auto-top-up/trigger creates and pays auto top-up invoice"
     if (!user) throw new Error("Expected seeded test user");
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     const customer = mockCustomer("cus_auto_top_up");
     customer.invoice_settings.default_payment_method = "pm_card";
@@ -3803,7 +3843,7 @@ test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybir
 
     const pack = getPollenPackByAmount(10);
     expect(pack).toBeDefined();
-    if (!pack) throw new Error("Expected $10 pollen pack");
+    if (!pack) throw new Error("Expected $10 credit pack");
 
     await env.DB.prepare(
         "UPDATE user SET low_balance_notified_at = 1, quest_pollen_restricted = 1 WHERE id = ?",
@@ -4339,7 +4379,7 @@ test("GET /api/stripe/checkout/p5?return=top-up returns to the standalone page",
     expect(new URL(String(body?.cancel_url)).pathname).toBe("/top-up");
 });
 
-test("GET /api/stripe/checkout/p5 returns to Pollen for any other return value", async ({
+test("GET /api/stripe/checkout/p5 returns to Credits for any other return value", async ({
     sessionToken,
     mocks,
 }) => {
@@ -4494,7 +4534,7 @@ test("POST /api/stripe/checkout/:packKey/session requires a signed-in buyer who 
     expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(0);
 });
 
-test("GET /api/stripe/checkout/sessions/:id reports credited Pollen from D1", async ({
+test("GET /api/stripe/checkout/sessions/:id reports credited amount from D1", async ({
     sessionToken,
     mocks,
 }) => {

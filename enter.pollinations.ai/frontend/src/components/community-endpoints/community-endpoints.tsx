@@ -623,7 +623,7 @@ export function CommunityEndpoints({
                                     <Button
                                         type="submit"
                                         intent="commit"
-                                        disabled={isSavingProvider}
+                                        loading={isSavingProvider}
                                     >
                                         {isSavingProvider ? "Saving…" : "Save"}
                                     </Button>

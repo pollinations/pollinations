@@ -809,7 +809,7 @@ function renderGettingStarted(): string {
 **1. Get an API key** at [enter.pollinations.ai](https://enter.pollinations.ai/keys). Use the key type for your environment:
 
 - \`sk_*\` — secret key for backend use. Never ship it in a browser, mobile app, or repository.
-- \`pk_*\` App Key — public OAuth client id for BYOP. Use it to obtain a scoped user \`sk_*\`; a \`pk_*\` sent as a key gets \`401\`.
+- \`pk_*\` App Key — public OAuth client ID for Pollinations Pay. Use it to obtain a scoped user \`sk_*\`; a \`pk_*\` sent as a key gets \`401\`.
 
 **2. Send the key** in the \`Authorization\` header (or as \`?key=\` query param for GET endpoints):
 
@@ -1115,6 +1115,7 @@ const PATH_PARAM_EXAMPLES: Record<string, Record<string, string>> = {
     "/{id}/metadata": { id: RESOURCE_ID_EXAMPLE },
     "/media/{id}": { id: RESOURCE_ID_EXAMPLE },
     "/account/keys/{id}": { id: "key_abc123" },
+    "/account/keys/{id}/rotate": { id: "key_abc123" },
     "/api/x402/keys/{packKey}": { packKey: "0.50" },
     "/account/integrations/{id}": { id: "ca_abc123" },
     "/account/agents/{id}": { id: RESOURCE_ID_EXAMPLE },

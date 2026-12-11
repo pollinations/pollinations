@@ -6,7 +6,7 @@ description: Start or resume the Pollinations monthly close when the user says "
 # Economics provider collection
 
 Use this skill when the user asks to refresh vendor data, inspect provider
-accounts, prepare a monthly close, or reconcile provider cost with Pollen.
+accounts, prepare a monthly close, or reconcile provider cost with credit usage.
 
 ## Trigger economics update
 
@@ -53,14 +53,14 @@ review; an import milestone is not that handoff.
    outside Git with `evidence/` and a resumable upload manifest.
 2. Read the production and staging Economics endpoints with their respective
    existing read credentials, in memory. Record month coverage for Bank, Vendor,
-   Pollen, Revenue Share, Stripe, user balances, and private forecast rules.
-   Production Pollen and Revenue Share can be live materializations while
-   staging Pollen is a snapshot; inspect the configured upstream pipe before
+   Credits, Revenue Share, Stripe, user balances, and private forecast rules.
+   Production Credits and Revenue Share can be live materializations while
+   staging credit usage is a snapshot; inspect the configured upstream pipe before
    treating a staging gap as a production gap. Local dashboard development
    still uses only `web.dev.json` and the staging workspace.
 3. Collect and reconcile the closed month's Wise settlement statements,
    account-scoped Stripe balance activity, every active `monthlyReview` vendor
-   and account, Pollen usage, Revenue Share, D1 balances, and the accounting
+   and account, credit usage, Revenue Share, D1 balances, and the accounting
    Drive archive. Sweep the signed-in business mailbox for invoice and receipt
    attachments received during the close window; also inspect vendor invoice
    and receipt emails without attachments, since they may link to the original
@@ -135,7 +135,7 @@ explicitly requests them. A scoped vendor request stays in its existing chat.
   local analysis work. An access failure or pending invoice leaves that
   component open; the worker finishes its independent checks and returns the
   handoff so another vendor can run.
-- Keep shared Wise/Bank, Stripe, Pollen, Revenue Share, user-balance, forecast
+- Keep shared Wise/Bank, Stripe, Credits, Revenue Share, user-balance, forecast
   and dashboard checks on the coordinator's checklist. If Wise or Stripe has
   a vendor subchat, assign its collection there once and consume that handoff;
   do not collect the same account twice. The coordinator handles shared checks
@@ -150,7 +150,7 @@ explicitly requests them. A scoped vendor request stays in its existing chat.
 ## Execute and resume the whole close
 
 Maintain one private close checklist in `<collection-dir>`, at canonical
-provider/account/month grain, plus shared Bank, Stripe, Pollen, Revenue Share,
+provider/account/month grain, plus shared Bank, Stripe, Credits, Revenue Share,
 user-balance and forecast checks. Track each required component separately:
 usage/UTC coverage, current balance, funding/expiry, original documents,
 model reconciliation, Drive archive, and effective staging verification.
@@ -193,9 +193,9 @@ only usage; it cannot mark the account complete.
   close complete just because an item moved to an informational banner.
   Investigate model costs in descending unresolved amount, distinguishing
   missing breakdown, missing label mapping, provider-only cost and provider
-  versus Pollen discrepancies. Before leaving a label unmapped, check its
+  versus usage discrepancies. Before leaving a label unmapped, check its
   original billed SKU, owning runtime configuration and existing reviewed
-  label targets. Preserve historical Pollen identities and qualify or date
+  label targets. Preserve historical metered model identities and qualify or date
   alias rules; do not normalize through arbitrary live aliases. Use documented
   exports and evidenced mappings;
   explain irreducible residuals rather than spreading costs or forcing 100%.
@@ -246,6 +246,9 @@ the checklist; for a scoped request, read that vendor's guide. Guides live in
 `references/providers/<connector>.md`; the private vendor journal's
 `vendor.connector` field gives the filename. Use that explicit value rather
 than deriving a connector name from the vendor ID.
+
+For scoped Kilo Gateway collection, use the [Kilo connector](references/providers/kilo.md)
+for usage, prepaid balances, and original funding documents.
 
 ## Collection order
 
@@ -380,18 +383,18 @@ name or an undocumented ratio.
   Production retains the old source until separately migrated. Use the validated
   collector in `operations/dashboards/economics/ingest/stripe-sync.mjs`.
 - `economics_pollen_usage` stores internal Paid and Quest consumption. Reconcile
-  it at provider-month grain. Pollen model ids are accounting identities as
+  it at provider-month grain. Metered model ids are accounting identities as
   recorded: today's registry aliases never merge them. A provider label joins
-  a Pollen model only when it equals that month's Pollen id or through the
+  a metered model only when it equals that month's metered model ID or through the
   reviewed `modelLabels` table in `operations/dashboards/economics/provider-registry.json`.
-  Add a label with the Pollen id it billed at the time, or `null` when it has
-  no Pollen model. Group several ids in one entry only when they are the same
+  Add a label with the metered model ID it billed at the time, or `null` when it has
+  no metered model. Group several ids in one entry only when they are the same
   model at the same provider billed on one line (a persona, resolution, or
   quality tier of one upstream); never group different models. Qualify the
   key as `label | sku` or `label | line item` when one label bills several
   ids on separate lines, and use dated rules (`{ "until": "2026-05", "model":
   ... }`) when a label meant a different id in a different period. Ids no
-  longer in the shared registry stay valid through `retiredModels`. A Pollen
+  longer in the shared registry stay valid through `retiredModels`. A usage
   row whose provider tag names a vendor that never billed it is re-attributed
   only through a bounded, evidenced `pollenVendorOverrides` entry (gptimage
   tagged azure-2 while billed on our Azure subscription, Jan–Apr 2026).
@@ -426,7 +429,7 @@ write, query the effective datasource, save and verify a complete local backup,
 and show the exact proposed rows and totals. Validate every proposed field
 against the deployed datasource schema before appending; in particular,
 `economics_vendor_ledger.model` is a string even when the registry maps one
-provider label to several Pollen IDs. Existing `entry_id` corrections
+provider label to several metered model IDs. Existing `entry_id` corrections
 must include the current base version, use a later `recorded_at`, and preserve
 immutable identity fields. Append only after explicit approval for the named
 batch and environment, then re-query every written ID and save a verified

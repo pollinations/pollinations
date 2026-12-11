@@ -1,8 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { UNPAID_REQUESTS_AT_ONCE } from "@shared/billing/wallet-holds.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 type BalanceBody = {
@@ -14,12 +16,25 @@ const TIER = 10.5;
 const PAID = 25.25;
 const TOTAL = TIER + PAID;
 
+/** A completed Stripe pack purchase, as the checkout webhook records it. */
+async function buyPack(userId: string, usd: number) {
+    await env.DB.prepare(
+        `INSERT INTO stripe_checkout_credits
+            (session_id, event_id, event_type, user_id, pollen_credited)
+        VALUES (?, ?, 'checkout.session.completed', ?, ?)`,
+    )
+        .bind(crypto.randomUUID(), crypto.randomUUID(), userId, usd)
+        .run();
+}
+
+/** A paid balance bought with a pack, which also lifts the request limit. */
 async function setAccountBalances(userId: string) {
     const db = drizzle(env.DB);
     await db
         .update(userTable)
         .set({ tierBalance: TIER, packBalance: PAID })
         .where(eq(userTable.id, userId));
+    await buyPack(userId, 50);
 }
 
 async function sessionUserId(sessionToken: string): Promise<string> {
@@ -38,7 +53,48 @@ async function getBalance(headers: Record<string, string>) {
 }
 
 describe("GET /api/account/balance", () => {
-    test("an existing key immediately sees frozen Quest Pollen separately from spendable funds", async ({
+    test("balance reads reuse the authenticated wallet and confirmed purchases", async ({
+        accountToken,
+        sessionToken,
+    }) => {
+        const id = await sessionUserId(sessionToken);
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "balance-reader",
+            accountPermissions: ["usage"],
+        });
+        const prepare = vi.spyOn(env.DB, "prepare");
+        const read = async () => {
+            prepare.mockClear();
+            const response = await worker.fetch(
+                new Request("http://localhost:3000/api/account/balance", {
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+                env,
+                createExecutionContext(),
+            );
+            expect(response.status).toBe(200);
+            return prepare.mock.calls
+                .map(([sql]) => sql)
+                .filter((sql) => /^select/i.test(sql));
+        };
+        try {
+            const unpaid = await read();
+            expect(unpaid.join("\n")).toContain("stripe_checkout_credits");
+            expect(unpaid.join("\n")).not.toContain('from "user"');
+            await buyPack(id, 2);
+            expect((await read()).join("\n")).toContain(
+                "stripe_checkout_credits",
+            );
+            const warm = (await read()).join("\n");
+            expect(warm).toContain('from "apikey"');
+            expect(warm).not.toContain('from "user"');
+            expect(warm).not.toContain("stripe_checkout_credits");
+        } finally {
+            prepare.mockRestore();
+        }
+    });
+
+    test("an existing key immediately sees frozen quest credit separately from spendable funds", async ({
         sessionToken,
         accountToken,
     }) => {
@@ -131,7 +187,7 @@ describe("GET /api/account/balance", () => {
             pollenBudget: 7,
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -154,7 +210,7 @@ describe("GET /api/account/balance", () => {
             name: "usage-only",
             accountPermissions: ["usage"],
         });
-        // After creation: the first key earns a Quest Pollen reward.
+        // After creation: the first key earns a quest credit reward.
         await setAccountBalances(userId);
         const res = await getBalance({
             Authorization: `Bearer ${created.key}`,
@@ -186,7 +242,7 @@ describe("GET /api/account/balance", () => {
     });
 
     // A pack balance can go negative after a settlement overshoots. Spending
-    // still draws on Quest Pollen in that state, so the reported total must
+    // still draws on quest credit in that state, so the reported total must
     // not be reduced by the overdraft.
     test("an overdrawn pack balance does not eat the reported total", async ({
         sessionToken,
@@ -207,7 +263,35 @@ describe("GET /api/account/balance", () => {
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({
             balance: 10,
-            accountBalance: { total: 10, tier: 10, paid: 0 },
+            accountBalance: {
+                total: 10,
+                tier: 10,
+                paid: 0,
+                requestLimit: UNPAID_REQUESTS_AT_ONCE,
+            },
         });
+    });
+
+    test("shows the request limit until the first pack of $2 or more", async ({
+        sessionToken,
+        mocks,
+        accountToken,
+    }) => {
+        await mocks.enable("tinybird");
+        const userId = await sessionUserId(sessionToken);
+        const requestLimit = async () => {
+            const res = await getBalance({
+                Authorization: `Bearer ${accountToken}`,
+            });
+            const body = (await res.json()) as {
+                accountBalance: { requestLimit?: number };
+            };
+            return body.accountBalance.requestLimit;
+        };
+        expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
+        await buyPack(userId, 1);
+        expect(await requestLimit()).toBe(UNPAID_REQUESTS_AT_ONCE);
+        await buyPack(userId, 2);
+        expect(await requestLimit()).toBeUndefined();
     });
 });

@@ -1,8 +1,8 @@
 # Pollinations Pay
 
-Pollinations Pay, also called BYOP, lets your users authorize your app to spend from their own balance on Pollinations requests. Your publishable App Key (`pk_...`) identifies the app; after approval, Pollinations returns a scoped user key (`sk_...`) for API calls.
+Pollinations Pay lets users pay for your app's requests from their Pollinations balance. Each user connects their account and approves access. Your app then receives a scoped secret key (`sk_...`) for their API requests.
 
-Users stay in control of their balance, budgets, and revocation; your app never has to pay for their usage.
+Users set a spending limit and can revoke access at any time.
 
 ## 🗝️ App Key
 
@@ -50,6 +50,7 @@ This works without an App Key. To show your app's name and earn from usage, add 
 | `models` | Comma-separated, as `models` below |
 | `permissions` | Comma-separated scopes: `profile`, `usage` |
 | `hide-buy-pollen` | Hides the top-up menu item; the balance and Disconnect remain available (UI 0.1.0-alpha.20+) |
+| `label` | Text of the signed-out button; defaults to "Connect your Pollinations account" (UI 0.1.0-alpha.54+) |
 | `menu-links` | JSON array of `{ "label": "Dashboard", "href": "https://example.com" }` links shown in the signed-in menu; optional `icon`: `app`, `discord`, or `bug`; only HTTP(S) links are accepted (UI 0.1.0-alpha.20+) |
 
 For custom menu links, use UI `0.1.0-alpha.20` or later and single quotes around the JSON attribute:
@@ -197,7 +198,7 @@ Examples: [browser-only](https://github.com/pollinations/pollinations/tree/main/
 
 ## ⚙️ Legacy Web Apps (Fragment Flow)
 
-The older BYOP redirect flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
+The legacy fragment flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
 
 ```text
 https://enter.pollinations.ai/authorize?redirect_uri=https://myapp.com/callback&client_id=pk_yourkey&scope=usage
@@ -259,6 +260,8 @@ curl -X POST https://enter.pollinations.ai/api/device/token \
 # done    → { "access_token": "sk_...", "token_type": "bearer" }
 ```
 
+`/api/device/code` also takes `scope`, `models`, `budget` and `expiry`, with the same meaning as the `/authorize` parameters above. The consent screen pre-fills them, and the user can still change them.
+
 The same device-code exchange is also available through the standard token endpoint:
 
 ```bash
@@ -268,7 +271,9 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
   -d 'device_code=...'
 ```
 
-## 🐍 Python Quickstart (BYOP Device Flow)
+<a name="-python-quickstart-byop-device-flow"></a>
+
+## 🐍 Python Quickstart (Device Flow)
 
 For Python scripts, CLI tools, and backend services, use the device flow:
 
@@ -319,7 +324,7 @@ def use_pollinations(api_key: str):
         headers=headers,
         json={
             'model': 'openai/gpt-5.4-nano',
-            'messages': [{'role': 'user', 'content': 'Hello from BYOP Python!'}]
+            'messages': [{'role': 'user', 'content': 'Hello from Python!'}]
         }
     )
     resp.raise_for_status()

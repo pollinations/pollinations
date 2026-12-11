@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 Dotti — DANCA Media Concierge](https://dancamedia.danca.world/dotti) | Dotti is DANCA Media's live AI concierge and customer service chat, powered by the Pollinations API (gen.pollinations.ai, model 'openai') from a server-side endpoint. | [@blackadidanca](https://github.com/blackadidanca) |
 | [💼 ProofPulse](https://proof-pulse-ashy.vercel.app) | Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS. | [@hhio618](https://github.com/hhio618) |
 | [💼 Workfloor](https://workfloor-production.up.railway.app/) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Hidden Ink](https://scalyxapp-jpg.github.io/hidden-ink) | Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
@@ -30,7 +31,6 @@
 | [🎬 Voice Character Studio](https://rekty1988-voice-character-studio.static.hf.space) | Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go. | [@rekty](https://github.com/rekty) |
 | [💼 Pollen Towers](https://scalyxapp-jpg.github.io/pollen-towers) | A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [🎮 The Tower](https://benjaminkincses.github.io/towers) | A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job. | [@benjaminkincses](https://github.com/benjaminkincses) |
-| [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

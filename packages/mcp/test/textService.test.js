@@ -29,6 +29,18 @@ test("generateText accepts assistant tool calls with null content for tool-use c
     assert.deepEqual(result.data.messages, messages);
 });
 
+test("generateText accepts the API's seed -1 and max reasoning effort", () => {
+    const shape = textTools.find(([name]) => name === "generateText")[2];
+    const parsed = z.object(shape).parse({
+        model: "test-model",
+        messages: [{ role: "user", content: "Hi" }],
+        seed: -1,
+        reasoning_effort: "max",
+    });
+    assert.equal(parsed.seed, -1);
+    assert.equal(parsed.reasoning_effort, "max");
+});
+
 test("generateText returns requested token log probabilities", async (t) => {
     const original = globalThis.fetch;
     t.after(() => {

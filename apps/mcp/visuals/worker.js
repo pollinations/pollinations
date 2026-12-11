@@ -159,7 +159,7 @@ function drawTable({ title, headers, rows }) {
 
 // Draws into #out on a page that can load nothing from the network and
 // returns a PNG of it.
-async function capture(browser, deps, scripts, draw, input) {
+async function capture(browser, deps, scripts, draw, input, timeoutMs) {
     const page = await browser.newPage();
     page.setDefaultTimeout(RENDER_TIMEOUT_MS);
     await page.setRequestInterception(true);
@@ -171,6 +171,20 @@ async function capture(browser, deps, scripts, draw, input) {
     for (const name of scripts) {
         await page.addScriptTag({ content: deps.libraries[name] });
     }
+    // From here the caller's input sets the cost: a drawing or capture still
+    // running at the deadline is a 422, billed like any other. A stall in the
+    // setup above is the renderer's own failure and stays an unbilled 502.
+    return within(
+        drawAndCapture(page, draw, input),
+        timeoutMs,
+        new ToolFailure(
+            422,
+            `Rendering took longer than ${timeoutMs / 1000} seconds. Simplify the input (fewer rows, facets, marks or nodes) and try again.`,
+        ),
+    );
+}
+
+async function drawAndCapture(page, draw, input) {
     // The library's own message names the bad field or line.
     const inputError = await page.evaluate(draw, input);
     if (inputError) throw new ToolFailure(422, inputError);
@@ -229,16 +243,7 @@ async function render(env, deps, reportUsage, tool, scripts, draw, input) {
         const openedAt = Date.now();
         let png;
         try {
-            // A drawing still running at the deadline is the caller's input
-            // failing to draw in time: a 422, billed like any other.
-            png = await within(
-                capture(browser, deps, scripts, draw, input),
-                timeoutMs,
-                new ToolFailure(
-                    422,
-                    `Rendering took longer than ${timeoutMs / 1000} seconds. Simplify the input (fewer rows, facets, marks or nodes) and try again.`,
-                ),
-            );
+            png = await capture(browser, deps, scripts, draw, input, timeoutMs);
         } finally {
             await within(
                 browser.close().catch(() => undefined),

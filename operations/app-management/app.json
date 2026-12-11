@@ -1,6 +1,27 @@
 [
   {
     "emoji": "📚",
+    "name": "Sing It Straight",
+    "url": "https://tomdacatto.github.io/pollinations-sing-it-straight",
+    "description": "A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-sing-it-straight",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20242",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c29b5981-62de-4c60-a939-a3a02af654f0"
+  },
+  {
+    "emoji": "📚",
     "name": "FieldLens",
     "url": "https://marcus-mok-gh.github.io/fieldlens",
     "description": "Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance.",

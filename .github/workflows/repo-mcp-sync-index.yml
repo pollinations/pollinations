@@ -15,6 +15,17 @@ permissions:
 on:
   push:
     branches: [main]
+    # Binary media is never indexed; the sync itself uploads only changed files
+    # (by blob hash) and deletes removed or renamed ones.
+    paths-ignore:
+      - '**.png'
+      - '**.jpg'
+      - '**.jpeg'
+      - '**.gif'
+      - '**.webp'
+      - '**.svg'
+      - '**.mp4'
+      - '**.woff2'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:

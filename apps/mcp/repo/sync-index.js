@@ -68,9 +68,9 @@ const SKIP_DIRS = [
 ];
 const MAX_KEY_CHARS = 128;
 const MAX_BYTES = 10 * 1024 * 1024;
-// Larger JSON is data (the app catalog, schema snapshots, dashboard exports),
-// rewritten by bots and searched by nobody; small JSON is config.
-const MAX_JSON_BYTES = 16_000;
+// Hand-written JSON such as the app catalog is worth searching; beyond this it
+// is a data dump. Minified JSON is caught by the average line length below.
+const MAX_JSON_BYTES = 1024 * 1024;
 // `"mac": "ENC[...` in JSON, `mac: ENC[...` in YAML, `sops_mac=ENC[...` in dotenv.
 const SOPS_MAC = /mac["']?\s*[:=]\s*["']?ENC\[AES256_GCM,/;
 // Minified bundles pack thousands of characters onto one line.

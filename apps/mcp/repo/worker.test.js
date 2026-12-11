@@ -4,7 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import worker from "./worker.js";
+import worker, { locateChunk } from "./worker.js";
 
 afterEach(() => mock.restoreAll());
 
@@ -69,6 +69,8 @@ test("search_code runs a reranked hybrid search and links each passage to its in
             path: "enter.pollinations.ai/src/my billing.mjs",
             score: 0.812,
             revision: "abc123",
+            language: "javascript",
+            area: "enter.pollinations.ai",
             url: "https://github.com/pollinations/pollinations/blob/abc123/enter.pollinations.ai/src/my%20billing.mjs",
             content: "export function bill() {}",
         },
@@ -339,7 +341,7 @@ test("grep reports an invalid pattern and tells the caller when it left files un
     assert.match(bad.content[0].text, /Invalid pattern/);
 
     mock.restoreAll();
-    const many = Array.from({ length: 201 }, (_, i) => ({
+    const many = Array.from({ length: 401 }, (_, i) => ({
         type: "blob",
         path: `f${i}.txt`,
         size: 1,
@@ -352,11 +354,11 @@ test("grep reports an invalid pattern and tells the caller when it left files un
     const limited = value(
         await c.callTool({ name: "grep", arguments: { pattern: "hit" } }),
     );
-    assert.equal(limited.filesScanned, 200);
+    assert.equal(limited.filesScanned, 400);
     assert.equal(limited.scanLimited, true);
     assert.match(
         limited.warning,
-        /INCOMPLETE: only the first 200 of 201 files.*not mean the text is absent/,
+        /INCOMPLETE: only the first 400 of 401 files.*not mean the text is absent/,
     );
 });
 
@@ -722,4 +724,31 @@ test("search_code defaults to code and leaves issues and PRs out of it", async (
         results.map((r) => r.path),
         ["a.js"],
     );
+});
+
+test("locateChunk tolerates CRLF and re-flowed whitespace", () => {
+    const raw = "a\r\nfoo(1,\r\n    2)\r\nb";
+    assert.deepEqual(locateChunk(raw, "foo(1,\n  2)"), {
+        startLine: 2,
+        endLine: 3,
+    });
+    assert.equal(locateChunk(raw, "missing"), null);
+});
+
+test("search_code serves a repeat from cache without billing and hints on no matches", async (t) => {
+    let calls = 0;
+    const c = await client(t, {
+        REPO_SEARCH: {
+            async search() {
+                calls++;
+                return { chunks: [] };
+            },
+        },
+    });
+    const args = { query: "cache-unique-query" };
+    const first = await c.callTool({ name: "search_code", arguments: args });
+    const second = await c.callTool({ name: "search_code", arguments: args });
+    assert.equal(calls, 1);
+    assert.match(value(first).hint, /grep.*tree/);
+    assert.deepEqual(value(second), value(first));
 });

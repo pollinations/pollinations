@@ -21,7 +21,7 @@ const MAX_CONTEXT_LINES = 10;
 // The Worker has no clone, so grep reads files over HTTP: bounded in count,
 // size and parallelism. ponytail: a clone-backed grep scans everything; add
 // a Container or an indexed trigram scan if narrowing by path stops sufficing.
-const MAX_GREP_FILES = 200;
+const MAX_GREP_FILES = 400;
 const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const GREP_CONCURRENCY = 10;
 // A JS RegExp is not linear-time like ripgrep: refuse a quantified group that
@@ -79,13 +79,61 @@ export const demoteTests = (hits) => [
 ];
 
 // 1-based line range of `chunk` inside `raw`, or null when it is not found.
+// Falls back to a whitespace-insensitive match, so CRLF and re-flowed chunks
+// still resolve.
 export function locateChunk(raw, chunk) {
     const text = chunk.trim();
-    const index = text ? raw.indexOf(text) : -1;
-    if (index < 0) return null;
-    const startLine = raw.slice(0, index).split("\n").length;
-    return { startLine, endLine: startLine + text.split("\n").length - 1 };
+    if (!text) return null;
+    let start = raw.indexOf(text);
+    let end = start + text.length - 1;
+    if (start < 0) {
+        const offsets = [];
+        let squeezed = "";
+        for (let i = 0; i < raw.length; i++) {
+            if (/\s/.test(raw[i])) continue;
+            squeezed += raw[i];
+            offsets.push(i);
+        }
+        const needle = text.replace(/\s+/g, "");
+        const at = needle ? squeezed.indexOf(needle) : -1;
+        if (at < 0) return null;
+        start = offsets[at];
+        end = offsets[at + needle.length - 1];
+    }
+    const lineAt = (offset) => raw.slice(0, offset).split("\n").length;
+    return { startLine: lineAt(start), endLine: lineAt(end) };
 }
+
+const LANGUAGES = {
+    js: "javascript",
+    mjs: "javascript",
+    cjs: "javascript",
+    jsx: "javascript",
+    ts: "typescript",
+    tsx: "typescript",
+    py: "python",
+    md: "markdown",
+    json: "json",
+    jsonc: "json",
+    yml: "yaml",
+    yaml: "yaml",
+    toml: "toml",
+    sh: "shell",
+    css: "css",
+    html: "html",
+    sql: "sql",
+    go: "go",
+    rs: "rust",
+};
+const language = (path) => LANGUAGES[path.split(".").pop().toLowerCase()];
+// The part of the repository a file belongs to: `apps/<name>` and similar
+// containers keep two segments, everything else its top folder.
+const AREA_CONTAINERS = new Set(["apps", "packages", "operations", "shared"]);
+const area = (path) => {
+    const [first, second] = path.split("/");
+    if (second === undefined) return "(repo root)";
+    return AREA_CONTAINERS.has(first) ? `${first}/${second}` : first;
+};
 
 async function searchOnce(query, folder, limit, env) {
     const { chunks } = await env.REPO_SEARCH.search({
@@ -138,8 +186,29 @@ function githubHit({ path, metadata, content, score }) {
     };
 }
 
+// Identical queries within five minutes are answered from this isolate's
+// memory and are not billed. ponytail: per-isolate, so a repeat on another
+// isolate searches (and bills) again.
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_MAX = 256;
+// Keyed by the search binding, so each binding has its own cache.
+const caches = new WeakMap();
+
+async function searchCode(args, env) {
+    if (!caches.has(env.REPO_SEARCH)) caches.set(env.REPO_SEARCH, new Map());
+    const cache = caches.get(env.REPO_SEARCH);
+    const key = JSON.stringify(args);
+    const hit = cache.get(key);
+    if (hit && hit.expires > Date.now()) return { ...hit.value, searches: 0 };
+    const value = await searchUncached(args, env);
+    cache.delete(key);
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+    cache.set(key, { expires: Date.now() + CACHE_TTL_MS, value });
+    return value;
+}
+
 // One search per query and folder; every search run is billed.
-async function searchCode(
+async function searchUncached(
     { query, queries, limit, path, paths, includeTests, kind = "code" },
     env,
 ) {
@@ -184,6 +253,8 @@ async function searchCode(
                 : "";
             return {
                 path: hit.path,
+                language: language(hit.path),
+                area: area(hit.path),
                 score: hit.score,
                 revision: hit.revision,
                 ...(lines ?? {}),
@@ -536,7 +607,12 @@ function buildServer(env, reportUsage) {
                 adjustmentId: REPO_SEARCH_RATE,
                 adjustmentUnits: searches,
             });
-            return json({ results });
+            return json({
+                results,
+                ...(!results.length && {
+                    hint: "No matches. Try the grep tool with a looser pattern, or the tree tool to explore.",
+                }),
+            });
         },
     );
     server.registerTool(

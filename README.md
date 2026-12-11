@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💼 ProofPulse](https://proof-pulse-ashy.vercel.app) | Verify prediction market evidence with SHA-256 dossiers for Delphi and Polymarket. Uses Pollinations Pay (quest or paid credits) for web search, PDF reading, fact checks, and TTS. | [@hhio618](https://github.com/hhio618) |
 | [💼 Workfloor](https://workfloor-production.up.railway.app/) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Hidden Ink](https://scalyxapp-jpg.github.io/hidden-ink) | Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Singcheck](https://rekty.github.io/singcheck) | Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance. | [@rekty](https://github.com/rekty) |
@@ -30,7 +31,6 @@
 | [💼 Pollen Towers](https://scalyxapp-jpg.github.io/pollen-towers) | A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [🎮 The Tower](https://benjaminkincses.github.io/towers) | A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
-| [📚 Sing It Straight](https://tomdacatto.github.io/pollinations-sing-it-straight) | A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

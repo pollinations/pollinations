@@ -88,7 +88,9 @@ export type McpBindingName =
     | "NEWS_MCP"
     | "RESEARCH_MCP"
     | "REPO_MCP"
-    | "VISUALS_MCP";
+    | "VISUALS_MCP"
+    | "SCRAPE_MCP"
+    | "GITHUB_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -489,6 +491,51 @@ export const MCP_SERVERS = [
                     },
                 },
             ],
+        },
+    },
+    {
+        id: "scrape",
+        alpha: true,
+        forwardAuthorization: true,
+        name: "Scrape",
+        description:
+            "Read web pages and files: markdown, model, CSS and regex extraction, and batches of URLs.",
+        binding: "SCRAPE_MCP",
+        priceMultiplier: 1,
+        costFromReceipt: true,
+        billing: "usage_receipt",
+        provider: "cloudflare",
+        pricing: {
+            description:
+                "Plain fetches are free. Browser time is billed per second when a real browser is needed. Model extraction and semantic ranking use the caller's own model rates.",
+            rates: [
+                {
+                    id: "scrape.browser_run.v1",
+                    description: "Cloudflare Browser Run time",
+                    kind: "compute",
+                    unit: "second",
+                    unitCost: VISUALS_BROWSER_PRICE_PER_SECOND,
+                    publicPricing: {
+                        label: "Browser rendering",
+                        quantity: 1,
+                        unit: "second",
+                    },
+                },
+            ],
+        },
+    },
+    {
+        id: "github",
+        alpha: true,
+        name: "GitHub",
+        description:
+            "Read-only GitHub issues, pull requests, reviews, checks and repository files for pollinations/pollinations, live from GitHub.",
+        binding: "GITHUB_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Read-only GitHub lookups. Free.",
+            rates: [],
         },
     },
 ] as const satisfies readonly McpServerDefinition[];

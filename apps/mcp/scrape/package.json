@@ -1,0 +1,24 @@
+{
+  "name": "pollinations-scrape-mcp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.js",
+    "check": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "deploy:staging": "wrangler deploy --env staging"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "node-html-markdown": "^1.3.0",
+    "node-html-parser": "^6.1.13",
+    "yaml": "^2.8.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.0.0",
+    "wrangler": "^4.125.0"
+  }
+}

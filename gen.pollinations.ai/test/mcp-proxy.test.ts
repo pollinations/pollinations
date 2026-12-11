@@ -406,6 +406,41 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "scrape",
+                alpha: true,
+                name: "Scrape",
+                description:
+                    "Read web pages and files: markdown, model, CSS and regex extraction, and batches of URLs.",
+                url: "https://gen.pollinations.ai/mcp/scrape",
+                pricing: {
+                    description:
+                        "Plain fetches are free. Browser time is billed per second when a real browser is needed. Model extraction and semantic ranking use the caller's own model rates.",
+                    rates: [
+                        {
+                            name: "scrape.browser_run.v1",
+                            label: "Browser rendering",
+                            kind: "compute",
+                            price: "0.000025",
+                            currency: "pollen",
+                            quantity: 1,
+                            unit: "second",
+                        },
+                    ],
+                },
+            },
+            {
+                id: "github",
+                alpha: true,
+                name: "GitHub",
+                description:
+                    "Read-only GitHub issues, pull requests, reviews, checks and repository files for pollinations/pollinations, live from GitHub.",
+                url: "https://gen.pollinations.ai/mcp/github",
+                pricing: {
+                    description: "Read-only GitHub lookups. Free.",
+                    rates: [],
+                },
+            },
         ],
     });
 });

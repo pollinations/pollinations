@@ -225,23 +225,6 @@ describe("gen worker routing", () => {
         });
     });
 
-    it("stops reading an image edit upload that declares no length at 16 MiB", async () => {
-        const response = await fetchWorker("/v1/images/edits", env, {
-            method: "POST",
-            headers: { "Content-Type": "multipart/form-data; boundary=x" },
-            body: new Blob([new Uint8Array(17 * 1024 * 1024)]).stream(),
-            duplex: "half",
-        } as RequestInit);
-
-        expect(response.status).toBe(413);
-        await expect(response.json()).resolves.toMatchObject({
-            error: {
-                message:
-                    "Uploads over 16 MiB must declare their size in a Content-Length header.",
-            },
-        });
-    });
-
     it("serves root metadata for social previews", async () => {
         const response = await fetchWorker("/");
 

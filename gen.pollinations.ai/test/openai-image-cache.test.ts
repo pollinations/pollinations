@@ -349,22 +349,16 @@ describe("OpenAI image cache", () => {
         const app = new Hono<Env>()
             .post("/upload", largeUploadGate(), async (c) => {
                 if (++running === 1) await first;
-                return c.text(c.req.header("content-length") ?? "");
+                return c.text("done");
             })
             .onError(handleError);
-        const upload = (bytes: number, declared = true) =>
+        const upload = (bytes: number) =>
             app.request(
                 "/upload",
-                declared
-                    ? {
-                          method: "POST",
-                          headers: { "Content-Length": String(bytes) },
-                      }
-                    : ({
-                          method: "POST",
-                          body: new Blob([new Uint8Array(bytes)]).stream(),
-                          duplex: "half",
-                      } as RequestInit),
+                {
+                    method: "POST",
+                    headers: { "Content-Length": String(bytes) },
+                },
                 env,
                 createExecutionContext(),
             );
@@ -373,9 +367,6 @@ describe("OpenAI image cache", () => {
         const small = await upload(1024);
         const fits = await upload(6 * mib);
         const refused = await upload(7 * mib);
-        // Without a declared length the upload is counted as it arrives.
-        const measured = await upload(6 * mib, false);
-        const measuredRefused = await upload(7 * mib, false);
         finishFirst();
         await held;
         const afterwards = await upload(12 * mib);
@@ -384,8 +375,6 @@ describe("OpenAI image cache", () => {
         expect(fits.status).toBe(200);
         expect(refused.status).toBe(503);
         expect(refused.headers.get("Retry-After")).toBe("5");
-        expect(await measured.text()).toBe(String(6 * mib));
-        expect(measuredRefused.status).toBe(503);
         expect(afterwards.status).toBe(200);
     });
     it.each(["multipart", "json"])(

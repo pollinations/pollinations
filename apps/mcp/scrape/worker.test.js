@@ -280,6 +280,94 @@ test("waitFor and jsCode force the browser and run in the page", async () => {
     assert.equal(h.state.evaluated[1], "window.scrollTo(0, 1e6)");
 });
 
+// A browser leg that never settles must be cut off at the tool's own budget:
+// page.evaluate/page.content/frame.content have no per-call timeout, so the
+// CDP protocol default (~180 s) would otherwise pin the shared session.
+function wedgeHarness({ evaluate, frameContent }) {
+    let closedPages = 0;
+    const state = { launches: 0, closed: 0 };
+    const worker = createWorker({
+        launch: async () => {
+            state.launches += 1;
+            return {
+                newPage: async () => ({
+                    setUserAgent: async () => {},
+                    goto: async () => {},
+                    waitForSelector: async () => {},
+                    evaluate: evaluate ?? (async () => {}),
+                    content: async () => "<html><body>never reached</body></html>",
+                    mainFrame: () => "main",
+                    frames: () =>
+                        frameContent
+                            ? [
+                                  "main",
+                                  {
+                                      url: () => "https://frame.test/embed",
+                                      content: frameContent,
+                                  },
+                              ]
+                            : ["main"],
+                    screenshot: async () => new Uint8Array(4).fill(65),
+                    pdf: async () => new Uint8Array(4).fill(66),
+                    close: async () => {
+                        closedPages += 1;
+                    },
+                }),
+                close: async () => {
+                    state.closed += 1;
+                },
+            };
+        },
+    });
+    return { state, worker, closedPages: () => closedPages };
+}
+
+test("a jsCode script that never settles is cut off at the tool timeout, not pinned to the CDP default", async () => {
+    mockFetch({});
+    const h = wedgeHarness({ evaluate: () => new Promise(() => {}) });
+    const c = await connect(h);
+    const started = Date.now();
+    const result = await call(c.client, "scrape", {
+        url: "https://site.test/a",
+        jsCode: "while (true) {}",
+        timeoutSeconds: 1,
+    });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 5_000, `settled in ${elapsed}ms (expected ~1s)`);
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Timeout after 1s - the page script, frames or artifacts never finished/,
+    );
+    assert.equal(h.closedPages(), 1, "the page is closed so the session is freed");
+    assert.equal(h.state.closed, 1);
+    // The seconds actually held are still billed, on a 504 receipt.
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "504");
+});
+
+test("a wedged iframe read is cut off at the tool timeout too", async () => {
+    mockFetch({});
+    const h = wedgeHarness({
+        frameContent: () => new Promise(() => {}),
+    });
+    const c = await connect(h);
+    const started = Date.now();
+    const result = await call(c.client, "scrape", {
+        url: "https://site.test/a",
+        processIframes: true,
+        timeoutSeconds: 1,
+    });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 5_000, `settled in ${elapsed}ms (expected ~1s)`);
+    assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Timeout after 1s - the page script, frames or artifacts never finished/,
+    );
+    assert.equal(h.closedPages(), 1);
+    assert.equal(usage(c).get(MCP_USAGE_HEADERS.status), "504");
+});
+
 test("a browser that cannot start is reported as unavailable", async () => {
     mockFetch({ "https://site.test": () => new Response("", { status: 503 }) });
     const worker = createWorker({

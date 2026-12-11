@@ -350,35 +350,65 @@ async function browserPage(
         if (waitFor) {
             await page.waitForSelector(waitFor, { timeout: ctx.timeoutMs });
         }
-        if (removeOverlays) await page.evaluate(REMOVE_OVERLAYS);
-        if (scrollFullPage) await page.evaluate(SCROLL_FULL_PAGE);
-        if (jsCode) await page.evaluate(jsCode);
-        let html = await page.content();
-        if (processIframes) {
-            for (const frame of page.frames()) {
-                if (frame === page.mainFrame()) continue;
-                const src = frame.url();
-                if (!src.startsWith("http")) continue;
-                try {
-                    const inner = await frame.content();
-                    const body =
-                        inner.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ??
-                        inner;
-                    html += `<section data-iframe="${src.replaceAll('"', "&quot;")}">${body}</section>`;
-                } catch {
-                    // A frame that detached or blocks reads is skipped.
+        // A caller script (or a wedged page) cannot hold the browser session
+        // past the tool's own budget: page.evaluate, page.content, iframe
+        // reads and the screenshot/pdf artifacts have no per-call timeout,
+        // so the CDP protocol default (~180 s) would be the only bound. The
+        // deadline rejects with a 504, the finally below closes the page,
+        // and the run wrapper bills the seconds actually held.
+        let timer;
+        const result = await Promise.race([
+            (async () => {
+                if (removeOverlays) await page.evaluate(REMOVE_OVERLAYS);
+                if (scrollFullPage) await page.evaluate(SCROLL_FULL_PAGE);
+                if (jsCode) await page.evaluate(jsCode);
+                let html = await page.content();
+                if (processIframes) {
+                    for (const frame of page.frames()) {
+                        if (frame === page.mainFrame()) continue;
+                        const src = frame.url();
+                        if (!src.startsWith("http")) continue;
+                        try {
+                            const inner = await frame.content();
+                            const body =
+                                inner.match(
+                                    /<body[^>]*>([\s\S]*)<\/body>/i,
+                                )?.[1] ?? inner;
+                            html += `<section data-iframe="${src.replaceAll('"', "&quot;")}">${body}</section>`;
+                        } catch {
+                            // A frame that detached or blocks reads is skipped.
+                        }
+                    }
                 }
-            }
-        }
-        const result = { html, fetcher: "browser" };
-        if (screenshot) {
-            result.screenshot = artifact(
-                await page.screenshot({ fullPage: true, type: "png" }),
-            );
-        }
-        if (pdf) {
-            result.pdf = artifact(await page.pdf({ printBackground: true }));
-        }
+                const result = { html, fetcher: "browser" };
+                if (screenshot) {
+                    result.screenshot = artifact(
+                        await page.screenshot({
+                            fullPage: true,
+                            type: "png",
+                        }),
+                    );
+                }
+                if (pdf) {
+                    result.pdf = artifact(
+                        await page.pdf({ printBackground: true }),
+                    );
+                }
+                return result;
+            })(),
+            new Promise((_, reject) => {
+                timer = setTimeout(
+                    () =>
+                        reject(
+                            new ToolFailure(
+                                504,
+                                `Timeout after ${ctx.timeoutMs / 1000}s - the page script, frames or artifacts never finished`,
+                            ),
+                        ),
+                    ctx.timeoutMs,
+                );
+            }),
+        ]).finally(() => clearTimeout(timer));
         return result;
     } catch (error) {
         if (error instanceof ToolFailure) throw error;

@@ -764,9 +764,9 @@ export const TEXT_FALLBACKS = {
             supportedParameters: CHAT_PARAMETERS.qwen38Max,
             // OpenRouter `alibaba` endpoint rates, verified 2026-12-11
             // (discount 0, single 0-1M context tier). The route ignores
-            // alibaba/us-east-1, which still quotes 0.15/0.47. The direct
-            // primary keeps its own list rate. OpenRouter publishes one
-            // prompt rate and no separate image/video rates.
+            // alibaba/us-east-1, which still quotes 0.15/0.47. Callers keep
+            // the direct primary's price; this is the route's cost. OpenRouter
+            // publishes one prompt rate and no separate image/video rates.
             cost: {
                 promptTextTokens: perMillion(0.113) * 1.055,
                 promptCachedTokens: perMillion(0.014) * 1.055,

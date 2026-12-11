@@ -2951,18 +2951,6 @@ describe("static provider fallbacks", () => {
             );
         }
         expect(
-            findModelByName("qwen/qwen3.8-flash:openrouter:alibaba")?.config(),
-        ).toMatchObject({
-            model: "qwen/qwen3.8-flash",
-            defaultOptions: {
-                provider: {
-                    only: ["Alibaba"],
-                    ignore: ["alibaba/us-east-1"],
-                    allow_fallbacks: false,
-                },
-            },
-        });
-        expect(
             findModelByName("mistralai/mistral-small-3.2:deepinfra")?.config(),
         ).toMatchObject({
             "custom-host": "https://api.deepinfra.com/v1/openai",

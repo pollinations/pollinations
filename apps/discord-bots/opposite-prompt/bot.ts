@@ -10,7 +10,7 @@ import {
     Partials,
 } from "discord.js";
 import { serveInteractions } from "../family/azure/interactions.ts";
-import { hourlyLimit } from "../rate-limit.js";
+import { hourlyLimit } from "../polli/context.js";
 
 const TOKEN = process.env.BOT_TOKEN_OPPOSITE_PROMPT;
 const API_KEY = process.env.TEXT_POLLINATIONS_TOKEN;
@@ -241,6 +241,7 @@ if (INTERACTION_PORT) {
         IMAGE_FILENAME,
         async (prompt) => fetchImage(await generateOpposite(prompt)),
         publishImage,
+        allowed,
     );
 } else {
     client.login(TOKEN).catch((err) => {

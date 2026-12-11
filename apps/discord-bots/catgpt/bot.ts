@@ -10,7 +10,7 @@ import {
     Partials,
 } from "discord.js";
 import { serveInteractions } from "../family/azure/interactions.ts";
-import { hourlyLimit } from "../rate-limit.js";
+import { hourlyLimit } from "../polli/context.js";
 
 const CHANNEL_ID = process.env.CATGPT_CHANNEL_ID || "1488297205671661640";
 const TOKEN = process.env.BOT_TOKEN_CATGPT;
@@ -338,6 +338,7 @@ if (INTERACTION_PORT) {
             );
         },
         publishImage,
+        allowed,
     );
 } else {
     client.login(TOKEN).catch((err) => {

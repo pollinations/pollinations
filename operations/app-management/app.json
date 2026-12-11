@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Machine Mind",
+    "url": "https://benjaminkincses.github.io/machine-mind",
+    "description": "A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/machine-mind",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19562",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c2a6f5bf-71cf-4664-94b1-2d21503f9f2e"
+  },
+  {
     "emoji": "🎬",
     "name": "Voice Character Studio",
     "url": "https://rekty1988-voice-character-studio.static.hf.space",

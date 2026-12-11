@@ -36,9 +36,10 @@ export const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 /**
  * Max media bytes one image or video generation reads in total, uploads and
  * links together. A Worker isolate has 128 MB for every request it is serving
- * and each input byte is held several times on its way to the provider.
+ * and each input byte is held about seven times on its way to the provider:
+ * on staging one edit worked with 17 MiB of uploads and failed with 19 MiB.
  */
-export const MAX_REQUEST_MEDIA_BYTES = 24 * 1024 * 1024;
+export const MAX_REQUEST_MEDIA_BYTES = 12 * 1024 * 1024;
 
 // What the running generation has read, per media URL. A URL read again (the
 // edit-size probe, a fallback model) counts once. Reads take turns, so parallel

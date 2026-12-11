@@ -4,6 +4,7 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { Logger } from "@logtape/logtape";
+import { handleError } from "@shared/error.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import {
@@ -23,6 +24,7 @@ import { imageCache } from "@/middleware/media-cache.ts";
 import { MAX_REQUEST_MEDIA_BYTES } from "@/userImage.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
+import { largeUploadGate } from "../src/middleware/upload-gate.ts";
 import {
     formatOpenAIImageResponse,
     prepareOpenAIImageEdit,
@@ -337,6 +339,50 @@ describe("OpenAI image cache", () => {
             expect(result.input.seed).toBe(123);
         },
     );
+    it("refuses a large upload while the isolate is busy with others", async () => {
+        const mib = 1024 * 1024;
+        let finishFirst = () => {};
+        const first = new Promise<void>((resolve) => {
+            finishFirst = resolve;
+        });
+        let running = 0;
+        const app = new Hono<Env>()
+            .post("/upload", largeUploadGate(), async (c) => {
+                if (++running === 1) await first;
+                return c.text("done");
+            })
+            .onError(handleError);
+        const upload = (bytes: number, caller = "other") =>
+            app.request(
+                "/upload",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Length": String(bytes),
+                        Authorization: `Bearer ${caller}`,
+                    },
+                },
+                env,
+                createExecutionContext(),
+            );
+
+        const held = upload(10 * mib, "first");
+        const small = await upload(1024);
+        const fits = await upload(6 * mib);
+        const refused = await upload(7 * mib);
+        // The same caller sending the same upload again is rejoining it.
+        const rejoined = await upload(10 * mib, "first");
+        finishFirst();
+        await held;
+        const afterwards = await upload(12 * mib);
+
+        expect(small.status).toBe(200);
+        expect(fits.status).toBe(200);
+        expect(refused.status).toBe(503);
+        expect(refused.headers.get("Retry-After")).toBe("5");
+        expect(rejoined.status).toBe(200);
+        expect(afterwards.status).toBe(200);
+    });
     it.each(["multipart", "json"])(
         "refuses %s uploads over the request media allowance before generation",
         async (encoding) => {

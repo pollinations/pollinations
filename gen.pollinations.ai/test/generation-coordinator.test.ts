@@ -17,6 +17,7 @@ import type {
 } from "@/middleware/generation-deduplication.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
+import { UPLOAD_CLAIM_MS } from "../src/middleware/upload-gate.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
 
 function testJob(key: string, method = "GET"): GenerationJobHead {
@@ -535,7 +536,7 @@ describe("GenerationCoordinator", () => {
                 form.set("response_format", responseFormat);
                 for (const size of handoffFails
                     ? [100]
-                    : [9_992_143, 12_285_506]) {
+                    : [5 * 1024 * 1024, 7 * 1024 * 1024]) {
                     const bytes = new Uint8Array(size);
                     bytes.set(output.subarray(0, 8));
                     form.append(
@@ -585,7 +586,7 @@ describe("GenerationCoordinator", () => {
             );
             if (!stored) throw new Error("Generation job was not persisted");
             expect(stored.started).toBe(true);
-            expect(stored.bodyChunks).toBeGreaterThan(handoffFails ? 0 : 29);
+            expect(stored.bodyChunks).toBeGreaterThan(handoffFails ? 0 : 15);
             let disconnectError: Error | undefined;
             const firstSettled = first.catch((error: Error) => {
                 disconnectError = error;
@@ -595,6 +596,12 @@ describe("GenerationCoordinator", () => {
                 () => expect(disconnectError?.name).toBe("AbortError"),
                 { timeout: 3000 },
             );
+            // The disconnected upload stops counting against other large
+            // uploads once its claim lapses.
+            if (!handoffFails)
+                await new Promise((resolve) =>
+                    setTimeout(resolve, UPLOAD_CLAIM_MS),
+                );
             const secondContext = createExecutionContext();
             const second = worker.fetch(request(), env, secondContext);
             try {
@@ -670,7 +677,7 @@ describe("GenerationCoordinator", () => {
                 tinybird.state.events.filter((event) => event.isBilledUsage),
             ).toEqual(billed);
             expect(executions).toBe(1);
-            expect(requestBytes).toBeGreaterThan(29_700_000);
+            expect(requestBytes).toBeGreaterThan(16_700_000);
             if (execution === "behind the public origin") {
                 expect(handoffWriteAttempts).toBe(2);
                 expect(retryLog).toHaveBeenCalledWith(

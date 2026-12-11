@@ -7,7 +7,10 @@ import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestByRatio } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
+import {
+    base64ToBuffer,
+    downloadImageAsBase64,
+} from "../utils/imageDownload.ts";
 import { writeExifMetadata } from "../writeExifMetadata.ts";
 
 const log = debug("pollinations:vertex-gemini-image:ops");
@@ -373,11 +376,11 @@ async function callGoogleGeminiImageAPI(
         inlineData?: { mimeType: string; data: string };
     }> = [{ text: prompt }];
     for (const image of params.image) {
-        const downloaded = await downloadUserImage(image);
+        const downloaded = await downloadImageAsBase64(image);
         parts.push({
             inlineData: {
                 mimeType: downloaded.mimeType,
-                data: downloaded.buffer.toString("base64"),
+                data: downloaded.base64,
             },
         });
     }

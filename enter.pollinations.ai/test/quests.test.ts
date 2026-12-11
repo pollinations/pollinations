@@ -2710,6 +2710,48 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
     ]);
 });
 
+test("a maintainer's merged PR pays the contributors it credits as co-authors", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    if (user.githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const coAuthors = [
+        { login: user.githubUsername ?? "", databaseId: user.githubId },
+    ];
+    const pr = (number: number, rest: object = {}) => ({
+        number,
+        authorLogin: "maintainer",
+        authorId: 777,
+        authorAssociation: "MEMBER",
+        mergedAt: "2026-11-06T00:00:00Z",
+        coAuthors,
+        ...rest,
+    });
+    mocks.github.state.mergedPullRequests.push(
+        pr(9601, { labels: ["reward-10"] }),
+        pr(9602),
+        // Only maintainers' PRs, merged into main since the start date, pay.
+        pr(9603, { authorAssociation: "CONTRIBUTOR" }),
+        pr(9604, { mergedAt: "2026-11-04T23:59:59Z" }),
+        pr(9605, { base: "production" }),
+        // Co-authors already paid by hand.
+        pr(9607, { labels: ["CO-AUTHORS-PAID"] }),
+        // The login matches, but the commit names another GitHub account.
+        pr(9606, {
+            coAuthors: [{ login: coAuthors[0].login, databaseId: 888 }],
+        }),
+    );
+
+    const paid = [
+        { questId: "github:merged_pr:9601", pollenAmount: 10 },
+        { questId: "github:merged_pr:9602", pollenAmount: 5 },
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+});
+
 test("a merged PR pays once, whatever changes after it paid", async ({
     mocks,
     sessionToken: _sessionToken,

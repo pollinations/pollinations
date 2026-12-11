@@ -8,6 +8,10 @@ export interface HarnessOnOptions {
     model?: string;
     browser?: boolean;
     mcp?: boolean;
+    /** Limits for the key polli creates; see `polli keys create`. */
+    expiresIn?: string;
+    budget?: string;
+    models?: string[];
 }
 
 export interface HarnessModel {

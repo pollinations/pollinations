@@ -1674,6 +1674,7 @@ class DeploymentReadinessTest(unittest.TestCase):
                 {"sha": "squash", "commit": {
                     "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
                 {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+                {"sha": "issue", "commit": {"message": "docs: follow up on (#12345)"}},
             ]},
             # GitHub returns only open PRs for this commit on master, not the merged PR.
             "commits/squash/pulls": [
@@ -1684,6 +1685,7 @@ class DeploymentReadinessTest(unittest.TestCase):
                 {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
             ],
             "commits/reference/pulls": [],
+            "commits/issue/pulls": [],
             "pulls/1": {"number": 1, "base": {"ref": "master"},
                         "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
             "pulls/20599": {"number": 20599, "base": {"ref": "master"},
@@ -1692,12 +1694,19 @@ class DeploymentReadinessTest(unittest.TestCase):
             "pulls/999": {"number": 999, "base": {"ref": "master"},
                           "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
         }
+        def github(path, **params):
+            if path == "pulls/12345":  # the commit names an issue, not a PR
+                error = requests.HTTPError("404")
+                error.response = SimpleNamespace(status_code=404)
+                raise error
+            return api[path]
+
         files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
                  "1": ("", [])}
         state = {"held": {}}
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
                                      "GITHUB_TOKEN": "test"}), \
-             patch("deploy_posts.github", side_effect=lambda path, **params: api[path]), \
+             patch("deploy_posts.github", side_effect=github), \
              patch("deploy_posts.fetch_pr_files",
                    side_effect=lambda repo, n, token: files[n]):
             deploy_posts.discover(state, "master", "master", "master", "start", cutover,

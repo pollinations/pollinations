@@ -189,7 +189,13 @@ def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover
         named = commit_pr_number((commit.get("commit") or {}).get("message", ""))
         if named is None:
             continue
-        pr = github(f"pulls/{named}")
+        try:
+            pr = github(f"pulls/{named}")
+        except Exception as error:  # noqa: BLE001 - the number may name an issue, not a PR
+            response = getattr(error, "response", None)
+            if response is not None and response.status_code == 404:
+                continue
+            raise
         if (pr["base"]["ref"] == base and pr["merged_at"]
                 and pr["merge_commit_sha"] == commit["sha"]):
             numbers.add(named)

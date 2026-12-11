@@ -872,6 +872,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "tencent/hy4": {
+        // Tencent's discount doesn't apply here: this route costs about 1.9x
+        // what the caller pays while the discount lasts.
+        "tencent/hy4:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
+            provider: "deepinfra",
+            contextLength: 1048576,
+            // https://deepinfra.com/tencent/Hy4/api
+            cost: {
+                promptTextTokens: perMillion(0.834),
+                promptCachedTokens: perMillion(0.042),
+                completionTextTokens: perMillion(2.501),
+            },
+        },
+    },
     "mistralai/mistral-small-3.2": {
         "mistralai/mistral-small-3.2:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfra,

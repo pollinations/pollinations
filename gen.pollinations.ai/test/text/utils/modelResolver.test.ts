@@ -564,15 +564,15 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Hy4 Preview to Tencent on OpenRouter without fallback", () => {
+    it("pins Hy4 to Tencent on OpenRouter, also for the Hy4 Preview ID", () => {
         const result = resolveModelConfig(messages, {
             model: "tencent/hy4-preview",
         });
 
-        expect(result.options.model).toBe("tencent/hy4-preview");
+        expect(result.options.model).toBe("tencent/hy4");
         expect(result.options.max_tokens).toBe(64000);
         expect(result.options.provider).toEqual({
-            only: ["tencent/fp8"],
+            only: ["tencent/fp4"],
             allow_fallbacks: false,
         });
     });

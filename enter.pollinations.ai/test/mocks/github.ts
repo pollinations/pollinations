@@ -61,7 +61,6 @@ export type MockGithubState = {
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
         authorAssociation?: string;
-        body?: string;
         // Co-authored-by trailers on the squash commit.
         coAuthors?: { login: string; databaseId: number }[];
     }>;
@@ -151,15 +150,13 @@ export function createMockGithub(): MockAPI<MockGithubState> {
             return c.json({ items: state.questIssues });
         })
         .use("*", githubAuth)
-        // Squash commits on main, named `sha<PR number>`.
+        // Commits named `sha<PR number>`, whatever branch the PR targets.
         .get("/search/commits", (c) => {
             const search = c.req.query("q") ?? "";
             const coAuthor = search.match(/\bco-author:(\S+)/)?.[1];
             const items = state.mergedPullRequests
-                .filter(
-                    (pr) =>
-                        (pr.base ?? "main") === "main" &&
-                        pr.coAuthors?.some(({ login }) => login === coAuthor),
+                .filter((pr) =>
+                    pr.coAuthors?.some(({ login }) => login === coAuthor),
                 )
                 .map((pr) => ({ sha: `sha${pr.number}` }));
             return c.json({ total_count: items.length, items });
@@ -234,7 +231,6 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                                     ...pullRequestNode(pr),
                                     authorAssociation:
                                         pr.authorAssociation ?? "CONTRIBUTOR",
-                                    body: pr.body ?? "",
                                     baseRefName: pr.base ?? "main",
                                 },
                             ],

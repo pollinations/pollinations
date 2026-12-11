@@ -2736,6 +2736,8 @@ test("a maintainer's merged PR pays the contributors it credits as co-authors", 
         pr(9603, { authorAssociation: "CONTRIBUTOR" }),
         pr(9604, { mergedAt: "2026-11-04T23:59:59Z" }),
         pr(9605, { base: "production" }),
+        // Co-authors already paid by hand.
+        pr(9607, { labels: ["CO-AUTHORS-PAID"] }),
         // The login matches, but the commit names another GitHub account.
         pr(9606, {
             coAuthors: [{ login: coAuthors[0].login, databaseId: 888 }],
@@ -2748,40 +2750,6 @@ test("a maintainer's merged PR pays the contributors it credits as co-authors", 
     ];
     expect(await checkPrRewards(user.id)).toEqual(paid);
     expect(await checkPrRewards(user.id)).toEqual(paid);
-
-    // Re-landing or following up work already paid for, by the contributor's
-    // own merged PR or a hand grant naming it, pays nothing more.
-    mocks.github.state.mergedPullRequests.push({
-        number: 9600,
-        authorLogin: coAuthors[0].login,
-        mergedAt: "2026-11-06T00:00:00Z",
-    });
-    const ownPaid = [
-        { questId: "github:merged_pr:9600", pollenAmount: 5 },
-        ...paid,
-    ];
-    expect(await checkPrRewards(user.id)).toEqual(ownPaid);
-    await drizzle(env.DB, { schema }).insert(schema.rewards).values({
-        id: "grant-9599",
-        userId: user.id,
-        questId: "grant:fold-in-9599",
-        title: "Fold-in bonus",
-        url: "https://github.com/pollinations/pollinations/pull/9599",
-        pollenAmount: 3,
-        balanceBucket: "tier",
-        idempotencyKey: "grant-9599",
-    });
-    mocks.github.state.mergedPullRequests.push(
-        pr(9607, { body: "Follow-up to #9600." }),
-        pr(9608, {
-            body: "Folds in https://github.com/pollinations/pollinations/pull/9599.",
-        }),
-        pr(9609, { body: "Context: #9601 and #9602." }),
-    );
-    expect(await checkPrRewards(user.id)).toEqual([
-        ...ownPaid,
-        { questId: "github:merged_pr:9609", pollenAmount: 5 },
-    ]);
 });
 
 test("a merged PR pays once, whatever changes after it paid", async ({

@@ -15,19 +15,16 @@ export const UPLOAD_CLAIM_MS = 1000;
  * when it is replayed.
  */
 export function largeUploadGate() {
-    const claims = new Map<string, { bytes: number; until: number }>();
+    const claims = new Set<{ bytes: number; until: number }>();
     return createMiddleware(async (c, next) => {
         // ponytail: a chunked body declares no length and is not counted.
         const bytes = Number(c.req.header("content-length")) || 0;
         if (bytes < LARGE_UPLOAD_BYTES) return next();
-        // A caller who disconnected and sends the same upload again replaces
-        // its earlier claim instead of being refused because of it.
-        const caller = `${c.req.url} ${c.req.header("authorization")} ${bytes}`;
         const now = Date.now();
         let busy = 0;
-        for (const [owner, claim] of claims) {
-            if (claim.until <= now) claims.delete(owner);
-            else if (owner !== caller) busy += claim.bytes;
+        for (const claim of claims) {
+            if (claim.until <= now) claims.delete(claim);
+            else busy += claim.bytes;
         }
         if (busy && busy + bytes > MAX_ISOLATE_UPLOAD_BYTES) {
             c.header("Retry-After", "5");
@@ -37,10 +34,7 @@ export function largeUploadGate() {
             });
         }
         const claim = { bytes, until: now + UPLOAD_CLAIM_MS };
-        claims.set(caller, claim);
-        const release = () => {
-            if (claims.get(caller) === claim) claims.delete(caller);
-        };
+        claims.add(claim);
         // A request cancelled by a disconnect never reaches `finally`, but
         // its timers stop with it, so its claim lapses on its own.
         const alive = setInterval(() => {
@@ -50,7 +44,7 @@ export function largeUploadGate() {
             await next();
         } finally {
             clearInterval(alive);
-            release();
+            claims.delete(claim);
         }
     });
 }

@@ -149,7 +149,7 @@ jobs:
         if: steps.changed-files.outputs.any_changed == 'true'
         run: |
           if [[ -n $(git status --porcelain) ]]; then
-            echo "❌ Biome found formatting issues. Run 'npm run format' locally."
+            echo "❌ Biome found formatting issues. Run 'npm run format:changed' locally."
             git diff
             exit 1
           else

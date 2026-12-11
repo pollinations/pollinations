@@ -107,9 +107,8 @@ Once your pull request is merged, you will automatically be issued the badge!
 Follow the Coding Style: Write your code using the same style and rules that the project already uses. This helps keep the code consistent and easy to read for everyone.
 
 **Code Formatting**: We use [Biome](https://biomejs.dev/) for code formatting and linting. Before submitting your PR:
-- Run `npm run format` to auto-format your code
-- Run `npm run lint` to check for issues
-- Our CI will automatically check formatting on changed files
+- Run `npm run format:changed` to format and lint the files you changed (it runs `biome check --write` on files that differ from `origin/main`; if your fork's remote is named differently, run `npx @biomejs/biome check --write <files>` instead)
+- Our CI runs the same Biome check on changed files and fails if it would change anything
 
 Write Clear Commit Messages: When saving your changes (committing), write messages that clearly and simply explain what you did and why.
 

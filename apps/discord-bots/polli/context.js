@@ -8,9 +8,27 @@ export const DISCORD_MESSAGE_LIMIT = 2000;
 export const identity = (author) =>
     `${author.displayName ?? author.username} (@${author.username})`;
 
-// Drops the bot's own mention so the agent sees only the question.
-const withoutMention = (text, botId) =>
-    text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
+// Drops the bot's own user and role mentions so the agent sees only the
+// question. The role mention uses <@&id>, not <@id>.
+const withoutMention = (text, botId, botRoleId) => {
+    let cleaned = text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "");
+    if (botRoleId)
+        cleaned = cleaned.replaceAll(new RegExp(`<@&${botRoleId}>`, "g"), "");
+    return cleaned.trim();
+};
+
+// The question being answered goes last (history is oldest first). In a busy
+// thread the fetched history can be newer than it, so it is added even when
+// missing; a thread's starter is already sent on its own.
+export function withTrigger(history, trigger, starter) {
+    if (starter?.id === trigger.id) return history;
+    return [
+        ...history
+            .filter((message) => message.id !== trigger.id)
+            .slice(1 - HISTORY_LIMIT),
+        trigger,
+    ];
+}
 
 export const MAX_IMAGES = 10;
 const QUOTE_LIMIT = 500;
@@ -27,8 +45,8 @@ function attachmentsOf(message) {
 }
 
 /**
- * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, repliedTo?: (message: Msg) => Msg | undefined }} thread
- * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { messageId?: string } | null }} Msg
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string, repliedTo?: (message: Msg) => Msg | undefined }} thread
+ * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { messageId?: string } | null }} Msg
  */
 export function chatMessages({
     threadName,
@@ -36,9 +54,10 @@ export function chatMessages({
     history,
     botId,
     repliedTo = () => undefined,
+    botRoleId,
 }) {
     const fromPerson = (message) => {
-        const text = withoutMention(message.content, botId);
+        const text = withoutMention(message.content, botId, botRoleId);
         const { images, files } = attachmentsOf(message);
         const replied = message.reference?.messageId
             ? repliedTo(message)
@@ -50,7 +69,7 @@ export function chatMessages({
         ];
         if (replied)
             lines.unshift(
-                `[In reply to ${identity(replied.author)}: ${withoutMention(replied.content, botId).slice(0, QUOTE_LIMIT) || "[no text]"}]`,
+                `[In reply to ${identity(replied.author)}: ${withoutMention(replied.content, botId, botRoleId).slice(0, QUOTE_LIMIT) || "[no text]"}]`,
             );
         const pictures = [...images, ...quoted.images].slice(0, MAX_IMAGES);
         const content = lines.join("\n");
@@ -67,17 +86,20 @@ export function chatMessages({
                 : content,
         };
     };
+    const fromMessage = (message) =>
+        message.author.id === botId
+            ? { role: "assistant", content: message.content }
+            : fromPerson(message);
     return [
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromPerson(starter)] : []),
+        ...(starter ? [fromMessage(starter)] : []),
+        // fetchStarterMessage returns the parent message; a thread can also
+        // carry a starter copy, so keep it out of the history.
         ...history
+            .filter((message) => !starter?.id || message.id !== starter.id)
             .slice(-HISTORY_LIMIT)
-            .map((message) =>
-                message.author.id === botId
-                    ? { role: "assistant", content: message.content }
-                    : fromPerson(message),
-            ),
+            .map(fromMessage),
     ];
 }
 

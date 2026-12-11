@@ -1,9 +1,12 @@
-// Daily public repository totals; the Actions token never reaches the dashboard.
+// Daily public repository totals and Discord member counts; the Actions token
+// never reaches the dashboard.
 const repo = "pollinations/pollinations";
 const branch = "kpi-data";
 const path = "github-stars.json";
 const submissionsPath = "github-app-submissions.json";
 const submissionsSince = "2025-10-01";
+const discordPath = "discord-members.json";
+const discordInvite = "k9F7SyTgqn";
 const token = process.env.GH_TOKEN;
 if (!token) throw new Error("GH_TOKEN is required");
 
@@ -34,32 +37,37 @@ if (!ref) {
         sha: main.object.sha,
     });
 }
-const file = await github(`contents/${path}?ref=${branch}`);
-const snapshots = file
-    ? JSON.parse(Buffer.from(file.content, "base64").toString("utf8"))
-    : [];
+const capturedAt = new Date().toISOString();
+const date = capturedAt.slice(0, 10);
+
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+// Keep the first observation of the day, including on workflow retries.
+async function appendDaily(path, label, counts) {
+    const file = await github(`contents/${path}?ref=${branch}`);
+    const snapshots = file
+        ? JSON.parse(Buffer.from(file.content, "base64").toString("utf8"))
+        : [];
+    if (snapshots.some((snapshot) => snapshot.date === date)) return;
+    snapshots.push({ date, ...counts, capturedAt });
+    await github(`contents/${path}`, "PUT", {
+        branch,
+        sha: file?.sha,
+        message: `chore: snapshot ${label} ${date}`,
+        content: Buffer.from(
+            `${JSON.stringify(snapshots, null, 2)}\n`,
+        ).toString("base64"),
+    });
+    console.log(`Recorded ${label} on ${date}: ${JSON.stringify(counts)}`);
+}
+
 const response = await fetch(`https://api.github.com/repos/${repo}`, {
     headers: { Authorization: `Bearer ${token}` },
 });
 if (!response.ok) throw new Error(`GitHub repository: ${response.status}`);
 const { stargazers_count: stars } = await response.json();
-if (!Number.isSafeInteger(stars) || stars < 0)
-    throw new Error("Invalid star count");
-const capturedAt = new Date().toISOString();
-const date = capturedAt.slice(0, 10);
-// Keep the first observation of the day, including on workflow retries.
-if (!snapshots.some((snapshot) => snapshot.date === date)) {
-    snapshots.push({ date, stars, capturedAt });
-    await github(`contents/${path}`, "PUT", {
-        branch,
-        sha: file?.sha,
-        message: `chore: snapshot GitHub stars ${date}`,
-        content: Buffer.from(
-            `${JSON.stringify(snapshots, null, 2)}\n`,
-        ).toString("base64"),
-    });
-    console.log(`Recorded ${stars} stars on ${date}`);
-}
+if (!isCount(stars)) throw new Error("Invalid star count");
+await appendDaily(path, "GitHub stars", { stars });
 
 // Weekly APP-SUBMISSION issues, recounted each run because a label can be
 // added after an issue opens. The file changes only when a count does.
@@ -96,3 +104,16 @@ if (stored !== content) {
     });
     console.log(`Recorded app submissions for ${submissions.length} weeks`);
 }
+
+// Public invite counts: no key needed. Online is whoever is online at capture.
+const invite = await fetch(
+    `https://discord.com/api/v10/invites/${discordInvite}?with_counts=true`,
+);
+if (!invite.ok) throw new Error(`Discord invite: ${invite.status}`);
+const {
+    approximate_member_count: members,
+    approximate_presence_count: online,
+} = await invite.json();
+if (!isCount(members) || !isCount(online))
+    throw new Error("Invalid Discord counts");
+await appendDaily(discordPath, "Discord members", { members, online });

@@ -18,6 +18,7 @@ import {
     splitReply,
     threadName,
     withoutToolCalls,
+    withTrigger,
 } from "./context.js";
 
 const MODEL = "community/pollinations-ai/polli";
@@ -72,15 +73,21 @@ async function answerIn(thread, client, trigger) {
         ? await trigger.fetchReference().catch(() => null)
         : null;
     if (target) known.set(target.id, target);
+    const botRoleId = thread.guild?.roles.botRoleFor(client.user)?.id;
     const messages = chatMessages({
         threadName: thread.name,
         starter: starter ?? undefined,
         // Oldest first, without Discord's notices ("thread created", pins).
-        history: [...history.values()]
-            .filter((m) => !m.system && upToTrigger(m))
-            .reverse(),
+        history: withTrigger(
+            [...history.values()]
+                .filter((m) => !m.system && upToTrigger(m))
+                .reverse(),
+            trigger,
+            starter,
+        ),
         botId: client.user.id,
         repliedTo: (message) => known.get(message.reference.messageId),
+        botRoleId,
     });
     let reply;
     try {

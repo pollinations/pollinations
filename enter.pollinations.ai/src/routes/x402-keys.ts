@@ -77,6 +77,13 @@ export const x402KeysRoutes = new Hono<Env>()
             summary: "Choose an x402 prepaid API key amount",
             description:
                 "Buy a new secret API key without a Pollinations login. GET or POST to /api/x402/keys/0.50 for a $0.50 key, or use one of the existing pack URLs below. Choose any amount from $0.01 to $10,000 in cents.",
+            // OpenAPI requires at least one response code per operation.
+            responses: {
+                200: {
+                    description:
+                        "The URL template for any amount, and the fixed packs",
+                },
+            },
         }),
         (c) => {
             c.header("Cache-Control", "public, max-age=300");
@@ -106,7 +113,10 @@ export const x402KeysRoutes = new Hono<Env>()
                 "GET or POST to /api/x402/keys/{amountUsd} to pay that amount in USDC and receive a new secret API key with that budget. Existing pack keys also work. Returns 402 with exact payment terms; retry with PAYMENT-SIGNATURE. Each payment returns its key once; any later request with it gets 409.",
             responses: {
                 200: { description: "Prepaid API key" },
+                400: { description: "Invalid x402 payment signature" },
                 402: { description: "x402 payment required" },
+                404: { description: "Invalid prepaid amount or pack" },
+                409: { description: "x402 payment already used" },
                 503: { description: "Purchases are not configured" },
             },
         }),

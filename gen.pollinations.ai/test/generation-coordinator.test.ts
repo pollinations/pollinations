@@ -948,6 +948,45 @@ describe("GenerationCoordinator", () => {
         }
     });
 
+    it("reads a job record left in the pre-V2 namespace until it expires", async () => {
+        const owner = await createTestApiKey();
+        const other = await createTestApiKey();
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+            b.toString(16).padStart(2, "0"),
+        ).join("");
+        const legacy = env.GENERATION_COORDINATOR_LEGACY;
+        if (!legacy) throw new Error("Legacy coordinator binding is missing");
+        await runInDurableObject(
+            legacy.getByName(id),
+            async (_coordinator, state) => {
+                await state.storage.put("async", {
+                    ownerIds: [owner.userId],
+                    cache: { storage: "media", key: `legacy-${id}` },
+                    status: "pending",
+                    createdAt: Date.now(),
+                });
+            },
+        );
+        const status = (key: string) =>
+            SELF.fetch(`https://gen.pollinations.ai/v1/jobs/${id}`, {
+                headers: { authorization: `Bearer ${key}` },
+            });
+
+        const ownerResponse = await status(owner.key);
+        expect(ownerResponse.status).toBe(200);
+        expect(await ownerResponse.json()).toMatchObject({
+            id,
+            status: "pending",
+        });
+        const otherResponse = await status(other.key);
+        expect(otherResponse.status).toBe(404);
+        await otherResponse.text();
+        // The new namespace never saw this job.
+        expect(
+            await env.GENERATION_COORDINATOR.getByName(id).status(owner.userId),
+        ).toBeNull();
+    });
+
     it("hands a failed job to the public origin with the alarm's outcome, once", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
         const inAlarm = await runAlarmJob();
@@ -1176,6 +1215,42 @@ describe("GenerationCoordinator", () => {
             },
         );
         expect(alarm).toBe(now + 24 * 60 * 60 * 1_000);
+    });
+
+    it("lets a caller rejoin a running job without starting another", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+
+        const [owner, joined, afterwards] = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const owner = coordinator.startAndWait(job);
+                await waitForAlarm(state);
+                const joined = coordinator.join(job.cache);
+                const { waiters } = coordinator as unknown as {
+                    waiters: Set<unknown>;
+                };
+                while (waiters.size < 2) {
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                }
+                await coordinator.alarm();
+                await state.storage.deleteAlarm();
+                return Promise.all([
+                    owner,
+                    joined,
+                    coordinator.join(job.cache),
+                ]);
+            },
+        );
+        expect(joined).toEqual(owner);
+        expect(afterwards).toBeNull();
+        await runInDurableObject(stub, async (_coordinator, state) => {
+            expect(await state.storage.getAlarm()).toBeNull();
+            expect(await state.storage.get("job")).toBeUndefined();
+        });
     });
 
     it("joins concurrent callers for the same cache identity", async () => {

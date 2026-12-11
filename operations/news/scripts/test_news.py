@@ -1568,6 +1568,18 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
         self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
 
+    def test_deploy_workflows_keep_old_paths_of_renamed_files(self):
+        # required_targets holds a deploy post for every path a rename left,
+        # so the workflows that discover applications must see both paths too.
+        root = Path(deploy_posts.get_repo_root())
+        for name in ("deploy-applications.yml", "deploy-cloudflare-production.yml"):
+            text = (root / ".github/workflows" / name).read_text()
+            commands = [line.strip() for line in text.splitlines()
+                        if "git diff" in line and "--name-only" in line]
+            self.assertTrue(commands, name)
+            for command in commands:
+                self.assertIn("--no-renames", command, f"{name}: {command}")
+
     def test_infra_watch_filter_names_the_real_deploy_job(self):
         workflow = "deploy-cloudflare-production.yml"
         targets = deploy_posts.required_targets(["shared/registry/text.ts"])

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Pocket Arcade",
+    "url": "https://pocket-arcade-mrbrolz.glazeddog2.chatgpt.site",
+    "description": "Turns a game idea into playable collecting, catching or dodging rules with Pollinations. Play, tune, save, share a link or download an offline game.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/pocket-arcade",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21907",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/c2587fd8-88bd-418b-ac38-affea154de1e"
+  },
+  {
     "emoji": "📚",
     "name": "Say Again",
     "url": "https://say-again-mrbrolz.glazeddog2.chatgpt.site",

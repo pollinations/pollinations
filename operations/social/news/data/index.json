@@ -1,364 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T06:09:02.902720+00:00",
+  "generated_at": "2026-12-11T06:11:28.701406+00:00",
   "models": [
-    {
-      "id": "2026-11-10:lykon/dreamshaper-8-lcm",
-      "model_id": "lykon/dreamshaper-8-lcm",
-      "title": "DreamShaper 8 LCM",
-      "previous_title": null,
-      "action": "RETIRE",
-      "category": "image",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": [],
-          "after": null
-        },
-        "input_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": null
-        },
-        "output_modalities": {
-          "before": [
-            "image"
-          ],
-          "after": null
-        },
-        "paid_only": {
-          "before": false,
-          "after": null
-        },
-        "per_user_rpm": {
-          "before": 300,
-          "after": null
-        },
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "completionImageTokens": "0.0001"
-          },
-          "after": null
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:elevenlabs/eleven-text-to-sound-v3",
-      "model_id": "elevenlabs/eleven-text-to-sound-v3",
-      "title": "Eleven Text to Sound v3",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "audio",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "audio"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionAudioSeconds": "0.002"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:z-ai/glm-5.3-flashx",
-      "model_id": "z-ai/glm-5.3-flashx",
-      "title": "GLM-5.3-FlashX",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000039035",
-            "promptCachedTokens": "0.00000009495",
-            "completionTextTokens": "0.00000131875"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000039035",
-            "promptCachedTokens": "0.000000079125",
-            "completionTextTokens": "0.00000131875"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:x-ai/grok-imagine-video",
-      "model_id": "x-ai/grok-imagine-video",
-      "title": "Grok Video Pro",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "video",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "completionVideoSeconds": "0.05"
-          },
-          "after": {
-            "currency": "pollen",
-            "completionVideoSeconds": "0.07"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:moonshotai/kimi-k2.7-code",
-      "model_id": "moonshotai/kimi-k2.7-code",
-      "title": "Kimi K2.7 Code",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000708116",
-            "promptCachedTokens": "0.00000015825",
-            "promptCacheWriteTokens": "0.000000708116",
-            "promptImageTokens": "0.000000708116",
-            "completionTextTokens": "0.00000353425"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000000633",
-            "promptCachedTokens": "0.0000001688",
-            "promptCacheWriteTokens": "0.000000633",
-            "promptImageTokens": "0.000000633",
-            "completionTextTokens": "0.0000036925"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:mistralai/mistral-large-4",
-      "model_id": "mistralai/mistral-large-4",
-      "title": "Mistral Large 4",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptTextTokens": "0.00000136",
-            "promptCachedTokens": "0.00000014",
-            "completionTextTokens": "0.00000418"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.0000007",
-            "promptCachedTokens": "0.00000007",
-            "completionTextTokens": "0.0000021"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:qwen/qwen3guard-gen-8b",
-      "model_id": "qwen/qwen3guard-gen-8b",
-      "title": "Qwen3Guard 8B",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "text",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "context_length": {
-          "before": null,
-          "after": 32768
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:elevenlabs/scribe-v2",
-      "model_id": "elevenlabs/scribe-v2",
-      "title": "Scribe v2",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "audio",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000061111111"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000055555556"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:elevenlabs/scribe-v2-realtime",
-      "model_id": "elevenlabs/scribe-v2-realtime",
-      "title": "Scribe v2 Realtime",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "realtime",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000108333333"
-          },
-          "after": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000061111111"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:elevenlabs/scribe-v3",
-      "model_id": "elevenlabs/scribe-v3",
-      "title": "Scribe v3",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "audio",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "audio"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000055555556"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-10:elevenlabs/scribe-v3-live",
-      "model_id": "elevenlabs/scribe-v3-live",
-      "title": "Scribe v3 Live",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "realtime",
-      "date": "2026-11-10",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "audio"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptAudioSeconds": "0.000061111111"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-12:google/gemini-4-carbon",
       "model_id": "google/gemini-4-carbon",
@@ -4337,6 +3980,1059 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-10:reflection/beam-1.0",
+      "model_id": "reflection/beam-1.0",
+      "title": "Beam 1.0",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000125",
+            "promptCachedTokens": "0.000000015",
+            "completionTextTokens": "0.0000004"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:openai/gpt-6-luna-decisions",
+      "model_id": "openai/gpt-6-luna-decisions",
+      "title": "GPT-6 Luna Decisions",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.00000001",
+            "promptCacheWriteTokens": "0.000000125"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000075",
+            "promptCachedTokens": "0.0000000075",
+            "promptCacheWriteTokens": "0.00000009375"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:openai/gpt-oss-20b",
+      "model_id": "openai/gpt-oss-20b",
+      "title": "GPT-OSS 20B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": false,
+          "after": true
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:google/gemini-omni-1.1-flash",
+      "model_id": "google/gemini-omni-1.1-flash",
+      "title": "Gemini Omni 1.1 Flash",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "video",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [],
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "max_reference_images": {
+          "before": 2,
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "video"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptImageTokens": "0.0000015",
+            "completionTextTokens": "0.000009",
+            "completionVideoTokens": "0.0000175"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:alibaba/happywan",
+      "model_id": "alibaba/happywan",
+      "title": "HappyWan",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 2
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.05"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:alibaba/happywan-prime",
+      "model_id": "alibaba/happywan-prime",
+      "title": "HappyWan Prime",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 2
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.068"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:inferenceport-ai/ipai-3-flash",
+      "model_id": "inferenceport-ai/ipai-3-flash",
+      "title": "IPAI-3 Flash",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 256000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000004",
+            "completionTextTokens": "0.0000016"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:inferenceport-ai/ipai-3-max",
+      "model_id": "inferenceport-ai/ipai-3-max",
+      "title": "IPAI-3 Max",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 256000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000036",
+            "completionTextTokens": "0.000012"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:inferenceport-ai/ipai-3-pro",
+      "model_id": "inferenceport-ai/ipai-3-pro",
+      "title": "IPAI-3 Pro",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 256000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "completionTextTokens": "0.0000055"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:inferenceport-ai/ipai-3-ultra",
+      "model_id": "inferenceport-ai/ipai-3-ultra",
+      "title": "IPAI-3 Ultra",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 256000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000055",
+            "completionTextTokens": "0.00002"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:moonshotai/kimi-k3",
+      "model_id": "moonshotai/kimi-k3",
+      "title": "Kimi K3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000225",
+            "promptCachedTokens": "0.000000225",
+            "completionTextTokens": "0.00001125"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000225",
+            "promptCachedTokens": "0.000000225",
+            "promptImageTokens": "0.00000225",
+            "completionTextTokens": "0.00001125"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:poolside/laguna-s-2.1",
+      "model_id": "poolside/laguna-s-2.1",
+      "title": "Laguna S 2.1",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 1048576,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000009495",
+            "promptCachedTokens": "0.000000009495",
+            "completionTextTokens": "0.0000001899"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:inclusionai/lingsante-3.1-air-vl",
+      "model_id": "inclusionai/lingsante-3.1-air-vl",
+      "title": "LingSante 3.1 Air VL",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 131072
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 16
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000012",
+            "promptCachedTokens": "0.000000024",
+            "promptImageTokens": "0.00000012",
+            "completionTextTokens": "0.00000036"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:meta/llama-4-maverick",
+      "model_id": "meta/llama-4-maverick",
+      "title": "Llama 4 Maverick",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:meituan/longcat-2.0",
+      "model_id": "meituan/longcat-2.0",
+      "title": "LongCat 2.0",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 1048576,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000003165",
+            "promptCachedTokens": "0.00000000633",
+            "completionTextTokens": "0.000001266"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:microsoft/mai-transcribe-2.5",
+      "model_id": "microsoft/mai-transcribe-2.5",
+      "title": "MAI Transcribe 2.5",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "audio",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptAudioSeconds": "0.000027777778"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:openmoss/moss-image",
+      "model_id": "openmoss/moss-image",
+      "title": "MOSS Image",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "image",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": false
+        },
+        "per_user_rpm": {
+          "before": null,
+          "after": 60
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.004"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:xiaomi/mimo-v2.5",
+      "model_id": "xiaomi/mimo-v2.5",
+      "title": "MiMo V2.5",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 1048576,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "max_reference_images": {
+          "before": 10,
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001477",
+            "promptCachedTokens": "0.000000002954",
+            "completionTextTokens": "0.0000002954"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:minimax/minimax-m3.1-flash",
+      "model_id": "minimax/minimax-m3.1-flash",
+      "title": "MiniMax M3.1 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": false,
+          "after": true
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:google/gemini-nano-banana-3",
+      "model_id": "google/gemini-nano-banana-3",
+      "title": "Nano Banana 3",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": null,
+          "after": 14
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:amazon/nova-2-lite-v1",
+      "model_id": "amazon/nova-2-lite-v1",
+      "title": "Nova 2 Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "max_reference_images": {
+          "before": 20,
+          "after": 5
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:qwen/qwen3-vl-235b-a22b-thinking",
+      "model_id": "qwen/qwen3-vl-235b-a22b-thinking",
+      "title": "Qwen3 VL 235B A22B Thinking",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 131072,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000004",
+            "promptImageTokens": "0.0000004",
+            "completionTextTokens": "0.000004",
+            "completionReasoningTokens": "0.000004"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:stability-ai/sf3d",
+      "model_id": "stability-ai/sf3d",
+      "title": "Stable Fast 3D",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 1
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.07"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:stepfun/step-3.5-flash",
+      "model_id": "stepfun/step-3.5-flash",
+      "title": "Step 3.5 Flash",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "text",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [
+            "tool_calling",
+            "reasoning"
+          ],
+          "after": null
+        },
+        "context_length": {
+          "before": 262144,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": true,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001055",
+            "completionTextTokens": "0.0000003165"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-10:stability-ai/triposr",
+      "model_id": "stability-ai/triposr",
+      "title": "TripoSR",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "3d",
+      "date": "2026-12-10",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 1
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "3d"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.07"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -4675,6 +5371,190 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-10",
+      "emoji": "🤖",
+      "title": "Beam 1.0 joins",
+      "text": "Use paid-only `reflection/beam-1.0` for text tasks with reasoning, tools and a 1,048,576-token context window. [View Beam 1.0](https://enter.pollinations.ai/models?q=reflection/beam-1.0).",
+      "prs": [
+        21289
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🤖",
+      "title": "LingSante reads medical images",
+      "text": "Use paid-only `inclusionai/lingsante-3.1-air-vl` to examine medical text and up to 16 images for research. It is not a medical device; have a qualified professional review its output. [View LingSante](https://enter.pollinations.ai/models?q=inclusionai/lingsante-3.1-air-vl).",
+      "prs": [
+        21290
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎵",
+      "title": "MAI Transcribe 2.5",
+      "text": "Transcribe audio with `microsoft/mai-transcribe-2.5`, automatic language detection and segment timestamps. Requests are charged by audio duration. [View the model](https://enter.pollinations.ai/models?q=microsoft/mai-transcribe-2.5).",
+      "prs": [
+        21492
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "HappyWan makes sound-synced video",
+      "text": "Generate video with sound using `alibaba/happywan` or `alibaba/happywan-prime`. Start from text, frames or reference media; paid-credit clips run up to 15 seconds on standard and 30 seconds on Prime. [View HappyWan](https://enter.pollinations.ai/models?q=alibaba/happywan).",
+      "prs": [
+        21653
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "Stable Fast 3D",
+      "text": "Give paid-only `stability-ai/sf3d` one image and get back a textured GLB. [View the model](https://enter.pollinations.ai/models?q=stability-ai/sf3d).",
+      "prs": [
+        21808
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "TripoSR builds GLB meshes",
+      "text": "Turn one image into a GLB mesh with vertex colors using paid-only `stability-ai/triposr`. [View the model](https://enter.pollinations.ai/models?q=stability-ai/triposr).",
+      "prs": [
+        21809
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🤖",
+      "title": "Four IPAI-3 text models",
+      "text": "Try `inferenceport-ai/ipai-3-flash`, `inferenceport-ai/ipai-3-pro`, `inferenceport-ai/ipai-3-max` and `inferenceport-ai/ipai-3-ultra`. All four accept text and images, support tools and JSON, and have 256,000-token context windows. They require paid credit. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21810,
+        21811,
+        21812,
+        21813
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "MOSS Image joins",
+      "text": "Generate images with `openmoss/moss-image`, including reproducible seeds and native-resolution output. It accepts quest or paid credit. [View the model](https://enter.pollinations.ai/models?q=openmoss/moss-image).",
+      "prs": [
+        21833
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎯",
+      "title": "Filter models by cost and success",
+      "text": "Use `free=true|false` or `min_success_rate=0..100` on `/models`. Enter's Models and Agents search also accepts `success:N` for measured community results. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21360
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "Check image output formats",
+      "text": "Model responses now include `output_formats` when verified options are available. Check whether an image model offers PNG, WebP, GIF or native SVG before building the format picker. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21418
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎨",
+      "title": "See supported media dimensions",
+      "text": "Media model metadata can now list accepted `aspect_ratios` and `sizes`. The gateway checks declared limits before sending a request to a provider; accepted values have not changed. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21799
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "📱",
+      "title": "Find keys faster",
+      "text": "Search Secret and App Keys by name or visible prefix. Sort by recent use, budget left, creation date or name. [Open Keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        21363
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🔗",
+      "title": "Rotate secret keys in place",
+      "text": "Rotate an eligible secret key from Enter while keeping its name, permissions, budget and usage history. Copy the replacement value when it appears and update your apps; the old value stops working within the 10-second key-cache window. [Open Keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        21412
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🔗",
+      "title": "Create keys from keys",
+      "text": "A key with `account:keys` permission can create secret or publishable keys through the API or hosted MCP `createKey` tool. New keys cannot exceed their creator's permissions, model access, expiry or budget. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21806
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "✨",
+      "title": "Name your connect button",
+      "text": "Set the `label` attribute on `<polli-connect>` to choose its signed-out button text. A blank label keeps the default. [View React UI](https://github.com/pollinations/pollinations/tree/main/packages/ui).",
+      "prs": [
+        21727
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎯",
+      "title": "Publisher-required prompt checks",
+      "text": "Community model and agent publishers can select required prompt-safety checks that callers cannot disable. Active checks appear in the model catalog. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21701,
+        21854
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "🎵",
+      "title": "Split audio with Polli",
+      "text": "Run `polli gen audio-stems <file>` to save separate vocals and instrumental MP3s. Add `--stems 6` for vocals, drums, bass, guitar, piano and other. [View the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21830
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-10",
+      "emoji": "📱",
+      "title": "Inspect your model health",
+      "text": "Run `polli my-models health <id>` to see success rate, recent failures, daily results and agent runs. Public models also show their catalog listing verdict. [View the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21835
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-09",
       "emoji": "🎨",
@@ -6043,36 +6923,6 @@
         19380
       ],
       "kind": "product"
-    },
-    {
-      "date": "2026-11-10",
-      "emoji": "🎵",
-      "title": "ElevenLabs SFX v3",
-      "text": "Generate MP3 sound effects from text with `elevenlabs/eleven-text-to-sound-v3`. Set duration, looping, and prompt influence. Paid access is required. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/eleven-text-to-sound-v3).",
-      "prs": [
-        19475
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-10",
-      "emoji": "🎵",
-      "title": "Scribe v3 batch transcription",
-      "text": "Transcribe audio with `elevenlabs/scribe-v3`, including word timestamps and speaker labels in supported response formats. Paid access is required. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/scribe-v3).",
-      "prs": [
-        19476
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-10",
-      "emoji": "🎵",
-      "title": "Scribe v3 Live transcription",
-      "text": "Use `elevenlabs/scribe-v3-live` for realtime transcription sessions with incremental and final transcripts. Paid access is required. [View the model](https://enter.pollinations.ai/models?q=elevenlabs/scribe-v3-live).",
-      "prs": [
-        19476
-      ],
-      "kind": "model"
     }
   ]
 }

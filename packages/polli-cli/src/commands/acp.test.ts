@@ -322,6 +322,94 @@ describe("polli acp", () => {
             },
         ]);
     });
+    it("handles loosely typed function_call_output payloads without losing the turn", async () => {
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_test");
+        // A code agent streamed through gen can send its tool result in any
+        // shape gen's SSE passthrough allows; only the replay schema is
+        // strict.
+        const objectOutput = {
+            type: "function_call_output",
+            id: "fco_obj",
+            call_id: "call_1",
+            output: {
+                isError: true,
+                content: [{ type: "text", text: "Tool failed" }],
+            },
+        };
+        const numberOutput = {
+            type: "function_call_output",
+            id: "fco_num",
+            call_id: "call_2",
+            output: 42,
+        };
+        const partsOutput = {
+            type: "function_call_output",
+            id: "fco_parts",
+            call_id: "call_3",
+            output: [{ type: "input_text", text: "ok" }, null],
+        };
+        stubFetch([
+            sse([
+                { type: "response.output_item.done", item: objectOutput },
+                { type: "response.output_item.done", item: numberOutput },
+                { type: "response.output_item.done", item: partsOutput },
+                { type: "response.completed" },
+            ]),
+        ]);
+
+        const updates: SessionUpdate[] = [];
+        const { app } = await acpAgent();
+        await client({ name: "test" })
+            .onNotification("session/update", ({ params }) => {
+                updates.push(params.update);
+            })
+            .connectWith(app, async (ctx) => {
+                await ctx.request("initialize", { protocolVersion: 1 });
+                const session = await ctx.request("session/new", {
+                    cwd: "/tmp",
+                    mcpServers: [],
+                });
+                const result = await ctx.request("session/prompt", {
+                    sessionId: session.sessionId,
+                    prompt: [{ type: "text", text: "Run tool" }],
+                });
+                expect(result.stopReason).toBe("end_turn");
+            });
+
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_1",
+            status: "failed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "Tool failed" },
+                },
+            ],
+        });
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_2",
+            status: "completed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "42" },
+                },
+            ],
+        });
+        expect(updates).toContainEqual({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_3",
+            status: "completed",
+            content: [
+                {
+                    type: "content",
+                    content: { type: "text", text: "ok" },
+                },
+            ],
+        });
+    });
 });
 
 it("shows a refusal explanation and reports a refused ACP turn", async () => {

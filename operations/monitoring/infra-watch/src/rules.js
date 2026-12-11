@@ -636,7 +636,9 @@ export const waiting = (record, now) =>
     record.pendingAt != null &&
     now - record.pendingAt < PENDING_MS;
 
-// Who an opening card pings: a model failing for a single caller never, a Myceli-only
+// Who an opening card pings: a model that failed a single account in the 15
+// minutes its detection looked at never (not just in its last 5-minute
+// sample), a Myceli-only
 // hostname neither (users are fine), a lone small error burst neither, a
 // burst of mostly D1 errors neither while the D1 card, which pinged for the
 // same stall, is open; a stale job as STALE_JOBS says; every other alert does.
@@ -648,7 +650,7 @@ export function pings(incident, open = {}) {
         return false;
     if (kind === "JOB_STALE") return STALE_JOBS[info.job].ping;
     if (kind === "DEGRADED" && info.model)
-        return info.callers?.failing_callers !== 1;
+        return incident.affectedAccounts !== 1;
     return true;
 }
 

@@ -4489,24 +4489,25 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-06-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter triples all token rates from 256K prompt tokens. It
-        // folds image tokens into prompt tokens; the direct Alibaba fallback
-        // reports them separately at the same rate.
+        // OpenRouter's Alibaba endpoint, verified 2026-12-08. It raises all
+        // token rates at 256K prompt tokens. It folds image tokens into
+        // prompt tokens; the direct Alibaba fallback reports them separately
+        // at the same rate.
         cost: {
-            promptTextTokens: perMillion(0.32) * 1.055,
-            promptCachedTokens: perMillion(0.064) * 1.055,
-            promptCacheWriteTokens: perMillion(0.4) * 1.055,
-            promptImageTokens: perMillion(0.32) * 1.055,
-            completionTextTokens: perMillion(1.28) * 1.055,
+            promptTextTokens: perMillion(0.2208) * 1.055,
+            promptCachedTokens: perMillion(0.0448) * 1.055,
+            promptCacheWriteTokens: perMillion(0.2752) * 1.055,
+            promptImageTokens: perMillion(0.2208) * 1.055,
+            completionTextTokens: perMillion(0.8808) * 1.055,
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(0.96) * 1.055,
-                    promptCachedTokens: perMillion(0.192) * 1.055,
-                    promptCacheWriteTokens: perMillion(1.2) * 1.055,
-                    promptImageTokens: perMillion(0.96) * 1.055,
-                    completionTextTokens: perMillion(3.84) * 1.055,
+                    promptTextTokens: perMillion(0.6608) * 1.055,
+                    promptCachedTokens: perMillion(0.1328) * 1.055,
+                    promptCacheWriteTokens: perMillion(0.8256) * 1.055,
+                    promptImageTokens: perMillion(0.6608) * 1.055,
+                    completionTextTokens: perMillion(2.6408) * 1.055,
                 },
             },
             longContextAtLeast(256_000),

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -151,4 +151,31 @@ describe("upload command", () => {
             expect(await part.text()).toBe(content);
         });
     }
+
+    it("streams a JSON file too large to read into memory", async () => {
+        dir = mkdtempSync(join(tmpdir(), "polli-upload-"));
+        const file = join(dir, "huge.json");
+        const size = 3 * 1024 ** 3;
+        // Sparse, so it costs no disk. readFile refuses anything over 2 GiB.
+        writeFileSync(file, "");
+        truncateSync(file, size);
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        let part: File | undefined;
+        vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+            part = (init.body as FormData).get("file") as File;
+            return Response.json({
+                id: "id",
+                url: "https://media.pollinations.ai/id",
+                contentType: "application/json",
+                size,
+            });
+        });
+
+        await uploadCommand.parseAsync([file], { from: "user" });
+
+        expect(part?.name).toBe("huge.json");
+        expect(part?.size).toBe(size);
+    });
 });

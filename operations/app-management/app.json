@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💼",
+    "name": "Pollen Towers",
+    "url": "https://scalyxapp-jpg.github.io/pollen-towers",
+    "description": "A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "scalyxapp-jpg",
+    "githubUserId": "321634258",
+    "repositoryUrl": "https://github.com/scalyxapp-jpg/pollen-towers",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-01",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21023",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/cbc34264-370c-407d-8995-3a69528260c4"
+  },
+  {
     "emoji": "🎮",
     "name": "The Tower",
     "url": "https://benjaminkincses.github.io/towers",

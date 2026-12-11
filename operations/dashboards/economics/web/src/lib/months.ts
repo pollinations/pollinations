@@ -97,7 +97,7 @@ export function collectMonths(data: Data): string[] {
         .sort((a, b) => a.localeCompare(b));
 }
 
-// Prefer the latest closed month so live month-to-date Pollen rows do not make
+// Prefer the latest closed month so live month-to-date usage rows do not make
 // the dashboard open on a deliberately incomplete reconciliation period.
 export function latestClosedMonth(
     months: string[],

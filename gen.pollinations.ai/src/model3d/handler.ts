@@ -1,9 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
+import { quoteMediaRequest } from "../image/quote.ts";
 import { bufferToUint8Array } from "../image/utils/imageDownload.ts";
 import { buildTrackingHeaders } from "../image/utils/trackingHeaders.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
@@ -15,6 +18,30 @@ import { syncModel3dEnvironment } from "./env.ts";
 import { type Model3dParams, Model3dParamsSchema } from "./params.ts";
 
 type Model3dContext = Context<Env>;
+
+/**
+ * Sizes each 3D attempt's hold from its model and options (such as Trellis 2
+ * resolution). Invalid options still reach the handler to report.
+ */
+export const model3dRequestCost = createMiddleware<Env>(async (c, next) => {
+    const quote = (resolved: string, definition: ModelDefinition) => {
+        try {
+            const body =
+                c.req.method === "POST"
+                    ? (c.req.valid("json" as never) as Record<string, unknown>)
+                    : {};
+            const safeParams = parseModel3dParams(c, body);
+            return quoteMediaRequest(resolved, definition, safeParams);
+        } catch {
+            return undefined;
+        }
+    };
+    c.set(
+        "attemptCost",
+        ({ id, definition }) => definition && quote(id, definition),
+    );
+    await next();
+});
 
 export async function generate3dResponse(
     c: Model3dContext,

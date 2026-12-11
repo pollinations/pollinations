@@ -12,7 +12,9 @@ export function publicUrl(value) {
         !checked.ok ||
         url.port ||
         !url.hostname.includes(".") ||
-        /\.(?:local|internal|localhost|test|invalid)$/.test(url.hostname)
+        /\.(?:local|internal|localhost|test|invalid|example|onion|arpa|alt)$/.test(
+            url.hostname,
+        )
     )
         throw new Error(
             "Use a public HTTP(S) hostname without credentials or a custom port",

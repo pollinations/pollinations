@@ -60,6 +60,7 @@ import { jobRoutes } from "./routes/jobs.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
+import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
 import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
@@ -426,9 +427,16 @@ async function runScheduled(
             });
         return;
     }
-    // Every 5 minutes. Leases end only after the keeper has renewed the
-    // kept sandboxes; catalog refreshes do not change their cadence. A
-    // failed keeper still stops expired boxes: a lease outlives one run.
+    // Every 5 minutes. The listing memory runs beside the sandbox work so
+    // neither delays nor fails the other.
+    ctx.waitUntil(
+        updateHiddenCommunityModels(env).catch((error) => {
+            console.error("Community listing memory update failed", error);
+        }),
+    );
+    // Leases end only after the keeper has renewed the kept sandboxes;
+    // catalog refreshes do not change their cadence. A failed keeper still
+    // stops expired boxes: a lease outlives one run.
     try {
         await keepSandboxes(env, ctx);
     } finally {

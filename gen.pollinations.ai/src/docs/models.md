@@ -58,15 +58,17 @@ catalog header.
 
 Lists default to `reliability=reliable`: public community models and agents need more than
 80% success across the last 50 eligible final requests within seven days.
+Once hidden, a model returns only above 85%, so sample noise near 80% does
+not move it in and out of lists.
 Official models and owner-only private models are unaffected. An agent whose base
 model no longer exists is hidden. Models with fewer than 5 recent requests,
 including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and
 monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,
-`success_rate` (null without observations), and `requests` (at most 50 for
-community models and agents). Other models keep their 24-hour health window. Health
-refreshes roughly every 60 seconds; unavailable analytics fails open.
+`success_rate` (null without observations), `requests` (at most 50 for
+community models and agents) and `listed`, whether default lists include it. Other models keep their 24-hour health window. Health
+refreshes roughly every 60 seconds and `listed` every 5 minutes; unavailable analytics fails open.
 
 Use `?reliability=all` or `Pollinations-Model-Reliability: all` to see all
 otherwise accessible models. The query takes precedence over the header.

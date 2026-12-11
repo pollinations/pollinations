@@ -210,7 +210,8 @@ it("attaches reviewed usage limitations instead of requesting their collection a
             month: "2026-04",
             provider: "replicate",
             reason: "pre_meter_coverage",
-            explanation: "Provider activity predates retained Pollen metering.",
+            explanation:
+                "Provider activity predates retained internal metering.",
             evidence: [
                 "https://drive.google.com/file/d/meter-start-review/view",
             ],
@@ -230,13 +231,13 @@ it("attaches reviewed usage limitations instead of requesting their collection a
     );
     const issue = state.issues.find((row) => row.id === "2026-04|replicate");
     expect(issue?.messages).toContain(
-        "Pollen usage is unavailable for a reviewed historical period.",
+        "Credit usage is unavailable for a reviewed historical period.",
     );
     expect(issue?.messages.join(" ")).not.toContain(
         "Import the usage or record verified zero activity",
     );
     expect(issue?.reviewedNotes).toContainEqual({
-        message: "Provider activity predates retained Pollen metering.",
+        message: "Provider activity predates retained internal metering.",
         evidence: ["https://drive.google.com/file/d/meter-start-review/view"],
     });
 });

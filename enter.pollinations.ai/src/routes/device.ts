@@ -197,7 +197,10 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
 }
 
 const MAX_DEVICE_MODELS = 50;
-const DEVICE_MODEL_PATTERN = /^[^\s,]{1,200}$/;
+// A model category or ID: registry IDs, aliases and community names all use
+// letters, digits, dots, underscores, colons, hyphens and slashes. The JSON
+// text of an object or array (see parseFormOrJsonBody) does not.
+const DEVICE_MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,200}$/;
 
 type DeviceKeyDefaults = {
     models: string | null;
@@ -440,6 +443,7 @@ export const deviceRoutes = new Hono<Env>()
         "/deny",
         auth({ allowApiKey: false, allowSessionCookie: true }),
         async (c) => {
+            const user = c.var.auth.requireUser();
             const body = await parseFormOrJsonBody(c);
 
             if (!body.userCode) {
@@ -455,7 +459,7 @@ export const deviceRoutes = new Hono<Env>()
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
                 .where(eq(schema.deviceCode.id, device.id));
-            captureFromRequest(c, "device_denied", c.var.auth.user?.id ?? "", {
+            captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
             });

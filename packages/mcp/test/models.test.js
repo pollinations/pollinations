@@ -9,7 +9,7 @@ const PAID_VIDEO = {
     paid_only: true,
 };
 
-// Gen hides paid-only models from the keyed list of a Quest Pollen key.
+// Gen hides paid-only models from the keyed list of a quest-only key.
 function mockRegistry(t) {
     const originalFetch = globalThis.fetch;
     t.after(() => {

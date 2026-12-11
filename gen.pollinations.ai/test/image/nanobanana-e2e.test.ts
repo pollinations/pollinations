@@ -815,7 +815,7 @@ test.for([
     },
 );
 
-test("nano-banana-2.1 requires paid Pollen", async ({ apiKey, mocks }) => {
+test("nano-banana-2.1 requires paid credit", async ({ apiKey, mocks }) => {
     await mocks.enable("tinybird", "vertex", "openrouter");
     const { response, wait } = await fetchWorker(
         "/image/star?model=google/gemini-nano-banana-2.1",

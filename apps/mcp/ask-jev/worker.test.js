@@ -49,7 +49,7 @@ test("serves health and requires bearer auth", async () => {
     assert.equal(unauthorized.status, 401);
     assert.equal(
         unauthorized.headers.get("www-authenticate"),
-        'Bearer realm="ask-jev-mcp.pollinations.ai"',
+        'Bearer realm="gen.pollinations.ai"',
     );
 
     const oldEndpoint = await worker.fetch(

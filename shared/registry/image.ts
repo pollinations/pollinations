@@ -24,6 +24,37 @@ export const HOTSHOT_XL_SIDE_LENGTH = 512;
 export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
 
+// aspectRatio values these models accept; params.ts rejects the rest.
+const GEMINI_OMNI_ASPECT_RATIOS = ["16:9", "9:16"] as const;
+export const LTX_ASPECT_RATIOS = ["16:9", "9:16"] as const;
+export const MINIMAX_H3_MAX_ASPECT_RATIOS = [
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+] as const;
+export const FLUX31_VIDEO_ASPECT_RATIOS = [
+    "21:9",
+    "2:1",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "9:21",
+] as const;
+// The fal adapter maps each ratio to a fal size preset; adaptive snaps width/height.
+const RECRAFT_FAL_ASPECT_RATIOS = [
+    "1:1",
+    "4:3",
+    "3:4",
+    "16:9",
+    "9:16",
+    "adaptive",
+] as const;
+
 // GPT Image 2.6 returns a short GIF for text-only prompts with output_format=gif.
 const GPT_IMAGE_26_GIF: NonNullable<ModelDefinition["outputFormats"]>[string] =
     {
@@ -166,6 +197,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         },
         outputFormats: { gif: { mode: "native", input_modalities: ["text"] } },
+        sizes: [`${HOTSHOT_XL_SIDE_LENGTH}x${HOTSHOT_XL_SIDE_LENGTH}`],
         title: "Hotshot-XL",
         description:
             "Generate a short 512×512 animated GIF from a text prompt.",
@@ -907,6 +939,7 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.04 * 1.055, // per image
         },
+        aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "adaptive"],
         title: "Seedream 4.5",
         description:
             "Create lifelike scenes and portraits with up to fourteen reference pictures to guide the details.",
@@ -1207,6 +1240,24 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
+    "openmoss/moss-image": {
+        aliases: [],
+        provider: "vast",
+        publisher: "OpenMOSS",
+        category: "image",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: false,
+        perUserRpm: 60,
+        cost: {
+            completionImageTokens: 0.004, // per image
+        },
+        title: "MOSS Image",
+        description:
+            "Generate detailed native-resolution images with strong text rendering from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+    },
     "google/veo-3.1-fast": {
         aliases: [
             "veo-3.1-fast",
@@ -1287,6 +1338,7 @@ const IMAGE_BASE_SERVICES = {
             completionVideoTokens: perMillion(12),
         },
         resolutions: ["720p", "360p", "1080p", "4k"],
+        aspectRatios: GEMINI_OMNI_ASPECT_RATIOS,
         title: "Gemini Omni 1.2 Flash",
         description:
             "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
@@ -1711,6 +1763,140 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 15,
         defaultDuration: 5,
     },
+    "alibaba/happywan": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate reports billed seconds at the output resolution, including
+        // reference video. Audio is included.
+        cost: {
+            completionVideoSeconds: 0.05, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.1,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.2,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan",
+        description:
+            "Make sound-synced clips up to 15 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        minDuration: 2,
+        maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "alibaba/happywan-prime": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate reports billed seconds including reference video weighted at
+        // 60% of the output rate.
+        cost: {
+            completionVideoSeconds: 0.068, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.14,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.28,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan Prime",
+        description:
+            "Faster sound-synced clips up to 30 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        maxReferenceImages: 2, // image[] carries the start and end frames only.
+        minDuration: 2,
+        maxDuration: 30,
+        defaultDuration: 5,
+    },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],
         provider: "alibaba",
@@ -2053,6 +2239,7 @@ const IMAGE_BASE_SERVICES = {
         // Native, editable SVG; fal bills $0.30 per output vector.
         cost: { completionImageTokens: 0.3 },
         outputFormats: { svg: { mode: "native", input_modalities: ["text"] } },
+        aspectRatios: RECRAFT_FAL_ASPECT_RATIOS,
         title: "Recraft V4.1 Pro Vector",
         description:
             "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
@@ -2121,6 +2308,7 @@ const IMAGE_BASE_SERVICES = {
             // billable unit per image (probe, 2026-10-24).
             completionImageTokens: 0.007,
         },
+        aspectRatios: RECRAFT_FAL_ASPECT_RATIOS,
         title: "Recraft V4.1 Flash",
         description:
             "Turn a written brief into a quick illustration for a design draft.",
@@ -2594,6 +2782,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["720p", "1080p", "2k", "4k"],
+        aspectRatios: LTX_ASPECT_RATIOS,
         title: "LTX 2.5 Fast",
         description:
             "Fast video up to 4K with synchronized audio and optional start and end frames",
@@ -2629,6 +2818,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["720p", "1080p"],
+        aspectRatios: LTX_ASPECT_RATIOS,
         title: "LTX 2.5 Pro",
         description:
             "High-fidelity video at 720p or 1080p with synchronized audio and optional start and end frames",
@@ -2673,6 +2863,8 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["720p", "1080p"],
+        // The fal adapter also snaps width/height to 2:1, but callers cannot request it.
+        aspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
         title: "FLUX 3 Max",
         description:
             "Create a video up to twenty seconds long with optional sound and control over its opening and closing images.",
@@ -2751,6 +2943,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["720p", "1080p"],
+        aspectRatios: FLUX31_VIDEO_ASPECT_RATIOS,
         title: "FLUX 3.1 Video",
         description:
             "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
@@ -2892,6 +3085,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["480p", "768p", "2k"],
+        aspectRatios: ["16:9"],
         title: "MiniMax H3",
         description:
             "Turn a description into a five-second clip with synchronized stereo sound.",
@@ -2964,6 +3158,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         },
         resolutions: ["480p", "768p", "1080p"],
+        aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max",
         description:
             "Guide a video with images, clips, or audio references to create a scene with synchronized sound.",
@@ -3045,6 +3240,7 @@ const IMAGE_BASE_SERVICES = {
             ],
         },
         resolutions: ["480p", "768p", "1080p"],
+        aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max Turbo",
         description:
             "Quickly turn opening and closing images into a clip up to fifteen seconds long with synchronized sound.",
@@ -3123,6 +3319,7 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.02, // per image
         },
+        sizes: ["1024x1024"],
         title: "Lightning Image Turbo",
         description:
             "Use up to two reference pictures to guide the image you describe.",

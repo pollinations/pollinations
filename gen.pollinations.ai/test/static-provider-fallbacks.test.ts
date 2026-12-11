@@ -307,11 +307,6 @@ const OPENROUTER_ROUTES = [
         "google/gemini-3.1-pro-preview",
         "google-vertex/global",
     ],
-    [
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ],
 ] as const;
 
 function fallbackRoutes(fallbacks: Record<string, Record<string, unknown>>) {
@@ -874,7 +869,7 @@ describe("static provider fallbacks", () => {
         ["openai/gpt-6.2-astra", true],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
-        "keeps the same Pollen access when %s falls back to AWS",
+        "keeps the same credit eligibility when %s falls back to AWS",
         (model, paidOnly) => {
             expect(TEXT_SERVICES[model].paidOnly).toBe(paidOnly);
             expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(paidOnly);
@@ -1227,15 +1222,18 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.001054);
     });
 
-    it("quotes OpenAI's context tiers while accounting for OpenRouter's flat fallback cost", () => {
+    it("quotes Foundry's context tiers while accounting for each Luna Decisions fallback", () => {
         const primary = TEXT_SERVICES["openai/gpt-6-luna-decisions"];
         const fallback =
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
-            provider: "openai",
+            provider: "azure",
             paidOnly: true,
             aliases: [],
-            fallbacks: ["openai/gpt-6-luna-decisions:openrouter"],
+            fallbacks: [
+                "openai/gpt-6-luna-decisions:openai",
+                "openai/gpt-6-luna-decisions:openrouter",
+            ],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
@@ -1246,6 +1244,15 @@ describe("static provider fallbacks", () => {
         });
         expect(
             findModelByName("openai/gpt-6-luna-decisions")?.config(),
+        ).toMatchObject({
+            model: "gpt-6-luna",
+            directEndpoint:
+                "https://myceli-prod-eastus.openai.azure.com/openai/v1/decisions",
+            directAuthHeader: "api-key",
+            decisionsProtocol: "openai",
+        });
+        expect(
+            findModelByName("openai/gpt-6-luna-decisions:openai")?.config(),
         ).toMatchObject({
             model: "gpt-6-luna",
             directEndpoint: "https://api.openai.com/v1/decisions",
@@ -1261,9 +1268,10 @@ describe("static provider fallbacks", () => {
             1000, 272_000, 272_001, 900_000, 900_001,
         ]) {
             const usage = { promptTextTokens, completionTextTokens: 0 };
-            const quote =
+            const primaryCost =
                 (promptTextTokens * (promptTextTokens > 272_000 ? 0.2 : 0.1)) /
                 1_000_000;
+            const quote = primaryCost * 0.75;
             const direct = calculateUsageBilling({
                 model: "openai/gpt-6-luna-decisions",
                 usage,
@@ -1276,8 +1284,16 @@ describe("static provider fallbacks", () => {
                 servedBy: fallback,
                 quotedBy: primary,
             });
-            expect(direct.cost.totalCost).toBeCloseTo(quote, 12);
+            expect(direct.cost.totalCost).toBeCloseTo(primaryCost, 12);
             expect(direct.price.totalPrice).toBeCloseTo(quote, 8);
+            const viaOpenAI = calculateUsageBilling({
+                model: "openai/gpt-6-luna-decisions",
+                usage,
+                servedBy: TEXT_SERVICES["openai/gpt-6-luna-decisions:openai"],
+                quotedBy: primary,
+            });
+            expect(viaOpenAI.cost.totalCost).toBeCloseTo(primaryCost, 12);
+            expect(viaOpenAI.price.totalPrice).toBeCloseTo(quote, 8);
             expect(viaOpenRouter.cost.totalCost).toBeCloseTo(
                 (promptTextTokens * 0.1055) / 1_000_000,
                 12,
@@ -2924,7 +2940,7 @@ it.each([272000, 272001])(
                 servedBy,
                 quotedBy: primary,
             });
-            expect(billed.price.totalPrice).toBeCloseTo(expected, 8);
+            expect(billed.price.totalPrice).toBeCloseTo(expected * 0.75, 8);
             if (servedBy === fallback)
                 expect(billed.cost.totalCost).toBeCloseTo(
                     ((total - 3000) * 0.1 * 1.055) / 1e6,

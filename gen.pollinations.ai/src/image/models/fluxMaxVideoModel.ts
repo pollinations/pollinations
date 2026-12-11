@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image.ts";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -21,16 +22,6 @@ const FLUX_MAX_ASPECT_RATIOS = [
     "9:16",
 ] as const;
 const FLUX31_MODEL = "black-forest-labs/flux-3.1-video";
-export const FLUX31_ASPECT_RATIOS = [
-    "21:9",
-    "2:1",
-    "16:9",
-    "4:3",
-    "1:1",
-    "3:4",
-    "9:16",
-    "9:21",
-] as const;
 
 interface FalQueueSubmission {
     status_url?: string;
@@ -256,7 +247,7 @@ export async function callFlux31VideoAPI(
     const aspectRatio = fluxVideoAspectRatio(
         safeParams,
         Boolean(startImage) || references.length > 0,
-        FLUX31_ASPECT_RATIOS,
+        FLUX31_VIDEO_ASPECT_RATIOS,
         "FLUX 3.1 Video",
     );
 

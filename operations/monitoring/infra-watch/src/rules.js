@@ -688,12 +688,15 @@ export const waiting = (record, now) =>
 // Who an opening card pings: a weak primary never (the fallback keeps
 // callers whole), a model failing for a single caller neither, a Myceli-only
 // hostname neither (users are fine), a lone small error burst neither, a
-// stale job as STALE_JOBS says; every other alert does.
-export function pings(incident) {
+// burst of mostly D1 errors neither while the D1 card, which pinged for the
+// same stall, is open; a stale job as STALE_JOBS says; every other alert does.
+export function pings(incident, open = {}) {
     const { kind, info } = incident;
     if (["PRIMARY_WEAK", "UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind))
         return false;
     if (calm(incident)) return false;
+    if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
+        return false;
     if (kind === "JOB_STALE") return STALE_JOBS[info.job].ping;
     if (kind === "DEGRADED" && info.model)
         return info.callers?.failing_callers !== 1;

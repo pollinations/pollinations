@@ -83,8 +83,7 @@ type Pricing = Rates & {
 const FOREVER = 2 ** 31 - 1;
 
 // How long a create, a resume or more time runs the sandbox for: at least 10
-// minutes, or until it's stopped. Gen keeps it running until then and takes
-// the Pollen 10 minutes at a time.
+// minutes, or until it's stopped. Gen charges credits in 10-minute blocks.
 const UNITS = [
     { label: "minutes", seconds: 60 },
     { label: "hours", seconds: 3600 },

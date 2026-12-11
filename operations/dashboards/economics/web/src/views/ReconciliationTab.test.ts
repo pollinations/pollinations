@@ -287,9 +287,9 @@ it("separates exact result blockers from other checks in the same provider month
                 {
                     ...issue,
                     types: ["totals", "models"],
-                    blockingMessages: ["Pollen usage is missing."],
+                    blockingMessages: ["Credit usage is missing."],
                     messages: [
-                        "Pollen usage is missing.",
+                        "Credit usage is missing.",
                         "Invoice labels need mapping.",
                     ],
                 },
@@ -300,8 +300,8 @@ it("separates exact result blockers from other checks in the same provider month
     );
     expect(html).toContain("Blocks results");
     expect(html).toContain("Other checks");
-    expect(html.match(/Pollen usage is missing\./g)).toHaveLength(1);
-    expect(html.indexOf("Pollen usage is missing.")).toBeLessThan(
+    expect(html.match(/Credit usage is missing\./g)).toHaveLength(1);
+    expect(html.indexOf("Credit usage is missing.")).toBeLessThan(
         html.indexOf("Other checks"),
     );
     expect(html.indexOf("Other checks")).toBeLessThan(

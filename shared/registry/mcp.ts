@@ -468,7 +468,7 @@ export const MCP_SERVERS = [
         alpha: true,
         name: "Visuals",
         description:
-            "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+            "Render charts, Mermaid diagrams, tables, LaTeX math and React/Tailwind visuals as hosted PNG images.",
         binding: "VISUALS_MCP",
         priceMultiplier: 1,
         costFromReceipt: true,

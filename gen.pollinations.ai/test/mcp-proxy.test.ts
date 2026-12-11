@@ -390,7 +390,7 @@ test("lists the MCP servers exposed through Gen", async () => {
                 alpha: true,
                 name: "Visuals",
                 description:
-                    "Render charts, Mermaid diagrams and tables as hosted PNG images.",
+                    "Render charts, Mermaid diagrams, tables, LaTeX math and React/Tailwind visuals as hosted PNG images.",
                 url: "https://gen.pollinations.ai/mcp/visuals",
                 pricing: {
                     rates: [

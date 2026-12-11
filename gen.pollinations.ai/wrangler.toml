@@ -79,11 +79,6 @@ class_name = "CommunityModelRateLimiter"
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinatorV2"
 
-# Read-only fallback for job records written before V2; removed with the class.
-[[durable_objects.bindings]]
-name = "GENERATION_COORDINATOR_LEGACY"
-class_name = "GenerationCoordinator"
-
 [[durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
@@ -120,6 +115,11 @@ new_sqlite_classes = ["CommunityCatalog"]
 [[migrations]]
 tag = "v8"
 new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [vars]
 ENVIRONMENT = "development"
@@ -330,11 +330,6 @@ class_name = "CommunityModelRateLimiter"
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinatorV2"
 
-# Read-only fallback for job records written before V2; removed with the class.
-[[env.production.durable_objects.bindings]]
-name = "GENERATION_COORDINATOR_LEGACY"
-class_name = "GenerationCoordinator"
-
 [[env.production.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
@@ -371,6 +366,11 @@ new_sqlite_classes = ["CommunityCatalog"]
 [[env.production.migrations]]
 tag = "v8"
 new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.production.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -569,11 +569,6 @@ class_name = "CommunityModelRateLimiter"
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinatorV2"
 
-# Read-only fallback for job records written before V2; removed with the class.
-[[env.staging.durable_objects.bindings]]
-name = "GENERATION_COORDINATOR_LEGACY"
-class_name = "GenerationCoordinator"
-
 [[env.staging.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
@@ -620,6 +615,11 @@ new_sqlite_classes = ["CommunityCatalog"]
 [[env.staging.migrations]]
 tag = "v10"
 new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.staging.migrations]]
+tag = "v11"
+deleted_classes = ["GenerationCoordinator"]
 
 [[env.staging.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
@@ -758,11 +758,6 @@ class_name = "CommunityModelRateLimiter"
 name = "GENERATION_COORDINATOR"
 class_name = "GenerationCoordinatorV2"
 
-# Read-only fallback for job records written before V2; removed with the class.
-[[env.test.durable_objects.bindings]]
-name = "GENERATION_COORDINATOR_LEGACY"
-class_name = "GenerationCoordinator"
-
 [[env.test.durable_objects.bindings]]
 name = "AZURE_PORT_WAKE"
 class_name = "AzurePortWake"
@@ -799,6 +794,11 @@ new_sqlite_classes = ["CommunityCatalog"]
 [[env.test.migrations]]
 tag = "v8"
 new_sqlite_classes = ["GenerationCoordinatorV2"]
+
+# Drops the ~83M empty objects stored before deleteAll().
+[[env.test.migrations]]
+tag = "v9"
+deleted_classes = ["GenerationCoordinator"]
 
 [env.test.vars]
 ENVIRONMENT = "test"

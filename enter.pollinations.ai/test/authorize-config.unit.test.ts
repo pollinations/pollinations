@@ -212,9 +212,9 @@ describe("getAuthorizeInitialPermissions", () => {
     });
 
     it("never pre-fills a negative key lifetime", () => {
-        expect(
-            getAuthorizeInitialPermissions({ expiry: -5 }).expiryDays,
-        ).toBe(0);
+        expect(getAuthorizeInitialPermissions({ expiry: -5 }).expiryDays).toBe(
+            0,
+        );
     });
 
     it("preserves a zero budget instead of falling back to the default", () => {

@@ -2928,15 +2928,40 @@ describe("static provider fallbacks", () => {
             model: "qwen3.8-flash",
             defaultOptions: { max_tokens: 64000 },
         });
-        for (const [unit, cost] of Object.entries(
-            TEXT_SERVICES["qwen/qwen3.8-flash"].cost,
-        )) {
-            expect(
-                TEXT_SERVICES["qwen/qwen3.8-flash:openrouter:alibaba"].cost[
-                    unit as keyof (typeof TEXT_SERVICES)["qwen/qwen3.8-flash"]["cost"]
-                ],
-            ).toBeCloseTo(cost * 1.055, 15);
+        // The OpenRouter fallback bills OpenRouter's `alibaba` endpoint quote
+        // plus the 5.5% fee, not the direct-Alibaba primary rate, and must
+        // skip the pricier alibaba/us-east-1 endpoint.
+        const openRouterQuote = {
+            promptTextTokens: 0.113,
+            promptCachedTokens: 0.014,
+            promptCacheWriteTokens: 0.177,
+            promptImageTokens: 0.113,
+            promptVideoTokens: 0.113,
+            completionTextTokens: 0.382,
+        };
+        const fallbackCost =
+            TEXT_SERVICES["qwen/qwen3.8-flash:openrouter:alibaba"].cost;
+        expect(Object.keys(fallbackCost).sort()).toEqual(
+            Object.keys(openRouterQuote).sort(),
+        );
+        for (const [unit, usdPerMillion] of Object.entries(openRouterQuote)) {
+            expect(fallbackCost[unit as keyof typeof fallbackCost]).toBeCloseTo(
+                (usdPerMillion / 1_000_000) * 1.055,
+                15,
+            );
         }
+        expect(
+            findModelByName("qwen/qwen3.8-flash:openrouter:alibaba")?.config(),
+        ).toMatchObject({
+            model: "qwen/qwen3.8-flash",
+            defaultOptions: {
+                provider: {
+                    only: ["Alibaba"],
+                    ignore: ["alibaba/us-east-1"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
         expect(
             findModelByName("mistralai/mistral-small-3.2:deepinfra")?.config(),
         ).toMatchObject({

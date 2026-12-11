@@ -2375,14 +2375,14 @@ const TEXT_BASE_SERVICES = {
     "openai/gpt-6-luna-decisions": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
-        provider: "openai",
+        provider: "azure",
         publisher: "OpenAI",
         category: "decision",
         addedDate: new Date("2026-10-07").getTime(),
-        priceMultiplier: 1, // Public pricing follows the direct OpenAI rate.
+        priceMultiplier: 0.75,
         paidOnly: true,
         cost: {
-            // Direct OpenAI Decisions: $0.10/M input through 272K tokens.
+            // Foundry Decisions: $0.10/M input through 272K tokens.
             // Output is free; cache reads and writes are subsets of input.
             promptTextTokens: perMillion(0.1),
             promptCachedTokens: perMillion(0.01),
@@ -2403,7 +2403,7 @@ const TEXT_BASE_SERVICES = {
                 long_context: {
                     label: "Long context (>272K)",
                     description:
-                        "More than 272,000 input tokens; OpenAI doubles the input rate for the full request.",
+                        "More than 272,000 input tokens; the input rate doubles for the full request.",
                 },
             },
             "≤272K context",

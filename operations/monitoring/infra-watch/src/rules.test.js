@@ -22,6 +22,7 @@ import {
     snapshot,
     step,
     waiting,
+    weakDigest,
 } from "./rules.js";
 
 const row = (model, ok, total, extra = {}) => ({
@@ -83,7 +84,7 @@ test("degraded needs at least 5 failed requests", () => {
     );
 });
 
-test("a failing primary rescued by its fallback raises nothing", () => {
+test("primary weak: the primary route fails but callers are fine", () => {
     // Live case: gemma-4-26b's primary fails 3 in 4, its fallback saves all.
     const found = conditions(
         quiet([
@@ -92,7 +93,57 @@ test("a failing primary rescued by its fallback raises nothing", () => {
             route("a/model", "deepinfra", 38, 38, { fallback_used: true }),
         ]),
     );
+    assert.equal(found["model:a/model"].kind, "PRIMARY_WEAK");
+});
+
+test("a full GPU queue spilling 503s to the fallback is no weak primary", () => {
+    // Live case, 11 Dec 09:51: flux's Vast workers answered 26 of 85
+    // requests with queue-full 503s, and DeepInfra served them.
+    const flux = (retried) =>
+        conditions(
+            quiet([
+                row("a/model", 85, 85),
+                route("a/model", "vast", 59, 85, { retried_503s: retried }),
+                route("a/model", "deepinfra", 26, 26, { fallback_used: true }),
+            ]),
+        );
+    assert.deepEqual(flux(26), {});
+    // Other primary failures still count.
+    assert.equal(flux(0)["model:a/model"].kind, "PRIMARY_WEAK");
+});
+
+test("our own failures before any provider call do not weaken the primary", () => {
+    const found = conditions(
+        quiet([
+            row("a/model", 92, 100),
+            route("a/model", "deepinfra", 20, 20),
+            route("a/model", "pollinations", 0, 8),
+            route("a/model", "aws", 72, 72, { fallback_used: true }),
+        ]),
+    );
     assert.deepEqual(found, {});
+});
+
+test("primary-weak models are counted per UTC day and posted the next day", () => {
+    const day = Date.parse("2026-12-11T00:00:00Z");
+    let r = weakDigest(undefined, ["a/model"], day + MIN);
+    for (let t = 2; t <= 3; t++)
+        r = weakDigest(r.state, ["a/model", "b/model"], day + t * MIN);
+    assert.equal(r.post, null);
+    assert.deepEqual(r.state, {
+        day: "2026-12-11",
+        counts: { "a/model": 3, "b/model": 2 },
+    });
+    r = weakDigest(r.state, ["b/model"], day + 24 * 60 * MIN);
+    assert.deepEqual(r.state, {
+        day: "2026-12-12",
+        counts: { "b/model": 1 },
+    });
+    assert.match(r.post.text, /Primary weak · 2026-12-11 UTC/);
+    assert.match(r.post.text, /• a\/model · 3 min\n• b\/model · 2 min$/);
+    // A day without primary-weak models posts nothing.
+    r = weakDigest({ day: "2026-12-12", counts: {} }, [], day + 48 * 60 * MIN);
+    assert.equal(r.post, null);
 });
 
 test("platform drop against the previous 50 minutes", () => {

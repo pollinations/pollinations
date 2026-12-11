@@ -103,6 +103,7 @@ export async function checkRecurrence(model, since, now, tinybird) {
     if (until <= since) return null;
     const sample = await readModelSample(model, since, until, since, tinybird);
     const ok = sample.requests - sample.failures;
+    // Callers only: a weak primary goes to the daily digest, never a card.
     return modelCondition({
         model,
         nonClient: sample.requests,

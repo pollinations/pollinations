@@ -12,6 +12,9 @@ const MIN_SUCCESS = 0.9;
 // DEGRADED also needs this many failed requests: 2 failures out of 13 is
 // under 90% but not worth an alert.
 const MIN_FAILURES = 5;
+// A primary route below this, while callers stay above MIN_SUCCESS thanks
+// to a fallback, is "primary weak": counted for the daily digest, no card.
+const PRIMARY_MIN_SUCCESS = 0.8;
 const PLATFORM_MIN_BASELINE = 1000;
 
 // Final user-visible outcome per model: the rollup rows.
@@ -33,12 +36,75 @@ function modelHealth(rows) {
 // provider was called. Those failures are ours, never the primary's.
 export const NO_PROVIDER = "pollinations";
 
+// Each model's backend routes (attempts per provider), primaries first.
+function modelRoutes(rows) {
+    const routes = {};
+    for (const row of rows) {
+        if (row.is_rollup) continue;
+        routes[row.model] ??= [];
+        routes[row.model].push({
+            provider: row.provider,
+            fallback: Boolean(row.fallback_used),
+            ok: row.status_2xx,
+            // A 503 retried on another backend is a spill, such as a full
+            // GPU queue handing the request to a fallback, not a failure.
+            attempts:
+                row.total_requests - row.errors_4xx - (row.retried_503s ?? 0),
+        });
+    }
+    for (const list of Object.values(routes))
+        list.sort((a, b) => a.fallback - b.fallback || b.attempts - a.attempts);
+    return routes;
+}
+
+const primaryOf = (routes = []) => {
+    const primaries = routes.filter(
+        (r) => !r.fallback && r.provider !== NO_PROVIDER,
+    );
+    const ok = primaries.reduce((sum, r) => sum + r.ok, 0);
+    const attempts = primaries.reduce((sum, r) => sum + r.attempts, 0);
+    return { attempts, success: attempts > 0 ? ok / attempts : 1 };
+};
+
 export function modelCondition(info) {
     if (info.nonClient < MIN_REQUESTS) return null;
-    if (info.success >= MIN_SUCCESS) return null;
-    return info.nonClient - info.ok >= MIN_FAILURES
-        ? { ...info, kind: "DEGRADED" }
-        : null;
+    if (info.success < MIN_SUCCESS)
+        return info.nonClient - info.ok >= MIN_FAILURES
+            ? { ...info, kind: "DEGRADED" }
+            : null;
+    const primary = primaryOf(info.routes);
+    if (
+        primary.attempts >= MIN_REQUESTS &&
+        primary.success < PRIMARY_MIN_SUCCESS
+    )
+        return { ...info, kind: "PRIMARY_WEAK" };
+    return null;
+}
+
+// Primary-weak models get one post a day instead of a card each: their
+// fallback answered every caller. Counts the checks (one a minute) that found
+// each model weak, per UTC day; the first check of a new day posts the last.
+export function weakDigest(saved, models, now) {
+    const day = new Date(now).toISOString().slice(0, 10);
+    const counts = saved?.day === day ? { ...saved.counts } : {};
+    for (const model of models) counts[model] = (counts[model] ?? 0) + 1;
+    const last = saved && saved.day !== day ? Object.entries(saved.counts) : [];
+    const lines = last
+        .sort((a, b) => b[1] - a[1])
+        .map(([model, minutes]) => `• ${model} · ${minutes} min`);
+    return {
+        state: { day, counts },
+        post: lines.length
+            ? {
+                  text: [
+                      `**Primary weak · ${saved.day} UTC**`,
+                      "Minutes each model's primary failed often while its fallback answered every request:",
+                      ...lines,
+                  ].join("\n"),
+                  color: AMBER,
+              }
+            : null,
+    };
 }
 
 const totalRequests = (rows) =>
@@ -67,9 +133,14 @@ export function conditions({
         found.analytics = { kind: "ANALYTICS_DOWN" };
         return found;
     }
+    const routes = modelRoutes(recent);
     for (const [model, h] of Object.entries(modelHealth(recent))) {
         if (!official.has(model)) continue;
-        const issue = modelCondition({ model, ...h });
+        const issue = modelCondition({
+            model,
+            ...h,
+            routes: routes[model] ?? [],
+        });
         if (issue) found[`model:${model}`] = issue;
     }
     const now10 = totalRequests(last10);
@@ -638,10 +709,10 @@ export const waiting = (record, now) =>
 
 // Who an opening card pings: a model that failed a single account in the 15
 // minutes its detection looked at never (not just in its last 5-minute
-// sample), a Myceli-only
-// hostname neither (users are fine), a lone small error burst neither, a
-// burst of mostly D1 errors neither while the D1 card, which pinged for the
-// same stall, is open; a stale job as STALE_JOBS says; every other alert does.
+// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// burst neither, a burst of mostly D1 errors neither while the D1 card, which
+// pinged for the same stall, is open; a stale job as STALE_JOBS says; every
+// other alert does.
 export function pings(incident, open = {}) {
     const { kind, info } = incident;
     if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;

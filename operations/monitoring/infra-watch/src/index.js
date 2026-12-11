@@ -63,6 +63,7 @@ import {
     snapshot,
     step,
     waiting,
+    weakDigest,
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
@@ -403,6 +404,17 @@ export class Watch extends DurableObject {
                 unposted,
                 sweeps,
             );
+        // Primary-weak models go to the daily digest, never a card.
+        const weakKeys = Object.keys(found).filter(
+            (key) => found[key].kind === "PRIMARY_WEAK",
+        );
+        const savedWeak = await this.ctx.storage.get("weak");
+        const weak = weakDigest(savedWeak, weakKeys.map(modelOf), now);
+        for (const key of weakKeys) delete found[key];
+        if (weak.post && !(await this.writes(() => post(this.env, weak.post))))
+            console.error("primary-weak digest: post failed");
+        if (weakKeys.length || weak.state.day !== savedWeak?.day)
+            await this.ctx.storage.put("weak", weak.state);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {

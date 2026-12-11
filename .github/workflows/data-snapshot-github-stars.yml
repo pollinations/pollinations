@@ -1,4 +1,4 @@
-name: Data / Snapshot GitHub stars and app submissions
+name: Data / Snapshot GitHub stars, app submissions and Discord members
 
 on:
   schedule:

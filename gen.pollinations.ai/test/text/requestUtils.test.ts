@@ -360,6 +360,19 @@ describe("prompt-cache marker normalization", () => {
         ]);
     });
 
+    it("rewrites a top-level automatic-caching marker", () => {
+        const parsed = CreateChatCompletionRequestSchema.parse({
+            model: "anthropic/claude-haiku-5.5",
+            cache_control: { type: "ephemeral", ttl: "1h" },
+            messages: [{ role: "user", content: "hello" }],
+        });
+        const request = getChatRequestData(parsed as never) as Record<
+            string,
+            unknown
+        >;
+        expect(request.cache_control).toEqual({ type: "ephemeral" });
+    });
+
     it("keeps caller data that only shares the key name", () => {
         const parsed = CreateChatCompletionRequestSchema.parse({
             model: "anthropic/claude-haiku-5.5",

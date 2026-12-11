@@ -44,8 +44,9 @@ export function withoutCallerMetadata<T extends Record<string, unknown>>(
 
 /**
  * Cache markers keep the documented 5-minute TTL only, as on `/v1/messages`.
- * Passthrough fields (assistant `content_blocks`, unknown part types) reach
- * Anthropic verbatim, where `ttl: "1h"` costs 2x input but bills as 1.25x.
+ * Passthrough fields (top-level `cache_control`, assistant `content_blocks`,
+ * unknown part types) reach Claude verbatim, where `ttl: "1h"` costs 2x input
+ * but bills as 1.25x.
  */
 function withoutCacheTtl<T>(value: T): T {
     if (Array.isArray(value)) return value.map(withoutCacheTtl) as T;
@@ -99,12 +100,12 @@ export function getChatRequestData(
             ? { response_format: { type: "json_object" } as const }
             : {};
 
-    return {
+    return withoutCacheTtl({
         ...requestData,
         ...seed,
         ...responseFormat,
-        messages: withoutCacheTtl(messages),
-    } as RequestData;
+        messages,
+    }) as RequestData;
 }
 
 export function getSimpleTextRequestData(

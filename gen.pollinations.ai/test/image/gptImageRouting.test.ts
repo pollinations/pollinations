@@ -905,14 +905,14 @@ describe("GPT Image 2.5", () => {
             });
         });
 
-        it(`${model} charges paid balance at 0.75x provider cost`, () => {
+        it(`${model} takes Quest Pollen at 0.75x provider cost`, () => {
             // Usage from the live low-quality generation probe, plus image input.
             const usage = {
                 promptTextTokens: 14,
                 promptImageTokens: 100,
                 completionImageTokens: 196,
             };
-            expect(IMAGE_SERVICES[model].paidOnly).toBe(true);
+            expect(IMAGE_SERVICES[model].paidOnly).toBe(false);
             expect(calculateCost(model, usage).totalCost).toBeCloseTo(
                 0.00675,
                 8,

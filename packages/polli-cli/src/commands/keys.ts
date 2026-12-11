@@ -53,6 +53,42 @@ interface SingleKeyInfo {
 const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
+/** Key limits shared by `keys create` and `harness <id> on`. */
+export const addKeyLimitOptions = (command: Command) =>
+    command
+        .option("--expires-in <seconds>", "Expiry in seconds")
+        .option("--models <models...>", MODELS_HELP)
+        .option("--budget <dollars>", "Budget cap in US dollars");
+
+/** Validate the key limit flags into key creation body fields. */
+export const keyLimits = (opts: {
+    expiresIn?: string;
+    models?: string[];
+    budget?: string;
+}) => {
+    const limits: {
+        expiresIn?: number;
+        allowedModels?: string[];
+        pollenBudget?: number;
+    } = {};
+    if (opts.expiresIn !== undefined) {
+        const expiresIn = Number(opts.expiresIn);
+        if (!Number.isInteger(expiresIn) || expiresIn < 1) {
+            fail("--expires-in must be a whole number of seconds above 0");
+        }
+        limits.expiresIn = expiresIn;
+    }
+    if (opts.models) limits.allowedModels = opts.models;
+    if (opts.budget !== undefined) {
+        const budget = Number(opts.budget);
+        if (!Number.isFinite(budget) || budget < 0) {
+            fail("--budget must be a non-negative number");
+        }
+        limits.pollenBudget = budget;
+    }
+    return limits;
+};
+
 const formatPerms = (p: KeyInfo["permissions"]) => {
     if (!p) return "-";
     const parts: string[] = [];
@@ -153,19 +189,18 @@ const info = new Command("info")
         }
     });
 
-const create = new Command("create")
-    .description(
-        "Create a new API key. Use --type publishable to create an app key.",
-    )
-    .requiredOption("--name <name>", "Key name")
-    .option(
-        "--type <type>",
-        "Key type: secret or publishable app key",
-        "secret",
-    )
-    .option("--expires-in <seconds>", "Expiry in seconds")
-    .option("--models <models...>", MODELS_HELP)
-    .option("--budget <dollars>", "Budget cap in US dollars")
+const create = addKeyLimitOptions(
+    new Command("create")
+        .description(
+            "Create a new API key. Use --type publishable to create an app key.",
+        )
+        .requiredOption("--name <name>", "Key name")
+        .option(
+            "--type <type>",
+            "Key type: secret or publishable app key",
+            "secret",
+        ),
+)
     .option(
         "--quest-pollen-only",
         "Never spend the paid balance; requests stop when the Quest balance runs out",
@@ -202,23 +237,7 @@ Examples:
             if (opts.earnings === true && opts.type !== "publishable") {
                 fail("--earnings requires --type publishable");
             }
-            if (opts.expiresIn !== undefined) {
-                const expiresIn = Number(opts.expiresIn);
-                if (!Number.isInteger(expiresIn) || expiresIn < 1) {
-                    fail(
-                        "--expires-in must be a whole number of seconds above 0",
-                    );
-                }
-                body.expiresIn = expiresIn;
-            }
-            if (opts.models) body.allowedModels = opts.models;
-            if (opts.budget !== undefined) {
-                const budget = Number(opts.budget);
-                if (!Number.isFinite(budget) || budget < 0) {
-                    fail("--budget must be a non-negative number");
-                }
-                body.pollenBudget = budget;
-            }
+            Object.assign(body, keyLimits(opts));
             if (opts.permissions) body.accountPermissions = opts.permissions;
             if (opts.questPollenOnly === true) body.questPollenOnly = true;
             if (opts.redirectUri) body.redirectUris = opts.redirectUri;

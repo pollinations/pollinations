@@ -226,7 +226,7 @@ function DashboardLayout() {
                                               // Both balances fit the row
                                               // with one gap between them
                                               // instead of each chip's padding.
-                                              <span className="flex items-center gap-2 pr-2 [&>*]:px-0!">
+                                              <span className="flex flex-wrap items-center justify-end gap-x-2 pr-2 [&>*]:px-0!">
                                                   <SidebarBalance
                                                       kind="paid"
                                                       balance={

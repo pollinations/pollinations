@@ -503,7 +503,7 @@ const NavRow: FC<{
         {rowStatus?.[item.id] && (
             <span
                 className={cn(
-                    "ml-auto inline-flex items-center",
+                    "ml-auto inline-flex min-w-0 items-center",
                     active && "[&_*]:text-current!",
                 )}
             >

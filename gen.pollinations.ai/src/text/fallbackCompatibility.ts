@@ -36,27 +36,14 @@ function countParts(value: unknown, types: string[]): number {
 }
 
 /**
- * Count content parts only where messages carry model input. Tool schemas and
- * response formats are arbitrary JSON that can also contain a `type` field.
+ * Count parts only in messages and input items, where model input lives. Tool
+ * schemas and response formats are arbitrary JSON with their own `type` keys.
  */
 function countRequestParts(
     request: Record<string, unknown>,
     types: string[],
 ): number {
-    const items = [
-        ...(Array.isArray(request.messages) ? request.messages : []),
-        ...(Array.isArray(request.input) ? request.input : []),
-    ];
-    return items.reduce<number>((total, value) => {
-        if (!value || typeof value !== "object") return total;
-        const item = value as Record<string, unknown>;
-        return (
-            total +
-            countParts(item.content, types) +
-            // Responses function-call outputs can carry image parts.
-            countParts(item.output, types)
-        );
-    }, 0);
+    return countParts([request.messages, request.input], types);
 }
 
 function requestedCompletionTokens(request: Record<string, unknown>): number {

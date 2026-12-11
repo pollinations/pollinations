@@ -21,11 +21,6 @@ export type AgentRunClaims = {
     // The community model id of the agent the token was minted for, so a
     // refusal during the run can name the agent that asked.
     agentModelId?: string;
-    // The client IP of the request that minted this token. The run's inner
-    // hops are gen → gen self-fetches that arrive from the shared Workers
-    // egress IP, so the edge limiter reads the caller's IP from here to count
-    // those hops against the caller rather than against every tenant at once.
-    callerIp?: string;
     issuedAt: number;
     expiresAt: number;
 };
@@ -42,7 +37,6 @@ export async function signAgentRunToken(opts: {
     parentRequestId: string;
     managedAgentId?: string;
     agentModelId?: string;
-    callerIp?: string;
     expiresIn?: number;
     now?: number;
 }): Promise<string> {
@@ -57,7 +51,6 @@ export async function signAgentRunToken(opts: {
         parentRequestId: opts.parentRequestId,
         ...(opts.managedAgentId ? { managedAgentId: opts.managedAgentId } : {}),
         ...(opts.agentModelId ? { agentModelId: opts.agentModelId } : {}),
-        ...(opts.callerIp ? { callerIp: opts.callerIp } : {}),
     })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer(AGENT_RUN_TOKEN_ISSUER)
@@ -109,10 +102,7 @@ export async function verifyAgentRunToken(
             (typeof payload.managedAgentId !== "string" ||
                 !payload.managedAgentId)) ||
         (payload.agentModelId !== undefined &&
-            (typeof payload.agentModelId !== "string" ||
-                !payload.agentModelId)) ||
-        (payload.callerIp !== undefined &&
-            (typeof payload.callerIp !== "string" || !payload.callerIp))
+            (typeof payload.agentModelId !== "string" || !payload.agentModelId))
     ) {
         throw new Error("Invalid agent run token claims");
     }
@@ -125,9 +115,6 @@ export async function verifyAgentRunToken(
             : {}),
         ...(typeof payload.agentModelId === "string"
             ? { agentModelId: payload.agentModelId }
-            : {}),
-        ...(typeof payload.callerIp === "string"
-            ? { callerIp: payload.callerIp }
             : {}),
         issuedAt: payload.iat,
         expiresAt: payload.exp,

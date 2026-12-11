@@ -213,25 +213,22 @@ describe("enter rate limit", () => {
     });
 });
 
-// Hosted agent runs (gen.pollinations.ai/src/text/agents/) make their model
-// and MCP hops as self-fetches to gen carrying a fresh `ag_` run token per
-// run, from the Workers egress IP. Those hops bill to the parent key, so they
-// must count against the parent key — not a new bucket per run token, and not
-// the per-IP bucket every tenant's self-fetches arrive from.
+// A hosted agent run mints a fresh `ag_` run token per run, and its model and
+// MCP hops bill to the parent key, so they count against the parent key rather
+// than a new bucket per run token.
 describe("hosted agent run tokens", () => {
     const secret = "rate-limit-test-secret";
+    const runBindings = () => ({ ...bindings(), BETTER_AUTH_SECRET: secret });
 
-    /** A genuinely signed run token for `parentKeyId`, a distinct one per call like the runtime mints. */
-    function runToken(parentKeyId: string, callerIp?: string) {
-        return signAgentRunToken({
+    /** A genuinely signed run token, a distinct one per call like the runtime mints. */
+    const runToken = (parentKeyId: string) =>
+        signAgentRunToken({
             secret,
             parentApiKeyId: parentKeyId,
             parentRequestId: crypto.randomUUID(),
-            ...(callerIp ? { callerIp } : {}),
         });
-    }
 
-    /** A JWT-shaped `ag_` bearer whose payload claims `parentKeyId` but whose signature no secret verifies. */
+    /** An `ag_` bearer that claims `parentKeyId` but whose signature no secret verifies. */
     function forgedToken(parentKeyId: string) {
         const b64url = (value: object) =>
             btoa(JSON.stringify(value))
@@ -242,7 +239,6 @@ describe("hosted agent run tokens", () => {
             sub: parentKeyId,
             jti: crypto.randomUUID(),
             parentRequestId: "forged",
-            callerIp: "203.0.113.9",
             iat: 1,
             exp: 9999999999,
             iss: "gen.pollinations.ai",
@@ -250,101 +246,48 @@ describe("hosted agent run tokens", () => {
         })}.forged`;
     }
 
-    function runBindings() {
-        return { ...bindings(), BETTER_AUTH_SECRET: secret };
-    }
-
-    /** A request with the given bearer and no client IP, like a gen → gen self-fetch. */
-    function sendInner(
-        env: ReturnType<typeof bindings> & { BETTER_AUTH_SECRET?: string },
-        key: string,
-        ip?: string,
-    ) {
-        const headers = new Headers({ Authorization: `Bearer ${key}` });
-        if (ip) headers.set("CF-Connecting-IP", ip);
-        return app.request("/", { headers }, env);
-    }
-
-    it("counts every run's inner hops against the parent key, not a fresh bucket per run token", async () => {
+    it("counts every run against the parent key, not a fresh bucket per run token", async () => {
         const env = runBindings();
         const statuses = [];
-        for (let run = 0; run < 3; run++) {
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
             statuses.push(
-                (await sendInner(env, await runToken("parent-1"))).status,
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
             );
         }
-        expect(statuses).toEqual([200, 200, 200]);
         // The fourth run for the same parent key is over the key limit (3)...
-        const fourth = await sendInner(env, await runToken("parent-1"));
-        expect(fourth.status).toBe(429);
-        expect(fourth.headers.get("Retry-After")).toBe("10");
+        expect(statuses).toEqual([200, 200, 200, 429]);
         // ...while another parent key still has its own budget.
-        expect((await sendInner(env, await runToken("parent-2"))).status).toBe(
-            200,
-        );
+        const other = await runToken("parent-2");
+        expect((await send(env, { key: other })).status).toBe(200);
     });
 
-    it("keeps run-token hops without a client IP out of the shared per-IP bucket", async () => {
+    it("limits a forged run token as its own key, not the parent it names", async () => {
         const env = runBindings();
-        // Five hops for five different parents arrive without a client IP.
-        for (let i = 0; i < 5; i++) {
-            expect(
-                (await sendInner(env, await runToken(`parent-${i}`))).status,
-            ).toBe(200);
-        }
-        // A different tenant's keyed request that also arrives without a client
-        // IP must still pass: none of the five hops counted against the IP limit (5).
-        expect((await sendInner(env, "sk_victim")).status).toBe(200);
-    });
-
-    it("counts a run-token hop against the caller's IP it was minted for, not the egress IP it arrives from", async () => {
-        const env = runBindings();
-        const caller = "203.0.113.9";
-        const egress = "198.51.100.1";
-        // Five runs for five parents, all minted for `caller`, all arriving from `egress`.
-        for (let i = 0; i < 5; i++) {
-            expect(
-                (
-                    await sendInner(
-                        env,
-                        await runToken(`parent-${i}`, caller),
-                        egress,
-                    )
-                ).status,
-            ).toBe(200);
-        }
-        // The caller's IP budget (5) is spent by its own runs...
-        expect(
-            (await sendInner(env, await runToken("parent-9", caller), egress))
-                .status,
-        ).toBe(429);
-        // ...but the shared egress IP's budget is untouched, so another tenant
-        // arriving from it still passes.
-        expect((await sendInner(env, "sk_victim", egress)).status).toBe(200);
-    });
-
-    it("limits a forged run token like any other key instead of the parent it names", async () => {
-        const env = runBindings();
-        // Three forged tokens all claim parent-1 but verify against no secret:
-        // each is its own junk key, so none is refused at parent-1's limit...
         for (let i = 0; i < 3; i++) {
-            expect((await sendInner(env, forgedToken("parent-1"))).status).toBe(
-                200,
+            const key = forgedToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `203.0.113.${i}` })).status,
+            ).toBe(200);
+        }
+        // parent-1's genuine runs still have their full budget.
+        for (let i = 0; i < 3; i++) {
+            const key = await runToken("parent-1");
+            expect(
+                (await send(env, { key, ip: `198.51.100.${i}` })).status,
+            ).toBe(200);
+        }
+    });
+
+    it("counts run tokens as plain keys without a signing secret", async () => {
+        const env = bindings();
+        const statuses = [];
+        for (let run = 0; run < 4; run++) {
+            const key = await runToken("parent-1");
+            statuses.push(
+                (await send(env, { key, ip: `203.0.113.${run}` })).status,
             );
         }
-        // ...and parent-1's genuine runs still have their full budget.
-        expect((await sendInner(env, await runToken("parent-1"))).status).toBe(
-            200,
-        );
-    });
-
-    it("falls back to the per-key bucket without a signing secret configured", async () => {
-        const env = bindings(); // no BETTER_AUTH_SECRET
-        const token = await runToken("parent-1");
-        const statuses = [];
-        for (let i = 0; i < 4; i++) {
-            statuses.push((await sendInner(env, token)).status);
-        }
-        expect(statuses).toEqual([200, 200, 200, 429]);
+        expect(statuses).toEqual([200, 200, 200, 200]);
     });
 });

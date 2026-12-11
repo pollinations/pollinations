@@ -124,7 +124,6 @@ async function responsesClientForAttempt(
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
         parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
-        callerIp: c.req.header("cf-connecting-ip") ?? undefined,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;

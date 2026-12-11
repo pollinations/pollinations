@@ -3,12 +3,17 @@
 Long image, video, audio and 3D generations don't need to hold a connection open. Add `Prefer: respond-async` to a normal media request: an uncached request returns `202 Accepted` right away with a job `id`, a `Location` header and `Retry-After: 5`.
 
 ```bash
-job=$(curl -sS "https://gen.pollinations.ai/video/a%20paper%20boat%20on%20a%20river?model=google/veo-3.1-fast" \
-  -H "Authorization: Bearer $POLLINATIONS_KEY" \
-  -H "Prefer: respond-async" | jq -r '.id')
-curl -sS "https://gen.pollinations.ai/v1/jobs/$job" -H "Authorization: Bearer $POLLINATIONS_KEY"
-curl -sS "https://gen.pollinations.ai/v1/jobs/$job/result" \
-  -H "Authorization: Bearer $POLLINATIONS_KEY" -o boat.mp4
+api=https://gen.pollinations.ai
+auth="Authorization: Bearer $POLLINATIONS_KEY"
+code=$(curl -sS -o boat.mp4 -w '%{http_code}' -H "$auth" -H "Prefer: respond-async" \
+  "$api/video/a%20paper%20boat%20on%20a%20river?model=google/veo-3.1-fast")
+if [ "$code" = 202 ]; then # 200 means a cached video was saved directly
+  job=$(jq -r '.id' boat.mp4)
+  while [ "$(curl -fsS "$api/v1/jobs/$job" -H "$auth" | jq -r '.status')" = pending ]; do
+    sleep 5
+  done
+  curl -fsS "$api/v1/jobs/$job/result" -H "$auth" -o boat.mp4
+fi
 ```
 
 - Poll `GET /v1/jobs/{id}` until `status` is `succeeded` or `failed`, then download from `result_url`. The result endpoint returns 409 while the job is pending or failed.

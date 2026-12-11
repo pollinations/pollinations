@@ -25,7 +25,7 @@ export type WalletKindIconProps = {
     className?: string;
 };
 
-/** The paid/Quest marker: a card for paid balance or sprout for Quest Pollen. */
+/** A card marks paid credit and a sprout marks quest credit. */
 export const WalletKindIcon: FC<WalletKindIconProps> = ({
     kind,
     className,

@@ -5,6 +5,7 @@ import { syncImageEnv } from "../../src/image/env.ts";
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
+    callOpenRouterFlux31VideoAPI,
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "../../src/image/models/openRouterVideoModel.ts";
@@ -130,6 +131,50 @@ describe("OpenRouter Seedance 2.5 Flash", () => {
             usage: { completionVideoSeconds: 8 },
             providerBilling: { units: 0.5, unitCost: 1.055 },
         });
+    });
+});
+
+describe("OpenRouter FLUX 3.1 Video", () => {
+    it("pins the high tier on Black Forest Labs and bills OpenRouter's cost", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 0.3);
+        const result = await callOpenRouterFlux31VideoAPI("the dog runs", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video:openrouter",
+            image: ["https://example.com/start.png"],
+        });
+        expect(requests[0]).toEqual({
+            model: "black-forest-labs/flux-3-1-video",
+            prompt: "the dog runs",
+            resolution: "720p",
+            quality: "high",
+            duration: 5,
+            provider: { only: ["black-forest-labs"], allow_fallbacks: false },
+            frame_images: [
+                {
+                    type: "image_url",
+                    image_url: { url: "https://example.com/start.png" },
+                    frame_type: "first_frame",
+                },
+            ],
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "black-forest-labs/flux-3.1-video:openrouter",
+            usage: { completionVideoSeconds: 5 },
+            providerBilling: { units: 0.3, unitCost: 1.055 },
+        });
+    });
+
+    it("rejects a completed job without a reported cost", async () => {
+        setOpenRouterEnv();
+        mockHappyHorseSuccess([]);
+        await expect(
+            callOpenRouterFlux31VideoAPI("scene", {
+                ...baseParams,
+                model: "black-forest-labs/flux-3.1-video:openrouter",
+            }),
+        ).rejects.toMatchObject({ status: 502 });
     });
 });
 

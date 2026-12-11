@@ -151,6 +151,46 @@ test("time conversion handles DST, fractional offsets and invalid dates", async 
         "2026-10-25T00:30:00Z",
     );
 });
+test("time conversion keeps Morocco's Ramadan offset between the two 2019 changes", async (t) => {
+    const client = await clientFor(t);
+    const ramadan = await call(client, "time_convert", {
+        time: "2019-05-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        ramadan.zones["Africa/Casablanca"],
+        "2019-05-10T12:00:00+00:00[Africa/Casablanca]",
+    );
+    const after = await call(client, "time_convert", {
+        time: "2019-06-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        after.zones["Africa/Casablanca"],
+        "2019-06-10T13:00:00+01:00[Africa/Casablanca]",
+    );
+    assert.equal(
+        (
+            await call(client, "time_convert", {
+                time: "2019-05-10T12:00:00",
+                from_timezone: "Africa/Casablanca",
+            })
+        ).utc,
+        "2019-05-10T12:00:00Z",
+    );
+    assert.equal(
+        (
+            await client.callTool({
+                name: "time_convert",
+                arguments: {
+                    time: "2019-05-05T02:30:00",
+                    from_timezone: "Africa/Casablanca",
+                },
+            })
+        ).isError,
+        true,
+    );
+});
 test("date math clamps month ends, supports reverse intervals and rejects conflicting inputs", async (t) => {
     const client = await clientFor(t);
     assert.equal(

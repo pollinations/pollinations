@@ -41,10 +41,12 @@ beforeEach(() => {
     writeFileSync(join(home, ".ssh", "config"), "Host existing.example\n");
 });
 
-afterEach(() => {
+afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     rmSync(home, { recursive: true, force: true });
+    const { setOutputMode } = await import("../../lib/output.js");
+    setOutputMode("human");
 });
 
 describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
@@ -221,17 +223,31 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
 });
 
 describe("sandbox timeout and pause", () => {
-    async function prepare() {
+    async function prepare(
+        mode: "human" | "json" = "human",
+        responses: Response[] = [],
+    ) {
         const { setKeyOverride } = await import("../../lib/config.js");
+        const { setOutputMode } = await import("../../lib/output.js");
         setKeyOverride("sk_test");
+        setOutputMode(mode);
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
         vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-        const fetch = vi.fn(async () => Response.json({ sandboxID: "sbx1" }));
+        let call = 0;
+        const fetch = vi.fn(async (_url: string, _init?: RequestInit) => {
+            return responses[call++] ?? Response.json({ sandboxID: "sbx1" });
+        });
         vi.stubGlobal("fetch", fetch);
         const { sandboxCommand } = await import("./index.js");
         return {
             run: (...args: string[]) =>
                 sandboxCommand.parseAsync(args, { from: "user" }),
             fetch,
+            stdout: () => stdout,
         };
     }
 
@@ -258,6 +274,41 @@ describe("sandbox timeout and pause", () => {
             expect.stringContaining("/alpha/e2b/sandboxes/sbx1/pause"),
             expect.objectContaining({ method: "POST" }),
         );
+    });
+
+    it("prints the sandbox id and end time as JSON for a timeout", async () => {
+        const endAt = "2026-12-09T00:00:00.000Z";
+        const command = await prepare("json", [
+            Response.json({ sandboxID: "sbx1" }),
+            Response.json({ sandboxID: "sbx1", endAt }),
+        ]);
+
+        await command.run("timeout", "sbx1", "600");
+
+        expect(JSON.parse(command.stdout())).toEqual({ id: "sbx1", endAt });
+    });
+
+    it("prints the paused sandbox id as JSON", async () => {
+        const command = await prepare("json", [
+            new Response(null, { status: 204 }),
+        ]);
+
+        await command.run("pause", "sbx1");
+
+        expect(JSON.parse(command.stdout())).toEqual({ id: "sbx1" });
+    });
+
+    it("prints every killed sandbox id as JSON", async () => {
+        const command = await prepare("json", [
+            new Response(null, { status: 204 }),
+            new Response(null, { status: 204 }),
+        ]);
+
+        await command.run("kill", "sbx1", "sbx2");
+
+        expect(JSON.parse(command.stdout())).toEqual({
+            ids: ["sbx1", "sbx2"],
+        });
     });
 });
 
@@ -316,6 +367,27 @@ describe("ssh connections", () => {
             "utf8",
         );
         expect(config).not.toContain("ControlMaster");
+    });
+
+    it("prints JSON after writing the ssh config", async () => {
+        const { setKeyOverride } = await import("../../lib/config.js");
+        const { setOutputMode } = await import("../../lib/output.js");
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        let stdout = "";
+        vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+            stdout += String(value);
+            return true;
+        });
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const { sandboxCommand } = await import("./index.js");
+
+        await sandboxCommand.parseAsync(["ssh-config"], { from: "user" });
+
+        expect(JSON.parse(stdout)).toEqual({ configured: true });
+        expect(readFileSync(join(home, ".ssh", "config"), "utf8")).toContain(
+            "Include ~/.pollinations/ssh/config",
+        );
     });
 
     it("reaches envd and sshd at the domain connect returns", async () => {

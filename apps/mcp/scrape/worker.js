@@ -9,6 +9,7 @@ import { withMcpUsageHeaders } from "../../../shared/mcp-usage.ts";
 import { VISUALS_BROWSER_PRICE_PER_SECOND } from "../../../shared/registry/mcp.ts";
 import { readResponseBytes } from "../../../shared/response-bytes.ts";
 import {
+    bm25Filter,
     cssExtract,
     fileTypeFromUrl,
     htmlToMarkdown,
@@ -18,6 +19,7 @@ import {
     pageParts,
     pageTitle,
     parseFile,
+    prunedMarkdown,
     REGEX_PRESETS,
     rankBySimilarity,
     regexExtract,
@@ -43,6 +45,9 @@ const COMPLEXITY_MODELS = {
     high: "openai/gpt-6-sol",
 };
 const EMBEDDING_MODEL = "openai/text-embedding-3-small";
+// Rendered screenshots and PDFs travel as base64 in the JSON result; above
+// this many bytes the artifact is dropped and marked omitted.
+const MAX_ARTIFACT_BYTES = 3 * 1024 * 1024;
 const BROWSER_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
 const X_HOSTS = new Set([
@@ -156,12 +161,41 @@ export async function readText(response, maxBytes, tooLarge) {
     return decoder.decode(bytes);
 }
 
-async function fetchHtml(url, timeoutMs) {
+// The old scraper impersonated Chrome's TLS fingerprint (rnet, curl_cffi).
+// Workers cannot: the runtime owns the TLS handshake, so sites that block on
+// the fingerprint cannot be passed here. The closest equal replacement is two
+// complete, browser-consistent header profiles (Chrome, then Firefox), with
+// Jina Reader and a real browser as the next fallbacks in getPage.
+const HEADER_PROFILES = [
+    {
+        "User-Agent": BROWSER_UA,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Sec-Ch-Ua":
+            '"Chromium";v="136", "Google Chrome";v="136", "Not.A/Brand";v="99"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"Windows"',
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1",
+        "Upgrade-Insecure-Requests": "1",
+    },
+    {
+        "User-Agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.5",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Upgrade-Insecure-Requests": "1",
+    },
+];
+
+async function fetchHtml(url, timeoutMs, headers) {
     const response = await fetch(url, {
-        headers: {
-            "User-Agent": BROWSER_UA,
-            Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
-        },
+        headers,
         redirect: "follow",
         signal: AbortSignal.timeout(timeoutMs),
     });
@@ -263,7 +297,49 @@ async function tryJina(url, timeoutMs) {
     }
 }
 
-async function browserPage(ctx, url, { waitFor, jsCode }) {
+// Runs inside the page. Removes fixed or sticky cookie, consent and modal
+// layers and restores scrolling that they locked.
+const REMOVE_OVERLAYS = () => {
+    const layers =
+        '[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],[class*="modal" i],[class*="popup" i],[class*="overlay" i],[role="dialog"],[aria-modal="true"]';
+    for (const el of document.querySelectorAll(layers)) {
+        const { position } = getComputedStyle(el);
+        if (position === "fixed" || position === "sticky") el.remove();
+    }
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
+};
+
+// Runs inside the page. Scrolls until the height stops growing (at most 30
+// steps) so lazy-loaded content renders.
+const SCROLL_FULL_PAGE = async () => {
+    let last = -1;
+    for (let i = 0; i < 30 && document.body.scrollHeight !== last; i++) {
+        last = document.body.scrollHeight;
+        window.scrollTo(0, last);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    window.scrollTo(0, 0);
+};
+
+const artifact = (bytes) =>
+    bytes.byteLength > MAX_ARTIFACT_BYTES
+        ? { omitted: `larger than ${MAX_ARTIFACT_BYTES} bytes` }
+        : { base64: Buffer.from(bytes).toString("base64") };
+
+async function browserPage(
+    ctx,
+    url,
+    {
+        waitFor,
+        jsCode,
+        scrollFullPage,
+        processIframes,
+        removeOverlays = true,
+        screenshot,
+        pdf,
+    },
+) {
     const page = await ctx.session.newPage();
     try {
         await page.setUserAgent(BROWSER_UA);
@@ -274,9 +350,36 @@ async function browserPage(ctx, url, { waitFor, jsCode }) {
         if (waitFor) {
             await page.waitForSelector(waitFor, { timeout: ctx.timeoutMs });
         }
+        if (removeOverlays) await page.evaluate(REMOVE_OVERLAYS);
+        if (scrollFullPage) await page.evaluate(SCROLL_FULL_PAGE);
         if (jsCode) await page.evaluate(jsCode);
-        const html = await page.content();
-        return { html, fetcher: "browser" };
+        let html = await page.content();
+        if (processIframes) {
+            for (const frame of page.frames()) {
+                if (frame === page.mainFrame()) continue;
+                const src = frame.url();
+                if (!src.startsWith("http")) continue;
+                try {
+                    const inner = await frame.content();
+                    const body =
+                        inner.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ??
+                        inner;
+                    html += `<section data-iframe="${src.replaceAll('"', "&quot;")}">${body}</section>`;
+                } catch {
+                    // A frame that detached or blocks reads is skipped.
+                }
+            }
+        }
+        const result = { html, fetcher: "browser" };
+        if (screenshot) {
+            result.screenshot = artifact(
+                await page.screenshot({ fullPage: true, type: "png" }),
+            );
+        }
+        if (pdf) {
+            result.pdf = artifact(await page.pdf({ printBackground: true }));
+        }
+        return result;
     } catch (error) {
         if (error instanceof ToolFailure) throw error;
         if (/timeout/i.test(error.message)) {
@@ -291,40 +394,47 @@ async function browserPage(ctx, url, { waitFor, jsCode }) {
     }
 }
 
-// Returns { html?, markdown, title, fetcher }. Order, as in old Polli:
-// fxtwitter for x.com, a plain fetch (skipped when the caller needs the page
-// rendered), Jina for markdown, then the browser. A blocked page or a login
-// wall is a failure, never content.
+// Returns { html?, markdown, title, fetcher }. Order: fxtwitter for x.com
+// (always, whatever else is asked), plain fetches with browser-like headers
+// (skipped when the caller needs the page rendered), Jina for markdown, then
+// the browser. A blocked page or a login wall is a failure, never content.
 async function getPage(ctx, urlText, options = {}) {
     const url = parseHttpUrl(urlText);
+    const x = await tryX(url, Math.min(ctx.timeoutMs, 15_000));
+    if (x) return x;
     const needBrowser =
-        options.render === "browser" || options.waitFor || options.jsCode;
+        options.render === "browser" ||
+        options.waitFor ||
+        options.jsCode ||
+        options.scrollFullPage ||
+        options.processIframes ||
+        options.screenshot ||
+        options.pdf;
     if (!needBrowser) {
-        if (!options.htmlNeeded) {
-            const x = await tryX(url, Math.min(ctx.timeoutMs, 15_000));
-            if (x) return x;
-        }
-        try {
-            const { status, html } = await fetchHtml(
-                url.href,
-                Math.min(ctx.timeoutMs, 18_000),
-            );
-            if (html && !isBotBlocked(html, status)) {
-                const markdown = htmlToMarkdown(html, {
-                    images: options.images,
-                });
-                if (markdown.length > 50 && !looksLikeLoginWall(markdown)) {
-                    return {
-                        html,
-                        markdown,
-                        title: pageTitle(html),
-                        fetcher: "fetch",
-                    };
+        for (const headers of HEADER_PROFILES) {
+            try {
+                const { status, html } = await fetchHtml(
+                    url.href,
+                    Math.min(ctx.timeoutMs, 18_000),
+                    headers,
+                );
+                if (html && !isBotBlocked(html, status)) {
+                    const markdown = htmlToMarkdown(html, {
+                        images: options.images,
+                    });
+                    if (markdown.length > 50 && !looksLikeLoginWall(markdown)) {
+                        return {
+                            html,
+                            markdown,
+                            title: pageTitle(html),
+                            fetcher: "fetch",
+                        };
+                    }
                 }
+            } catch (error) {
+                if (error.status === 415) throw error;
+                // Try the next header profile, then the next fetcher.
             }
-        } catch (error) {
-            if (error.status === 415) throw error;
-            // Fall through to the next fetcher.
         }
         if (!options.htmlNeeded) {
             const jina = await tryJina(url, Math.min(ctx.timeoutMs, 25_000));
@@ -445,9 +555,11 @@ async function scrapeOne(ctx, url, mode) {
         }
         case "css_extract": {
             let page = await getPage(ctx, url, { htmlNeeded: true });
-            let rows = cssExtract(page.html, mode.schema);
+            let rows = page.html ? cssExtract(page.html, mode.schema) : [];
             // A static page may lack what scripts add; look once more rendered.
-            if (!rows.length && page.fetcher !== "browser") {
+            // fxtwitter has no HTML to select from and the browser only meets
+            // the login wall, so it is not retried.
+            if (!rows.length && page.fetcher === "fetch") {
                 page = await getPage(ctx, url, { render: "browser" });
                 rows = cssExtract(page.html, mode.schema);
             }
@@ -481,7 +593,10 @@ async function scrapeOne(ctx, url, mode) {
                 url,
                 title: page.title,
                 fetcher: page.fetcher,
-                extracted: regexExtract(page.html, mode.patterns),
+                extracted: regexExtract(
+                    page.html ?? page.markdown,
+                    mode.patterns,
+                ),
             };
         }
         default: {
@@ -491,15 +606,32 @@ async function scrapeOne(ctx, url, mode) {
                 mode.includeImages ||
                 mode.includeTables ||
                 mode.includeRawHtml;
+            if (mode.contentFilter === "bm25" && !mode.filterQuery) {
+                throw new ToolFailure(
+                    422,
+                    'contentFilter "bm25" needs a filterQuery.',
+                );
+            }
             const page = await getPage(ctx, url, {
                 htmlNeeded: wantsHtml,
                 images: mode.includeImages,
                 render: mode.render,
                 waitFor: mode.waitFor,
                 jsCode: mode.jsCode,
+                scrollFullPage: mode.scrollFullPage,
+                processIframes: mode.processIframes,
+                removeOverlays: mode.removeOverlays,
+                screenshot: mode.screenshot,
+                pdf: mode.pdf,
             });
+            const markdown =
+                mode.contentFilter === "bm25"
+                    ? bm25Filter(page.markdown, mode.filterQuery)
+                    : mode.contentFilter === "pruning"
+                      ? prunedMarkdown(page.markdown)
+                      : page.markdown;
             const body = cap(
-                mode.format === "html" ? (page.html ?? "") : page.markdown,
+                mode.format === "html" ? (page.html ?? "") : markdown,
             );
             return {
                 success: true,
@@ -508,6 +640,9 @@ async function scrapeOne(ctx, url, mode) {
                 fetcher: page.fetcher,
                 [mode.format === "html" ? "html" : "markdown"]: body.text,
                 ...(body.truncated && { truncated: true }),
+                ...(mode.contentFilter && {
+                    contentFilter: mode.contentFilter,
+                }),
                 ...(page.html &&
                     mode.includeRawHtml &&
                     mode.format !== "html" && {
@@ -520,6 +655,14 @@ async function scrapeOne(ctx, url, mode) {
                         tables: mode.includeTables,
                     })),
                 ...(page.html && { metadata: pageMetadata(page.html) }),
+                ...(page.screenshot && {
+                    screenshotBase64: page.screenshot.base64,
+                    screenshotOmitted: page.screenshot.omitted,
+                }),
+                ...(page.pdf && {
+                    pdfBase64: page.pdf.base64,
+                    pdfOmitted: page.pdf.omitted,
+                }),
             };
         }
     }
@@ -724,7 +867,7 @@ function buildServer(env, deps, reportUsage, authorization) {
     server.registerTool(
         "scrape",
         {
-            description: `Read one URL as markdown (or HTML). Tries a plain fetch, then Jina Reader, then a real browser; x.com and twitter.com posts and profiles are read through fxtwitter; reddit.com blocks this service and returns an error. Set render "browser", waitFor (a CSS selector) or jsCode (run in the page before reading) for pages that build their content with scripts. Output over ${MAX_OUTPUT_CHARS} characters is cut and marked truncated.`,
+            description: `Read one URL as markdown (or HTML). Tries a plain fetch, then Jina Reader, then a real browser; x.com and twitter.com posts and profiles are read through fxtwitter; reddit.com blocks this service and returns an error. Set render "browser", waitFor (a CSS selector) or jsCode (run in the page before reading) for pages that build their content with scripts; scrollFullPage, processIframes, screenshot and pdf also use the browser, and cookie banners and modals are removed there unless removeOverlays is false. contentFilter trims the markdown to the part relevant to filterQuery (bm25) or drops boilerplate blocks (pruning). Screenshots and PDFs over 3 MiB are omitted. Output over ${MAX_OUTPUT_CHARS} characters is cut and marked truncated.`,
             inputSchema: z.object({
                 url,
                 format: z.enum(["markdown", "html"]).default("markdown"),
@@ -735,6 +878,37 @@ function buildServer(env, deps, reportUsage, authorization) {
                 render: z.enum(["auto", "browser"]).default("auto"),
                 waitFor: z.string().max(500).optional(),
                 jsCode: z.string().max(5000).optional(),
+                scrollFullPage: z
+                    .boolean()
+                    .default(false)
+                    .describe("Browser only: scroll to load lazy content."),
+                processIframes: z
+                    .boolean()
+                    .default(false)
+                    .describe("Browser only: append the content of iframes."),
+                removeOverlays: z
+                    .boolean()
+                    .default(true)
+                    .describe(
+                        "Browser only: remove cookie banners and modals.",
+                    ),
+                screenshot: z
+                    .boolean()
+                    .default(false)
+                    .describe(
+                        "Return a full-page PNG as screenshotBase64 (browser).",
+                    ),
+                pdf: z
+                    .boolean()
+                    .default(false)
+                    .describe("Return the page as pdfBase64 (browser)."),
+                contentFilter: z
+                    .enum(["bm25", "pruning"])
+                    .optional()
+                    .describe(
+                        "bm25 keeps the markdown blocks most relevant to filterQuery; pruning drops short and link-heavy blocks.",
+                    ),
+                filterQuery: z.string().min(1).max(1000).optional(),
                 timeoutSeconds,
             }),
             annotations,
@@ -813,29 +987,42 @@ function buildServer(env, deps, reportUsage, authorization) {
     server.registerTool(
         "multi",
         {
-            description: `Read up to ${MAX_MULTI_URLS} URLs, ${MULTI_CONCURRENCY} at a time. Each result is markdown, or with instruction a model extraction, or with cssSchema CSS rows. A failed URL is a failed result, not a failed call. Each result is limited to ${MULTI_ITEM_CHARS} characters and the response to ${MULTI_RESPONSE_CHARS}; later results are omitted first.`,
+            description: `Read up to ${MAX_MULTI_URLS} URLs, ${MULTI_CONCURRENCY} at a time. Each result is markdown, or one extraction applied to every URL: instruction (a model), cssSchema (CSS rows), patterns (regex presets) or query (semantic passages); pass at most one. A failed URL is a failed result, not a failed call. Each result is limited to ${MULTI_ITEM_CHARS} characters and the response to ${MULTI_RESPONSE_CHARS}; later results are omitted first.`,
             inputSchema: z.object({
                 urls: z.array(url).min(1).max(MAX_MULTI_URLS),
                 instruction: z.string().min(1).max(2000).optional(),
                 schema: z.looseObject({}).optional(),
                 cssSchema: cssSchema.optional(),
+                patterns: patterns.optional(),
+                query: z.string().min(1).max(1000).optional(),
                 complexity,
                 timeoutSeconds,
             }),
             annotations,
         },
         (args) =>
-            run("multi", args.timeoutSeconds, (ctx) =>
-                scrapeMany(
+            run("multi", args.timeoutSeconds, (ctx) => {
+                const strategies = [
+                    args.cssSchema && {
+                        kind: "css_extract",
+                        schema: args.cssSchema,
+                    },
+                    args.patterns && { kind: "regex", patterns: args.patterns },
+                    args.query && { kind: "semantic", query: args.query },
+                    args.instruction && { kind: "extract", ...args },
+                ].filter(Boolean);
+                if (strategies.length > 1) {
+                    throw new ToolFailure(
+                        422,
+                        "Pass only one of instruction, cssSchema, patterns or query.",
+                    );
+                }
+                return scrapeMany(
                     ctx,
                     args.urls,
-                    args.cssSchema
-                        ? { kind: "css_extract", schema: args.cssSchema }
-                        : args.instruction
-                          ? { kind: "extract", ...args }
-                          : { kind: "scrape", format: "markdown" },
-                ),
-            ),
+                    strategies[0] ?? { kind: "scrape", format: "markdown" },
+                );
+            }),
     );
     server.registerTool(
         "fetch_file",

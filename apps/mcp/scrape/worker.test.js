@@ -36,7 +36,12 @@ function mockFetch(routes) {
     return calls;
 }
 
-function harness({ html = ARTICLE, gotoError } = {}) {
+function harness({
+    html = ARTICLE,
+    gotoError,
+    frames = [],
+    artifactBytes = 4,
+} = {}) {
     const state = { launches: 0, closed: 0, goto: [], evaluated: [] };
     const worker = createWorker({
         launch: async () => {
@@ -53,6 +58,11 @@ function harness({ html = ARTICLE, gotoError } = {}) {
                     },
                     evaluate: async (code) => state.evaluated.push(code),
                     content: async () => html,
+                    mainFrame: () => "main",
+                    frames: () => ["main", ...frames],
+                    screenshot: async () =>
+                        new Uint8Array(artifactBytes).fill(65),
+                    pdf: async () => new Uint8Array(artifactBytes).fill(66),
                     close: async () => {},
                 }),
                 close: async () => {
@@ -265,7 +275,9 @@ test("waitFor and jsCode force the browser and run in the page", async () => {
     );
     assert.equal(calls.length, 0);
     assert.equal(h.state.waited, "#app");
-    assert.deepEqual(h.state.evaluated, ["window.scrollTo(0, 1e6)"]);
+    // The default overlay removal runs first, the caller's script last.
+    assert.equal(h.state.evaluated.length, 2);
+    assert.equal(h.state.evaluated[1], "window.scrollTo(0, 1e6)");
 });
 
 test("a browser that cannot start is reported as unavailable", async () => {
@@ -585,4 +597,160 @@ test("cssExtract reads a list field without a selector from the element itself",
         fields: [{ name: "all", type: "list" }],
     });
     assert.deepEqual(rows, [{ all: ["a"] }]);
+});
+
+test("x.com goes through fxtwitter first even when links or HTML are requested", async () => {
+    const calls = mockFetch({
+        "https://api.fxtwitter.com/": () =>
+            Response.json({
+                code: 200,
+                tweet: { text: "hi", author: { screen_name: "jack" } },
+            }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "scrape", {
+            url: "https://twitter.com/jack/status/20",
+            includeLinks: true,
+            format: "html",
+        }),
+    );
+    assert.equal(result.fetcher, "fxtwitter");
+    assert.equal(calls.length, 1);
+});
+
+test("a blocked first header profile is retried with the second before Jina", async () => {
+    const calls = mockFetch({
+        "https://site.test": (_url, init) =>
+            /Firefox/.test(init.headers["User-Agent"])
+                ? new Response(ARTICLE)
+                : new Response("denied", { status: 403 }),
+    });
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "scrape", { url: "https://site.test/a" }),
+    );
+    assert.equal(result.fetcher, "fetch");
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].init.headers["Sec-Fetch-Mode"]);
+});
+
+test("screenshot and pdf use the browser and return base64, dropping an oversized artifact", async () => {
+    mockFetch({});
+    const c = await connect(harness());
+    const result = data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            screenshot: true,
+            pdf: true,
+        }),
+    );
+    assert.equal(result.fetcher, "browser");
+    assert.equal(result.screenshotBase64, "QUFBQQ==");
+    assert.equal(result.pdfBase64, "QkJCQg==");
+
+    const big = harness({ artifactBytes: 3 * 1024 * 1024 + 1 });
+    const omitted = data(
+        await call((await connect(big)).client, "scrape", {
+            url: "https://site.test/a",
+            screenshot: true,
+        }),
+    );
+    assert.equal(omitted.screenshotBase64, undefined);
+    assert.match(omitted.screenshotOmitted, /larger than/);
+});
+
+test("processIframes appends iframe bodies; removeOverlays=false skips the cleanup script", async () => {
+    mockFetch({});
+    const h = harness({
+        frames: [
+            {
+                url: () => "https://embed.test/f",
+                content: async () =>
+                    "<html><body><p>Inside the frame</p></body></html>",
+            },
+        ],
+    });
+    const c = await connect(h);
+    const result = data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            processIframes: true,
+            scrollFullPage: true,
+            removeOverlays: false,
+        }),
+    );
+    assert.match(result.markdown, /Inside the frame/);
+    // Only the scroll script ran.
+    assert.equal(h.state.evaluated.length, 1);
+});
+
+test("contentFilter bm25 keeps query-relevant blocks, pruning drops link-heavy ones, bm25 needs a query", async () => {
+    const html = `<html><body><h1>T</h1><p>${"Cats purr and sleep all day in the sun. ".repeat(3)}</p><p>${"Taxes are due in April every single year. ".repeat(3)}</p><p><a href="http://x.test/1">aa</a> <a href="http://x.test/2">bb</a></p></body></html>`;
+    mockFetch({ "https://site.test": () => new Response(html) });
+    const c = await connect(harness());
+    const bm = data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            contentFilter: "bm25",
+            filterQuery: "taxes April",
+        }),
+    );
+    assert.match(bm.markdown, /Taxes/);
+    assert.doesNotMatch(bm.markdown, /Cats/);
+    const pruned = data(
+        await call(c.client, "scrape", {
+            url: "https://site.test/a",
+            contentFilter: "pruning",
+        }),
+    );
+    assert.match(pruned.markdown, /Cats/);
+    assert.doesNotMatch(pruned.markdown, /x\.test/);
+    const bad = await call(c.client, "scrape", {
+        url: "https://site.test/a",
+        contentFilter: "bm25",
+    });
+    assert.equal(bad.isError, true);
+});
+
+test("multi applies regex, css and semantic strategies per URL and rejects mixed strategies", async () => {
+    mockFetch({
+        "https://site.test": () =>
+            new Response(ARTICLE.replace("more", "mail me a@b.co")),
+        "https://gen.test/v1/embeddings": () =>
+            Response.json({
+                data: [{ embedding: [1, 0] }, { embedding: [1, 0] }],
+            }),
+    });
+    const c = await connect(harness());
+    const regex = data(
+        await call(c.client, "multi", {
+            urls: ["https://site.test/a"],
+            patterns: ["email"],
+        }),
+    );
+    assert.match(JSON.stringify(regex.results[0].extracted), /a@b\.co/);
+    const css = data(
+        await call(c.client, "multi", {
+            urls: ["https://site.test/a"],
+            cssSchema: {
+                baseSelector: "h1",
+                fields: [{ name: "h", type: "text" }],
+            },
+        }),
+    );
+    assert.match(JSON.stringify(css.results[0].extracted), /Heading/);
+    const semantic = data(
+        await call(c.client, "multi", {
+            urls: ["https://site.test/a"],
+            query: "article",
+        }),
+    );
+    assert.equal(semantic.results[0].success, true);
+    const mixed = await call(c.client, "multi", {
+        urls: ["https://site.test/a"],
+        patterns: ["email"],
+        query: "x",
+    });
+    assert.equal(mixed.isError, true);
 });

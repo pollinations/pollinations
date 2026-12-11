@@ -263,6 +263,62 @@ export function rankBySimilarity(queryVector, chunks, vectors) {
         }));
 }
 
+// --- relevance filtering -----------------------------------------------------
+
+const markdownBlocks = (markdown) =>
+    markdown
+        .split(/\n\s*\n/)
+        .map((block) => block.trim())
+        .filter(Boolean);
+
+const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// Okapi BM25 over the markdown blocks: keeps the BM25_TOP_K best blocks that
+// share a term with the query, in page order.
+const BM25_TOP_K = 10;
+export function bm25Filter(markdown, query, k1 = 1.5, b = 0.75) {
+    const blocks = markdownBlocks(markdown);
+    const docs = blocks.map(words);
+    const terms = [...new Set(words(query))];
+    const average = docs.reduce((sum, d) => sum + d.length, 0) / docs.length;
+    const scores = docs.map((doc) => {
+        let score = 0;
+        for (const term of terms) {
+            const tf = doc.filter((w) => w === term).length;
+            if (!tf) continue;
+            const df = docs.filter((d) => d.includes(term)).length;
+            const idf = Math.log(1 + (docs.length - df + 0.5) / (df + 0.5));
+            score +=
+                (idf * tf * (k1 + 1)) /
+                (tf + k1 * (1 - b + (b * doc.length) / average));
+        }
+        return score;
+    });
+    const keep = new Set(
+        scores
+            .map((score, index) => ({ score, index }))
+            .filter(({ score }) => score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, BM25_TOP_K)
+            .map(({ index }) => index),
+    );
+    return blocks.filter((_, index) => keep.has(index)).join("\n\n");
+}
+
+// Drops navigation-like blocks: under 5 words, or mostly link text. Headings
+// stay so the result keeps its structure.
+export function prunedMarkdown(markdown) {
+    return markdownBlocks(markdown)
+        .filter((block) => {
+            if (block.startsWith("#")) return true;
+            const linkChars = [
+                ...block.matchAll(/\[[^\]]*\]\([^)]*\)/g),
+            ].reduce((sum, match) => sum + match[0].length, 0);
+            return words(block).length >= 5 && linkChars / block.length <= 0.6;
+        })
+        .join("\n\n");
+}
+
 // --- parse_file --------------------------------------------------------------
 
 export function detectFileType(content, declared) {

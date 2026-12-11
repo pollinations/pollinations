@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [📚 Sing It Straight](https://tomdacatto.github.io/pollinations-sing-it-straight) | A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 | [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🖼️ Pollinations Postcard](https://github.com/rekty/pollinations-postcard) | An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard. | [@rekty](https://github.com/rekty) |
@@ -30,7 +31,6 @@
 | [📚 Pitch Ladder](https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV) | Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Polli Pitch & Speak](https://oberoiraz-svg.github.io/polli-pitch-speak) | Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
 | [🖼️ poster](https://github.com/amerra2867/poster-skill) | An Agent Skill that turns a one-line brief into a poster: Pollinations generates the artwork and real HTML/CSS sets the type, so the words are spelled right and readable. | [@amerra2867](https://github.com/amerra2867) |
-| [🎮 Dream Game](https://scalyxapp-jpg.github.io/dream-game) | Describe a game in one sentence and get a playable canvas game written by Pollinations text models. Share it by URL; visitors pay with their own credits. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

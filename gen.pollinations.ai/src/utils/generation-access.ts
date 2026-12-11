@@ -25,6 +25,7 @@ import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
 import { keyReservationFailed, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
+import { zeroClickRefusal } from "../zeroclick.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
@@ -135,6 +136,7 @@ export async function checkBalance(
         userBalance,
         isPaidOnly,
     );
+    balance.estimatedCost = estimatedCost;
     if (typeof auth.apiKey?.pollenBalance === "number") {
         balance.apiKeyBudgetEstimate = Math.max(0, estimatedCost);
     }
@@ -342,6 +344,12 @@ async function requireListAccess(
 export const generationAccess = createMiddleware<GenerationAccessEnv>(
     async (c, next) => {
         await requireListAccess(c.var, c.env);
+        const refusal = await zeroClickRefusal(
+            c.req.raw.headers,
+            c.env,
+            c.var.balance.estimatedCost ?? 0,
+        );
+        if (refusal) return refusal;
         await next();
     },
 );

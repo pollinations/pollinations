@@ -67,6 +67,7 @@ import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
 import { serveSite } from "./sites.ts";
+import { withZeroClick } from "./zeroclick.ts";
 
 export { AzurePortWake } from "./durable-objects/AzurePortWake.ts";
 export { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
@@ -400,7 +401,12 @@ export default {
                         .onError(handleError)
                         .fetch(request, env, ctx);
                 }
-                return serveSite(request, env) ?? app.fetch(request, env, ctx);
+                return (
+                    serveSite(request, env) ??
+                    withZeroClick(request, env, (request) =>
+                        app.fetch(request, env, ctx),
+                    )
+                );
             },
         ),
     scheduled: (controller, env, ctx) =>

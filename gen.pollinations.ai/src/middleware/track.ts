@@ -114,6 +114,7 @@ import {
     fallbackCandidates,
 } from "../fallback.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
+import { reportZeroClickUsage } from "../zeroclick.ts";
 
 export type ModelUsage = {
     model: string;
@@ -494,6 +495,20 @@ export const track = (eventType: EventType) =>
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
+                    if (responseTracking.isBilledUsage) {
+                        c.executionCtx.waitUntil(
+                            reportZeroClickUsage(
+                                c.req.raw.headers,
+                                c.env,
+                                totalPrice,
+                            ).catch((error) => {
+                                log.error(
+                                    "ZeroClick usage report failed: {error}",
+                                    { error },
+                                );
+                            }),
+                        );
+                    }
                     const packBalance = deduction.postDeductionPackBalance;
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null

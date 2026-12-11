@@ -7,15 +7,31 @@ import { z } from "zod";
 import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 import { readResponseText } from "../../../shared/response-bytes.ts";
 
-// Read-only GitHub access for hosted agents. The only credential is
-// GITHUB_READ_TOKEN: an installation token limited to this repository with
-// read permissions, so GitHub itself refuses writes and other repositories.
+// Read-only GitHub access for hosted agents. Secrets: GITHUB_APP_ID,
+// GITHUB_INSTALLATION_ID, GITHUB_PRIVATE_KEY (App key, PKCS#1 or PKCS#8 PEM)
+// mint, on demand, an installation token limited to this repository with read
+// permissions, so GitHub itself refuses writes and other repositories. It is
+// cached per isolate and renewed five minutes before its hour is up; a PAT is
+// never used for ordinary reads. GITHUB_PROJECT_PAT (optional) serves only
+// Projects V2 reads, which the repository-scoped token cannot reach.
 const OWNER = "pollinations";
 const NAME = "pollinations";
 const REPO = `${OWNER}/${NAME}`;
 const API = "https://api.github.com";
 const MAX_BYTES = 5 * 1024 * 1024;
 const TOO_LARGE = "GitHub response is too large";
+const TOKEN_RENEW_MS = 5 * 60_000;
+const TOKEN_LIFETIME_MS = 60 * 60_000;
+const CACHE_TTL_MS = 300_000;
+const CACHE_MAX = 512;
+const READ_PERMISSIONS = {
+    contents: "read",
+    issues: "read",
+    pull_requests: "read",
+    metadata: "read",
+};
+const PROJECT_ACCESS_ERROR =
+    "ProjectV2 access requires GitHub App with project permissions OR GITHUB_PROJECT_PAT";
 
 const GITHUB_LOGIN_RE =
     /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -98,9 +114,160 @@ export function hasGraphqlWrite(query) {
     return /\b(mutation|subscription)\b/i.test(stripped);
 }
 
-function makeClient(env, fetchImpl) {
-    const baseHeaders = () => ({
-        Authorization: `Bearer ${env.GITHUB_READ_TOKEN}`,
+const b64url = (bytes) =>
+    btoa(String.fromCharCode(...new Uint8Array(bytes)))
+        .replaceAll("+", "-")
+        .replaceAll("/", "_")
+        .replaceAll("=", "");
+const textBytes = (text) => new TextEncoder().encode(text);
+
+const derLength = (n) =>
+    n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
+const der = (tag, bytes) => [tag, ...derLength(bytes.length), ...bytes];
+const RSA_OID = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+
+// WebCrypto imports PKCS#8 only; GitHub issues PKCS#1 ("BEGIN RSA PRIVATE KEY").
+async function importAppKey(pem) {
+    const text = pem.replaceAll("\\n", "\n");
+    const body = Uint8Array.from(
+        atob(text.replace(/-----[^-]+-----|\s/g, "")),
+        (c) => c.charCodeAt(0),
+    );
+    const pkcs8 = text.includes("BEGIN RSA PRIVATE KEY")
+        ? new Uint8Array(
+              der(0x30, [
+                  0x02,
+                  0x01,
+                  0x00,
+                  ...der(0x30, [...der(0x06, RSA_OID), 0x05, 0x00]),
+                  ...der(0x04, [...body]),
+              ]),
+          )
+        : body;
+    return crypto.subtle.importKey(
+        "pkcs8",
+        pkcs8,
+        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+        false,
+        ["sign"],
+    );
+}
+
+async function appJwt(env, now) {
+    const seconds = Math.floor(now() / 1000);
+    const header = b64url(
+        textBytes(JSON.stringify({ alg: "RS256", typ: "JWT" })),
+    );
+    const claims = b64url(
+        textBytes(
+            JSON.stringify({
+                iat: seconds - 30,
+                exp: seconds + 60,
+                iss: env.GITHUB_APP_ID,
+            }),
+        ),
+    );
+    const key = await importAppKey(env.GITHUB_PRIVATE_KEY);
+    const signature = await crypto.subtle.sign(
+        "RSASSA-PKCS1-v1_5",
+        key,
+        textBytes(`${header}.${claims}`),
+    );
+    return `${header}.${claims}.${b64url(signature)}`;
+}
+
+// Per-isolate state, created once per worker: the minted token and a small
+// TTL cache for labels and milestones.
+function newState() {
+    return { token: null, cache: new Map() };
+}
+
+async function cached(state, now, key, load) {
+    const hit = state.cache.get(key);
+    if (hit && now() < hit.expiresAt) return hit.value;
+    const value = await load();
+    if (!value.error) {
+        state.cache.delete(key);
+        if (state.cache.size >= CACHE_MAX) {
+            state.cache.delete(state.cache.keys().next().value);
+        }
+        state.cache.set(key, { value, expiresAt: now() + CACHE_TTL_MS });
+    }
+    return value;
+}
+
+function makeClient(env, fetchImpl, state, now) {
+    // Installation token limited to this repository with read permissions.
+    // Concurrent callers share one in-flight mint.
+    async function readToken() {
+        const hit = state.token;
+        if (hit && now() < hit.expiresAt - TOKEN_RENEW_MS) return hit.promise;
+        const entry = {
+            expiresAt: now() + TOKEN_LIFETIME_MS,
+            promise: mint().catch((error) => {
+                if (state.token === entry) state.token = null;
+                throw error;
+            }),
+        };
+        state.token = entry;
+        return entry.promise;
+    }
+
+    async function mint() {
+        const response = await fetchImpl(
+            `${API}/app/installations/${env.GITHUB_INSTALLATION_ID}/access_tokens`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${await appJwt(env, now)}`,
+                    Accept: "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "Content-Type": "application/json",
+                    "User-Agent": "pollinations-github-mcp",
+                },
+                body: JSON.stringify({
+                    repositories: [NAME],
+                    permissions: READ_PERMISSIONS,
+                }),
+                signal: AbortSignal.timeout(15_000),
+            },
+        );
+        const raw = await read(response);
+        if (response.status !== 201) {
+            throw new Error(`token request failed ${response.status}`);
+        }
+        return JSON.parse(raw).token;
+    }
+
+    // Bearer for a call: the project PAT for Projects V2 when set, else the
+    // app token. null = not configured, undefined = minting failed.
+    async function bearer(projects) {
+        if (projects && env.GITHUB_PROJECT_PAT) return env.GITHUB_PROJECT_PAT;
+        if (
+            !(
+                env.GITHUB_APP_ID &&
+                env.GITHUB_INSTALLATION_ID &&
+                env.GITHUB_PRIVATE_KEY
+            )
+        ) {
+            return null;
+        }
+        try {
+            return await readToken();
+        } catch {
+            return undefined;
+        }
+    }
+
+    const noToken = (token) => ({
+        error:
+            token === null
+                ? "GitHub token not configured"
+                : "GitHub token unavailable",
+    });
+
+    const baseHeaders = (token) => ({
+        Authorization: `Bearer ${token}`,
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "pollinations-github-mcp",
     });
@@ -118,12 +285,11 @@ function makeClient(env, fetchImpl) {
     }
 
     // { data } | { error, data?, partial? }
-    async function gql(query, variables) {
-        if (!env.GITHUB_READ_TOKEN) {
-            return { error: "GitHub token not configured" };
-        }
+    async function gql(query, variables, { projects = false } = {}) {
+        const token = await bearer(projects);
+        if (!token) return noToken(token);
         const headers = {
-            ...baseHeaders(),
+            ...baseHeaders(token),
             "Content-Type": "application/json",
         };
         if (query.includes("subIssue") || query.includes("parent")) {
@@ -165,13 +331,12 @@ function makeClient(env, fetchImpl) {
 
     // GET only. { status, text } | { error }
     async function get(url, accept = "application/vnd.github+json") {
-        if (!env.GITHUB_READ_TOKEN) {
-            return { error: "GitHub token not configured" };
-        }
+        const token = await bearer(false);
+        if (!token) return noToken(token);
         try {
             const response = await fetchImpl(url, {
                 method: "GET",
-                headers: { ...baseHeaders(), Accept: accept },
+                headers: { ...baseHeaders(token), Accept: accept },
                 signal: AbortSignal.timeout(30_000),
             });
             return { status: response.status, text: await read(response) };
@@ -185,7 +350,7 @@ function makeClient(env, fetchImpl) {
         }
     }
 
-    return { gql, get };
+    return { gql, get, cached: (key, load) => cached(state, now, key, load) };
 }
 
 const notFound = (what) => ({ error: `${what} not found`, not_found: true });
@@ -498,6 +663,12 @@ async function getEditHistory(gh, number, isPr, limit, editIndex) {
 }
 
 async function fetchLabels(gh, limit = 50, after) {
+    return gh.cached(`labels:${limit}:${after}`, () =>
+        loadLabels(gh, limit, after),
+    );
+}
+
+async function loadLabels(gh, limit, after) {
     const result = await gh.gql(
         `query Labels($owner: String!, $repo: String!, $limit: Int!, $after: String) {
             repository(owner: $owner, name: $repo) {
@@ -532,6 +703,12 @@ async function fetchLabels(gh, limit = 50, after) {
 }
 
 async function fetchMilestones(gh, state = "open", limit = 100, after) {
+    return gh.cached(`milestones:${state}:${limit}:${after}`, () =>
+        loadMilestones(gh, state, limit, after),
+    );
+}
+
+async function loadMilestones(gh, state, limit, after) {
     const upper = state.toUpperCase();
     const result = await gh.gql(
         `query Milestones($owner: String!, $repo: String!, $states: [MilestoneState!], $limit: Int!, $after: String) {
@@ -1049,7 +1226,7 @@ async function listProjects(gh, limit = 20) {
     const projects = [];
     let truncated = false;
     for (const [query, variables, pick, level] of scopes) {
-        const result = await gh.gql(query, variables);
+        const result = await gh.gql(query, variables, { projects: true });
         if (result.error) continue;
         const connection = pick(result.data)?.projectsV2;
         if (!connection) continue;
@@ -1071,8 +1248,7 @@ async function listProjects(gh, limit = 20) {
         return {
             projects: [],
             count: 0,
-            message:
-                "No projects found. The read token is limited to this repository, so only boards linked to the repository can be listed; organization boards are not readable.",
+            message: `No projects found. ${PROJECT_ACCESS_ERROR}`,
         };
     }
     return {
@@ -1092,6 +1268,7 @@ async function findProject(gh, number, fragment, extraVars = {}) {
             organization(login: $org) { projectV2(number: $number) { ${fragment} } }
         }`,
         { org: OWNER, number, ...extraVars },
+        { projects: true },
     );
     const project = org.error ? null : org.data?.organization?.projectV2;
     if (project) return { project };
@@ -1100,6 +1277,7 @@ async function findProject(gh, number, fragment, extraVars = {}) {
             repository(owner: $owner, name: $repo) { projectV2(number: $number) { ${fragment} } }
         }`,
         { owner: OWNER, repo: NAME, number, ...extraVars },
+        { projects: true },
     );
     return {
         project: repo.data?.repository?.projectV2 ?? null,
@@ -1122,8 +1300,7 @@ async function getProjectView(gh, number) {
     if (!project) {
         if (orgError?.includes("Could not resolve")) {
             return {
-                error: `Project #${number} not found. The read token is limited to this repository and reads only boards linked to it.`,
-                hint: "A repository-scoped read token cannot read organization ProjectV2 boards.",
+                error: `Project #${number} not found. ${PROJECT_ACCESS_ERROR}`,
             };
         }
         return { error: `Project #${number} not found` };
@@ -1631,8 +1808,8 @@ const limitOf = (def, max = 100) =>
     z.number().int().min(1).max(max).default(def);
 const editIndex = z.number().int().min(0).optional();
 
-function buildServer(env, fetchImpl) {
-    const gh = makeClient(env, fetchImpl);
+function buildServer(env, fetchImpl, state, now) {
+    const gh = makeClient(env, fetchImpl, state, now);
     const server = new McpServer(
         { name: "pollinations-github-mcp", version: "0.1.0" },
         {
@@ -1978,7 +2155,8 @@ function buildServer(env, fetchImpl) {
     return server;
 }
 
-export function createWorker({ fetchImpl }) {
+export function createWorker({ fetchImpl, now = Date.now }) {
+    const state = newState();
     return {
         async fetch(request, env) {
             if (new URL(request.url).pathname !== "/") {
@@ -1990,7 +2168,7 @@ export function createWorker({ fetchImpl }) {
             );
             if (requestBody instanceof Response) return requestBody;
             const handler = createMcpHandler(
-                () => buildServer(env, fetchImpl),
+                () => buildServer(env, fetchImpl, state, now),
                 {
                     onerror: (error) => console.error(error),
                 },

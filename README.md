@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💼 Workfloor](https://workfloor-mrbrolz.glazeddog2.chatgpt.site) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Hidden Ink](https://scalyxapp-jpg.github.io/hidden-ink) | Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Singcheck](https://rekty.github.io/singcheck) | Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance. | [@rekty](https://github.com/rekty) |
 | [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
@@ -30,7 +31,6 @@
 | [🎮 The Tower](https://benjaminkincses.github.io/towers) | A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [📚 Sing It Straight](https://tomdacatto.github.io/pollinations-sing-it-straight) | A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
-| [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -1275,7 +1275,8 @@ export const accountRoutes = new Hono<Env>()
             allowSessionCookie: false,
             allowApiKey: true,
             rememberValidKey: (c) =>
-                c.req.method === "GET" && CACHED_KEY_READS.has(c.req.path),
+                (c.req.method === "GET" || c.req.method === "HEAD") &&
+                CACHED_KEY_READS.has(c.req.path),
         }),
     )
     .use(accountRateLimit)

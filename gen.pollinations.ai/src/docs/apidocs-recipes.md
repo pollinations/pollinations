@@ -24,7 +24,7 @@ Use the header whenever you can. `?key=` is for clients that can't set headers (
 | Endpoint | Auth |
 |---|---|
 | `GET /{id}`, `GET /{id}/metadata`, `HEAD /{id}` | None. Media URLs are public reads |
-| `GET /models`, `GET /v1/models`, `GET /image/models`, `GET /text/models`, `GET /audio/models`, `GET /embeddings/models` | None. The model catalogue is public. Sending a bearer key returns the same data; some endpoints add per-account fields when authenticated. |
+| `GET /models`, `GET /v1/models`, `GET /image/models`, `GET /text/models`, `GET /audio/models`, `GET /embeddings/models` | None. The model catalogue is public. With a bearer key, the list is filtered by the key’s model permissions. Models marked `paid_only` are hidden when the account has no paid balance or the key can spend only Quest balance. Catalogs that include community models can also show the owner’s private models. |
 | Everything else | Bearer key required unless the endpoint documents `?key=` support |
 
 `401` means the key is missing or invalid. For a generation `402`, check `error.code` to see which budget or balance blocked the request. See [Error Responses](#-error-responses).

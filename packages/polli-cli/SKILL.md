@@ -54,7 +54,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
-| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --coming-soon`) |
+| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
 | Manage your community models | `polli my-models list` |
 | Check a model's success rate, listing status, and failures | `polli my-models health <id>` |

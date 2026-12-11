@@ -10,6 +10,70 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.104234,
     },
   },
+  "alibaba/happywan": {
+    "cost": {
+      "completionVideoSeconds": 0.05,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.2,
+      },
+      "720p": {
+        "completionVideoSeconds": 0.1,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.05,
+    },
+  },
+  "alibaba/happywan-prime": {
+    "cost": {
+      "completionVideoSeconds": 0.068,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.28,
+      },
+      "720p": {
+        "completionVideoSeconds": 0.14,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.068,
+    },
+  },
+  "alibaba/happywan-prime:fal": {
+    "cost": {
+      "completionVideoSeconds": 0.068,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.28,
+      },
+      "720p": {
+        "completionVideoSeconds": 0.14,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.068,
+    },
+  },
+  "alibaba/happywan:fal": {
+    "cost": {
+      "completionVideoSeconds": 0.05,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 0.2,
+      },
+      "720p": {
+        "completionVideoSeconds": 0.1,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.05,
+    },
+  },
   "alibaba/wan-2.2-fast": {
     "cost": {
       "completionVideoSeconds": 0.01,
@@ -4249,9 +4313,31 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0,
+      "promptCacheWriteTokens": 0.00000009375,
+      "promptCachedTokens": 0.0000000075,
+      "promptTextTokens": 0.000000075,
+    },
+  },
+  "openai/gpt-6-luna-decisions:openai": {
+    "cost": {
+      "completionTextTokens": 0,
       "promptCacheWriteTokens": 0.000000125,
       "promptCachedTokens": 0.00000001,
       "promptTextTokens": 0.0000001,
+    },
+    "costVariants": {
+      "long_context": {
+        "completionTextTokens": 0,
+        "promptCacheWriteTokens": 0.00000025,
+        "promptCachedTokens": 0.00000002,
+        "promptTextTokens": 0.0000002,
+      },
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptCacheWriteTokens": 0.00000009375,
+      "promptCachedTokens": 0.0000000075,
+      "promptTextTokens": 0.000000075,
     },
   },
   "openai/gpt-6-luna-decisions:openrouter": {
@@ -4265,7 +4351,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0,
       "promptCacheWriteTokens": 0,
       "promptCachedTokens": 0,
-      "promptTextTokens": 0.0000001055,
+      "promptTextTokens": 0.000000079125,
     },
   },
   "openai/gpt-6-luna:aws": {

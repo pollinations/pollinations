@@ -588,7 +588,7 @@ test("agents follow the community reliability rule and a missing base model coun
     expect(orphan.health.status).toBe("down");
 });
 
-test("free=true lists only models that cannot cost Pollen", async () => {
+test("free=true lists only models that cannot cost credits", async () => {
     const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
     const ownerUserId = await createTestUser({ githubUsername: owner });
     const proxy = (name: string, prices: Record<string, number>) => ({

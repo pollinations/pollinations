@@ -71,7 +71,7 @@ SQL >
             total_cost
         )) AS cost_usd,
         uniq(user_id) AS active_users,
-        -- See weekly_active_users: 402 is an out-of-Pollen rejection, counted
+        -- See weekly_active_users: 402 is an out-of-credit rejection, counted
         -- as a user and a request today but never served.
         uniq(if(response_status != 402, user_id, null)) AS served_users,
         countIf(response_status != 402) AS served_requests,

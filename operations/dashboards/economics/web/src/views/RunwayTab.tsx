@@ -754,7 +754,7 @@ export function RunwayTab({ data, year }: { data: Data; year: string }) {
                         ...(balances
                             ? [
                                   {
-                                      label: "Pollen balance",
+                                      label: "Credit balance",
                                       total: balances.synced_at
                                           ? `Snapshot · ${fmtMonthDay(balances.synced_at)}`
                                           : "Snapshot date unavailable",
@@ -774,9 +774,9 @@ export function RunwayTab({ data, year }: { data: Data; year: string }) {
                                                       <CardIcon className="h-3.5 w-3.5" />
                                                       Paid
                                                       <CalculationInfo
-                                                          label="Paid Pollen"
+                                                          label="Paid credit"
                                                           lines={[
-                                                              "Purchased Pollen still available in user wallets for the full catalog.",
+                                                              "Purchased credit still available in user wallets for the full catalog.",
                                                               "This is an unused balance, not monthly revenue or consumption.",
                                                           ]}
                                                       />
@@ -797,9 +797,9 @@ export function RunwayTab({ data, year }: { data: Data; year: string }) {
                                                       <SproutIcon className="h-3.5 w-3.5" />
                                                       Quest
                                                       <CalculationInfo
-                                                          label="Quest Pollen"
+                                                          label="Quest credit"
                                                           lines={[
-                                                              "Earned or granted Pollen still available for the restricted catalog.",
+                                                              "Earned or granted credit still available for the restricted catalog.",
                                                               "It is not revenue, although using it can incur provider costs.",
                                                           ]}
                                                       />

@@ -119,7 +119,7 @@ async function insertCatalogAgent() {
 }
 
 describe("getGenerationModelRegistry", () => {
-    it("requires paid Pollen outside Azure and Fireworks except the approved exceptions", () => {
+    it("requires paid credit outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
             "tongyi-mai/z-image-turbo",
             "openmoss/moss-image",

@@ -10,10 +10,12 @@ Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video;
 
 If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary).
 
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
+
 ## When to use this skill
 
 - User asks to **generate an image / text / audio / video** via pollinations
-- User mentions **polli, pollinations, pollen, pollinations.ai**
+- User mentions **polli, pollinations, pollinations.ai**
 - User wants to **transcribe speech** or run TTS
 - User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
@@ -52,7 +54,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
-| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --coming-soon`) |
+| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
 | Manage your community models | `polli my-models list` |
 | Check a model's success rate, listing status, and failures | `polli my-models health <id>` |

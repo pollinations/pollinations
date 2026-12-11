@@ -77,8 +77,7 @@ function unauthorizedResponse() {
         {
             status: 401,
             headers: {
-                "WWW-Authenticate":
-                    'Bearer realm="ask-jev-mcp.pollinations.ai"',
+                "WWW-Authenticate": 'Bearer realm="gen.pollinations.ai"',
             },
         },
     );

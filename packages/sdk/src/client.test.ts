@@ -2013,6 +2013,50 @@ describe("Pollinations sites", () => {
     });
 });
 
+describe("SDK delete response cleanup", () => {
+    function trackedResponse() {
+        let cancelled = false;
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"ok":true}'));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return {
+            response: new Response(stream, {
+                headers: { "content-type": "application/json" },
+            }),
+            wasCancelled: () => cancelled,
+        };
+    }
+
+    it("cancels the body of a successful deleteSite response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().deleteSite("my-app");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
+    });
+
+    it("cancels the body of a successful revokeKey response", async () => {
+        const tracked = trackedResponse();
+        fetchMock.mockResolvedValueOnce(tracked.response);
+
+        await newClient().revokeKey("key_abc");
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            method: "DELETE",
+        });
+        expect(tracked.wasCancelled()).toBe(true);
+    });
+});
+
 describe("usage CSV export", () => {
     const csv = "timestamp,model\n2026-10-08,openai\n";
     const csvResponse = () =>

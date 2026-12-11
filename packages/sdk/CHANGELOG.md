@@ -2,6 +2,20 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.49] - 2026-12-11
+
+### Fixed
+
+- `deleteSite()` and `revokeKey()` cancel the successful response body they
+  ignore, so the fetch connection is released instead of staying pinned until
+  garbage collection.
+
+## [5.1.0-alpha.48] - 2026-12-10
+
+### Changed
+
+- Source comments use Pollinations Pay for the existing BYOP authorization flow.
+
 ## [5.1.0-alpha.47] - 2026-12-10
 
 ### Added

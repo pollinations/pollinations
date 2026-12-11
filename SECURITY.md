@@ -34,6 +34,6 @@ Do not disrupt services, access or modify other users' data, use social engineer
 
 We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a response or fix timeline. We coordinate disclosure for confirmed vulnerabilities and may publish an advisory when appropriate. Public credit requires your consent.
 
-Pollinations is an open-source project and offers no cash bounties. Useful reports, issues and fixes may receive Pollen API credits after maintainer review. Rewards and amounts are not guaranteed; Pollen is not a cash payout.
+Pollinations is an open-source project and offers no cash bounties. Useful reports, issues and fixes may receive API credits after maintainer review. Rewards and amounts are not guaranteed.
 
-_Last updated: 2026-10-13_
+_Last updated: 2026-12-10_

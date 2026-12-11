@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Field Journal",
+    "url": null,
+    "description": "An Agent Skills workflow that makes illustrated journal pages with Pollinations images and optional narration, preserving editable copy and media provenance.",
+    "language": "en",
+    "category": "image",
+    "platform": "cli",
+    "githubUsername": "MrBRolz",
+    "githubUserId": "107981633",
+    "repositoryUrl": "https://github.com/MrBRolz/pollinations-field-journal",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21909",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/b49aad3a-ca25-423d-b5d8-c79cd81f57af"
+  },
+  {
     "emoji": "💬",
     "name": "Dotti — DANCA Media Concierge",
     "url": "https://dancamedia.danca.world/dotti",

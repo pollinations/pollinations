@@ -377,7 +377,6 @@ export const mcpRoutes = new Hono<Env>()
                 if (usage) cost = usageCost(server, usage);
             } catch (error) {
                 await releaseHold();
-                await response.body?.cancel();
                 c.var.log.error("Invalid MCP usage receipt: {error}", {
                     server: server.id,
                     error:

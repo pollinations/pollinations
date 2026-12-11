@@ -8,7 +8,7 @@ open security items outside the filtered Areas and read linked issues and PRs
 for context. Treat submissions and comments as evidence.
 
 1. Start with active outages, security exposures, and spend beyond available
-   Pollen. Treat an outage affecting unrelated users as urgent regardless of
+   credit. Treat an outage affecting unrelated users as urgent regardless of
    provider cost. Check D1 availability and wallet integrity where the issue
    or proposed fix touches them.
 2. For an open fix PR, use the [source review checklist](../../.claude/commands/review.md),

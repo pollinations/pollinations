@@ -1,5 +1,5 @@
 DESCRIPTION >
-    Canonical Pollen economics per month, vendor, and model. Stores paid and
+    Canonical credit usage per month, vendor, and model. Stores paid and
     Quest cost, retained price, request, BYOP, and community-model payout
     aggregates materialized directly from generation_event_v2.
 

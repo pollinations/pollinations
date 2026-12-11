@@ -256,7 +256,7 @@ describe("payment logos before checkout", () => {
     );
 });
 
-describe("locked Quest pollen display", () => {
+describe("locked quest credit display", () => {
     it.each([true, false])(
         "shows spendable funds only when restricted=%s",
         (restricted) => {
@@ -377,7 +377,7 @@ describe("dollar amounts", () => {
         [0.0042, "$0.0042"],
         [-1.2, "-$1.20"],
         [250_000, "$250K"],
-    ])("formats %s Pollen as %s", (pollen, text) => {
+    ])("formats %s credits as %s", (pollen, text) => {
         expect(formatUsd(pollen)).toBe(text);
     });
 
@@ -414,7 +414,7 @@ describe("dollar amounts", () => {
 
 import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
 
-describe("out-of-pollen banner", () => {
+describe("out-of-credit banner", () => {
     const buy = "/pollen#buy-pollen";
     it.each([
         [
@@ -422,9 +422,9 @@ describe("out-of-pollen banner", () => {
             { tierBalance: 0, packBalance: 0 },
             [buy, "/quests"],
         ],
-        // Locked Quest pollen cannot be spent, and quests would only add to it.
+        // Locked quest credit cannot be spent, and quests would only add to it.
         [
-            "only locked Quest pollen",
+            "only locked quest credit",
             { tierBalance: 35.54, packBalance: 0, questPollenRestricted: true },
             [buy, "mailto:hello@pollinations.ai"],
         ],
@@ -434,11 +434,11 @@ describe("out-of-pollen banner", () => {
             { tierBalance: 0.00004, packBalance: 0 },
             [],
         ],
-        ["Quest pollen left", { tierBalance: 0.5, packBalance: 0 }, []],
+        ["quest credit left", { tierBalance: 0.5, packBalance: 0 }, []],
         ["Quest beside paid debt", { tierBalance: 0.5, packBalance: -1 }, []],
         ["paid beside Quest debt", { tierBalance: -1, packBalance: 0.5 }, []],
         [
-            "paid pollen beside locked Quest pollen",
+            "paid credit beside locked quest credit",
             { tierBalance: 35.54, packBalance: 2, questPollenRestricted: true },
             [],
         ],
@@ -460,7 +460,7 @@ describe("out-of-pollen banner", () => {
         expect(
             [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
         ).toEqual(links);
-        // A wallet with pollen renders nothing, not a banner without links.
+        // A wallet with credit renders nothing, not a banner without links.
         expect(html === "").toBe(links.length === 0);
     });
     it("adds the request limit to the out-of-credit banner, with no second link", () => {

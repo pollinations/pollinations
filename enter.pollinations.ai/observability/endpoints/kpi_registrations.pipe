@@ -2,7 +2,8 @@ DESCRIPTION >
     User registration counts from the latest d1_user snapshot, weekly by default
     or daily for the week-over-week comparison. `google` counts the users whose
     first account (d1_account) is Google, i.e. who signed up with Google; the
-    rest signed up with GitHub.
+    rest signed up with GitHub. `banned` counts the period's signups that are
+    banned in the snapshot.
 
 TOKEN tinybird_read READ
 
@@ -17,6 +18,7 @@ SQL >
         formatDateTime(toStartOfWeek(fromUnixTimestamp(assumeNotNull(created_at)), 1), '%Y-%m-%d') AS week_start,
         {% end %}
         count() AS registrations,
+        countIf(banned = 1) AS banned,
         countIf(id IN (
             SELECT user_id
             FROM d1_account

@@ -8,7 +8,8 @@ import { getOutputMode, printInfo, printMeta } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
 
 export function createVoiceChangeCommand() {
-    return new Command("voice-change")
+    return new Command("audio-voice-change")
+        .alias("voice-change")
         .description("Re-speak a local audio file in another voice")
         .argument("<file>", "Source audio file path")
         .option(

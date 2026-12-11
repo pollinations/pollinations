@@ -284,7 +284,7 @@ function UnitEconomicsTable({
     const percent = (value: number | undefined) => fmtUnsignedPct(value);
     const stats = [
         {
-            label: "Pollen used",
+            label: "Credits used",
             total: `${fmtUsd(summary.paidPollenUsd + summary.questPollenUsd)} total`,
             items: [
                 {
@@ -409,7 +409,7 @@ function UnitEconomicsTable({
                                 {view === "vendors" ? "Services" : "Model"}
                             </TableHeaderCell>
                             <TableHeaderCell colSpan={3} align="center">
-                                Pollen
+                                Credits
                             </TableHeaderCell>
                             <TableHeaderCell colSpan={3} align="center">
                                 Vendor cost
@@ -446,7 +446,7 @@ function UnitEconomicsTable({
                                 <HeaderHint
                                     hint={{
                                         meaning:
-                                            "Cash-backed Paid Pollen retained after ecosystem shares. Gross Paid usage remains available in the Usage mix tooltip.",
+                                            "Cash-backed paid credit retained after ecosystem shares. Gross Paid usage remains available in the Usage mix tooltip.",
                                         formula:
                                             "Paid used − BYOP share − model-owner share",
                                     }}

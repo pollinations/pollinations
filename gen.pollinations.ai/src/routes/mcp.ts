@@ -14,6 +14,8 @@ import { getPublicOrigin } from "@shared/public-origin.ts";
 import { limit } from "@shared/rate-limit.ts";
 import {
     COMPOSIO_TOOL_CALL_COST,
+    EXA_CONTENTS_PRICE_PER_PAGE,
+    EXA_MAX_FETCH_URLS,
     getMcpPricingInfo,
     getMcpServerDefinition,
     MCP_SERVERS,
@@ -203,7 +205,27 @@ async function settleUsage(
     );
 }
 
-const COMPOSIO_MAX_MULTI_EXECUTE_TOOLS = 50;
+// Tools that act on every item of one array argument: the hold covers each
+// item, and a call with more than `max` items is refused before it runs.
+const perItemToolCosts: Partial<
+    Record<
+        string,
+        { tool: string; argument: string; max: number; unitCost: number }
+    >
+> = {
+    composio: {
+        tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        argument: "tools",
+        max: 50,
+        unitCost: COMPOSIO_TOOL_CALL_COST,
+    },
+    exa: {
+        tool: "web_fetch_exa",
+        argument: "urls",
+        max: EXA_MAX_FETCH_URLS,
+        unitCost: EXA_CONTENTS_PRICE_PER_PAGE,
+    },
+};
 
 function mcpToolCallHoldPrice(
     server: Extract<McpServerDefinition, { billing: "usage_receipt" }>,
@@ -217,24 +239,18 @@ function mcpToolCallHoldPrice(
     if (Object.hasOwn(costs, tool)) {
         return roundPollenLedgerAmount(costs[tool] * multiplier);
     }
-    if (server.id === "composio" && tool === "COMPOSIO_MULTI_EXECUTE_TOOL") {
-        const args = params?.arguments;
-        const tools =
-            args && typeof args === "object" && "tools" in args
-                ? args.tools
-                : undefined;
-        if (
-            Array.isArray(tools) &&
-            tools.length > COMPOSIO_MAX_MULTI_EXECUTE_TOOLS
-        ) {
+    const perItem = perItemToolCosts[server.id];
+    if (perItem?.tool === tool) {
+        const items = (
+            params?.arguments as Record<string, unknown> | null | undefined
+        )?.[perItem.argument];
+        if (Array.isArray(items) && items.length > perItem.max) {
             throw new HTTPException(400, {
-                message: `COMPOSIO_MULTI_EXECUTE_TOOL accepts at most ${COMPOSIO_MAX_MULTI_EXECUTE_TOOLS} tools.`,
+                message: `${tool} accepts at most ${perItem.max} ${perItem.argument}.`,
             });
         }
-        const units = Array.isArray(tools) ? Math.max(1, tools.length) : 1;
-        return roundPollenLedgerAmount(
-            units * COMPOSIO_TOOL_CALL_COST * multiplier,
-        );
+        const units = Array.isArray(items) ? Math.max(1, items.length) : 1;
+        return roundPollenLedgerAmount(units * perItem.unitCost * multiplier);
     }
     return undefined;
 }

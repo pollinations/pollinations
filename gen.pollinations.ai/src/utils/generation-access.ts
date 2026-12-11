@@ -345,9 +345,10 @@ async function requireListAccess(
 
 /**
  * A storefront buyer pays ZeroClick, so the internal account's balance says
- * nothing about them: they must cover the dearest model the request may run.
- * An agent model spends on its own later calls, which no buyer would be
- * charged for, so the storefront does not sell it.
+ * nothing about them: they must cover the dearest model they listed. A model's
+ * own backup providers bill at its price, so they do not count. An agent
+ * model spends on its own later calls, which no buyer would be charged for,
+ * so the storefront does not sell it.
  */
 async function storefrontRefusal(
     c: Context<GenerationAccessEnv>,
@@ -364,7 +365,10 @@ async function storefrontRefusal(
             message: "Agent models are not available through ZeroClick.",
         });
     }
-    const costs = candidates.map((candidate) => {
+    const listed = c.var.model.requested.includes(",")
+        ? candidates
+        : candidates.slice(0, 1);
+    const costs = listed.map((candidate) => {
         const cost = c.var.attemptCost?.(candidate);
         return typeof cost === "number" ? cost : (cost?.atLeast ?? 0);
     });

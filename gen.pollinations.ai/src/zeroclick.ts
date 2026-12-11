@@ -54,11 +54,12 @@ type ZeroClickEnv = Pick<
 const MAX_SIGNED_BODY = 64 * 1024 * 1024;
 
 /**
- * Signing secrets by key id, from ZeroClick's comma-separated `kid:secret`
- * pairs. Nothing unless all four secrets are set and every pair is whole, so
- * a half-configured Worker refuses signed requests instead of serving them.
+ * ZeroClick's client with its signing secrets by key id, or nothing while the
+ * storefront is off: a secret is missing, or the SDK rejects the signing
+ * secrets (an empty or padded key id, an empty secret). Signed requests are
+ * then refused rather than served.
  */
-function signingSecrets(env: ZeroClickEnv): Record<string, string> | undefined {
+function seller(env: ZeroClickEnv) {
     if (
         !env.ZEROCLICK_SIGNING_SECRETS ||
         !env.ZEROCLICK_USAGE_READ_KEY ||
@@ -66,24 +67,24 @@ function signingSecrets(env: ZeroClickEnv): Record<string, string> | undefined {
         !env.ZEROCLICK_HOUSE_KEY
     )
         return undefined;
-    const pairs = env.ZEROCLICK_SIGNING_SECRETS.split(",").map((pair) =>
-        /^([^:]+):(.+)$/.exec(pair)?.slice(1),
+    // ZeroClick's own format: comma-separated `kid:secret` pairs. Only the
+    // first colon separates, so a secret may contain one.
+    const signingSecrets = Object.fromEntries(
+        env.ZEROCLICK_SIGNING_SECRETS.split(",").map((pair) => {
+            const [kid, ...secret] = pair.split(":");
+            return [kid, secret.join(":")];
+        }),
     );
-    return pairs.every((pair) => pair !== undefined)
-        ? Object.fromEntries(pairs)
-        : undefined;
-}
-
-function seller(env: ZeroClickEnv) {
-    const secrets = signingSecrets(env);
-    return (
-        secrets &&
-        createSeller({
-            signingSecrets: secrets,
+    try {
+        const client = createSeller({
+            signingSecrets,
             usageReadKey: env.ZEROCLICK_USAGE_READ_KEY,
             usageWriteKey: env.ZEROCLICK_USAGE_WRITE_KEY,
-        })
-    );
+        });
+        return { client, signingSecrets };
+    } catch {
+        return undefined;
+    }
 }
 
 /** The signature covers the whole body, so it is read into memory: cap it. */
@@ -144,15 +145,16 @@ export async function withZeroClick(
     const kid = /(?:^|,)kid=([^,]+)/.exec(
         headers.get("zc-signature") ?? "",
     )?.[1];
-    if (!kid || !Object.hasOwn(signingSecrets(env) ?? {}, kid))
+    const zeroClick = seller(env);
+    if (!zeroClick || !kid || !Object.hasOwn(zeroClick.signingSecrets, kid))
         return invalidZeroClickSignature();
     // The router's own decoding, so `/image/%6dodels` is the model list here too.
     const route = `${request.method} ${getPath(request)}`;
     const service = SERVICES.find(([, pattern]) => pattern.test(route))?.[0];
     if (!service) return Response.json({ error: "not_found" }, { status: 404 });
     const capped = capBody(request);
-    const verified = await seller(env)
-        ?.verifyRequest(capped)
+    const verified = await zeroClick.client
+        .verifyRequest(capped)
         .catch(() => undefined);
     if (!verified)
         return Response.json({ error: "invalid_request" }, { status: 400 });
@@ -193,7 +195,7 @@ export async function zeroClickRefusal(
     const price = { serviceSlug, usage: [{ meterSlug: METER, maxQuantity }] };
     if (!headers.get("zc-agent-id")) return paymentRequired(price);
     const allowance = await seller(env)
-        ?.checkAllowance({ zcRequestId, ...price })
+        ?.client.checkAllowance({ zcRequestId, ...price })
         .catch(() => undefined);
     if (!allowance) return allowanceUnavailable();
     return allowance.allowed ? undefined : paymentRequired(price);
@@ -213,7 +215,7 @@ export async function reportZeroClickUsage(
     const zcAgentId = headers.get("zc-agent-id");
     const zcRequestId = headers.get("zc-request-id");
     const quantity = microDollars(cost);
-    const client = seller(env);
+    const client = seller(env)?.client;
     if (!client || !serviceSlug || !zcAgentId || !zcRequestId || !quantity)
         return;
     for (const wait of [500, 2000, undefined]) {

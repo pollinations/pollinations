@@ -3,9 +3,11 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { test } from "@shared/test/fixtures/index.ts";
 import { afterEach, describe, expect, vi } from "vitest";
 import worker from "../src/index.ts";
+import { textAttemptCost } from "../src/utils/wallet-hold.ts";
 import {
     reportZeroClickUsage,
     withZeroClick,
@@ -251,7 +253,12 @@ describe("ZeroClick storefront requests", () => {
     });
 
     test("signing secrets that are not whole pairs switch the storefront off", async () => {
-        for (const secrets of [`hsec_test:${SECRET},`, "hsec_test", ":x"]) {
+        for (const secrets of [
+            `hsec_test:${SECRET},`,
+            `hsec_test:${SECRET}, hsec_next:x`,
+            "hsec_test",
+            ":x",
+        ]) {
             const response = await withZeroClick(
                 await signed("/text/models"),
                 zeroClickEnv("sk_house", secrets),
@@ -312,6 +319,44 @@ describe("ZeroClick storefront requests", () => {
         );
         expect(prices[2]).toBe(Math.max(prices[0], prices[1]));
         expect(prices[1]).not.toBe(prices[0]);
+    });
+
+    test("a model's own backup provider does not raise the price", async ({
+        paidApiKey,
+    }) => {
+        // GLM 5.3 falls back to a dearer provider and still bills its own price.
+        const model = "z-ai/glm-5.3";
+        const body = {
+            model,
+            messages: [{ role: "user", content: "zeroclick probe" }],
+        };
+        const micros = (id: keyof typeof TEXT_SERVICES) => {
+            const cost = textAttemptCost(TEXT_SERVICES[id], body);
+            const dollars = typeof cost === "number" ? cost : cost?.atLeast;
+            return Math.round((dollars ?? 0) * 1e6);
+        };
+        const price = await probePrice(
+            "/v1/chat/completions",
+            paidApiKey,
+            JSON.stringify(body),
+        );
+        // The route sizes the request with its defaults filled in, so the
+        // price sits just above the bare body's and well below the backup's.
+        expect(price).toBeGreaterThanOrEqual(micros(model));
+        expect(price).toBeLessThan(micros(`${model}:azure:fireworks`));
+    });
+
+    test("media models are not sold through chat", async ({ paidApiKey }) => {
+        const response = await fetchWorker(
+            await signed("/v1/chat/completions", {
+                body: JSON.stringify({
+                    model: "zimage",
+                    messages: [{ role: "user", content: "zeroclick probe" }],
+                }),
+            }),
+            zeroClickEnv(paidApiKey),
+        );
+        expect(response.status).toBe(400);
     });
 
     test("the Messages API returns the price as ZeroClick reads it", async ({

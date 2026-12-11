@@ -5,6 +5,8 @@
   "build": "npm run test",
   "deploy": "npm run deploy",
   "watch": [
-    "packages/mcp/"
+    "packages/mcp/",
+    "shared/mcp-request.ts",
+    "shared/schemas/decisions.ts"
   ]
 }

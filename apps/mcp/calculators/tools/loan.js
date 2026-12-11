@@ -8,10 +8,16 @@ function fixedPayment(principal, rate, periods) {
     return (principal * rate) / -Math.expm1(-logGrowth);
 }
 
-// Round to cents after normalizing the binary approximation: 1.005 * 100 is
-// stored as 100.49999999999999, which Math.round would take down to 1.00.
-const roundCents = (value) =>
-    Math.round(Number((value * 100).toPrecision(15))) / 100;
+// 1.005 * 100 is stored as 100.49999999999999, which Math.round would take
+// down to 1.00. Nudge by a few ulps, capped so large totals keep their cents.
+const roundCents = (value) => {
+    const cents = value * 100;
+    return (
+        Math.round(
+            cents + Math.min(4 * Number.EPSILON * Math.abs(cents), 5e-4),
+        ) / 100
+    );
+};
 
 export const loanTools = [
     [
@@ -42,16 +48,10 @@ export const loanTools = [
                 .describe("Payments per year, such as 12 for monthly"),
         },
         ({ principal, annual_rate_percent, years, payments_per_year }) => {
-            const requestedPeriods = years * payments_per_year;
-            const periods = Math.round(requestedPeriods);
-            // JSON numbers are binary, so 8.2 × 15 is 122.99999999999999 even
-            // though the requested product is exactly 123. Accept a few ulps,
-            // but still reject a genuinely fractional number of payments.
-            if (
-                periods < 1 ||
-                Math.abs(requestedPeriods - periods) >
-                    Number.EPSILON * Math.max(1, Math.abs(requestedPeriods)) * 16
-            ) {
+            // 8.2 × 15 is 122.99999999999999 in binary; the product has at
+            // most four integer digits, so 15 significant digits drop only noise.
+            const periods = Number((years * payments_per_year).toPrecision(15));
+            if (!Number.isInteger(periods)) {
                 throw new Error(
                     "years × payments_per_year must be a whole number of payments",
                 );

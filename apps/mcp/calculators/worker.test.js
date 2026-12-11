@@ -341,6 +341,14 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(high.total_paid, 1066.19);
     assert.equal(high.total_interest, 66.19);
 
+    // Large totals keep their cents: the exact total is 172165138083.1048...
+    const large = await call(client, "loan_payment", {
+        principal: 1e11,
+        annual_rate_percent: 12,
+        years: 10,
+    });
+    assert.equal(large.total_paid, 172165138083.1);
+
     // 8.2 × 15 is 123 payments, but binary multiplication yields
     // 122.99999999999999; the period count is still a whole number.
     const oddPeriods = await call(client, "loan_payment", {

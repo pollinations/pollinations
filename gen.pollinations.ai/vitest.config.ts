@@ -416,7 +416,7 @@ export default defineConfig(async ({ mode }) => {
                                     String(pages || 1),
                                 );
                                 // A malformed receipt the deployed Worker must
-                                // never send, to prove Gen survives one.
+                                // never send, to prove Gen refuses to bill it.
                                 if (payload.params?.name === "broken") {
                                     headers.set(
                                         "x-pollinations-mcp-cost",

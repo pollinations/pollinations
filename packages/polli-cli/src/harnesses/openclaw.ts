@@ -240,6 +240,7 @@ export const openclaw = {
         initializeOpenClaw(ctx);
 
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
             options,
         );

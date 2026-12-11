@@ -16,8 +16,6 @@ export interface HarnessOnOptions {
     sessionBudget?: number;
     /** Models or model categories the session key may use. */
     sessionModels?: string[];
-    /** Key minted for this run; set by the harness command, not by users. */
-    sessionKey?: string;
 }
 
 export interface HarnessModel {

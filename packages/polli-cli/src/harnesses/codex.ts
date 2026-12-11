@@ -334,6 +334,7 @@ export const configureCodex = async (
         }
 
         key = await resolveHarnessKey(
+            ctx,
             {
                 id: ID,
                 label: LABEL,

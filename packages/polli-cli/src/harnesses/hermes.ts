@@ -248,6 +248,7 @@ export const hermes = {
             options.model ?? DEFAULT_MODEL,
         );
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
             options,
         );

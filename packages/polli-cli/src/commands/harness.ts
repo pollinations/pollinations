@@ -3,7 +3,6 @@ import { Command } from "commander";
 import { HARNESSES } from "../harnesses/index.js";
 import {
     DEFAULT_SESSION_TTL_SECONDS,
-    mintHarnessSessionKey,
     readHarnessSession,
     revokeHarnessSession,
 } from "../harnesses/session.js";
@@ -56,26 +55,9 @@ const OFF_MESSAGES = {
     unchanged: "was not connected; nothing changed.",
 };
 
-const runOn = async (harness: HarnessAdapter, rawOptions: HarnessOnOptions) => {
+const runOn = async (harness: HarnessAdapter, options: HarnessOnOptions) => {
     try {
-        const options = sessionOptions(rawOptions);
-        if (options.session) {
-            options.sessionKey = await mintHarnessSessionKey(
-                context(),
-                harness,
-                options,
-            );
-        }
-        let result: Awaited<ReturnType<HarnessAdapter["on"]>>;
-        try {
-            result = await harness.on(context(), options);
-        } catch (error) {
-            // The harness never started, so the session key has no owner.
-            if (options.session) {
-                await revokeHarnessSession(context(), harness.id);
-            }
-            throw error;
-        }
+        const result = await harness.on(context(), sessionOptions(options));
         await gen("/account/polli/harness-on", {
             method: "POST",
             body: { harness: harness.id },
@@ -91,11 +73,11 @@ const runOn = async (harness: HarnessAdapter, rawOptions: HarnessOnOptions) => {
 
 const runOff = async (harness: HarnessAdapter) => {
     try {
-        const result = await harness.off(context());
-        const revoked = await revokeHarnessSession(context(), harness.id);
-        if (revoked) {
+        // Before off, so a config error can't leave the key live.
+        if (await revokeHarnessSession(context(), harness.id)) {
             printInfo(`Revoked ${harness.label}'s session key.`);
         }
+        const result = await harness.off(context());
         const outcome = result.outcome ?? "unchanged";
         printSuccess(`${harness.label}: ${OFF_MESSAGES[outcome]}`);
         if (outcome !== "unchanged") printInfo(harness.restartHint);
@@ -107,13 +89,10 @@ const runOff = async (harness: HarnessAdapter) => {
 
 const runStatus = async (harness: HarnessAdapter) => {
     try {
-        printResult(await harness.status(context()));
-        const session = readHarnessSession(context(), harness.id);
-        if (session) {
-            const budget =
-                session.budget == null ? "no budget" : `$${session.budget}`;
-            printInfo(`Session key expires ${session.expiresAt} (${budget}).`);
-        }
+        printResult({
+            ...(await harness.status(context())),
+            session: readHarnessSession(context(), harness.id) ?? undefined,
+        });
     } catch (error) {
         fail(`Failed to inspect ${harness.label}`, error);
     }

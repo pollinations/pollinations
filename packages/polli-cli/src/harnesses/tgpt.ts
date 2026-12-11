@@ -103,6 +103,7 @@ export const tgpt: HarnessAdapter = {
         }
         const existingKey = readConfig(ctx).POLLINATIONS_API_KEY || null;
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey },
             options,
         );

@@ -260,6 +260,7 @@ export const vibe = {
         // Reject invalid or conflicting config before resolving a new key.
         configuredDocument(ctx, { model, models });
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
             options,
         );

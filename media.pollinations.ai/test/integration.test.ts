@@ -3473,6 +3473,13 @@ describe("media.pollinations.ai", () => {
         expect(
             (await extend("sk_alice", "2000-01-01T00:00:00.000Z")).status,
         ).toBe(404);
+        // A bad storedAt answers in the {error: string} shape of every
+        // other media error, not the validator's raw issue list.
+        const invalid = await extend("sk_alice", "yesterday");
+        expect(invalid.status).toBe(400);
+        expect(await invalid.json()).toEqual({
+            error: "Invalid JSON body (storedAt): Invalid ISO datetime",
+        });
 
         // A key another app received through Alice's sign-in sees and
         // deletes only that app's uploads (these came from pk_app_1).

@@ -1,7 +1,12 @@
 import { Buffer } from "node:buffer";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
-import { fetchUserImage, MAX_IMAGE_SIZE, UserImageError } from "@/userImage.ts";
+import {
+    claimRequestMedia,
+    fetchUserImage,
+    MAX_IMAGE_SIZE,
+    UserImageError,
+} from "@/userImage.ts";
 
 export function bufferToUint8Array(buffer: Buffer): Uint8Array<ArrayBuffer> {
     return new Uint8Array(buffer);
@@ -167,6 +172,7 @@ function canonicalInlineImage(url: string) {
                     "image_too_large",
                 );
             }
+            claimRequestMedia(url, size);
             return { mimeType, base64 };
         }
     }

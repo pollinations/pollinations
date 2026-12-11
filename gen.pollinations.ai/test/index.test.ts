@@ -208,6 +208,23 @@ describe("gen worker routing", () => {
         });
     });
 
+    it("refuses an oversized image edit upload before reading it", async () => {
+        const body = new Uint8Array(33 * 1024 * 1024);
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: {
+                "Content-Type": "multipart/form-data; boundary=x",
+                "Content-Length": String(body.length),
+            },
+            body,
+        });
+
+        expect(response.status).toBe(413);
+        await expect(response.json()).resolves.toMatchObject({
+            error: { message: "Request body exceeds the 32 MiB limit" },
+        });
+    });
+
     it("serves root metadata for social previews", async () => {
         const response = await fetchWorker("/");
 

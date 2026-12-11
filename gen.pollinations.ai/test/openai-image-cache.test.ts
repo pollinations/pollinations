@@ -20,6 +20,7 @@ import {
     prepareGenerationRequest,
 } from "@/middleware/generation-cache.ts";
 import { imageCache } from "@/middleware/media-cache.ts";
+import { MAX_REQUEST_MEDIA_BYTES } from "@/userImage.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import {
@@ -334,6 +335,57 @@ describe("OpenAI image cache", () => {
             expect(response.status).toBe(200);
             const result = await response.json<{ input: { seed?: number } }>();
             expect(result.input.seed).toBe(123);
+        },
+    );
+    it.each(["multipart", "json"])(
+        "refuses %s uploads over the request media allowance before generation",
+        async (encoding) => {
+            let generated = false;
+            const app = new Hono<Env>()
+                .use("*", async (c, next) => {
+                    c.set("model", {
+                        requested: "flux",
+                        resolved: "flux",
+                        definition:
+                            {} as Env["Variables"]["model"]["definition"],
+                    });
+                    await next();
+                })
+                .post("/v1/images/edits", prepareOpenAIImageEdit, () => {
+                    generated = true;
+                    return new Response("generated");
+                });
+            // Each fits the per-image limit; together they exceed the request's.
+            const image = new Uint8Array(MAX_REQUEST_MEDIA_BYTES / 2 + 1);
+            const form = new FormData();
+            form.set("prompt", "make it blue");
+            for (const name of ["one.png", "two.png"])
+                form.append(
+                    "image",
+                    new Blob([image], { type: "image/png" }),
+                    name,
+                );
+            const dataUri = `data:image/png;base64,${Buffer.from(image).toString("base64")}`;
+            const response = await app.fetch(
+                new Request("https://gen.pollinations.ai/v1/images/edits", {
+                    method: "POST",
+                    ...(encoding === "json"
+                        ? {
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                  prompt: "make it blue",
+                                  image: [
+                                      { image_url: dataUri },
+                                      { image_url: dataUri },
+                                  ],
+                              }),
+                          }
+                        : { body: form }),
+                }),
+                {} as CloudflareBindings,
+            );
+            expect(response.status).toBe(413);
+            expect(generated).toBe(false);
         },
     );
     it.each(["0", "2", "1.5", "many"])(

@@ -33,6 +33,7 @@ import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
+import { MAX_REQUEST_MEDIA_BYTES } from "@/userImage.ts";
 import { arrayBufferToBase64 } from "@/util.ts";
 
 // --- Helpers ---
@@ -149,6 +150,23 @@ function collectPassthrough(
     return result;
 }
 
+/**
+ * Refuse uploads over the request's media allowance before they are copied or
+ * anything is set aside for them. Linked images are counted as they download.
+ */
+function assertUploadsFit(images: (string | File)[]): void {
+    let bytes = 0;
+    for (const image of images) {
+        if (typeof image !== "string") bytes += image.size;
+        else if (image.startsWith("data:"))
+            bytes += ((image.length - image.indexOf(",") - 1) * 3) / 4;
+    }
+    if (bytes > MAX_REQUEST_MEDIA_BYTES)
+        throw new UpstreamError(413, {
+            message: `Uploaded images total ${Math.ceil(bytes)} bytes; one request accepts at most ${MAX_REQUEST_MEDIA_BYTES} bytes. Use smaller or fewer images.`,
+        });
+}
+
 /** Parse edits input from multipart or JSON. */
 async function parseEditInput(c: Context): Promise<{
     prompt: string;
@@ -180,11 +198,13 @@ async function parseEditInput(c: Context): Promise<{
             });
         const prompt = promptField;
 
-        const imageUrls: string[] = [];
-        for (const entry of [
+        const uploads = [
             ...formData.getAll("image"),
             ...formData.getAll("image[]"),
-        ]) {
+        ];
+        assertUploadsFit(uploads);
+        const imageUrls: string[] = [];
+        for (const entry of uploads) {
             if (typeof entry === "string") {
                 imageUrls.push(entry);
             } else if (entry instanceof File) {
@@ -274,6 +294,7 @@ async function parseEditInput(c: Context): Promise<{
         throw new UpstreamError(400, {
             message: "Missing required field: image",
         });
+    assertUploadsFit(imageUrls);
 
     return {
         prompt: parsed.data.prompt,

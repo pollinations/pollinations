@@ -16,6 +16,7 @@ import {
 import {
     durationError,
     type ModelDefinition,
+    type Usage,
 } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
@@ -84,6 +85,48 @@ import {
     UNDIARIZED_TRANSCRIPTION_RESPONSE_FORMATS,
 } from "./transcription-response.ts";
 import { generateZonosSpeech } from "./zonos-speech.ts";
+
+/**
+ * Re-throw a failure that happened after a synthesis provider's paid event,
+ * carrying the usage the success path would have reported. Settlement bills
+ * failures only from `error.billedUsage` (middleware/track.ts), so without
+ * this a completed, charged generation whose answer failed to ship settles
+ * $0 and the platform pays for it.
+ */
+function settlePaidAudioUsage(error: unknown, billedUsage: Usage): never {
+    if (error instanceof UpstreamError) {
+        // An error that already carries a provider-reported charge is kept
+        // verbatim; everything else keeps the provider diagnostics.
+        if (error.billedUsage) throw error;
+        throw new UpstreamError(error.status, {
+            message: error.message,
+            ...(error.requestUrl ? { requestUrl: error.requestUrl } : {}),
+            ...(error.requestBody !== undefined
+                ? { requestBody: error.requestBody }
+                : {}),
+            ...(error.upstreamStatus !== undefined
+                ? { upstreamStatus: error.upstreamStatus }
+                : {}),
+            ...(error.responseBody !== undefined
+                ? { responseBody: error.responseBody }
+                : {}),
+            ...(error.upstreamHeaders
+                ? { upstreamHeaders: error.upstreamHeaders }
+                : {}),
+            ...(error.errorCode ? { errorCode: error.errorCode } : {}),
+            ...(error.billedPricingInput
+                ? { billedPricingInput: error.billedPricingInput }
+                : {}),
+            billedUsage,
+        });
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new UpstreamError(502, {
+        message:
+            message || "Audio synthesis failed after the provider charged",
+        billedUsage,
+    });
+}
 
 export const CreateSpeechRequestSchema = z
     .object({
@@ -1989,25 +2032,38 @@ export async function generateSoundEffect(opts: {
             throw toUpstreamError(error);
         });
         const units = falBillableUnits(result);
-        const data = (await result.json()) as { audio?: { url?: string } };
-        if (!data.audio?.url) {
-            throw new UpstreamError(502, {
-                message: "Sound effects returned no audio output",
+        try {
+            const data = (await result.json()) as {
+                audio?: { url?: string };
+            };
+            if (!data.audio?.url) {
+                throw new UpstreamError(502, {
+                    message: "Sound effects returned no audio output",
+                });
+            }
+            const audio = await ensureUpstreamOk(
+                await fetch(data.audio.url),
+                data.audio.url,
+            );
+            return new Response(await audio.arrayBuffer(), {
+                headers: {
+                    "Content-Type": "audio/mpeg",
+                    ...buildUsageHeaders(
+                        modelName,
+                        createCompletionAudioSecondsUsage(units),
+                    ),
+                },
             });
+        } catch (error) {
+            // The job reached COMPLETED, so fal billed it (falClient
+            // documents that even a stopped poll runs and bills); the
+            // receipt's units are in hand, so a failure to ship the answer
+            // still settles what fal charged.
+            throw settlePaidAudioUsage(
+                error,
+                createCompletionAudioSecondsUsage(units),
+            );
         }
-        const audio = await ensureUpstreamOk(
-            await fetch(data.audio.url),
-            data.audio.url,
-        );
-        return new Response(await audio.arrayBuffer(), {
-            headers: {
-                "Content-Type": "audio/mpeg",
-                ...buildUsageHeaders(
-                    modelName,
-                    createCompletionAudioSecondsUsage(units),
-                ),
-            },
-        });
     }
 
     const rawResponse = await fetch(elevenLabsUrl, {
@@ -2461,40 +2517,56 @@ export async function generateQwenTts(opts: {
     });
     const response = await ensureUpstreamOk(rawResponse, config.endpoint);
 
-    const data = (await response.json()) as {
-        output?: { audio?: { url?: string } };
-        usage?: { characters?: number };
-    };
-    const audioUrl = data.output?.audio?.url;
-    if (!audioUrl) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: "Qwen TTS response missing audio URL",
+    // DashScope bills per character of the submitted text; the response
+    // reports the exact count when its body parses.
+    let billedCharacters = text.length;
+    try {
+        const data = (await response.json()) as {
+            output?: { audio?: { url?: string } };
+            usage?: { characters?: number };
+        };
+        if (typeof data.usage?.characters === "number") {
+            billedCharacters = data.usage.characters;
+        }
+        const audioUrl = data.output?.audio?.url;
+        if (!audioUrl) {
+            throw new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Qwen TTS response missing audio URL",
+            });
+        }
+
+        const audioResponse = await ensureUpstreamOk(
+            await fetch(audioUrl),
+            audioUrl,
+        );
+        const audioBuffer = await audioResponse.arrayBuffer();
+
+        const usageHeaders = {
+            ...buildUsageHeaders(
+                modelName,
+                createAudioTokenUsage(billedCharacters),
+            ),
+            "x-tts-voice": qwenVoice,
+        };
+
+        log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
+            bytes: audioBuffer.byteLength,
+            chars: billedCharacters,
         });
+
+        return new Response(audioBuffer, {
+            status: 200,
+            headers: { "Content-Type": "audio/wav", ...usageHeaders },
+        });
+    } catch (error) {
+        // DashScope already answered for the submitted text (the 200 is in
+        // hand), so a failure to parse or ship the artifact still settles
+        // the characters it charged.
+        throw settlePaidAudioUsage(
+            error,
+            createAudioTokenUsage(billedCharacters),
+        );
     }
-
-    const audioResponse = await ensureUpstreamOk(
-        await fetch(audioUrl),
-        audioUrl,
-    );
-    const audioBuffer = await audioResponse.arrayBuffer();
-
-    const usageHeaders = {
-        ...buildUsageHeaders(
-            modelName,
-            createAudioTokenUsage(data.usage?.characters ?? text.length),
-        ),
-        "x-tts-voice": qwenVoice,
-    };
-
-    log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
-        bytes: audioBuffer.byteLength,
-        chars: data.usage?.characters ?? text.length,
-    });
-
-    return new Response(audioBuffer, {
-        status: 200,
-        headers: { "Content-Type": "audio/wav", ...usageHeaders },
-    });
 }
 
 const OPENROUTER_SPEECH_ENDPOINT = "https://openrouter.ai/api/v1/audio/speech";
@@ -3037,24 +3109,41 @@ export async function generateOpenRouterGeminiSpeech(opts: {
         OPENROUTER_SPEECH_ENDPOINT,
     );
     const pcm = new Uint8Array(await response.arrayBuffer());
-    const generationId = response.headers.get("x-generation-id");
-    if (!pcm.length || pcm.length % 2 !== 0 || !generationId)
-        throw new UpstreamError(502, {
-            message:
-                "OpenRouter returned incomplete speech audio or no generation ID",
+    // Gemini TTS meters ~25 audio tokens per second of 24 kHz output; the
+    // exact count lives in the generation record, which the failure paths
+    // below cannot read — the pcm bytes in hand are the best measure of
+    // what the provider generated and charged.
+    const estimatedAudioTokens = Math.ceil((pcm.length / 2 / 24000) * 25);
+    try {
+        const generationId = response.headers.get("x-generation-id");
+        if (!pcm.length || pcm.length % 2 !== 0 || !generationId)
+            throw new UpstreamError(502, {
+                message:
+                    "OpenRouter returned incomplete speech audio or no generation ID",
+            });
+        const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
+        return new Response(
+            responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000),
+            {
+                headers: {
+                    "Content-Type":
+                        responseFormat === "pcm"
+                            ? "audio/pcm;rate=24000;channels=1"
+                            : "audio/wav",
+                    ...buildUsageHeaders(modelName, usage),
+                    "x-tts-voice": voice,
+                    "x-generation-id": generationId,
+                },
+            },
+        );
+    } catch (error) {
+        // The synthesis itself completed (the pcm bytes arrived), so
+        // OpenRouter/Gemini charged it: a failure to validate or price the
+        // answer still settles the generated audio instead of $0.
+        throw settlePaidAudioUsage(error, {
+            completionAudioTokens: estimatedAudioTokens,
         });
-    const usage = await readOpenRouterSpeechUsage(generationId, apiKey);
-    return new Response(responseFormat === "pcm" ? pcm : pcmToWav(pcm, 24000), {
-        headers: {
-            "Content-Type":
-                responseFormat === "pcm"
-                    ? "audio/pcm;rate=24000;channels=1"
-                    : "audio/wav",
-            ...buildUsageHeaders(modelName, usage),
-            "x-tts-voice": voice,
-            "x-generation-id": generationId,
-        },
-    });
+    }
 }
 
 export async function generateXaiSpeech(opts: {
@@ -3366,49 +3455,58 @@ export async function generateStableAudio3Medium(opts: {
     } catch (error) {
         throw toUpstreamError(error);
     }
-    const audioUrl =
-        typeof result.audio === "string" ? result.audio : result.audio?.url;
-    if (!audioUrl) {
-        throw new UpstreamError(502 as ContentfulStatusCode, {
-            message: "Stable Audio 3 Medium returned no audio URL",
-        });
-    }
-
-    const fileResponse = await ensureUpstreamOk(
-        await fetch(audioUrl),
-        audioUrl,
-    );
-    const audioBuffer = await fileResponse.arrayBuffer();
-    // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
-    // application/octet-stream — only trust the header when it's a real audio/*
-    // type, otherwise label it audio/mpeg so clients play it correctly.
-    const headerContentType = fileResponse.headers.get("content-type");
-    const contentType = headerContentType?.startsWith("audio/")
-        ? headerContentType
-        : "audio/mpeg";
-
     // Flat per-generation fee: always one output audio unit, plus one input
     // audio unit when a reference clip switches fal to audio-to-audio. The
     // registry prices the base + audio-input surcharge (see its cost block).
-    const usageHeaders = buildUsageHeaders(
-        "stability-ai/stable-audio-3-medium",
-        {
-            completionAudioTokens: 1,
-            promptAudioTokens: isAudioToAudio ? 1 : 0,
-        },
-    );
+    const paidUsage: Usage = {
+        completionAudioTokens: 1,
+        promptAudioTokens: isAudioToAudio ? 1 : 0,
+    };
+    try {
+        const audioUrl =
+            typeof result.audio === "string"
+                ? result.audio
+                : result.audio?.url;
+        if (!audioUrl) {
+            throw new UpstreamError(502 as ContentfulStatusCode, {
+                message: "Stable Audio 3 Medium returned no audio URL",
+            });
+        }
 
-    log.info("Stable Audio 3 Medium success: {bytes} bytes", {
-        bytes: audioBuffer.byteLength,
-    });
+        const fileResponse = await ensureUpstreamOk(
+            await fetch(audioUrl),
+            audioUrl,
+        );
+        const audioBuffer = await fileResponse.arrayBuffer();
+        // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
+        // application/octet-stream — only trust the header when it's a real audio/*
+        // type, otherwise label it audio/mpeg so clients play it correctly.
+        const headerContentType = fileResponse.headers.get("content-type");
+        const contentType = headerContentType?.startsWith("audio/")
+            ? headerContentType
+            : "audio/mpeg";
 
-    return new Response(audioBuffer, {
-        status: 200,
-        headers: {
-            "Content-Type": contentType,
-            ...usageHeaders,
-        },
-    });
+        const usageHeaders = buildUsageHeaders(
+            "stability-ai/stable-audio-3-medium",
+            paidUsage,
+        );
+
+        log.info("Stable Audio 3 Medium success: {bytes} bytes", {
+            bytes: audioBuffer.byteLength,
+        });
+
+        return new Response(audioBuffer, {
+            status: 200,
+            headers: {
+                "Content-Type": contentType,
+                ...usageHeaders,
+            },
+        });
+    } catch (error) {
+        // runFalJob already returned on COMPLETED: fal billed the flat fee,
+        // so a failure to fetch or ship the artifact still settles it.
+        throw settlePaidAudioUsage(error, paidUsage);
+    }
 }
 
 export async function generateStableAudio3Large(opts: {

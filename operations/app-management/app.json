@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Model Arena",
+    "url": "https://benjaminkincses.github.io/model-arena-game",
+    "description": "A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "benjaminkincses",
+    "githubUserId": "4175097",
+    "repositoryUrl": "https://github.com/benjaminkincses/model-arena-game",
+    "repositoryStars": null,
+    "discordUsername": "benjaminkincses",
+    "other": null,
+    "submittedDate": "2026-11-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/19565",
+    "approvedDate": "2026-12-11",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/91f60a5c-1c22-4de9-a17a-c512ecb399ce"
+  },
+  {
+    "emoji": "🎮",
     "name": "Machine Mind",
     "url": "https://benjaminkincses.github.io/machine-mind",
     "description": "A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside.",

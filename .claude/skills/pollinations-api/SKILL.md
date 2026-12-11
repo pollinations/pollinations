@@ -17,8 +17,9 @@ or when you only need one quick call.
 
 ## Auth
 
-- Keyless (no header): `GET /image/{prompt}` returns cached images only; a
-  URL that is not cached (same prompt and parameters) answers `401 UNAUTHORIZED`.
+- Keyless (no header): `GET /image/{prompt}` returns an image only when that
+  exact URL (prompt and parameters) is cached; any uncached URL answers
+  `401 UNAUTHORIZED`.
 - Authenticated: header `Authorization: Bearer $POLLINATIONS_API_KEY`
   (an existing key, or a user-approved device authorization below).
 - Same key permissions, billing and caching as the CLI path.
@@ -106,10 +107,10 @@ Each payment creates a new key; store it like the device authorization key above
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=flux
 ```
 
-Open the URL or `curl -o out.png "<url>"`. This example URL is cached and
-answers with an image, so discovery works without a key. Any other prompt or
-parameter that is not cached answers `401 UNAUTHORIZED`: get a key with the
-device flow above, then repeat the call with
+Open the URL or `curl -o out.png "<url>"`. Without a key it returns an image
+only when that exact URL is cached; any uncached URL answers
+`401 UNAUTHORIZED`: get a key with the device flow above, then repeat the call
+with
 `-H "Authorization: Bearer $POLLINATIONS_API_KEY"`.
 
 ## Text (OpenAI-compatible)

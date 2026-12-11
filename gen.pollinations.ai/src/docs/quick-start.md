@@ -15,7 +15,7 @@ print(response.choices[0].message.content)
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
 ```
 
-This URL returns an image without a key because that exact URL is already cached.
+Without a key, this URL returns an image only when that exact URL is cached.
 Generating a new image needs an API key: add
 `-H "Authorization: Bearer YOUR_API_KEY"`.
 

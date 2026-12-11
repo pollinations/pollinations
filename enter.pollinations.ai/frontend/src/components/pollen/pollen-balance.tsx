@@ -215,11 +215,11 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                     </InlineLink>{" "}
                                     or{" "}
                                     <InlineLink
-                                        href="mailto:billing@pollinations.ai"
+                                        href="mailto:hello@pollinations.ai"
                                         tone="quiet"
                                         showIcon={false}
                                     >
-                                        contact us
+                                        ask support to review your account
                                     </InlineLink>
                                     .
                                 </span>
@@ -349,7 +349,7 @@ export const BuyPollenPanel: FC<BuyPollenPanelProps> = ({
         </Surface>
         <Footnotes>
             {/* When auto top-up charges, stated before anyone turns it on.
-                "Paid": Quest Pollen doesn't trigger it. */}
+                "Paid": quest credit doesn't trigger it. */}
             <p className="flex items-start gap-1.5">
                 <RefreshIcon
                     aria-hidden="true"

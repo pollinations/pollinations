@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {
@@ -1238,6 +1239,49 @@ test("media text protocols share one edit generation with native edits", async (
     expect(mocks.deepInfra.state.requests).toHaveLength(1);
 });
 
+test("a media list checks image input on the first model the key may use", async ({
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "deepInfra");
+    const { key } = await createTestApiKey({
+        allowedModels: ["black-forest-labs/flux.1-schnell"],
+        user: { packBalance: 100 },
+    });
+    const { response, wait } = await fetchWorker("/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "prunaai/p-image-edit,black-forest-labs/flux.1-schnell",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "make the sky purple" },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/png;base64,${png1x1Base64}`,
+                            },
+                        },
+                    ],
+                },
+            ],
+        }),
+    });
+
+    // The key skips the edit model, and the model that remains is text-only.
+    expect(response.status, await response.clone().text()).toBe(400);
+    const { error } = (await response.json()) as { error: { message: string } };
+    expect(error.message).toContain(
+        'Model "black-forest-labs/flux.1-schnell" does not accept image input',
+    );
+    await wait();
+    expect(mocks.deepInfra.state.requests).toHaveLength(0);
+});
+
 test("native image edits reject a text-only model instead of dropping the image", async ({
     mocks,
 }) => {
@@ -1381,7 +1425,7 @@ test("speech without a model, or with the tts alias, uses free OpenAI TTS", asyn
         ...env,
         AZURE_MYCELI_PROD_SWEDEN_API_KEY: "azure-speech-test-key",
     });
-    // Quest Pollen only: a paid-only model would answer 402.
+    // quest-only: a paid-only model would answer 402.
     const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
     const speech = (body: Record<string, unknown>): RequestInit => ({
         method: "POST",
@@ -1465,7 +1509,7 @@ test("whisper srt cues are the segments OVH is asked for", async ({
         ...env,
         OVHCLOUD_API_KEY: "ovh-test-key",
     });
-    const { key } = await createTestApiKey({ user: { tierBalance: 100 } });
+    const { key } = await createTestApiKey({ user: { packBalance: 100 } });
     const form = new FormData();
     // Unique bytes so the transcription cache cannot answer instead.
     form.append("file", new File([crypto.randomUUID()], "clip.wav"));
@@ -1929,6 +1973,58 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
         isBilledUsage: true,
     });
 });
+
+test.for([
+    { model: "openai/gpt-6-astra", questAccess: false },
+    { model: "openai/gpt-6.2-astra", questAccess: false },
+    { model: "openai/gpt-6.3-astra", questAccess: false },
+    { model: "openai/gpt-6.2-sol", questAccess: true },
+])(
+    "Quest-only Chat access for $model is $questAccess",
+    async ({ model, questAccess }, { mocks }) => {
+        await mocks.enable("tinybird", "responsesDirect");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+
+        const body = await response.text();
+        expect(response.status, body).toBe(200);
+        await wait();
+
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(balance.packBalance).toBe(0);
+        if (questAccess) {
+            expect(body).toContain("direct response");
+            expect(mocks.responsesDirect.state.requests).toHaveLength(1);
+            expect(billed).toHaveLength(1);
+            expect(billed[0].modelUsed).toBe(model);
+            expect(balance.tierBalance).toBeLessThan(100);
+            expect(balance.tierBalance).toBeCloseTo(
+                100 - billed[0].totalPrice,
+                8,
+            );
+        } else {
+            expect(body).toMatch(/This model uses the paid balance only/);
+            expect(mocks.responsesDirect.state.requests).toHaveLength(0);
+            expect(billed).toHaveLength(0);
+            expect(balance.tierBalance).toBe(100);
+        }
+    },
+);
 
 test("Chat-over-Responses streaming converts events and bills terminal usage", async ({
     paidApiKey,
@@ -2552,8 +2648,8 @@ test.for([
 test.for([
     {
         direction: "native to adapted",
-        primary: "meta/llama-3.3-70b-instruct",
-        fallback: "meta/llama-3.3-70b-instruct:deepinfra",
+        primary: "mistralai/mistral-small-3.2",
+        fallback: "mistralai/mistral-small-3.2:deepinfra",
         failing: "responsesDirect",
     },
     {
@@ -3593,7 +3689,7 @@ test("caller-list skips a choice over a finite key budget", async ({
     await mocks.enable("tinybird", "portkeyDirect", "responsesDirect");
     const caller = await createTestApiKey({
         user: { tierBalance: 100, packBalance: 100 },
-        pollenBudget: 0.05,
+        pollenBudget: 0.04,
     });
     await env.KV.put(
         "model-stats-v3",
@@ -3635,7 +3731,7 @@ test("caller-list skips a choice over a finite key budget", async ({
         .select()
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, caller.id));
-    expect(key.pollenBalance).toBe(0.05);
+    expect(key.pollenBalance).toBe(0.04);
     expect(await getUserBalance(db, caller.userId)).toEqual({
         tierBalance: 100,
         packBalance: 100,
@@ -4191,9 +4287,17 @@ test("gpt-image-2 does not retry a dead reference image link on OpenAI", async (
 });
 
 test("the sana alias routes to the dreamshaper pool and records its flat price", async ({
-    paidApiKey,
     mocks,
 }) => {
+    // DreamShaper is reserved for the Classic API's account
+    const { key: classicApiKey } = await createTestApiKey({
+        // Above the account's refill line, so no refill runs
+        user: {
+            id: INTERNAL_AUTOMATION_USER_ID,
+            tierBalance: 50,
+            packBalance: 50,
+        },
+    });
     const existing = await env.KV.list({ prefix: "image:server:test:sana:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
 
@@ -4212,12 +4316,12 @@ test("the sana alias routes to the dreamshaper pool and records its flat price",
     expect(registerResponse.status).toBe(200);
     await mocks.enable("tinybird", "imageBackend");
 
-    // Requested as "sana" on purpose: the old name has to keep working for the
-    // legacy image proxy worker and existing callers.
+    // Requested as "sana" on purpose: the Classic image API calls it by this
+    // old name.
     const { response, wait } = await fetchWorker(
         "/image/fast%20flower?model=sana&width=512&height=512&seed=42",
         {
-            headers: { authorization: `Bearer ${paidApiKey}` },
+            headers: { authorization: `Bearer ${classicApiKey}` },
         },
     );
 

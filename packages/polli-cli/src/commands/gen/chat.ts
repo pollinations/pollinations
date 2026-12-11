@@ -2,10 +2,9 @@ import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { Command } from "commander";
-import { requireKey } from "../../lib/api.js";
+import { paymentHint, requireKey } from "../../lib/api.js";
 import { POLLI_CLIENT } from "../../lib/client.js";
 import { BASE_URL } from "../../lib/config.js";
-import { budgetHint } from "../../lib/errors.js";
 import { numberOption } from "../../lib/number-option.js";
 import { getOutputMode, printError, printResult } from "../../lib/output.js";
 import { streamSSE, throwIfFailed } from "../../lib/stream.js";
@@ -98,7 +97,7 @@ export function createChatCommand() {
 
                     if (!res.ok) {
                         const errText = await res.text().catch(() => "");
-                        const hint = await budgetHint(res.status, errText);
+                        const hint = paymentHint(res.status, errText);
                         if (hint) {
                             printError(hint);
                             stopped = true;
@@ -178,6 +177,16 @@ export function createChatCommand() {
             let stopped = false;
             let pending: Promise<void> | undefined;
 
+            // A closed output pipe (`polli gen chat --json | head -1`) ends the
+            // session: stop sending turns whose replies nobody can read.
+            const outputs = [process.stdout, process.stderr];
+            const stopOnClosedPipe = (err: NodeJS.ErrnoException) => {
+                if (err.code !== "EPIPE") return;
+                stopped = true;
+                rl.close();
+            };
+            for (const out of outputs) out.on("error", stopOnClosedPipe);
+
             rl.prompt();
 
             const handleLine = async (line: string) => {
@@ -245,6 +254,9 @@ export function createChatCommand() {
             rl.on("close", () => {
                 closed = true;
                 const finish = () => {
+                    // Only now: EOF still drains queued turns that EPIPE must stop.
+                    for (const out of outputs)
+                        out.off("error", stopOnClosedPipe);
                     if (opts.save) saveTranscript(opts.save);
                     process.exitCode ??= 0;
                 };

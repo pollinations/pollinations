@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { isD1Overloaded } from "./d1-calls.ts";
 import {
     getTinybirdDatasourceIngestUrl,
     sendErrorEventToTinybird,
@@ -18,6 +19,7 @@ import {
     type RequestInputs,
     stringifyRequestInputs,
 } from "./observability/request-inputs.ts";
+import type { PricingInput } from "./registry/cost-variants.ts";
 import type { Usage } from "./registry/registry.ts";
 import { getRoutePath } from "./util.ts";
 
@@ -56,6 +58,8 @@ type UpstreamErrorOptions = {
      * xAI video rejected after generation. Tracking charges it.
      */
     billedUsage?: Usage;
+    /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
+    billedPricingInput?: PricingInput;
 };
 
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
@@ -68,6 +72,7 @@ export class UpstreamError extends HTTPException {
     public readonly upstreamHeaders?: UpstreamHeaders;
     public readonly errorCode?: OverrideErrorCode;
     public readonly billedUsage?: Usage;
+    public readonly billedPricingInput?: PricingInput;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
@@ -78,6 +83,7 @@ export class UpstreamError extends HTTPException {
         this.upstreamHeaders = options?.upstreamHeaders;
         this.errorCode = options?.errorCode;
         this.billedUsage = options?.billedUsage;
+        this.billedPricingInput = options?.billedPricingInput;
     }
 
     /** Keep the provider status for diagnostics and retries; expose gateway failures as 5xx. */
@@ -180,12 +186,14 @@ const OVERRIDE_ERROR_CODES = {
         "invalid_image_url",
         "image_too_large",
         "unsupported_image_media_type",
+        "context_length_exceeded",
         "output_token_limit_exceeded",
         "unsupported_parameter",
     ],
     422: ["content_policy_violation"],
-    429: ["community_model_rate_limit"],
+    429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
     502: ["empty_response"],
+    503: ["provider_rate_limit"],
 } as const;
 
 export type OverrideErrorCode =
@@ -320,6 +328,15 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
     // Set the error on the context for it to be tracked
     c.set("error", err);
 
+    // D1 runs one query at a time and refuses work while its queue is full,
+    // usually for a few seconds. Ask clients to back off instead of retrying,
+    // whichever error wraps the overload.
+    if (isD1Overloaded(err)) {
+        await emitServerError(c, err, 503, timestamp, log);
+        c.header("Retry-After", "5");
+        return c.json(createInternalErrorResponse(err, 503, timestamp), 503);
+    }
+
     if (err instanceof UpstreamError) {
         const status = err.status;
         if (status >= 500)
@@ -328,6 +345,10 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("UpstreamError: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (err.errorCode === "provider_rate_limit") {
+            const retryAfter = providerRetryAfter(err);
+            if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
             createUpstreamErrorResponse(err, status, timestamp),
@@ -343,6 +364,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             log.trace("HttpException: {message}", {
                 message: err.message || getDefaultErrorMessage(err.status),
             });
+        }
+        if (
+            err instanceof PaymentRequiredError &&
+            err.errorCode === "CONCURRENCY_LIMIT"
+        ) {
+            c.header("Retry-After", "2");
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
@@ -453,6 +480,28 @@ function createInternalErrorResponse(
     });
 }
 
+/** Providers can supply Retry-After, milliseconds, or a delay in the TPM error. */
+function providerRetryAfter(error: UpstreamError): string | undefined {
+    const standard = error.upstreamHeaders?.["retry-after"];
+    if (
+        standard &&
+        (/^\d+$/.test(standard) || Number.isFinite(Date.parse(standard)))
+    )
+        return standard;
+    const ms = error.upstreamHeaders?.["retry-after-ms"];
+    if (ms && /^\d+$/.test(ms)) return String(Math.ceil(Number(ms) / 1000));
+    const delay = /please try again in (\d+(?:\.\d+)?)(ms|s)\b/i.exec(
+        error.message,
+    );
+    if (delay)
+        return String(
+            Math.ceil(
+                Number(delay[1]) / (delay[2].toLowerCase() === "ms" ? 1000 : 1),
+            ),
+        );
+    return undefined;
+}
+
 function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
@@ -466,6 +515,12 @@ function createUpstreamErrorResponse(
             upstreamBody: error.responseBody,
         },
         code: error.errorCode,
+        message:
+            error.errorCode === "context_length_exceeded"
+                ? "The input exceeds the model’s context window. Shorten it before retrying."
+                : error.errorCode === "provider_rate_limit"
+                  ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
+                  : undefined,
     });
 }
 
@@ -519,7 +574,7 @@ export function getDefaultErrorMessage(status: number): string {
     const messages: Record<number, string> = {
         400: "Something was wrong with the input data, check the details for more info.",
         401: "Authentication required. Please provide an API key via Authorization header (Bearer token) or ?key= query parameter.",
-        402: "Balance too low or API key budget exhausted.",
+        402: "Check the account balance and key budget.",
         403: "Access denied! You don't have the required permissions for this resource or model.",
         404: "Oh no, there's nothing here.",
         405: "That HTTP method isn't supported here. Please check the API docs.",

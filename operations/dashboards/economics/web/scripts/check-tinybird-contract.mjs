@@ -37,7 +37,7 @@ export async function checkTinybirdContract({
             "economics_pollen_usage_snapshot_api",
         ].includes(pollenPipe)
     ) {
-        throw new Error("Unsupported Pollen endpoint");
+        throw new Error("Unsupported credit usage endpoint");
     }
     const failures = [];
     for (const pipe of REQUIRED_PIPES) {

@@ -16,7 +16,10 @@ import {
     callAzureFluxKontext,
 } from "./models/azureFluxKontextModel.js";
 import { callAzureMaiImage } from "./models/azureMaiImageModel.ts";
-import { callFalFallbackImage } from "./models/falFallbackMediaModel.ts";
+import {
+    callFalFallbackImage,
+    callFalFlux31Image,
+} from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
@@ -32,6 +35,7 @@ import { callKreaImageAPI } from "./models/kreaModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
+    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -39,6 +43,7 @@ import {
     callOpenRouterQwenImage3API,
     callOpenRouterQwenImage21ProAPI,
     callOpenRouterRecraftFlashAPI,
+    callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
@@ -51,7 +56,10 @@ import {
 } from "./models/prunaModel.ts";
 import { callArrowSVGAPI } from "./models/quiverSvgModel.ts";
 import { callQwenImageAPI } from "./models/qwenImageModel.ts";
-import { callRecraftFlashFalAPI } from "./models/recraftFalModel.ts";
+import {
+    callRecraftFlashFalAPI,
+    callRecraftProVectorFalAPI,
+} from "./models/recraftFalModel.ts";
 import { callReplicateFallbackImage } from "./models/replicateFallbackImageModel.ts";
 import { callSeedream5API } from "./models/seedream5ReplicateModel.ts";
 import {
@@ -61,7 +69,10 @@ import {
 import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
 import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
-import { callVertexAIGeminiImageAPI } from "./models/vertexAIGeminiImageModel.ts";
+import {
+    callNanoBanana3ImageAPI,
+    callVertexAIGeminiImageAPI,
+} from "./models/vertexAIGeminiImageModel.ts";
 import { callWanImageAPI } from "./models/wanImageModel.ts";
 import { callXaiImageAPI } from "./models/xaiModel.ts";
 import { callZImageFalAPI } from "./models/zImageFalModel.ts";
@@ -200,7 +211,7 @@ async function resizeInputImageForGptImage(
 }
 
 /**
- * Calls self-hosted image generation servers (zimage or flux pool).
+ * Calls self-hosted image generation servers (zimage, flux, sana, or moss pool).
  * @param {string} prompt - The prompt for image generation.
  * @param {Object} safeParams - The parameters for image generation.
  * @param {ServerType} poolType - Which registered server pool to use.
@@ -641,8 +652,11 @@ const callGPTImageWithEndpoint = async (
         const longEdge = Math.max(w, h);
         if (longEdge > 3840) {
             const scale = 3840 / longEdge;
-            w = Math.floor((w * scale) / 16) * 16;
-            h = Math.floor((h * scale) / 16) * 16;
+            // Round each edge to the nearest step. Flooring them independently
+            // can shorten both by one step and push a 3:1 request past the
+            // provider's cap (7392x2464 became 3824x1264).
+            w = Math.round((w * scale) / 16) * 16;
+            h = Math.round((h * scale) / 16) * 16;
         }
         let pixels = w * h;
         if (pixels < 655360) {
@@ -980,6 +994,7 @@ const generateImage = async (
             }
         }
 
+        case "google/gemini-nano-banana-3":
         case "google/gemini-nano-banana-2.1":
         case "google/gemini-nano-banana-2.1:vercel":
         case "google/gemini-2.5-flash-image":
@@ -994,6 +1009,10 @@ const generateImage = async (
             try {
                 if (safeParams.safe) {
                     await requireSafePrompt(prompt, safeParams, userInfo);
+                }
+
+                if (safeParams.model === "google/gemini-nano-banana-3") {
+                    return callNanoBanana3ImageAPI(prompt, safeParams);
                 }
 
                 return safeParams.model ===
@@ -1082,6 +1101,12 @@ const generateImage = async (
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
+        case "black-forest-labs/flux-3-1-image":
+            return await callOpenRouterFlux31API(prompt, safeParams);
+
+        case "black-forest-labs/flux-3-1-image:fal":
+            return await callFalFlux31Image(prompt, safeParams);
+
         case "black-forest-labs/flux-3-image-klein":
             return await callFalQwenImageAPI(
                 prompt,
@@ -1140,6 +1165,7 @@ const generateImage = async (
             return await callSeedream5API(prompt, safeParams);
 
         case "bytedance/seedream-5.0-lite:fal":
+        case "black-forest-labs/flux.2-klein-4b:fal":
             return await callFalFallbackImage(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":
@@ -1205,6 +1231,12 @@ const generateImage = async (
 
         case "x-ai/grok-imagine-image-2.0:openrouter":
             return await callOpenRouterGrokImagineImage2API(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector":
+            return await callRecraftProVectorFalAPI(prompt, safeParams);
+
+        case "recraft/recraft-v4.1-pro-vector:openrouter":
+            return await callOpenRouterRecraftProVectorAPI(prompt, safeParams);
 
         case "recraft/recraft-v4.1-vector":
             return await callOpenRouterRecraftVectorAPI(prompt, safeParams);
@@ -1282,6 +1314,9 @@ const generateImage = async (
         case "black-forest-labs/flux.1-schnell":
             return await callSelfHostedServer(prompt, safeParams, "flux");
 
+        case "openmoss/moss-image":
+            return await callSelfHostedServer(prompt, safeParams, "moss");
+
         case "black-forest-labs/flux.1-schnell:deepinfra":
             return await callFluxSchnellDeepInfraAPI(prompt, safeParams);
 
@@ -1297,12 +1332,21 @@ const generateImage = async (
 
 // GPT Image logging functions have been moved to utils/gptImageLogger.js
 
-const prepareMetadata = (
+// Output images can end up public (shared links, app galleries), so their EXIF
+// leaves out the caller's input media URLs.
+export const prepareMetadata = (
     prompt: string,
     originalPrompt: string,
     safeParams: ImageParams,
-): ImageParams & { prompt: string; originalPrompt: string } => {
-    return { prompt, originalPrompt, ...safeParams };
+) => {
+    const {
+        image: _image,
+        reference_images: _referenceImages,
+        reference_videos: _referenceVideos,
+        reference_audios: _referenceAudios,
+        ...params
+    } = safeParams;
+    return { prompt, originalPrompt, ...params };
 };
 
 /**

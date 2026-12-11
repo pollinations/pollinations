@@ -12,6 +12,10 @@ import {
 } from "../scripts/generate-apidocs.ts";
 import { requestExampleErrors } from "../scripts/validate-request-examples.ts";
 import { authenticateDocsRequest } from "../src/docs-client/request-auth.ts";
+import {
+    saveDocsReturn,
+    takeDocsReturn,
+} from "../src/docs-client/sign-in-return.ts";
 import worker from "../src/index.ts";
 import { E2B_PATH, e2bRoutes } from "../src/routes/e2b.ts";
 
@@ -101,6 +105,54 @@ describe("docs routes", () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    const memoryStorage = () => {
+        const items = new Map<string, string>();
+        return {
+            getItem: (key: string) => items.get(key) ?? null,
+            setItem: (key: string, value: string) => items.set(key, value),
+            removeItem: (key: string) => items.delete(key),
+        } as unknown as Storage;
+    };
+    const page = "/docs/tag/sites?view=1#deploy";
+
+    it("returns to the starting page once sign-in brings a key", () => {
+        const storage = memoryStorage();
+        expect(saveDocsReturn(() => storage, page)).toBe(true);
+        expect(takeDocsReturn(() => storage, "?code=abc&state=xyz")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: page,
+        });
+        // The saved page is used once.
+        expect(takeDocsReturn(() => storage, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
+    });
+
+    it("returns to the starting page right away when access is denied", () => {
+        const storage = memoryStorage();
+        saveDocsReturn(() => storage, page);
+        expect(
+            takeDocsReturn(() => storage, "?error=access_denied&state=xyz"),
+        ).toEqual({ returnNow: page, returnAfterSignIn: null });
+    });
+
+    it("keeps the docs working when storage is blocked or full", () => {
+        const blocked = () => {
+            throw new DOMException("Storage is disabled", "SecurityError");
+        };
+        expect(saveDocsReturn(blocked, page)).toBe(false);
+        const full = memoryStorage();
+        full.setItem = () => {
+            throw new DOMException("Quota exceeded", "QuotaExceededError");
+        };
+        expect(saveDocsReturn(() => full, page)).toBe(false);
+        expect(takeDocsReturn(blocked, "?code=abc")).toEqual({
+            returnNow: null,
+            returnAfterSignIn: null,
+        });
     });
 
     it("redirects the alternate docs hostname to the registered sign-in host", async () => {
@@ -525,7 +577,20 @@ describe("docs routes", () => {
         const realtimeResponses = realtimeGet?.responses as
             | Record<string, unknown>
             | undefined;
-        expect(realtimeResponses?.["426"]).toBeDefined();
+        expect(realtimeResponses?.["400"]).toMatchObject({
+            content: {
+                "application/json": {
+                    schema: {
+                        anyOf: expect.arrayContaining([
+                            expect.objectContaining({ required: ["error"] }),
+                        ]),
+                    },
+                },
+            },
+        });
+        expect(realtimeResponses?.["426"]).toMatchObject({
+            content: { "text/plain": { schema: { type: "string" } } },
+        });
         expect(realtimeResponses?.["503"]).toBeDefined();
         expect(
             renderEndpoint(schema, "get", "/v1/realtime", realtimeGet ?? {}),
@@ -769,10 +834,123 @@ describe("docs routes", () => {
             'property="og:image" content="https://gen.pollinations.ai/og-image.png"',
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
-        expect(html).toContain(
-            "window.location.hash === '#tag/byop' || window.location.hash === '#tag/connect-user-wallets'",
+        // Old /docs#tag/... links: renamed slugs map to today's sections.
+        expect(html).toContain("mcp: 'mcp-servers'");
+        expect(html).toMatch(/var sections = \[[^\]]*"mcp-servers"/);
+    });
+
+    const docsHtml = async (path: string) => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`),
+            envWithEnterSchema({}),
+            ctx,
         );
-        expect(html).toContain("#tag/pollinations-pay");
+        await waitOnExecutionContext(ctx);
+        const html = await response.text();
+        const fallback = html.slice(
+            html.indexOf('<div id="docs-text">'),
+            html.indexOf('<div id="app"></div>'),
+        );
+        return { response, html, fallback };
+    };
+
+    it("gives each docs section its own URL with its own text in the first response", async () => {
+        const { response, html, fallback } = await docsHtml(
+            "/docs/tag/pollinations-pay",
+        );
+
+        expect(response.status).toBe(200);
+        expect(html).toContain(
+            "<title>Pollinations Pay – Pollinations API Docs</title>",
+        );
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/pollinations-pay" />',
+        );
+        expect(html).toContain('"basePath": "/docs"');
+        expect(fallback).toContain("<h1>Pollinations Pay</h1>");
+        expect(fallback).not.toContain("<h1>MCP Servers</h1>");
+        // Screenshots stay images; other raw HTML stays escaped.
+        expect(fallback).not.toContain("&lt;p align=");
+        expect(fallback).toContain(
+            '<img src="https://media.pollinations.ai/80a72314-b119-4017-a98d-17cd177802aa"',
+        );
+        // The text leaves only once Scalar has rendered this section.
+        expect(html).toContain('[id=\\"api/tag/pollinations-pay\\"]');
+    });
+
+    it("serves an operation under its section's page", async () => {
+        const { response, html, fallback } = await docsHtml(
+            "/docs/tag/image/GET/image/%7Bprompt%7D",
+        );
+        expect(response.status).toBe(200);
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs/tag/image" />',
+        );
+        // The section's endpoints are readable without running Scalar.
+        expect(fallback).toContain("<code>GET /image/{prompt}</code>");
+        expect(fallback).toContain("<code>seed</code>");
+        expect(fallback).not.toContain("<code>GET /video/{prompt}</code>");
+    });
+
+    it("includes Enter endpoints in their section's first response", async () => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/docs/tag/quests"),
+            envWithEnterSchema({
+                openapi: "3.1.0",
+                info: { title: "Enter", version: "0.0.0" },
+                paths: {
+                    "/api/quests/catalog": {
+                        get: {
+                            tags: ["✨ Quests"],
+                            summary: "List open quests",
+                        },
+                    },
+                },
+            }),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        const html = await response.text();
+        const fallback = html.slice(
+            html.indexOf('<div id="docs-text">'),
+            html.indexOf('<div id="app"></div>'),
+        );
+        expect(fallback).toContain("<h2>List open quests</h2>");
+        expect(fallback).toContain("<code>GET /quests/catalog</code>");
+    });
+
+    it("answers an unknown section with 404", async () => {
+        const { response, html } = await docsHtml("/docs/tag/no-such-section");
+        expect(response.status).toBe(404);
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs" />',
+        );
+        const ctx = createExecutionContext();
+        const markdown = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/tag/no-such-section",
+                {
+                    headers: { accept: "text/markdown" },
+                },
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(markdown.status).toBe(404);
+        expect(markdown.headers.get("content-type")).toContain("text/markdown");
+    });
+
+    it("links every section from the docs home text and escapes raw HTML", async () => {
+        const { html, fallback } = await docsHtml("/docs");
+        expect(html).toContain(
+            '<link rel="canonical" href="https://gen.pollinations.ai/docs" />',
+        );
+        expect(fallback).toContain('<a href="/docs/tag/pollinations-pay">');
+        expect(fallback).toContain('<a href="/docs/tag/mcp-servers">');
+        expect(fallback).not.toContain("<video");
     });
 
     it("adds the pinned sign-in button without rendering credentials", async () => {
@@ -793,7 +971,7 @@ describe("docs routes", () => {
         const html = await response.text();
         expect(response.status).toBe(200);
         expect(html).toContain(
-            '<polli-connect app-key="pk_docs_test" budget="5" expiry="7" hide-buy-pollen',
+            '<polli-connect app-key="pk_docs_test" label="Connect account" budget="5" expiry="7" hide-buy-pollen',
         );
         let menuLinks: string | null = null;
         await new HTMLRewriter()
@@ -820,11 +998,14 @@ describe("docs routes", () => {
                 icon: "bug",
             },
         ]);
+        // The button's script loads once the button sits in the drawer.
         expect(html).toMatch(
-            /<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^"]+\/dist\/connect\.js" integrity="sha384-[^"]+" crossorigin="anonymous">/,
+            /connectScript\.src = 'https:\/\/cdn\.jsdelivr\.net\/npm\/@pollinations\/ui@[^']+\/dist\/connect\.js';\s+connectScript\.integrity = 'sha384-[^']+';\s+connectScript\.crossOrigin = 'anonymous';/,
         );
         // The page runs the tested helper's own source.
         expect(html).toContain(String(authenticateDocsRequest));
+        expect(html).toContain(String(takeDocsReturn));
+        expect(html).toContain(String(saveDocsReturn));
         expect(html).toContain(
             "window.pollinationsDocsReference = Scalar.createApiReference(",
         );
@@ -841,7 +1022,8 @@ describe("docs routes", () => {
         await waitOnExecutionContext(ctx);
         const html = await response.text();
         expect(html).not.toContain("<polli-connect");
-        expect(html).not.toContain("connect.js");
+        // The guide text mentions connect.js; only the script tag must be absent.
+        expect(html).not.toMatch(/<script[^>]+connect\.js/);
     });
 
     it("keeps support links in the drawer without an app key, but omits Dashboard", async () => {
@@ -974,7 +1156,7 @@ describe("docs routes", () => {
             ctx,
         );
         expect(mcpRes.status).toBe(301);
-        expect(mcpRes.headers.get("Location")).toBe("/docs#tag/mcp-servers");
+        expect(mcpRes.headers.get("Location")).toBe("/docs/tag/mcp-servers");
 
         const agentsRes = await worker.fetch(
             new Request("https://gen.pollinations.ai/docs/guides/agents", {
@@ -985,7 +1167,7 @@ describe("docs routes", () => {
         );
         expect(agentsRes.status).toBe(301);
         expect(agentsRes.headers.get("Location")).toBe(
-            "/docs#tag/publish-an-agent",
+            "/docs/tag/publish-an-agent",
         );
 
         const modelsRes = await worker.fetch(
@@ -997,7 +1179,7 @@ describe("docs routes", () => {
         );
         expect(modelsRes.status).toBe(301);
         expect(modelsRes.headers.get("Location")).toBe(
-            "/docs#tag/publish-a-model",
+            "/docs/tag/publish-a-model",
         );
 
         const walletRes = await worker.fetch(
@@ -1009,7 +1191,7 @@ describe("docs routes", () => {
         );
         expect(walletRes.status).toBe(301);
         expect(walletRes.headers.get("Location")).toBe(
-            "/docs#tag/pollinations-pay",
+            "/docs/tag/pollinations-pay",
         );
 
         const missingRes = await worker.fetch(
@@ -1045,15 +1227,26 @@ describe("docs routes", () => {
         expect(apiBody).not.toContain("/v1/audio/transcriptions/realtime");
         expect(apiBody).not.toContain("## Pollinations Pay");
 
-        const byopRes = await worker.fetch(
+        const payRes = await worker.fetch(
+            new Request(
+                "https://gen.pollinations.ai/docs/llm.txt?section=pollinations-pay",
+            ),
+            envWithEnterSchema({}),
+            ctx,
+        );
+        expect(payRes.status).toBe(200);
+        const payBody = await payRes.text();
+        expect(payBody).toContain("## Pollinations Pay");
+
+        const legacyPayRes = await worker.fetch(
             new Request(
                 "https://gen.pollinations.ai/docs/llm.txt?section=byop",
             ),
             envWithEnterSchema({}),
             ctx,
         );
-        expect(byopRes.status).toBe(200);
-        expect(await byopRes.text()).toContain("## Pollinations Pay");
+        expect(legacyPayRes.status).toBe(200);
+        expect(await legacyPayRes.text()).toBe(payBody);
 
         const modelsRes = await worker.fetch(
             new Request(

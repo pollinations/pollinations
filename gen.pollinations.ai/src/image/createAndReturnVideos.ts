@@ -10,11 +10,19 @@ import {
     callFalFallbackVideo,
     callMireloSfxAPI,
 } from "./models/falFallbackMediaModel.ts";
-import { callFluxMaxVideoAPI } from "./models/fluxMaxVideoModel.ts";
+import {
+    callFlux31VideoAPI,
+    callFluxMaxVideoAPI,
+} from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "./models/happyWanVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
+import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
 import { callLtxVideo } from "./models/ltxVideoModel.ts";
 import {
     callMinimaxH3API,
@@ -24,10 +32,16 @@ import {
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
+    callOpenRouterFlux31VideoAPI,
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
-import { callPrunaVideoAPI } from "./models/prunaModel.ts";
+import {
+    callPrunaLipsyncAPI,
+    callPrunaReplaceAPI,
+    callPrunaUpscaleTurboAPI,
+    callPrunaVideoAPI,
+} from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
 import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
@@ -35,6 +49,7 @@ import { callSeedanceV2API } from "./models/seedanceV2VideoModel.ts";
 import {
     callVeoAPI,
     callVeoReplicateAPI,
+    type StreamedVideoGenerationResult,
     type VideoGenerationResult,
 } from "./models/veoVideoModel.ts";
 import { callWan3FalAPI } from "./models/wan3FalVideoModel.ts";
@@ -46,7 +61,7 @@ import {
 import { callXaiVideoAPI } from "./models/xaiVideoModel.ts";
 import type { ImageParams } from "./params.ts";
 
-export type { VideoGenerationResult };
+export type { StreamedVideoGenerationResult, VideoGenerationResult };
 
 const logOps = debug("pollinations:video:ops");
 const VIDEO_MODEL_IDS = new Set(getVideoModelIds());
@@ -54,12 +69,11 @@ const VIDEO_MODEL_IDS = new Set(getVideoModelIds());
 export async function createAndReturnVideo(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
     logOps("Starting video generation:", { prompt, model: safeParams.model });
 
-    let result: VideoGenerationResult;
+    let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
-        case "google/gemini-omni-1.1-flash":
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;
@@ -113,8 +127,30 @@ export async function createAndReturnVideo(
         case "alibaba/wan-3.0:fal":
             result = await callWan3FalAPI(prompt, safeParams);
             break;
+        case "alibaba/happywan":
+            result = await callHappyWanAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime":
+            result = await callHappyWanAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "prime");
+            break;
         case "prunaai/p-video":
+        case "prunaai/p-video:replicate":
             result = await callPrunaVideoAPI(prompt, safeParams);
+            break;
+        case "prunaai/p-video-upscale":
+            result = await callPrunaUpscaleTurboAPI(safeParams);
+            break;
+        case "prunaai/p-video-2-pro-lipsync":
+            result = await callPrunaLipsyncAPI(safeParams);
+            break;
+        case "prunaai/p-video-2-pro-replace":
+            result = await callPrunaReplaceAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
@@ -136,8 +172,18 @@ export async function createAndReturnVideo(
         case "lightricks/ltx-2.5-pro:azure":
             result = await callLtxVideo(prompt, safeParams);
             break;
+        case "lightricks/ltx-2.5-fast":
+        case "lightricks/ltx-2.5-fast:fal":
+            result = await callLtxFastVideo(prompt, safeParams);
+            break;
         case "black-forest-labs/flux-3-max":
             result = await callFluxMaxVideoAPI(prompt, safeParams);
+            break;
+        case "black-forest-labs/flux-3.1-video":
+            result = await callFlux31VideoAPI(prompt, safeParams);
+            break;
+        case "black-forest-labs/flux-3.1-video:openrouter":
+            result = await callOpenRouterFlux31VideoAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video-1.5":
             result = await callXaiVideoAPI(
@@ -185,7 +231,7 @@ export async function createAndReturnVideo(
 
     logOps("Video generation complete:", {
         durationSeconds: result.durationSeconds,
-        bufferSize: result.buffer.length,
+        bytes: "stream" in result ? result.length : result.buffer.length,
     });
     return result;
 }

@@ -51,7 +51,9 @@ type Attribution = {
     earningsEnabled?: boolean;
 };
 
-async function readAttribution(response: Response): Promise<Attribution> {
+async function readAttribution(
+    response: Pick<Response, "json">,
+): Promise<Attribution> {
     return (await response.json()) as Attribution;
 }
 
@@ -577,8 +579,8 @@ export function Authorize() {
                         form="authorize-permissions"
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={!canAuthorize || isAuthorizing}
-                        aria-busy={isAuthorizing && !isDone}
+                        disabled={!canAuthorize}
+                        loading={isAuthorizing && !isDone}
                         done={isDone}
                     >
                         {isDone

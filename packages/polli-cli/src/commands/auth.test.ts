@@ -1,17 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { saveCredentials, setKeyOverride } from "../lib/config.js";
+import {
+    clearCredentials,
+    saveCredentials,
+    setKeyOverride,
+} from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { authCommand, loginWithDeviceFlow, showAuthStatus } from "./auth.js";
 
 vi.mock("../lib/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../lib/config.js")>();
-    return { ...actual, saveCredentials: vi.fn() };
+    return {
+        ...actual,
+        clearCredentials: vi.fn(),
+        saveCredentials: vi.fn(),
+    };
 });
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    vi.mocked(clearCredentials).mockClear();
     vi.mocked(saveCredentials).mockClear();
     setKeyOverride(undefined);
     setOutputMode("human");
@@ -67,6 +77,41 @@ describe("device login output", () => {
             expect(saveCredentials).not.toHaveBeenCalled();
         },
     );
+
+    it("backs off for every subsequent poll after slow_down", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({
+                    verification_uri_complete: "https://example.test/authorize",
+                    user_code: "DEMO1234",
+                    device_code: "private-device-code",
+                    interval: 10,
+                    expires_in: 60,
+                });
+            }
+            polls.push(Date.now() - start);
+            return Response.json(
+                {
+                    error: [
+                        "slow_down",
+                        "authorization_pending",
+                        "access_denied",
+                    ][polls.length - 1],
+                },
+                { status: 400 },
+            );
+        });
+        const login = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toThrow(ExitSignal);
+        await vi.runAllTimersAsync();
+        await login;
+        expect(polls).toEqual([10_000, 25_000, 40_000]);
+    });
 
     it.each(["command", "helper"] as const)(
         "keeps %s JSON output separate from credentials",
@@ -244,6 +289,45 @@ describe("auth login with a key", () => {
 
         expect(fetch).not.toHaveBeenCalled();
         expect(saveCredentials).not.toHaveBeenCalled();
+    });
+});
+
+describe("auth logout", () => {
+    const stdoutText = (write: { mock: { calls: unknown[][] } }) =>
+        write.mock.calls.map(([text]) => String(text)).join("");
+
+    it("emits a JSON result after clearing stored credentials", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: false,
+            cleared: true,
+        });
+    });
+
+    it("reports a remaining environment key as still authenticated", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_env_test");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: true,
+            cleared: true,
+        });
     });
 });
 

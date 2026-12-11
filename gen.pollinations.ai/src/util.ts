@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 const RANDOM_ID_ALPHABET =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -9,28 +11,14 @@ export function generateRandomId(): string {
     ).join("");
 }
 
-export function safeRound(amount: number, precision: number = 6): number {
-    if (!Number.isFinite(amount) || Number.isNaN(amount)) {
-        return 0;
-    }
-    if (Math.abs(amount) < 10 ** -(precision + 2)) {
-        return 0;
-    }
-    const factor = 10 ** precision;
-    return Math.round(amount * factor) / factor;
-}
-
 export function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
     const bytes =
         buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    let binary = "";
-    const chunkSize = 0x8000;
-
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-
-    return btoa(binary);
+    return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+    ).toString("base64");
 }
 
 const TRUE_TOKENS = ["true", "1", "yes", "on"];

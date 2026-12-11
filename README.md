@@ -21,7 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
-| [💼 Workfloor](https://workfloor-mrbrolz.glazeddog2.chatgpt.site) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
+| [💼 Workfloor](https://workfloor-production.up.railway.app/) | A tower of project desks where visitors use public Pollinations agents such as Floret. The owner can also use private agents. Review, hold or revise the drafts. | [@MrBRolz](https://github.com/MrBRolz) |
 | [🖼️ Hidden Ink](https://scalyxapp-jpg.github.io/hidden-ink) | Hide a secret in the lowest bits of an ordinary-looking picture made with Pollinations text and image models; reveal it offline, or ask a vision model to find it. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
 | [📚 Singcheck](https://rekty.github.io/singcheck) | Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance. | [@rekty](https://github.com/rekty) |
 | [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |

@@ -1,5 +1,8 @@
 import { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import {
+    FLUX31_VIDEO_ASPECT_RATIOS,
+    IMAGE_SERVICES,
+} from "@shared/registry/image.ts";
 import debug from "debug";
 import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
@@ -11,10 +14,7 @@ import {
     closestRatioLogSpace,
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import {
-    FLUX31_ASPECT_RATIOS,
-    fluxVideoAspectRatio,
-} from "./fluxMaxVideoModel.ts";
+import { fluxVideoAspectRatio } from "./fluxMaxVideoModel.ts";
 
 const logOps = debug("pollinations:openrouter-video:ops");
 const logError = debug("pollinations:openrouter-video:error");
@@ -323,7 +323,7 @@ export async function callOpenRouterFlux31VideoAPI(
     const aspectRatio = fluxVideoAspectRatio(
         safeParams,
         Boolean(startImage) || references.length > 0,
-        FLUX31_ASPECT_RATIOS,
+        FLUX31_VIDEO_ASPECT_RATIOS,
         "FLUX 3.1 Video",
     );
     const requestBody: Record<string, unknown> = {

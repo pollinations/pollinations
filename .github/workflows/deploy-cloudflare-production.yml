@@ -456,20 +456,20 @@ jobs:
       # invoked) until Enter itself reloads (#20954). It happened again on
       # 6 Dec after Enter stopped being Gen's code-agent outbound Worker
       # (#21057). Re-saving Enter's unchanged observability settings reloads
-      # it within seconds. Delete this step once Gen deploys stop warning here.
-      - name: Reload Enter if Gen's deploy unplugged it
+      # it within seconds. Reload every time: a single health probe can run
+      # before the unplug and skip a needed reload. Delete this step once
+      # Gen deploys stop warning here.
+      - name: Reload Enter after Gen's deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
         run: |
           set -euo pipefail
-          # Ask Enter itself: Gen answers 401 to a keyless request without
-          # calling Enter, so a probe through Gen passes while Enter is down.
-          # The unplug follows the deploy by about a second.
+          # The unplug follows the deploy by about a second. The probe only
+          # records whether it happened; the reload runs either way.
           sleep 5
           status=$(curl --silent --show-error --max-time 5 --output /dev/null \
             --write-out '%{http_code}' https://enter.pollinations.ai/api/auth/ok || true)
-          [ "$status" = 200 ] && { echo "Enter answers (HTTP 200)"; exit 0; }
-          echo "::warning::Enter answers HTTP $status after Gen's deploy; reloading it"
+          [ "$status" = 200 ] || echo "::warning::Enter answers HTTP $status after Gen's deploy"
           url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/pollinations-enter-production/script-settings"
           curl -fsS "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             | jq '{observability: .result.observability}' \
@@ -543,6 +543,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
         run: npm run deploy:production
+        working-directory: ./media.pollinations.ai
+
+      - name: Setup SOPS
+        uses: nhedger/setup-sops@v3
+
+      # Deploy first so the secret push edits the deployed version (see
+      # deploy-gen). Re-applies secrets/prod.vars.json; a new or changed value
+      # goes through the Secret Mutation Safety gate before it is merged.
+      - name: Push media secrets
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: npm run push-secrets:production
         working-directory: ./media.pollinations.ai
 
   # A Worker must exist before Gen or Enter can deploy a service binding to it.

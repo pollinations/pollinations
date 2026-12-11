@@ -8,7 +8,8 @@ import { getOutputMode, printInfo, printMeta } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
 
 export function createIsolateCommand() {
-    return new Command("isolate")
+    return new Command("audio-isolate")
+        .alias("isolate")
         .description(
             "Remove music and background noise from a local audio or video file",
         )

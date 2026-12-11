@@ -607,11 +607,6 @@ const models: ModelDefinition[] = [
         transform: createSystemPromptTransform(BASE_PROMPTS.coding),
     },
     {
-        name: "qwen/qwen3-coder-next:openrouter:streamlake",
-        config: portkeyConfig["qwen-coder-large-openrouter-streamlake"],
-        transform: createSystemPromptTransform(BASE_PROMPTS.coding),
-    },
-    {
         name: "qwen/qwen3.7-plus",
         config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
@@ -628,13 +623,6 @@ const models: ModelDefinition[] = [
     {
         name: "qwen/qwen3.8-2.4t-a95b",
         config: portkeyConfig["qwen/qwen3.8-2.4t-a95b"],
-        transform: mandatoryReasoningWithoutCacheControl,
-    },
-    {
-        name: "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8",
-        config: portkeyConfig[
-            "qwen/qwen3.8-2.4t-a95b:openrouter:siliconflow-fp8"
-        ],
         transform: mandatoryReasoningWithoutCacheControl,
     },
     {
@@ -711,11 +699,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-235b-a22b-thinking",
         config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
         // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        config: portkeyConfig["qwen-vision-pro-openrouter-novita"],
         transform: mandatoryReasoning,
     },
     {
@@ -832,11 +815,6 @@ const models: ModelDefinition[] = [
     {
         name: "deepseek/deepseek-v4-pro",
         config: portkeyConfig["deepseek-v4-pro-openrouter-alibaba"],
-        transform: fireworksThinking,
-    },
-    {
-        name: "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-streamlake"],
         transform: fireworksThinking,
     },
     {
@@ -1322,6 +1300,22 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "inferenceport-ai/ipai-3-flash",
+        config: portkeyConfig["inferenceport-ai/ipai-3-flash"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-pro",
+        config: portkeyConfig["inferenceport-ai/ipai-3-pro"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-max",
+        config: portkeyConfig["inferenceport-ai/ipai-3-max"],
+    },
+    {
+        name: "inferenceport-ai/ipai-3-ultra",
+        config: portkeyConfig["inferenceport-ai/ipai-3-ultra"],
+    },
+    {
         name: "inferenceport-ai/lightning-text-v2.1",
         config: portkeyConfig["inferenceport-lightning-text-v2.1"],
     },
@@ -1332,6 +1326,11 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna-decisions",
         config: portkeyConfig["gpt-6-luna-decisions"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "openai/gpt-6-luna-decisions:openai",
+        config: portkeyConfig["openai/gpt-6-luna-decisions:openai"],
         useSystemOneApi: true,
     },
     {
@@ -1481,6 +1480,14 @@ const models: ModelDefinition[] = [
         name: "meituan/longcat-2.0",
         config: portkeyConfig["meituan/longcat-2.0"],
         transform: createReasoningEffortTransform("toggle"),
+    },
+    {
+        name: "reflection/beam-1.0",
+        config: portkeyConfig["reflection/beam-1.0"],
+    },
+    {
+        name: "reflection/beam-1.0:openrouter",
+        config: portkeyConfig["reflection/beam-1.0:openrouter"],
     },
     {
         name: "tencent/hy4-flash",
@@ -1658,6 +1665,16 @@ const models: ModelDefinition[] = [
     {
         name: "inclusionai/ling-3.2-air",
         config: portkeyConfig["inclusionai/ling-3.2-air"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl",
+        config: portkeyConfig["inclusionai/lingsante-3.1-air-vl"],
+    },
+    {
+        name: "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4",
+        config: portkeyConfig[
+            "inclusionai/lingsante-3.1-air-vl:openrouter:deepinfra-fp4"
+        ],
     },
     {
         name: "inclusionai/ling-3.1-flash",

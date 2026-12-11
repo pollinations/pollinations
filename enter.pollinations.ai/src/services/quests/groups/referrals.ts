@@ -14,7 +14,7 @@ import { MIN_POLLEN_BOUGHT, pollenBoughtSql } from "./github-contributions.ts";
  * Referrals: `user.referred_by` names who brought a user, set once near signup
  * by an invite link (auth.ts) or a BYOP app login (attributeAppSignup). The
  * referrer earns the reward once per referred user, as soon as that user has
- * bought more than MIN_POLLEN_BOUGHT Pollen. A user who paid with a card the
+ * bought more than MIN_POLLEN_BOUGHT credits. A user who paid with a card the
  * referrer has used is the referrer's own second account and doesn't count.
  */
 

@@ -10,7 +10,7 @@ Use a secret key from [enter.pollinations.ai](https://enter.pollinations.ai/keys
 
 | Type | Prefix | Use case | Rate limits | Description |
 |------|--------|----------|-------------|-------------|
-| Secret key | `sk_` | API requests | None | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay). Secret keys have configurable model permissions, account permissions, and budgets. |
+| Secret key | `sk_` | API requests | Depends on the endpoint and model | Personal secret keys stay out of browser code. Browser apps use a user-authorized secret key (`sk_`) from [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay). Secret keys have configurable model permissions, account permissions, and budgets. |
 | App key (Pollinations Pay) | `pk_` | Client apps via OAuth / device flow | — | Publishable App Key used as the OAuth `client_id`. Users authorize; your app receives a scoped secret key (`sk_`). |
 
 Use the OAuth authorization-code flow with PKCE for web apps, or the device flow for CLI tools. Each user approves access and your app receives a temporary, scoped `sk_` key. An optional [App Key](https://enter.pollinations.ai/keys) shows your app's name on the consent screen and attributes usage to your app. Sending an App Key as the request credential returns `401`.
@@ -19,6 +19,8 @@ Two ways to authenticate generation requests:
 
 - Header: `Authorization: Bearer YOUR_API_KEY`
 - Query param: `?key=YOUR_API_KEY`
+
+Use the header whenever you can. Anyone who sees a URL with `?key=` can copy the key, including page visitors, logs and search engines. Never put your own secret key in a link on a web page: generate on your server and serve the saved file instead.
 
 For integration guidance, including OAuth discovery and token exchange, see [Pollinations Pay](https://gen.pollinations.ai/docs/tag/pollinations-pay).
 

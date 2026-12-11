@@ -283,7 +283,7 @@ def item_source(labels: set) -> str:
 
 @cache
 def paying_customers() -> Optional[set]:
-    """GitHub IDs of people who have paid for Pollen, or None when the list can't be read."""
+    """GitHub IDs of people who have bought credits, or None when the list can't be read."""
     token = os.getenv("TINYBIRD_READ_TOKEN")
     if not token:
         return None

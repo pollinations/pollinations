@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import worker from "./worker.js";
 
@@ -58,6 +59,43 @@ async function connectClient(options = {}, token = TOKEN) {
     await client.connect(transport);
     return client;
 }
+
+test("MCP-only clients can discover and verify a published skill", async (t) => {
+    const markdown =
+        "---\nname: polli\ndescription: Use Polli.\n---\n# Polli\n";
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(request.headers.has("authorization"), false);
+        switch (new URL(request.url).pathname) {
+            case "/.well-known/agent-skills/index.json":
+                return Response.json({ skills: [{ name: "polli" }] });
+            case "/.well-known/agent-skills/polli/SKILL.md":
+                return new Response(markdown);
+            default:
+                return new Response(null, { status: 404 });
+        }
+    };
+
+    const client = await connectClient({
+        capabilities: { extensions: { "io.modelcontextprotocol/skills": {} } },
+    });
+    t.after(() => client.close());
+    const skills = new SkillsClient(client);
+    assert.equal(skills.supported, true);
+    const { skills: entries } = await skills.list();
+    assert.deepEqual(
+        entries.map(({ uri }) => uri),
+        ["skill://polli/SKILL.md"],
+    );
+    const { skill } = await skills.get(entries[0].uri);
+    const file = await skills.read(skill);
+    assert.equal(file.verified, true);
+    assert.equal(file.text, markdown);
+});
 
 test("serves health and requires bearer auth", async () => {
     const health = await worker.fetch(

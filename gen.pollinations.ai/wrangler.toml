@@ -19,6 +19,7 @@ services = [
     { binding = "REPO_MCP", service = "pollinations-repo-mcp" },
     { binding = "VISUALS_MCP", service = "pollinations-visuals-mcp" },
     { binding = "SCRAPE_MCP", service = "pollinations-scrape-mcp" },
+    { binding = "GITHUB_MCP", service = "pollinations-github-mcp" },
     { binding = "NEWS_MCP", service = "pollinations-news-mcp" },
     { binding = "PACKAGES_MCP", service = "pollinations-packages-mcp" },
     { binding = "NETWORK_MCP", service = "pollinations-network-mcp" },
@@ -927,6 +928,10 @@ service = "pollinations-visuals-mcp"
 binding = "SCRAPE_MCP"
 service = "pollinations-scrape-mcp"
 
+[[env.production.services]]
+binding = "GITHUB_MCP"
+service = "pollinations-github-mcp"
+
 [[env.staging.services]]
 binding = "REPO_MCP"
 service = "pollinations-repo-mcp-staging"
@@ -939,6 +944,10 @@ service = "pollinations-visuals-mcp-staging"
 binding = "SCRAPE_MCP"
 service = "pollinations-scrape-mcp-staging"
 
+[[env.staging.services]]
+binding = "GITHUB_MCP"
+service = "pollinations-github-mcp-staging"
+
 [[env.test.services]]
 binding = "REPO_MCP"
 service = "pollinations-repo-mcp"
@@ -950,3 +959,7 @@ service = "pollinations-visuals-mcp"
 [[env.test.services]]
 binding = "SCRAPE_MCP"
 service = "pollinations-scrape-mcp"
+
+[[env.test.services]]
+binding = "GITHUB_MCP"
+service = "pollinations-github-mcp"

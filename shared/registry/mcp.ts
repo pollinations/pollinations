@@ -89,7 +89,8 @@ export type McpBindingName =
     | "RESEARCH_MCP"
     | "REPO_MCP"
     | "VISUALS_MCP"
-    | "SCRAPE_MCP";
+    | "SCRAPE_MCP"
+    | "GITHUB_MCP";
 
 export type McpServerDefinition = McpServerDefinitionBase &
     (
@@ -521,6 +522,20 @@ export const MCP_SERVERS = [
                     },
                 },
             ],
+        },
+    },
+    {
+        id: "github",
+        alpha: true,
+        name: "GitHub",
+        description:
+            "Read-only GitHub issues, pull requests, reviews, checks and repository files for pollinations/pollinations, live from GitHub.",
+        binding: "GITHUB_MCP",
+        priceMultiplier: 1,
+        billing: "downstream",
+        pricing: {
+            description: "Read-only GitHub lookups. Free.",
+            rates: [],
         },
     },
 ] as const satisfies readonly McpServerDefinition[];

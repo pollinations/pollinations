@@ -429,6 +429,18 @@ test("lists the MCP servers exposed through Gen", async () => {
                     ],
                 },
             },
+            {
+                id: "github",
+                alpha: true,
+                name: "GitHub",
+                description:
+                    "Read-only GitHub issues, pull requests, reviews, checks and repository files for pollinations/pollinations, live from GitHub.",
+                url: "https://gen.pollinations.ai/mcp/github",
+                pricing: {
+                    description: "Read-only GitHub lookups. Free.",
+                    rates: [],
+                },
+            },
         ],
     });
 });

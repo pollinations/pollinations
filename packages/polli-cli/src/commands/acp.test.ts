@@ -391,10 +391,14 @@ describe("polli acp", () => {
                     prompt: [{ type: "text", text: "Run tool" }],
                 });
                 expect(result.stopReason).toBe("end_turn");
-                expect((await ctx.request("session/prompt", {
-                    sessionId: session.sessionId,
-                    prompt: [{ type: "text", text: "Again" }],
-                })).stopReason).toBe("end_turn");
+                expect(
+                    (
+                        await ctx.request("session/prompt", {
+                            sessionId: session.sessionId,
+                            prompt: [{ type: "text", text: "Again" }],
+                        })
+                    ).stopReason,
+                ).toBe("end_turn");
             });
 
         expect(updates).toContainEqual({
@@ -434,7 +438,8 @@ describe("polli acp", () => {
         // object arguments must reach the wire as JSON text.
         expect(
             bodies[1].input.find(
-                (item: Record<string, unknown>) => item.type === "function_call",
+                (item: Record<string, unknown>) =>
+                    item.type === "function_call",
             ),
         ).toMatchObject({ call_id: "call_4", arguments: '{"query":"bees"}' });
     });

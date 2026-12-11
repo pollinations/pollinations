@@ -135,9 +135,7 @@ const outputText = (output: unknown): string => {
     if (typeof output === "string") return output;
     if (Array.isArray(output))
         return output
-            .map((part) =>
-                part?.text !== undefined ? String(part.text) : "",
-            )
+            .map((part) => (part?.text !== undefined ? String(part.text) : ""))
             .join("");
     if (output !== null && typeof output === "object")
         return JSON.stringify(output);
@@ -463,7 +461,8 @@ const answered = (items: Item[]) => {
     return replayItems(
         firstPerCallId(
             items.filter(
-                (item) => item.type !== "function_call" || done.has(item.call_id),
+                (item) =>
+                    item.type !== "function_call" || done.has(item.call_id),
             ),
         ),
     );

@@ -306,6 +306,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
+    const rates = withImageInputRate(rateDefinition);
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -313,8 +314,7 @@ function convertUsage(
                 usageType === "completionReasoningTokens"
                     ? "completionTextTokens"
                     : usageType;
-            const conversionRate =
-                rateDefinition[usageTypeWithFallback as UsageType];
+            const conversionRate = rates[usageTypeWithFallback as UsageType];
             if (conversionRate === undefined) {
                 console.warn(
                     `[registry] Missing conversion rate: model=${model.toString()} usageType=${usageType} amount=${amount} — billing 0 for this line`,
@@ -325,6 +325,16 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Image tokens without their own rate bill at the text input rate: the usage
+// parser carves them out of the provider's prompt tokens, which it charges as
+// input. An explicit image rate, including 0, wins.
+export function withImageInputRate(rates: CostDefinition): CostDefinition {
+    return rates.promptImageTokens === undefined &&
+        rates.promptTextTokens !== undefined
+        ? { ...rates, promptImageTokens: rates.promptTextTokens }
+        : rates;
 }
 
 export function derivePrice(

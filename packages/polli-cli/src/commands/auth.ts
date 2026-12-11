@@ -267,9 +267,16 @@ const logout = new Command("logout")
     .action(() => {
         clearCredentials();
         printSuccess("Logged out. Credentials cleared.");
-        if (process.env.POLLINATIONS_API_KEY)
+        const envKey = Boolean(process.env.POLLINATIONS_API_KEY);
+        if (envKey)
             printInfo("POLLINATIONS_API_KEY is still set and stays in use.");
         printInfo(flavor.logout);
+        if (getOutputMode() === "json") {
+            // The environment key still authenticates after the stored key is
+            // gone, so an accurate result reports whether the caller remains
+            // logged in.
+            printResult({ authenticated: envKey, cleared: true });
+        }
     });
 
 export async function showAuthStatus(): Promise<void> {

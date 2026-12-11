@@ -1,0 +1,556 @@
+{
+  "date": "2026-12-10",
+  "period_start": "2026-12-10",
+  "period_end": "2026-12-10",
+  "title": "New models for video, 3D, audio, images and text",
+  "summary": "A crowded day for models: sound-synced video, image-to-3D, transcription and image generation arrived alongside better catalog filters, key controls and CLI audio tools.\n\nHappyWan and HappyWan Prime add sound-synced video from prompts or reference media. Stable Fast 3D and TripoSR turn single images into GLB files, MAI Transcribe 2.5 adds segment-timestamped transcription, and MOSS Image adds seeded image generation. Beam 1.0, LingSante 3.1 Air VL and four IPAI-3 text models expand the text catalog. LingSante is for research, not medical diagnosis.\n\nThe CLI can split a local recording into two or six stems and show health reports for models you publish. A configurable label was added to the polli-connect button. Play keeps a run's seed after a connection drops, so a resend can rejoin the same video generation. Other CLI, SDK and Polli fixes address file handling, tool output and interrupted sessions. Community contributors added six apps and tools to the catalog.\n\nThe catalog adds a free-model filter, measured success-rate filtering, image output-format metadata, and declared aspect-ratio and size limits. Community models get five eligible requests before default reliability filtering applies; a listed model that later hides at 80% or less returns above 85%. Publishers can require prompt-safety checks. A separate scan fee was added and then removed, while the required checks remain. Model repairs and catalog cleanup cover image inputs, unavailable routes and transcription timeouts.",
+  "pr_count": 94,
+  "prs": [
+    {
+      "number": 17361,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 19518,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 19665,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 20386,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 20406,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 20607,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21005,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21266,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21289,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21290,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21330,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21333,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21339,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21340,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21354,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21355,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21356,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21359,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21360,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21361,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21362,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21363,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21412,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21418,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21449,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21492,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21567,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21653,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21679,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21689,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21701,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21711,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21712,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21716,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21717,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21725,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21726,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21727,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21731,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21732,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21734,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21765,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21767,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21769,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21772,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21773,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21775,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21776,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21779,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21783,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21784,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21790,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21791,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21794,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21796,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21798,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21799,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21802,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21804,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21806,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21807,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21808,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21809,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21810,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21811,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21812,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21813,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21814,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21816,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21825,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21830,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21831,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21833,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21835,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21837,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21843,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21852,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21854,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21862,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21863,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21864,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21866,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21867,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21868,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21869,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21871,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21873,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21874,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21875,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21877,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21878,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21881,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21884,
+      "date": "2026-12-10"
+    },
+    {
+      "number": 21886,
+      "date": "2026-12-10"
+    }
+  ],
+  "generated_at": "2026-12-11T06:10:20.039287+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Beam 1.0 joins",
+      "text": "Use paid-only `reflection/beam-1.0` for text tasks with reasoning, tools and a 1,048,576-token context window. [View Beam 1.0](https://enter.pollinations.ai/models?q=reflection/beam-1.0).",
+      "prs": [
+        21289
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "LingSante reads medical images",
+      "text": "Use paid-only `inclusionai/lingsante-3.1-air-vl` to examine medical text and up to 16 images for research. It is not a medical device; have a qualified professional review its output. [View LingSante](https://enter.pollinations.ai/models?q=inclusionai/lingsante-3.1-air-vl).",
+      "prs": [
+        21290
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎵",
+      "title": "MAI Transcribe 2.5",
+      "text": "Transcribe audio with `microsoft/mai-transcribe-2.5`, automatic language detection and segment timestamps. Requests are charged by audio duration. [View the model](https://enter.pollinations.ai/models?q=microsoft/mai-transcribe-2.5).",
+      "prs": [
+        21492
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "HappyWan makes sound-synced video",
+      "text": "Generate video with sound using `alibaba/happywan` or `alibaba/happywan-prime`. Start from text, frames or reference media; paid-credit clips run up to 15 seconds on standard and 30 seconds on Prime. [View HappyWan](https://enter.pollinations.ai/models?q=alibaba/happywan).",
+      "prs": [
+        21653
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Stable Fast 3D",
+      "text": "Give paid-only `stability-ai/sf3d` one image and get back a textured GLB. [View the model](https://enter.pollinations.ai/models?q=stability-ai/sf3d).",
+      "prs": [
+        21808
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "TripoSR builds GLB meshes",
+      "text": "Turn one image into a GLB mesh with vertex colors using paid-only `stability-ai/triposr`. [View the model](https://enter.pollinations.ai/models?q=stability-ai/triposr).",
+      "prs": [
+        21809
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Four IPAI-3 text models",
+      "text": "Try `inferenceport-ai/ipai-3-flash`, `inferenceport-ai/ipai-3-pro`, `inferenceport-ai/ipai-3-max` and `inferenceport-ai/ipai-3-ultra`. All four accept text and images, support tools and JSON, and have 256,000-token context windows. They require paid credit. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21810,
+        21811,
+        21812,
+        21813
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "MOSS Image joins",
+      "text": "Generate images with `openmoss/moss-image`, including reproducible seeds and native-resolution output. It accepts quest or paid credit. [View the model](https://enter.pollinations.ai/models?q=openmoss/moss-image).",
+      "prs": [
+        21833
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Filter models by cost and success",
+      "text": "Use `free=true|false` or `min_success_rate=0..100` on `/models`. Enter's Models and Agents search also accepts `success:N` for measured community results. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21360
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Check image output formats",
+      "text": "Model responses now include `output_formats` when verified options are available. Check whether an image model offers PNG, WebP, GIF or native SVG before building the format picker. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21418
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎨",
+      "title": "See supported media dimensions",
+      "text": "Media model metadata can now list accepted `aspect_ratios` and `sizes`. The gateway checks declared limits before sending a request to a provider; accepted values have not changed. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21799
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "📱",
+      "title": "Find keys faster",
+      "text": "Search Secret and App Keys by name or visible prefix. Sort by recent use, budget left, creation date or name. [Open Keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        21363
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Rotate secret keys in place",
+      "text": "Rotate an eligible secret key from Enter while keeping its name, permissions, budget and usage history. Copy the replacement value when it appears and update your apps; the old value stops working within the 10-second key-cache window. [Open Keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        21412
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Create keys from keys",
+      "text": "A key with `account:keys` permission can create secret or publishable keys through the API or hosted MCP `createKey` tool. New keys cannot exceed their creator's permissions, model access, expiry or budget. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        21806
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "✨",
+      "title": "Name your connect button",
+      "text": "Set the `label` attribute on `<polli-connect>` to choose its signed-out button text. A blank label keeps the default. [View React UI](https://github.com/pollinations/pollinations/tree/main/packages/ui).",
+      "prs": [
+        21727
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Publisher-required prompt checks",
+      "text": "Community model and agent publishers can select required prompt-safety checks that callers cannot disable. Active checks appear in the model catalog. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        21701,
+        21854
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Split audio with Polli",
+      "text": "Run `polli gen audio-stems <file>` to save separate vocals and instrumental MP3s. Add `--stems 6` for vocals, drums, bass, guitar, piano and other. [View the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21830
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "📱",
+      "title": "Inspect your model health",
+      "text": "Run `polli my-models health <id>` to see success rate, recent failures, daily results and agent runs. Public models also show their catalog listing verdict. [View the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        21835
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

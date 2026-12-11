@@ -31,6 +31,7 @@ const EXPECTED_TOOLS = [
     "listModels",
     "listQuests",
     "listSites",
+    "listSkills",
     "revokeKey",
     "separateStems",
     "transcribeAudio",

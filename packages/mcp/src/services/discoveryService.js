@@ -4,6 +4,7 @@ import {
     createMCPResponse,
     createTextContent,
     fetchJsonWithAuth,
+    validateApiBaseUrl,
 } from "../utils/coreUtils.js";
 import { getModels } from "../utils/models.js";
 
@@ -19,6 +20,15 @@ async function listModels(params, context) {
 async function listMcpServers(_params, context) {
     const catalog = await fetchJsonWithAuth(buildUrl("/mcp"), {}, context);
     return createMCPResponse([createTextContent(catalog, true)]);
+}
+
+async function listSkills(_params, context) {
+    const index = await fetchJsonWithAuth(
+        buildUrl("/.well-known/agent-skills/index.json"),
+        {},
+        context,
+    );
+    return createMCPResponse([createTextContent(index, true)]);
 }
 
 async function getModelStatus(params, context) {
@@ -98,5 +108,11 @@ export const discoveryTools = [
         "List the other MCP servers Pollinations hosts, with their endpoints and pricing, so the host can offer them next to this one. Fetch this before telling the user that Pollinations has no server for a task.",
         {},
         listMcpServers,
+    ],
+    [
+        "listSkills",
+        `List the Agent Skills Pollinations publishes (polli CLI, direct REST API, Pollinations Pay, quest contributor, SDK) with their descriptions, URLs and sha256 digests, so the host can install or read the matching skill instead of improvising API calls. Skill URLs are relative to ${validateApiBaseUrl()}.`,
+        {},
+        listSkills,
     ],
 ];

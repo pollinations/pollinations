@@ -20,7 +20,7 @@ packages/mcp/
       audioService.js            # generateAudio
       embeddingService.js        # createEmbeddings
       model3dService.js           # generate3D
-      discoveryService.js        # listModels, getModelStatus
+      discoveryService.js        # listModels, getModelStatus, listMcpServers, listSkills
       accountService.js          # getBalance                          (via /account/*)
     utils/
       authUtils.js               # request-scoped bearer auth

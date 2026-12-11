@@ -52,6 +52,7 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - isolateSpeech removes background noise and music from a spoken audio or video URL; changeVoice transforms the speaker's identity while keeping the words and timing.
 - separateStems splits a song into vocal and instrument stems and returns them as a ZIP.
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
+- listSkills lists the Agent Skills Pollinations publishes (polli CLI, direct REST API, Pollinations Pay, quest contributor, SDK) with their URLs and digests; read the matching skill instead of improvising API calls.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.
 

@@ -61,6 +61,7 @@ For all Pollinations-hosted MCP servers, see the
 | `listModels` | Search and list live models, capabilities, voices, and pricing; narrow with `query`, `capabilities`, `agent`, `community`, `limit` | Model registry routes |
 | `getModelStatus` | Inspect recent requests, errors, and latency | `/models/status` |
 | `listMcpServers` | List the other hosted MCP servers, their endpoints and pricing | `/mcp` |
+| `listSkills` | List the published Agent Skills (polli CLI, direct REST API, Pollinations Pay, quest contributor, SDK) with their URLs and digests | `/.well-known/agent-skills/index.json` |
 | `getBalance` | Check the remaining balance; requires `account:usage` | `/account/balance` |
 | `getUsage` | Request history or daily summary; requires `account:usage` | `/account/usage`, `/account/usage/daily` |
 | `getEarnings` | Developer earnings from apps using Pollinations Pay and community models; requires `account:usage` | `/account/earnings` |
@@ -85,6 +86,11 @@ at once, without a job.
 
 Models, voices, capabilities, and pricing come from the live registry. Use
 `listModels` before selecting a model or voice.
+
+`listSkills` returns the published Agent Skills index unchanged: the polli CLI,
+the direct REST API, Pollinations Pay, the quest contributor guide and the SDK
+skill, each with a URL and a sha256 digest. Skill URLs are relative to
+`https://gen.pollinations.ai`.
 
 Agents (`agent: true`) bill the caller for each model and tool call they make;
 `getUsage` lists those charges under the models the agent called. An agent

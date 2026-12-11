@@ -90,3 +90,38 @@ test("listMcpServers returns the hosted catalog unchanged", async (t) => {
     assert.equal(calls[0].init.headers.Authorization, "Bearer sk_test");
     assert.deepEqual(JSON.parse(result.content[0].text), catalog);
 });
+
+const [, , , listSkills] = discoveryTools.find(
+    ([name]) => name === "listSkills",
+);
+
+test("listSkills returns the published Agent Skills index unchanged", async (t) => {
+    const index = {
+        $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        skills: [
+            {
+                name: "polli",
+                type: "skill-md",
+                description: "Run Pollinations from the command line",
+                url: "/.well-known/agent-skills/polli/SKILL.md",
+                digest: "sha256:d3e5dc31",
+            },
+        ],
+    };
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input, init = {}) => {
+        calls.push({ url: new URL(String(input)), init });
+        return Response.json(index);
+    };
+
+    const result = await listSkills({}, CONTEXT);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url.pathname, "/.well-known/agent-skills/index.json");
+    assert.equal(calls[0].init.headers.Authorization, "Bearer sk_test");
+    assert.deepEqual(JSON.parse(result.content[0].text), index);
+});

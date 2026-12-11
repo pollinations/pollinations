@@ -505,7 +505,7 @@ export const track = (eventType: EventType) =>
                                 billedPrice,
                             ).catch((error) => {
                                 log.error(
-                                    "ZeroClick usage report failed for {zcRequestId} ({billedPrice}): {error}",
+                                    "ZeroClick usage report failed and is stored for {zcRequestId} ({billedPrice}): {error}",
                                     {
                                         zcRequestId:
                                             c.req.header("zc-request-id"),

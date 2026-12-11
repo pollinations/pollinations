@@ -10,6 +10,7 @@ import worker from "../src/index.ts";
 import { textAttemptCost } from "../src/utils/wallet-hold.ts";
 import {
     reportZeroClickUsage,
+    UNREPORTED_USAGE_PREFIX,
     withZeroClick,
     zeroClickRefusal,
 } from "../src/zeroclick.ts";
@@ -511,6 +512,19 @@ describe("ZeroClick storefront requests", () => {
         );
     });
 
+    test("a usage report with an unreadable reply is sent again", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response('{"recorded":'))
+            .mockResolvedValueOnce(usageRecorded());
+        await reportZeroClickUsage(
+            buyerHeaders(),
+            zeroClickEnv("sk_house"),
+            0.0123456,
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
     test("a usage report ZeroClick rejects is not sent again", async () => {
         const fetchSpy = vi
             .spyOn(globalThis, "fetch")
@@ -525,5 +539,15 @@ describe("ZeroClick storefront requests", () => {
             ),
         ).rejects.toThrow();
         expect(fetchSpy).toHaveBeenCalledTimes(1);
+        // What is needed to send it again by hand is kept.
+        await expect(
+            env.KV.get(`${UNREPORTED_USAGE_PREFIX}zcreq_test`, "json"),
+        ).resolves.toEqual({
+            zcAgentId: "agt_test",
+            idempotencyKey: "zcreq_test",
+            serviceSlug: "text-generation",
+            meterSlug: "pollen_micros",
+            quantity: 12346,
+        });
     });
 });

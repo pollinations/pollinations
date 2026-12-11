@@ -48,7 +48,11 @@ type ZeroClickEnv = Pick<
     | "ZEROCLICK_USAGE_READ_KEY"
     | "ZEROCLICK_USAGE_WRITE_KEY"
     | "ZEROCLICK_HOUSE_KEY"
+    | "KV"
 >;
+
+/** Where a usage report ZeroClick never took is kept, by request id. */
+export const UNREPORTED_USAGE_PREFIX = "zeroclick:unreported:";
 
 /** The largest upload a storefront route takes is 50 MB of audio. */
 const MAX_SIGNED_BODY = 64 * 1024 * 1024;
@@ -203,8 +207,9 @@ export async function zeroClickRefusal(
 
 /**
  * Charges the buyer what the request was billed here; ZeroClick adds its
- * markup. An unreported request is one we paid for, so a failure ZeroClick may
- * recover from is tried again.
+ * markup. An unreported request is one we paid for, so every failure but a
+ * refusal is tried again, and a report that still fails is stored whole to be
+ * sent again by hand.
  */
 export async function reportZeroClickUsage(
     headers: Headers,
@@ -218,23 +223,33 @@ export async function reportZeroClickUsage(
     const client = seller(env)?.client;
     if (!client || !serviceSlug || !zcAgentId || !zcRequestId || !quantity)
         return;
+    // The request id makes a repeated report the same charge, not a second one.
+    const report = {
+        zcAgentId,
+        idempotencyKey: zcRequestId,
+        serviceSlug,
+        meterSlug: METER,
+        quantity,
+    };
     for (const wait of [500, 2000, undefined]) {
         try {
-            // The request id makes a repeated report the same charge, not a second one.
-            await client.reportUsage({
-                zcAgentId,
-                idempotencyKey: zcRequestId,
-                serviceSlug,
-                meterSlug: METER,
-                quantity,
-            });
+            await client.reportUsage(report);
             return;
         } catch (error) {
-            // A 4xx is ZeroClick's final answer; a timeout or 5xx may pass.
-            const status = (error as { context?: { status?: number } }).context
-                ?.status;
-            const final = status && status < 500 && status !== 429;
-            if (wait === undefined || final) throw error;
+            // Only a 4xx refusal is ZeroClick's final answer. A timeout, a
+            // 5xx or an unreadable reply may pass next time.
+            const status =
+                (error as { context?: { status?: number } }).context?.status ??
+                0;
+            const refused =
+                status >= 400 && status < 500 && ![408, 429].includes(status);
+            if (wait === undefined || refused) {
+                await env.KV.put(
+                    UNREPORTED_USAGE_PREFIX + zcRequestId,
+                    JSON.stringify(report),
+                );
+                throw error;
+            }
             await new Promise((resolve) => setTimeout(resolve, wait));
         }
     }

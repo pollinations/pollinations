@@ -8,8 +8,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prepareOutputPath } from "./output-file.js";
 import { ExitSignal } from "./output.js";
+import { prepareOutputPath } from "./output-file.js";
 
 const folders: string[] = [];
 

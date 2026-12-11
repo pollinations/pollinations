@@ -1335,7 +1335,7 @@ export const proxyRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
-        every(textBodyLimit, imageUploadGate),
+        every(imageUploadGate, textBodyLimit),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
@@ -1392,7 +1392,7 @@ export const proxyRoutes = new Hono<Env>()
             },
         }),
         // Before the model lookup: it parses a multipart body to find the model.
-        every(textBodyLimit, imageUploadGate),
+        every(imageUploadGate, textBodyLimit),
         // Editing defaults to a cheap model that reads the source image; the
         // generation default (schnell) is text-only and would drop it.
         resolveModel("generate.image", {

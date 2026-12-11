@@ -60,7 +60,7 @@ Getting code tested and shipped: GitHub Actions, pull request checks, test infra
 Not here: an upgrade for one app → that app's area; a key for a payment feature → Billing & payments.
 
 ### Internal automation
-Bots and agents that run our own work: Weaver and other repo automation (`apps/agents/weaver/`, `.github/`), internal agents (Polli in `apps/discord-bots/polli/`, Flow, the Polli auto-fix agent), scheduled operations jobs, agent guidance (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/`).
+Bots and agents that run our own work: Weaver and other repo automation (`apps/agents/weaver/`, `.github/`), internal agents (Polli in `apps/discord-bots/polli/` and `apps/agents/polli/`, Flow, the Polli auto-fix agent), scheduled operations jobs, agent guidance (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/`).
 Not here: agents users run → Agents & agent tools.
 
 ### Brand & news
@@ -84,7 +84,7 @@ Not here: service health → API & reliability.
 Every issue and PR gets one. Judge harm to users today from the whole thread, not how valuable a request is or who asked.
 
 - **Urgent**: harm in production today. Production down or failing for many people, money charged wrongly at scale, user data exposed, a security hole exploitable now. Hardening (missing limits, scopes, migrations) and feature requests are at most High.
-- **High**: broken or blocking with no working path: a failing endpoint or model, wrong charges or lost Pollen for someone, or several people (comments, +1s) hitting the same failure.
+- **High**: broken or blocking with no working path: a failing endpoint or model, wrong charges or lost credits for someone, or several people (comments, +1s) hitting the same failure.
 - **Medium**: wrong, but a confirmed workaround exists or one person is affected.
 - **Low**: requests, ideas, questions, docs, cosmetic issues, internal tasks.
 

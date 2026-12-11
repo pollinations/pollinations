@@ -5,6 +5,8 @@ export type AccountBalance = {
     tierBalance: number;
     packBalance: number;
     questPollenRestricted: boolean;
+    /** Requests the account can run at once, until it tops up. */
+    requestLimit?: number;
 };
 
 /** The balance request's path, for outage checks. */
@@ -22,6 +24,7 @@ export async function fetchAccountBalance(): Promise<AccountBalance> {
         packBalance: data.accountBalance.paid,
         questPollenRestricted:
             data.accountBalance.questPollenRestricted ?? false,
+        requestLimit: data.accountBalance.requestLimit,
     };
 }
 

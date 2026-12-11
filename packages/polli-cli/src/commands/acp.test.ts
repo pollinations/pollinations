@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { client, type SessionUpdate } from "@agentclientprotocol/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { acpAgent } from "./acp.js";
@@ -143,7 +144,7 @@ describe("polli acp", () => {
                     clientCapabilities: {},
                 });
                 const session = await ctx.request("session/new", {
-                    cwd: "/tmp",
+                    cwd: tmpdir(),
                     mcpServers: [],
                 });
                 expect(session.configOptions?.[0]).toMatchObject({
@@ -262,7 +263,7 @@ describe("polli acp", () => {
                     clientCapabilities: {},
                 });
                 const { sessionId } = await ctx.request("session/new", {
-                    cwd: "/tmp",
+                    cwd: tmpdir(),
                     mcpServers: [
                         {
                             type: "http",
@@ -349,7 +350,7 @@ it("shows a refusal explanation and reports a refused ACP turn", async () => {
         .connectWith(app, async (ctx) => {
             await ctx.request("initialize", { protocolVersion: 1 });
             const session = await ctx.request("session/new", {
-                cwd: "/tmp",
+                cwd: tmpdir(),
                 mcpServers: [],
             });
             const turn = (text: string) =>
@@ -366,4 +367,73 @@ it("shows a refusal explanation and reports a refused ACP turn", async () => {
             await turn("Try again");
         });
     expect(bodies[1].input).toEqual([user("Try again")]);
+});
+
+it("handles string function_call_output payloads without throwing", async () => {
+    vi.stubEnv("POLLINATIONS_API_KEY", "sk_test");
+    const stringOutput = {
+        type: "function_call_output",
+        id: "fco_str",
+        call_id: "call_1",
+        output: JSON.stringify({
+            isError: true,
+            content: [{ type: "text", text: "Tool failed" }],
+        }),
+    };
+    const plainStringOutput = {
+        type: "function_call_output",
+        id: "fco_plain",
+        call_id: "call_2",
+        output: "plain result",
+    };
+    stubFetch([
+        sse([
+            { type: "response.output_item.done", item: hostedCall },
+            { type: "response.output_item.done", item: stringOutput },
+            { type: "response.output_item.done", item: plainStringOutput },
+            { type: "response.completed" },
+        ]),
+    ]);
+
+    const updates: SessionUpdate[] = [];
+    const { app } = await acpAgent();
+    await client({ name: "test" })
+        .onNotification("session/update", ({ params }) => {
+            updates.push(params.update);
+        })
+        .connectWith(app, async (ctx) => {
+            await ctx.request("initialize", { protocolVersion: 1 });
+            const session = await ctx.request("session/new", {
+                cwd: "/tmp",
+                mcpServers: [],
+            });
+            const result = await ctx.request("session/prompt", {
+                sessionId: session.sessionId,
+                prompt: [{ type: "text", text: "Run tool" }],
+            });
+            expect(result.stopReason).toBe("end_turn");
+        });
+
+    expect(updates).toContainEqual({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call_1",
+        status: "failed",
+        content: [
+            {
+                type: "content",
+                content: { type: "text", text: "Tool failed" },
+            },
+        ],
+    });
+    expect(updates).toContainEqual({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call_2",
+        status: "completed",
+        content: [
+            {
+                type: "content",
+                content: { type: "text", text: "plain result" },
+            },
+        ],
+    });
 });

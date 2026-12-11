@@ -2,12 +2,13 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
+    evictDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { Buffer } from "node:buffer";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { Logger } from "@logtape/logtape";
+import { getLogger } from "@logtape/logtape";
 import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
     signAgentRunToken,
@@ -99,7 +100,7 @@ import {
 import { generateText } from "ai";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
@@ -107,21 +108,25 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import { getCommunityModelRegistryEntries } from "../src/community-models.ts";
+import {
+    communityCatalog,
+    getCommunityModelSnapshot,
+} from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
 } from "../src/image/communityEndpoint.ts";
 import worker from "../src/index.ts";
 import { TEXT_BALANCE_NOTICE_ENABLED } from "../src/middleware/text-balance-notice.ts";
-import {
-    getGenerationModelRegistry,
-    resetGenerationModelRegistryCache,
-} from "../src/model-registry.ts";
+import { getGenerationModelRegistry } from "../src/model-registry.ts";
 import {
     communityEndpointFetch,
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
+import {
+    resetGenerationModelRegistryCache,
+    startCatalogInterval,
+} from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -246,7 +251,7 @@ fixtureTest(
             createdAt: new Date(),
             updatedAt: new Date(),
         });
-        const before = await getCommunityModelRegistryEntries(env);
+        const before = await loadedCommunityModels();
         expect(
             before.filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
@@ -256,6 +261,15 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
+        // A missing shared snapshot while recovery is throttled must not
+        // restore the owner's former permissions from stale community data.
+        const { keys } = await env.KV.list({ prefix: "community-catalog:" });
+        await env.KV.delete(keys[0].name);
+        await evictDurableObject(communityCatalog(env));
+        const unavailable = await getGenerationModelRegistry(env);
+        expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
+        expect(unavailable.resolve(before[0].id)).toBeNull();
+        await startCatalogInterval(env);
         const context = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -264,7 +278,7 @@ fixtureTest(
         );
         await waitOnExecutionContext(context);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(0);
@@ -274,12 +288,18 @@ fixtureTest(
             .where(eq(userTable.id, ownerUserId));
         await resetGenerationModelRegistryCache(env);
         expect(
-            (await getCommunityModelRegistryEntries(env)).filter(
+            (await loadedCommunityModels()).filter(
                 (row) => row.communityEndpoint.ownerUserId === ownerUserId,
             ),
         ).toHaveLength(2);
     },
 );
+
+async function loadedCommunityModels() {
+    const snapshot = await getCommunityModelSnapshot(env);
+    if (!snapshot) throw new Error("Expected a fresh community catalog");
+    return snapshot.entries;
+}
 
 type CommunityEndpointInsert = typeof communityEndpointTable.$inferInsert;
 type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
@@ -388,7 +408,7 @@ function insertCommunityEndpoints(
     });
     return db.insert(communityEndpointTable).values(rows);
 }
-const testLog = { getChild: () => testLog } as unknown as Logger;
+const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
 // user.github_id is unique, so every test owner needs its own id. Rotate
 // through the allowlist to keep each one both distinct and allowed.
@@ -454,11 +474,24 @@ async function createEnterCommunityApi(): Promise<Hono<Env>> {
     const { communityEndpointsRoutes } = (await import(routePath)) as {
         communityEndpointsRoutes: Hono;
     };
+    // In Enter the account router authenticates before this router runs.
+    const { auth } = (await import(
+        new URL(
+            "../../enter.pollinations.ai/src/middleware/auth.ts",
+            import.meta.url,
+        ).href
+    )) as {
+        auth: (options: {
+            allowSessionCookie: boolean;
+            allowApiKey: boolean;
+        }) => MiddlewareHandler;
+    };
     return new Hono<Env>()
         .use("*", async (c, next) => {
             c.set("log", testLog);
             await next();
         })
+        .use("*", auth({ allowSessionCookie: false, allowApiKey: true }))
         .route("/api/community-endpoints", communityEndpointsRoutes)
         .onError(handleError);
 }
@@ -487,6 +520,8 @@ async function createEnterFrontendApi(): Promise<Hono<Env>> {
 
 const enterTestEnv = {
     ...env,
+    // Enter’s test Worker has no action limiter. Gen’s binding is for sandbox creation.
+    ACTION_RATE_LIMITER: undefined,
     GEN_BASE_URL: "https://gen.pollinations.ai",
 };
 
@@ -1732,6 +1767,9 @@ describe("community endpoint helpers", () => {
                 expect(formData.get("size")).toBe("1024x1024");
                 expect(formData.get("quality")).toBe("medium");
                 expect(formData.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(formData.get("n")).toBeNull();
 
                 return Response.json({
                     data: [{ b64_json: TEST_PNG_BASE64 }],
@@ -3339,7 +3377,7 @@ for (const api of ["chat_completions", "responses"] as const) {
 
 fixtureTest(
     "routes Chat and adapted Responses through an exact community Chat URL with its saved token",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `openai-${crypto.randomUUID().slice(0, 8)}`;
         const modelId = communityModelId(ownerGithubUsername, modelName);
@@ -3362,8 +3400,8 @@ fixtureTest(
                 "Bearer sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -4393,7 +4431,7 @@ fixtureTest(
 
 fixtureTest(
     "stores large inline chat media once per user and sends their URLs upstream",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `vision-${crypto.randomUUID().slice(0, 8)}`;
         await insertCommunityEndpoints({
@@ -4552,25 +4590,28 @@ fixtureTest(
         );
         expect(repeated.status, repeated.text).toBe(200);
 
-        expect(uploads).toHaveLength(4);
-        const [firstUrl, secondUrl, videoUrl, fileUrl] = uploads.map(
+        // Gen hands every inline file to Media, which stores each one once
+        // and only records it in the library again.
+        const stored = [...new Set(uploads)];
+        expect(stored).toHaveLength(4);
+        const [firstUrl, secondUrl, videoUrl, fileUrl] = stored.map(
             (id) => `https://media.pollinations.ai/${id}`,
         );
         expect(upstreamMediaUrls).toEqual([
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
             [firstUrl, secondUrl, firstUrl, videoUrl, fileUrl],
         ]);
-        const stored = await media.get(uploads[0]);
-        expect(stored?.headers.get("content-type")).toBe("image/png");
+        const firstFile = await media.get(stored[0]);
+        expect(firstFile?.headers.get("content-type")).toBe("image/png");
         const storedBytes = Buffer.from(
-            await (stored as Response).arrayBuffer(),
+            await (firstFile as Response).arrayBuffer(),
         );
         expect(storedBytes.equals(first)).toBe(true);
         for (const [index, contentType] of [
             "video/mp4",
             "application/pdf",
         ].entries()) {
-            const response = await media.get(uploads[index + 2]);
+            const response = await media.get(stored[index + 2]);
             expect(response?.headers.get("content-type")).toBe(contentType);
             await response?.arrayBuffer();
         }
@@ -5330,8 +5371,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -5429,8 +5470,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -6519,8 +6560,8 @@ fixtureTest(
                 "sk_saved_token",
                 env.BETTER_AUTH_SECRET,
             ),
-            promptTextPrice: 0.1,
-            completionTextPrice: 0.1,
+            promptTextPrice: 0.00001,
+            completionTextPrice: 0.00001,
             createdAt: new Date(),
             updatedAt: new Date(),
         });
@@ -6905,7 +6946,7 @@ fixtureTest(
                 );
                 const formData = await request.formData();
                 expect(formData.get("model")).toBe("gpt-image-1");
-                expect(formData.get("n")).toBe("1");
+                expect(formData.get("n")).toBeNull();
                 expect(formData.get("image")).toBeInstanceOf(File);
 
                 const prompt = formData.get("prompt");
@@ -7473,7 +7514,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         await maturePendingCommunityEndpoint(registered.id);
 
         const caller = await createTestApiKey({
-            user: { tierBalance: 100, packBalance: 0 },
+            user: { tierBalance: 0, packBalance: 100 },
         });
         const balanceBefore = await getUserBalance(db, caller.userId);
         const coordinatedEnv = withInlineGenerationCoordinator(env);
@@ -7577,7 +7618,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         expect(generationCalls).toBe(1);
         const balanceAfter = await getUserBalance(db, caller.userId);
         expect(
-            balanceBefore.tierBalance - balanceAfter.tierBalance,
+            balanceBefore.packBalance - balanceAfter.packBalance,
         ).toBeCloseTo(0.36, 10);
         await vi.waitFor(() =>
             expect(
@@ -7694,8 +7735,8 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
         }
         expect(generationCalls).toBe(2);
         expect(
-            balanceAfter.tierBalance -
-                (await getUserBalance(db, caller.userId)).tierBalance,
+            balanceAfter.packBalance -
+                (await getUserBalance(db, caller.userId)).packBalance,
         ).toBeCloseTo(0.36, 10);
         expect(
             ingestedEvents.filter(
@@ -7728,7 +7769,7 @@ fixtureTest.each(["video", "image", "v1/images/generations"])(
 
 fixtureTest(
     "registers an OpenAI-compatible transcription endpoint and bills it through transcription APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `stt-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -7951,7 +7992,7 @@ fixtureTest(
 
 fixtureTest(
     "registers an OpenAI-compatible embedding endpoint and bills it through embeddings APIs",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `embed-${crypto.randomUUID().slice(0, 8)}`;
         const ownerUserId = await createTestUser({
@@ -8492,9 +8533,7 @@ fixtureTest(
                 completionTextPrice: 0.00002,
             },
         });
-        const pendingRegistryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const pendingRegistryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8539,7 +8578,7 @@ fixtureTest(
             fallbacks: [secondCreated.modelId],
         });
         await resetGenerationModelRegistryCache(env);
-        const privateEntry = (await getCommunityModelRegistryEntries(env)).find(
+        const privateEntry = (await loadedCommunityModels()).find(
             (entry) => entry.id === created.modelId,
         );
         expect(privateEntry?.communityEndpoint).toMatchObject({
@@ -8654,9 +8693,7 @@ fixtureTest(
 
         await resetGenerationModelRegistryCache(env);
 
-        const registryEntry = (
-            await getCommunityModelRegistryEntries(env)
-        ).find(
+        const registryEntry = (await loadedCommunityModels()).find(
             (entry) =>
                 entry.id ===
                 communityModelId(ownerGithubUsername, "my-test-model"),
@@ -8669,7 +8706,7 @@ fixtureTest(
         });
         expect(registryEntry?.communityEndpoint.perUserRpm).toBe(0.5);
 
-        const registryEntries = await getCommunityModelRegistryEntries(env);
+        const registryEntries = await loadedCommunityModels();
         expect(
             registryEntries.filter((entry) =>
                 [
@@ -8999,7 +9036,7 @@ fixtureTest(
             inputModalities: modalities,
             outputModalities,
         });
-        const entry = (await getCommunityModelRegistryEntries(env)).find(
+        const entry = (await loadedCommunityModels()).find(
             (entry) => entry.communityEndpoint.id === id,
         );
         expect(entry?.definition).toMatchObject({
@@ -9083,7 +9120,7 @@ fixtureTest(
                 capabilities,
             })),
         );
-        const entries = await getCommunityModelRegistryEntries(env);
+        const entries = await loadedCommunityModels();
         const [floret, polli, plain] = ids.map((id) =>
             entries.find((entry) => entry.communityEndpoint.id === id),
         );
@@ -9349,7 +9386,7 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     await expect(fallbackCandidatesResponse.json()).resolves.toEqual({
         data: [],
     });
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.id === registration.modelId,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -9468,9 +9505,9 @@ fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     );
     expect(invalidEndpointAgentUpdateResponse.status).toBe(400);
     await resetGenerationModelRegistryCache(env);
-    const endpointAgentRegistryEntry = (
-        await getCommunityModelRegistryEntries(env)
-    ).find((entry) => entry.communityEndpoint.id === endpointAgentId);
+    const endpointAgentRegistryEntry = (await loadedCommunityModels()).find(
+        (entry) => entry.communityEndpoint.id === endpointAgentId,
+    );
     expect(endpointAgentRegistryEntry?.communityEndpoint).toMatchObject({
         type: "endpoint_agent",
         api: "responses",
@@ -9684,7 +9721,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         deployedCommitSha: commit,
     });
 
-    const registryEntry = (await getCommunityModelRegistryEntries(env)).find(
+    const registryEntry = (await loadedCommunityModels()).find(
         (entry) => entry.communityEndpoint.id === agent.id,
     );
     expect(registryEntry?.communityEndpoint).toMatchObject({
@@ -10384,13 +10421,13 @@ fixtureTest(
                 imagePricing: "request",
                 promptTextPrice: 0,
                 completionTextPrice: 0,
-                // 0.02 Pollen per generated image.
+                // 0.02 credits per generated image.
                 completionImagePrice: 0.02,
                 fallbacks: [id("image-tokens-target")],
             }),
             // Switched itself to token pricing after being picked as a target:
-            // the same column now means Pollen per token (0.00005 = the 50
-            // Pollen/1M cap), so the raw numbers are no longer comparable and
+            // the same column now means USD per token (0.00005 = the 50
+            // USD/1M cap), so the raw numbers are no longer comparable and
             // a 1568-token image would bill 0.0784 against a 0.02 quote.
             endpoint("image-tokens-target", {
                 modality: "image",

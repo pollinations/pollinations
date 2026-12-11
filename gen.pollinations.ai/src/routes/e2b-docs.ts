@@ -83,7 +83,7 @@ function entry(
             ...(starts && {
                 429: {
                     description:
-                        "Your account runs the most sandboxes allowed.",
+                        "The account has reached its running sandbox limit, or requests arrived too quickly. Retry after the delay when Retry-After is present.",
                 },
             }),
         },

@@ -21,7 +21,7 @@ describe("resolveLedgerLabel", () => {
 
     it("keeps a historical model id verbatim even when today's registry aliases it", () => {
         // gpt-realtime-2 is an alias of gpt-realtime-2.1 today, but it was a
-        // separately metered Pollen model with its own Azure meters.
+        // separately metered model with its own Azure meters.
         expect(
             resolveLedgerLabel(
                 "azure",
@@ -32,7 +32,7 @@ describe("resolveLedgerLabel", () => {
 
     it("preserves a release's former canonical id without a table entry", () => {
         // Identity is not an alias: the id names the same accounting identity
-        // on every vendor, whether or not Pollen metered it that month.
+        // on every vendor, whether or not the usage ledger recorded it that month.
         expect(resolveLedgerLabel("ovhcloud", "mistral")).toEqual({
             kind: "model",
             model: "mistral",
@@ -99,7 +99,7 @@ describe("resolveLedgerLabel", () => {
     });
 
     it("applies the dated rule for the row's month when a label changed meaning", () => {
-        // Fireworks billed MiniMax M2.7 to the Pollen id `minimax` until May
+        // Fireworks billed MiniMax M2.7 to the metered model ID `minimax` until May
         // 2026; from June `minimax` ran on M3 and `minimax-m2.7` took over.
         expect(
             resolveLedgerLabel("fireworks", "MiniMax M2.7", {
@@ -122,14 +122,14 @@ describe("resolveLedgerLabel", () => {
         ).toEqual({ kind: "model", model: "claude-legacy" });
     });
 
-    it("reports a label that serves several Pollen models as shared", () => {
+    it("reports a label that serves several metered models as shared", () => {
         expect(resolveLedgerLabel("elevenlabs", "eleven_v3")).toEqual({
             kind: "shared",
             models: ["elevenlabs", "eleven-dialogue"],
         });
     });
 
-    it("reports a reviewed label with no Pollen model as provider-only", () => {
+    it("reports a reviewed label with no metered model as provider-only", () => {
         expect(
             resolveLedgerLabel("replicate", "topazlabs/image-upscale"),
         ).toEqual({ kind: "provider-only", label: "topazlabs/image-upscale" });

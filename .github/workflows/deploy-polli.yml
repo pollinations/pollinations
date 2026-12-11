@@ -1,20 +1,22 @@
 name: Deploy / Polli
 
+# Polli runs in the discord-bots-azure Pollinations sandbox, next to
+# CatGPT and Opposite Prompt, independent of Polli's VM.
 on:
   push:
     branches: [main]
     paths:
       - "apps/discord-bots/polli/**"
-      - "operations/infrastructure/deployment/deploy.sh"
-      - "operations/infrastructure/deployment/polli-container-deploy.sh"
+      - "operations/infrastructure/deployment/polli-sandbox-deploy.sh"
       - ".github/workflows/deploy-polli.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
-  group: deploy-apps-polli
+  group: deploy-polli
   cancel-in-progress: false
 
 jobs:
@@ -26,20 +28,26 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-          check-latest: true
 
-      - name: Deploy Polli containers
-        if: vars.POLLI_CONTAINER_DEPLOY_ENABLED == 'true'
-        env:
-          POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
-          POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
-          POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: bash operations/infrastructure/deployment/polli-container-deploy.sh "$GITHUB_SHA"
+      - name: Setup SOPS
+        uses: nhedger/setup-sops@v3
 
-      - name: Deploy apps/discord-bots/polli (legacy)
-        if: vars.POLLI_CONTAINER_DEPLOY_ENABLED != 'true'
+      # The key may reach the sandbox and pays its always-on runtime.
+      - name: Connect polli to the sandbox
         env:
-          POLLI_AZURE_HOST: ${{ secrets.POLLI_AZURE_HOST }}
-          POLLI_AZURE_USER: ${{ secrets.POLLI_AZURE_USER }}
-          POLLI_AZURE_SSH_KEY: ${{ secrets.POLLI_AZURE_SSH_KEY }}
-        run: operations/infrastructure/deployment/deploy.sh apps/discord-bots/polli
+          POLLI_BETA_SANDBOX_KEY: ${{ secrets.POLLI_BETA_SANDBOX_KEY }}
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund @pollinations/cli@0.1.93
+          printf '%s' "$POLLI_BETA_SANDBOX_KEY" | polli auth login --with-token
+          polli sandbox ssh-config
+
+      - name: Deploy Polli
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: bash operations/infrastructure/deployment/polli-sandbox-deploy.sh "$GITHUB_SHA"
+
+      - name: Report failure as an issue
+        if: failure()
+        uses: ./.github/actions/failure-issue
+        with:
+          token: ${{ github.token }}

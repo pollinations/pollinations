@@ -5,6 +5,9 @@ import { z } from "zod";
 // estimated size of the result are bounded.
 const MAX_INPUT_DIGITS = 10000;
 const MAX_RESULT_DIGITS = 100000;
+// 100000 bits is about 30103 decimal digits, which keeps a left shift of the largest
+// accepted operand under MAX_RESULT_DIGITS.
+const MAX_SHIFT = 100000n;
 
 function parseInteger(value, operand) {
     const text = value.trim();
@@ -20,13 +23,19 @@ function parseInteger(value, operand) {
     return BigInt(text);
 }
 
-// Decimal digits in |base| ** exponent, without building the value. Only the exponent bound
-// needs this, and there an estimate that is never too small is enough.
+// Decimal digits in |base| ** exponent, without building the value. Counting the
+// base's digits times the exponent rejects results that fit: 10**50001 has 50002
+// digits, not the 100002 that bound suggests. log10 of the leading digits plus the
+// trailing digits is accurate to about one part in 10**15, and consecutive powers
+// of an integer base differ by at least log10(2) in that product, so the floor is
+// exact for every power that can sit on the MAX_RESULT_DIGITS boundary.
 function estimatedDigits(base, exponent) {
     const magnitude = base < 0n ? -base : base;
     if (magnitude <= 1n) return 1;
-    const digitCount = magnitude.toString().length;
-    return Math.ceil(digitCount * Number(exponent));
+    const text = magnitude.toString();
+    const leading = text.slice(0, 16);
+    const log10 = Math.log10(Number(leading)) + text.length - leading.length;
+    return Math.floor(Number(exponent) * log10) + 1;
 }
 
 function gcd(a, b) {
@@ -34,6 +43,15 @@ function gcd(a, b) {
     b = b < 0n ? -b : b;
     while (b !== 0n) [a, b] = [b, a % b];
     return a;
+}
+
+function shiftAmount(value) {
+    if (value < 0n) throw new Error("the shift amount must not be negative.");
+    if (value > MAX_SHIFT)
+        throw new Error(
+            `the shift amount ${value} is over the ${MAX_SHIFT} limit.`,
+        );
+    return value;
 }
 
 function apply(operator, a, b) {
@@ -68,6 +86,19 @@ function apply(operator, a, b) {
         }
         case "gcd":
             return gcd(a, b);
+        // Bitwise operators treat negative numbers as infinite two's complement, like
+        // BigInt itself, so no fixed width is assumed.
+        case "and":
+            return a & b;
+        case "or":
+            return a | b;
+        case "xor":
+            return a ^ b;
+        case "shift_left":
+            return a << shiftAmount(b);
+        case "shift_right":
+            // Rounds toward negative infinity: -8 >> 1 is -4, -7 >> 1 is -4.
+            return a >> shiftAmount(b);
         default:
             throw new Error(`unknown operator ${JSON.stringify(operator)}.`);
     }
@@ -76,7 +107,7 @@ function apply(operator, a, b) {
 export const integerTools = [
     [
         "integer_math",
-        "Exact arithmetic on arbitrarily large decimal integers, evaluated with BigInt, so nothing is rounded and no digit is lost. Operands are strings: a JSON number cannot carry more than about 15 significant digits, so 12345678901234567890 arrives intact. Operators are add, subtract, multiply, divide and modulo (truncating toward zero), power (non-negative integer exponent) and gcd.",
+        "Exact arithmetic on arbitrarily large decimal integers, evaluated with BigInt, so nothing is rounded and no digit is lost. Operands are strings: a JSON number cannot carry more than about 15 significant digits, so 12345678901234567890 arrives intact. Operators are add, subtract, multiply, divide and modulo (truncating toward zero), power (non-negative integer exponent), gcd, and the bitwise and, or, xor, shift_left and shift_right (b is the number of bits, at most 100000; negative numbers act as infinite two's complement).",
         {
             a: z
                 .string()
@@ -94,13 +125,20 @@ export const integerTools = [
                     "modulo",
                     "power",
                     "gcd",
+                    "and",
+                    "or",
+                    "xor",
+                    "shift_left",
+                    "shift_right",
                 ])
                 .describe("Operation to apply to a and b."),
             b: z
                 .string()
                 .min(1)
                 .max(12000)
-                .describe("Right operand, or the exponent for power."),
+                .describe(
+                    "Right operand, the exponent for power, or the bit count for a shift.",
+                ),
         },
         ({ a, operator, b }) => {
             const left = parseInteger(a, "a");

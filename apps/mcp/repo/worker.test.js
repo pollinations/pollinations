@@ -107,6 +107,22 @@ test("read_file returns a line range from main", async (t) => {
     );
 });
 
+test("read_file caps the response in bytes, not UTF-16 units", async (t) => {
+    // 3,000,000 emoji are 6,000,000 UTF-16 units but 12,000,000 UTF-8 bytes.
+    mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("😀".repeat(3_000_000)),
+    );
+    const c = await client(t, {});
+    const result = await c.callTool({
+        name: "read_file",
+        arguments: { path: "a.js" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /a\.js is larger than 10 MiB/);
+});
+
 test("read_file rejects paths outside the repository", async (t) => {
     mock.method(globalThis, "fetch", () => assert.fail("must not fetch"));
     const c = await client(t, {});

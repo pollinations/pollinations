@@ -119,9 +119,12 @@ export const userMessage = (prompt: ContentBlock[]): Item => ({
     }),
 });
 
-/** Gen sends a hosted tool's MCP result as JSON text. */
-const hostedResult = (output: { text?: string }[]) => {
-    const text = output.map((part) => part.text ?? "").join("");
+/** Gen sends a hosted tool's MCP result as JSON text (string or content parts). */
+const hostedResult = (output: string | { text?: string }[] | undefined) => {
+    const text =
+        typeof output === "string"
+            ? output
+            : (output ?? []).map((part) => part.text ?? "").join("");
     const result = parseJson(text) as Partial<CallToolResult> | string;
     if (typeof result !== "object" || !Array.isArray(result?.content)) {
         return { text, failed: false };
@@ -155,7 +158,7 @@ const itemUpdate = (
     }
     if (item.type === "function_call_output") {
         const { text, failed } = hostedResult(
-            item.output as { text?: string }[],
+            item.output as string | { text?: string }[] | undefined,
         );
         return {
             sessionUpdate: "tool_call_update",

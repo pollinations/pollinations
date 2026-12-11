@@ -32,8 +32,10 @@ import {
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -70,6 +72,7 @@ import {
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
 import type { SimpleAudioQuery } from "./generation-handlers.ts";
 import {
@@ -4090,13 +4093,16 @@ async function generateAudioFromSpeechRequest(
             log,
         });
     };
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, request),
+    );
     return withAudioFallback(c, attempt, eligibleModel);
 }
 
 export const speechAudioCache = every(
     createMiddleware<Env>(async (c, next) => {
         if (c.var.model.resolved === "zyphra/zonos3-mini") {
-            await requireGenerationAccess(c.var, c.env);
+            await requireGenerationAccess(c.var, c.env, true);
         }
         if (c.var.model.resolved === "elevenlabs/eleven-v3:dialogue") {
             // The GET route also answers HEAD, so the query supplies the format.
@@ -4233,6 +4239,9 @@ export async function handleSpeechWithTimestamps(
         });
     }
     const safeInput = await applySafetyToInput(c, input, safe);
+    c.set("attemptCost", ({ definition }) =>
+        audioAttemptCost(definition, { input }),
+    );
     return withAudioFallback(c, (candidate) =>
         generateElevenLabsSpeechWithTimestamps({
             modelName: candidate.id as ElevenLabsTtsModelName,
@@ -4361,7 +4370,9 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
         }
         if (
             candidate.id === "microsoft/mai-transcribe-2" ||
-            candidate.id === "microsoft/mai-transcribe-2:vercel"
+            candidate.id === "microsoft/mai-transcribe-2:vercel" ||
+            candidate.id === "microsoft/mai-transcribe-2.5" ||
+            candidate.id === "microsoft/mai-transcribe-2.5:vercel"
         ) {
             return transcribeMai({
                 file,
@@ -4371,7 +4382,7 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
                 temperature,
                 modelId: candidate.id,
                 apiKey:
-                    candidate.id === "microsoft/mai-transcribe-2:vercel"
+                    candidate.definition?.provider === "vercel"
                         ? (c.env.AI_GATEWAY_API_KEY ?? "")
                         : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
             });
@@ -4613,7 +4624,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4669,7 +4680,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4743,11 +4754,11 @@ export const audioRoutes = new Hono<Env>()
                                 duration: {
                                     type: "number",
                                     minimum: 0.5,
-                                    maximum: 300,
+                                    maximum: 380,
                                 },
                                 seconds: {
                                     type: "number",
-                                    minimum: 1,
+                                    minimum: 0.5,
                                     maximum: 380,
                                 },
                                 steps: {
@@ -4841,7 +4852,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -4966,7 +4977,7 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
         resolveModel("generate.audio", {
@@ -5089,7 +5100,18 @@ export const audioRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+            },
+        }),
+        // resolveModel parses the multipart body into memory, so the cap
+        // comes first. 50 MB of audio, like the voice changer and isolator
+        // uploads, plus room for the multipart fields.
+        bodyLimit({
+            maxSize: 51 * 1024 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message: "Transcription audio must be 50 MB or smaller.",
+                });
             },
         }),
         resolveModel("generate.audio", {

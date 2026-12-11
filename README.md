@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Machine Mind](https://benjaminkincses.github.io/machine-mind) | A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎬 Voice Character Studio](https://rekty1988-voice-character-studio.static.hf.space) | Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go. | [@rekty](https://github.com/rekty) |
 | [💼 Pollen Towers](https://scalyxapp-jpg.github.io/pollen-towers) | A 3D tower of twelve companies, each run by one person and a Pollinations agent. Rent a floor, describe the business, and watch its agent do the daily work. | [@scalyxapp-jpg](https://github.com/scalyxapp-jpg) |
@@ -30,7 +31,6 @@
 | [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🖼️ Pollinations Postcard](https://github.com/rekty/pollinations-postcard) | An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard. | [@rekty](https://github.com/rekty) |
 | [💼 HiveRise](https://pollen-hiverise-tower.jm716111.chatgpt.site) | Run projects across five AI company floors. Pollinations agents prepare deliverables, and a decision queue lets you approve, hold, or request revisions using your own balance. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
-| [🎬 idea-to-video](https://github.com/isalpeyem98-ux/idea-to-video) | An Agent Skill that turns one idea into a short narrated video with subtitles. Free-tier image and speech models by default; paid video and music are optional. Sign in with polli auth login . | [@isalpeyem98-ux](https://github.com/isalpeyem98-ux) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

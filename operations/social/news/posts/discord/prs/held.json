@@ -30,11 +30,6 @@
         "deploy-website-cloudflare.yml:deploy"
       ]
     },
-    "21630": {
-      "merge_sha": "a7ad5c8abb0dfb00c2a3fadfa4002a51fa3d830e",
-      "merged_at": "2026-12-11T13:36:26Z",
-      "required": []
-    },
     "21635": {
       "merge_sha": "e1dfa375e6fbdea9e5cc43d3fabdcb171b8656a0",
       "merged_at": "2026-12-11T13:46:13Z",
@@ -53,22 +48,12 @@
         "deploy-website-cloudflare.yml:deploy"
       ]
     },
-    "21655": {
-      "merge_sha": "69aa9c59e29649543a28f2b1f9985801db2fda88",
-      "merged_at": "2026-12-11T13:59:38Z",
-      "required": []
-    },
     "21657": {
       "merge_sha": "3cdb9b9894152b033d6b05ac040b5b9d7b09ac7c",
       "merged_at": "2026-12-11T13:41:16Z",
       "required": [
         "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp"
       ]
-    },
-    "21668": {
-      "merge_sha": "3841dc77a1e788358d7322a2e81daba2eddfb3ed",
-      "merged_at": "2026-12-11T14:03:36Z",
-      "required": []
     },
     "21671": {
       "merge_sha": "d940f84f05b23d98354e0218369c49165a5c6d56",
@@ -98,21 +83,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/research-mcp"
       ]
     },
-    "21821": {
-      "merge_sha": "c2b6aca52caa605e1d2baa8aace75c895e06d977",
-      "merged_at": "2026-12-11T13:31:22Z",
-      "required": []
-    },
-    "21822": {
-      "merge_sha": "037b66af9159567742760af51e27253386c3d532",
-      "merged_at": "2026-12-11T13:51:11Z",
-      "required": []
-    },
-    "21826": {
-      "merge_sha": "43d46c6c9f2feba3b77b464adfdf4ff13609d72f",
-      "merged_at": "2026-12-11T13:55:07Z",
-      "required": []
-    },
     "21898": {
       "merge_sha": "b589c115ffc1f7072832b9b37b147d4d2795be4b",
       "merged_at": "2026-12-11T14:44:54Z",
@@ -136,11 +106,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-website-cloudflare.yml:deploy"
       ]
-    },
-    "21950": {
-      "merge_sha": "d13dd0282d2ca066860e32552519e4cc834fc29a",
-      "merged_at": "2026-12-11T14:28:21Z",
-      "required": []
     },
     "21951": {
       "merge_sha": "60a438d31e70e1fbe5045a5a80a4f94cab25f351",

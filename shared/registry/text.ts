@@ -3190,12 +3190,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Tencent (fp4) rates at Tencent's 50% launch discount
-            // (2026-12-11), plus the 5.5% OpenRouter credit fee. The discount
-            // ends 2026-12-31 23:59:59 Beijing time (15:59:59 UTC).
-            promptTextTokens: perMillion(0.417) * 1.055,
-            promptCachedTokens: perMillion(0.021) * 1.055,
-            completionTextTokens: perMillion(1.2505) * 1.055,
+            // OpenRouter Tencent (fp4) list rates after the launch discount
+            // ended 2026-12-31, plus the 5.5% OpenRouter credit fee.
+            promptTextTokens: perMillion(0.834) * 1.055,
+            promptCachedTokens: perMillion(0.042) * 1.055,
+            completionTextTokens: perMillion(2.501) * 1.055,
         },
         title: "Hy4",
         description:

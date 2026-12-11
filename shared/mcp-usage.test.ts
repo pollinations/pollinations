@@ -30,4 +30,22 @@ describe("withMcpUsageHeaders", () => {
             "caf? ? next",
         );
     });
+
+    it("sanitizes and caps a hostile tool name instead of throwing", () => {
+        const response = withMcpUsageHeaders(new Response("body"), {
+            ...receipt,
+            tool: `bash\ncafé${"x".repeat(200)}`,
+        });
+        const tool = response.headers.get(MCP_USAGE_HEADERS.tool);
+        expect(tool).toBe(`bash caf?${"x".repeat(119)}`);
+        expect(tool).toHaveLength(128);
+    });
+
+    it("accepts a tool name that is not a string", () => {
+        const response = withMcpUsageHeaders(new Response("body"), {
+            ...receipt,
+            tool: 42 as unknown as string,
+        });
+        expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("42");
+    });
 });

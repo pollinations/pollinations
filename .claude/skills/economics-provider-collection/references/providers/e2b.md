@@ -29,7 +29,7 @@ Collection steps:
    and end in the displayed range before recording totals.
 5. Preserve sandbox or template detail when the dashboard or API exposes it.
 6. Record capacity usage with Vendor ledger type `infra` and business category
-   `infrastructure`. Preserve the sandbox Pollen witness separately.
+   `infrastructure`. Preserve the sandbox usage evidence separately.
 
 API and CLI:
 

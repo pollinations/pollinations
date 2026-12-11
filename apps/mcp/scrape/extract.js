@@ -197,11 +197,11 @@ export const REGEX_PRESETS = {
 
 const decodeEntities = (value) =>
     value
-        .replace(/&amp;/g, "&")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"')
-        .replace(/&#0?39;/g, "'");
+        .replace(/&#0?39;/g, "'")
+        .replace(/&amp;/g, "&");
 
 export function regexExtract(text, patterns) {
     const names = patterns.includes("all")

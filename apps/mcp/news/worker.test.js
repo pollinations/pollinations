@@ -574,7 +574,7 @@ test("feed_discover reads a page built to make its patterns backtrack", async (t
         "/links": `<link ${"a".repeat(2040)}>`.repeat(250),
         "/base": `<base ${"a".repeat(80_000)}>`,
         "/prolog":
-            '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
+            '<?xml version="1.0"?>\n<?xml-stylesheet href="a.xsl"?>\n<!DOCTYPE rss SYSTEM "https://[2001:db8::1]/rss.dtd" [<!ENTITY a "b">]>\n<rss version="2.0"></rss>',
     };
     t.mock.method(globalThis, "fetch", async (input) => {
         const page = pages[new URL(input).pathname];

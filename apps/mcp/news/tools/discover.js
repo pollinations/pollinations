@@ -77,10 +77,11 @@ function withoutComments(text) {
 }
 
 // Whitespace (including a BOM), processing instructions and a document type
-// declaration. Anchored, and no two neighbouring parts can match the same
-// character, so a page built to make it backtrack is still read once.
+// declaration, whose quoted identifiers may hold "[" or ">". Anchored, and no
+// two neighbouring parts can match the same character, so a page built to
+// make it backtrack is still read once.
 const PROLOG =
-    /^\s*(?:(?:<\?[\s\S]*?\?>|<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>)\s*)*/i;
+    /^\s*(?:(?:<\?[\s\S]*?\?>|<!DOCTYPE(?:[^>"'[]|"[^"]*"|'[^']*')*(?:\[[^\]]*\]\s*)?>)\s*)*/i;
 
 // The root element, with comments and the prolog removed first.
 function rootElement(xml) {

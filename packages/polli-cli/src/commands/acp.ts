@@ -119,17 +119,25 @@ export const userMessage = (prompt: ContentBlock[]): Item => ({
     }),
 });
 
-/** Gen sends a hosted tool's MCP result as JSON text (string or content parts). */
-const hostedResult = (output: string | { text?: string }[] | undefined) => {
-    const text =
-        typeof output === "string"
-            ? output
-            : (output ?? []).map((part) => part.text ?? "").join("");
+/** Gen sends a hosted tool's MCP result as JSON text, but a code agent
+ * streamed through gen can send any other output shape verbatim. */
+const hostedResult = (output: unknown) => {
+    const text = outputText(output);
     const result = parseJson(text) as Partial<CallToolResult> | string;
     if (typeof result !== "object" || !Array.isArray(result?.content)) {
         return { text, failed: false };
     }
     return { text: resultText(result), failed: result.isError === true };
+};
+
+/** Renders any function_call_output shape as text without throwing. */
+const outputText = (output: unknown): string => {
+    if (typeof output === "string") return output;
+    if (Array.isArray(output))
+        return output.map((part) => String(part?.text ?? "")).join("");
+    return output === undefined || output === null
+        ? ""
+        : JSON.stringify(output);
 };
 
 const resultText = (result: Partial<CallToolResult>) => {
@@ -157,9 +165,7 @@ const itemUpdate = (
         };
     }
     if (item.type === "function_call_output") {
-        const { text, failed } = hostedResult(
-            item.output as string | { text?: string }[] | undefined,
-        );
+        const { text, failed } = hostedResult(item.output);
         return {
             sessionUpdate: "tool_call_update",
             toolCallId: String(item.call_id),

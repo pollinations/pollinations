@@ -151,6 +151,46 @@ test("time conversion handles DST, fractional offsets and invalid dates", async 
         "2026-10-25T00:30:00Z",
     );
 });
+test("time conversion keeps Morocco's Ramadan offset between the two 2019 changes", async (t) => {
+    const client = await clientFor(t);
+    const ramadan = await call(client, "time_convert", {
+        time: "2019-05-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        ramadan.zones["Africa/Casablanca"],
+        "2019-05-10T12:00:00+00:00[Africa/Casablanca]",
+    );
+    const after = await call(client, "time_convert", {
+        time: "2019-06-10T12:00:00Z",
+        to_timezones: ["Africa/Casablanca"],
+    });
+    assert.equal(
+        after.zones["Africa/Casablanca"],
+        "2019-06-10T13:00:00+01:00[Africa/Casablanca]",
+    );
+    assert.equal(
+        (
+            await call(client, "time_convert", {
+                time: "2019-05-10T12:00:00",
+                from_timezone: "Africa/Casablanca",
+            })
+        ).utc,
+        "2019-05-10T12:00:00Z",
+    );
+    assert.equal(
+        (
+            await client.callTool({
+                name: "time_convert",
+                arguments: {
+                    time: "2019-05-05T02:30:00",
+                    from_timezone: "Africa/Casablanca",
+                },
+            })
+        ).isError,
+        true,
+    );
+});
 test("date math clamps month ends, supports reverse intervals and rejects conflicting inputs", async (t) => {
     const client = await clientFor(t);
     assert.equal(
@@ -307,6 +347,18 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(zero.total_paid, 1000);
     assert.equal(zero.total_interest, 0);
 
+    // A half-cent payment (120.60 / 120 months) must round up to 1.01.
+    // 1.005 * 100 is stored just below 100.5, so Math.round alone took it down.
+    const halfCent = await call(client, "loan_payment", {
+        principal: 120.6,
+        annual_rate_percent: 0,
+        years: 10,
+        payments_per_year: 12,
+    });
+    assert.equal(halfCent.payment, 1.01);
+    assert.equal(halfCent.total_paid, 120.6);
+    assert.equal(halfCent.total_interest, 0);
+
     // Tiny rates must stay finite and close to principal/periods; cancellation
     // in 1 - exp(-x) used to return Infinity here.
     for (const annual_rate_percent of [1e-12, 1e-15]) {
@@ -329,6 +381,35 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
     assert.equal(high.total_paid, 1066.19);
     assert.equal(high.total_interest, 66.19);
 
+    // Large totals keep their cents: the exact total is 172165138083.1048...
+    const large = await call(client, "loan_payment", {
+        principal: 1e11,
+        annual_rate_percent: 12,
+        years: 10,
+    });
+    assert.equal(large.total_paid, 172165138083.1);
+
+    // 8.2 × 15 is 123 payments, but binary multiplication yields
+    // 122.99999999999999; the period count is still a whole number.
+    const oddPeriods = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 5,
+        years: 8.2,
+        payments_per_year: 15,
+    });
+    assert.equal(oddPeriods.periods, 123);
+
+    // The binary product can also land just above the integer: 16.6 × 15 is
+    // 249.00000000000003.
+    const oddPeriodsUp = await call(client, "loan_payment", {
+        principal: 1000,
+        annual_rate_percent: 5,
+        years: 16.6,
+        payments_per_year: 15,
+    });
+    assert.equal(oddPeriodsUp.periods, 249);
+
+    // The same rounding must not turn 2.5 payments into 3.
     for (const args of [
         { principal: 0, annual_rate_percent: 6, years: 30 },
         { principal: 1000, annual_rate_percent: -1, years: 1 },
@@ -337,6 +418,12 @@ test("loan payment amortizes at fixed rates and rejects partial periods", async 
             principal: 1000,
             annual_rate_percent: 6,
             years: 2.5,
+            payments_per_year: 1,
+        },
+        {
+            principal: 1000,
+            annual_rate_percent: 6,
+            years: 1e-300,
             payments_per_year: 1,
         },
     ]) {

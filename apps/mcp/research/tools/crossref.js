@@ -8,9 +8,7 @@ const ABSTRACT_LIMIT = 8_000;
 
 function cleanString(val) {
     if (!val) return "";
-    return decodeEntities(stripMarkupTags(val))
-        .replace(/\s+/g, " ")
-        .trim();
+    return decodeEntities(stripMarkupTags(val)).replace(/\s+/g, " ").trim();
 }
 
 function formatAuthors(authors) {

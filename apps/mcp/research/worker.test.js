@@ -1350,6 +1350,44 @@ test("abstract cutting counts characters and preserves surrogate pairs", () => {
     assert.equal(abstractToText(emojiOnly), emojiOnly);
 });
 
+test("CrossRef and DataCite keep comparison text", async (t) => {
+    const text = "Effect p<0.05 vs control p>0.01 and more.";
+    mock.method(globalThis, "fetch", async (input) =>
+        new URL(input).hostname === "api.crossref.org"
+            ? Response.json({
+                  message: {
+                      DOI: "10.1000/comparison",
+                      title: ["Comparison"],
+                      abstract: `<jats:p>${text}</jats:p>`,
+                  },
+              })
+            : Response.json({
+                  data: {
+                      id: "10.5281/zenodo.1",
+                      attributes: {
+                          doi: "10.5281/zenodo.1",
+                          titles: [{ title: "Comparison" }],
+                          descriptions: [
+                              {
+                                  description: text,
+                                  descriptionType: "Abstract",
+                              },
+                          ],
+                      },
+                  },
+              }),
+    );
+    const c = await client(t);
+    const cross = value(
+        await call(c, "crossref_work", { doi: "10.1000/comparison" }),
+    );
+    assert.equal(cross.work.abstract, text);
+    const data = value(
+        await call(c, "datacite_doi", { doi: "10.5281/zenodo.1" }),
+    );
+    assert.equal(data.description, text);
+});
+
 test("hostile unclosed-markup metadata strips in bounded time, not quadratically", async (t) => {
     const hostile = "<a".repeat(128000); // 256 KiB of unclosed markers
     mock.method(globalThis, "fetch", async (input) => {
@@ -1389,7 +1427,9 @@ test("hostile unclosed-markup metadata strips in bounded time, not quadratically
 
     const c = await client(t);
     let t0 = process.hrtime.bigint();
-    const cross = value(await call(c, "crossref_work", { doi: "10.1000/hostile" }));
+    const cross = value(
+        await call(c, "crossref_work", { doi: "10.1000/hostile" }),
+    );
     let t1 = process.hrtime.bigint();
     const crossMs = Number(t1 - t0) / 1e6;
     assert.equal(cross.work.doi, "10.1000/hostile");

@@ -17,9 +17,7 @@ const RESOURCE_TYPES = [
 
 function cleanText(val) {
     if (!val) return "";
-    return stripMarkupTags(val)
-        .replace(/\s+/g, " ")
-        .trim();
+    return stripMarkupTags(val).replace(/\s+/g, " ").trim();
 }
 
 function normalizeDoi(input) {

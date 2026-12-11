@@ -85,16 +85,28 @@ query($owner: String!, $name: String!, $number: Int!) {
 }"""
 
 
+# GitHub's API answers a transient 502 often enough that one request cost a
+# whole deploy-post run (and kept issue #18538 open). All calls here are GETs,
+# so retrying is safe. Honor Retry-After when it is a number; otherwise back off.
+GITHUB_RETRY_ATTEMPTS = 5
+GITHUB_RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
 def github(path: str, **params):
     repository = get_env("GITHUB_REPOSITORY")
-    response = github_api_request(
-        "GET",
-        f"{GITHUB_API_BASE}/repos/{repository}/{path}",
-        headers=_github_headers(get_env("GITHUB_TOKEN")),
-        params=params,
-    )
-    response.raise_for_status()
-    return response.json()
+    headers = _github_headers(get_env("GITHUB_TOKEN"))
+    url = f"{GITHUB_API_BASE}/repos/{repository}/{path}"
+    for attempt in range(GITHUB_RETRY_ATTEMPTS):
+        response = github_api_request("GET", url, headers=headers, params=params)
+        if (
+            response.status_code not in GITHUB_RETRY_STATUSES
+            or attempt == GITHUB_RETRY_ATTEMPTS - 1
+        ):
+            response.raise_for_status()
+            return response.json()
+        retry_after = response.headers.get("retry-after", "")
+        delay = float(retry_after) if retry_after.isdigit() else 2**attempt
+        time.sleep(min(delay, 30))
 
 
 def pages(path: str, key: str, **params):
@@ -121,7 +133,9 @@ def required_targets(files: list[str], root: Path | None = None) -> list[str]:
         filters = {job: config["on"]["push"]["paths"]} if job else {}
         if workflow == "deploy-cloudflare-production.yml":
             step = next(step for step in config["jobs"]["changes"]["steps"] if step.get("id") == "filter")
-            filters = {f"deploy-{service}": patterns for service, patterns in
+            # A filter key such as infra_watch names the deploy-infra-watch job;
+            # the workflow's job ids use hyphens throughout.
+            filters = {f"deploy-{service.replace('_', '-')}": patterns for service, patterns in
                        yaml.safe_load(step["with"]["filters"]).items()}
         for target, patterns in filters.items():
             if any(fnmatchcase(file, pattern) for file in files for pattern in patterns):
@@ -133,11 +147,10 @@ process.stdout.write(JSON.stringify(selectChanged(discover('all'), files)));"""
     apps = json.loads(subprocess.run(["node", "-e", script], input=json.dumps(files),
                                     text=True, capture_output=True, check=True, cwd=root).stdout)
     for app in apps:
-        if app["path"] == "apps/polli":
-            continue  # deploys from main, outside the production workflows
         workflow = ("deploy-cloudflare-production.yml" if app["name"].endswith("-mcp")
                     else "deploy-applications.yml")
-        required.append(f"{workflow}:Deploy {app['path']}")
+        target = app.get("deploymentId", app["path"])
+        required.append(f"{workflow}:Deploy {target}")
     return sorted(required)
 
 
@@ -187,7 +200,13 @@ def deployed(workflow: str, jobs: list[dict]) -> dict[str, str]:
 
 def waiting_for(held: dict) -> dict[str, list[str]]:
     """Find successful deployment jobs containing each held PR, without an age cutoff."""
-    waiting = {number: set(pr["required"]) for number, pr in held.items()}
+    # Older held entries saved the paths-filter key instead of the Actions job ID.
+    old_target = "deploy-cloudflare-production.yml:deploy-infra_watch"
+    job_target = "deploy-cloudflare-production.yml:deploy-infra-watch"
+    waiting = {
+        number: {job_target if target == old_target else target for target in pr["required"]}
+        for number, pr in held.items()
+    }
     for workflow in [*WORKFLOWS, LEGACY]:
         pending = {number for number, targets in waiting.items()
                    if any(target.startswith(workflow + ":") for target in targets)}
@@ -328,9 +347,17 @@ def main() -> None:
     for number, targets in waiting.items():
         if targets:
             continue
-        pr = github(f"pulls/{number}")
-        folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
-        outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        try:
+            pr = github(f"pulls/{number}")
+            folder = f"{PRS_DIR}/{pr['merged_at'][:7]}"
+            outcome = deliver(folder, f"pr-{number}", lambda pr=pr: prepare_post(pr, token, webhook))
+        except Exception as error:  # noqa: BLE001 - one bad PR must not block the rest
+            # A GitHub read, Dev-project lookup, note, model call or picture can
+            # raise instead of returning a prepared send. Keep that PR held and
+            # try the others, then fail the run with every problem listed.
+            print(f"  #{number}: {type(error).__name__}: {error}")
+            problems.append(f"#{number} ({type(error).__name__})")
+            continue
         print(f"  #{number}: {outcome}")
         if outcome in ("done", "already done"):
             del state["held"][number]

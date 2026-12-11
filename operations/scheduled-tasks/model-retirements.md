@@ -1,5 +1,7 @@
 # Model retirements
 
+Follow the [scheduled review scope](README.md#scheduled-review-scope).
+
 Run this review read-only using the [catalog lifecycle policy](../../.claude/skills/model-management/references/operating-policy.md#catalog-scope-and-lifecycle).
 Use current `origin/production` for configured routes and `origin/main` for
 upcoming changes. Fetch refs if needed and read them with Git without switching
@@ -9,59 +11,54 @@ Start with open PRs in the [Models · Retire queue](https://github.com/orgs/poll
 
 ## Usage
 
-Start from the live public catalog at `https://gen.pollinations.ai/models`.
-Screen Pollinations-managed entries with `community=false` and an `added_date`
-on or before the first of the previous 28 complete UTC days. Check that the
-production Tinybird feed is fresh with
-`enter.pollinations.ai/observability/scripts/tb-prod.sh --check`. Check rollup
-coverage in `generation_usage_hourly` over the same window, using the same
-environment and customer traffic filters below. Expect 28 UTC dates with
-customer traffic in each of their 24 distinct hours. Withhold low-use conclusions
-when the catalog, telemetry or coverage checks fail.
+Use the live public catalog at `https://gen.pollinations.ai/models?community=false`.
+At the end of the last complete UTC day, include only Pollinations-managed models
+whose `added_date` was at least **15 complete days** earlier. Measure usage over
+the **14 complete UTC days** ending at that boundary, excluding today.
 
-Pass this query as one argument to the established read-only `tb-prod.sh`
-helper from the repo. It counts final requests by the requested model,
-including customer errors and fallback rescues. Exact-response cache hits are
-outside the rollup. `regular` and `legacy` are customer traffic.
+Check production freshness with `enter.pollinations.ai/observability/scripts/tb-prod.sh --check`.
+Verify customer traffic in all 336 hours of the window in `generation_usage_hourly`
+for production, using the regular and legacy traffic groups. Withhold the shortlist
+if the catalog, freshness or coverage check fails.
 
-```sql
+From the repository root, run the query below with the existing traffic
+classification from this revision. Count each recorded final customer request once,
+including fallback rescues, server failures, rate limits and recognized policy
+blocks. The selected status and error codes exclude malformed inputs, authentication,
+permission and balance or budget errors. Exact-response cache hits are outside
+this telemetry.
+
+```bash
+observability=enter.pollinations.ai/observability
+classified_sql=$(sed '1,/^SQL >$/d' "$observability/pipes/generation_events_classified.pipe")
+"$observability/scripts/tb-prod.sh" "
 WITH toStartOfDay(now('UTC')) AS window_end
-SELECT model,
-       sumMergeIf(all_calls, traffic_group IN ('regular','legacy')) AS requests,
-       sumMergeIf(all_calls, traffic_group IN ('regular','legacy') AND hour >= window_end - INTERVAL 7 DAY) AS recent,
-       sumMergeIf(successful_calls, traffic_group IN ('regular','legacy')) AS successes,
-       sumMergeIf(billed_calls, traffic_group IN ('regular','legacy') AND funding_source = 'paid') AS paid,
-       uniqMergeIf(users, traffic_group IN ('regular','legacy')) AS accounts,
-       uniqIfMergeIf(apps, traffic_group IN ('regular','legacy')) AS byop_apps,
-       sumMergeIf(all_calls, traffic_group IN ('dev','operations')) AS internal,
-       maxIf(hour, traffic_group IN ('regular','legacy')) AS last_customer_hour
-FROM generation_usage_hourly
-WHERE environment = 'production' AND hour >= window_end - INTERVAL 28 DAY AND hour < window_end
+SELECT resolved_model_requested AS model, count() AS requests
+FROM ($classified_sql)
+WHERE environment = 'production' AND traffic_group IN ('regular', 'legacy')
+  AND is_final AND NOT private_model
+  AND start_time >= window_end - INTERVAL 14 DAY AND start_time < window_end
+  AND (response_status BETWEEN 200 AND 399 OR response_status >= 500
+       OR response_status IN (408, 424, 429, 451)
+       OR error_response_code IN ('content_blocked', 'content_policy_violation', 'data_inspection_failed'))
 GROUP BY model
-FORMAT JSON
+FORMAT JSON"
 ```
 
-Left-join the usage to the live catalog so zero observed requests are visible.
-Check Git history for renames and use canonical IDs. Roll old IDs into their
-successor only when they referred to the same public model during the window.
-Treat account and app totals summed across IDs as upper bounds. Hold candidates
-with ambiguous identity or missing telemetry.
-
-Flag models with fewer than **100 requests** for review. Prioritize those with
-zero requests in the final seven days. Report the 28-day and seven-day counts,
-last observed activity, successes, paid calls, approximate account and Bring
-Your Own Pollen app counts, and internal usage. Check whether failures explain
-low usage. Investigate paid or active integration use, cache and alias ambiguity,
-specialized capabilities, defaults, first-party callers, use as a fallback and
-known API-key allowlist dependencies before recommending removal.
+Left-join counts to eligible catalog IDs so a model with no recorded requests
+counts as zero. Check renames and aliases against Git history before combining
+counts. Hold models with uncertain identity or launch date. In the scheduled
+chat, list only models with **0–13 requests**, lowest count first, with their
+canonical IDs, counts and the UTC window. Before recommending removal, check
+recurring integrations, failures, defaults, fallback use and known allowlists.
 
 ## Provider cutoffs and next steps
 
 Check for upstream shutdowns within 60 days and past-due routes still
 configured. Start with the production registry route notes, official provider
-lifecycle notices and tracked GitHub issues and PRs, including open
-`MERGE-HOLD` PRs. Verify the date and exact deployment or checkpoint. Compare
-primary and fallback routes with main and open work. Flag deadlines without a
+lifecycle notices and tracked GitHub issues and PRs, including held
+drafts with dated or `DATE TBD` titles. Verify the date and exact deployment or
+checkpoint. Compare primary and fallback routes with main and open work. Flag deadlines without a
 verified plan regardless of demand. Prefer preserving the public ID when an
 equivalent route is available.
 
@@ -69,12 +66,12 @@ For voluntary retirement, propose the canonical ID, affected aliases and
 integrations, usage and rationale, compatible replacement or gaps, and a date
 at least 30 days after customer notice. A maintainer approves the specific model change under the
 [model contract](../../.claude/skills/model-management/references/change-approval.md#model-contract).
-Track it through the announcement and [dated merge hold](../../.claude/skills/model-management/references/verification-and-prs.md#scheduled-merges-and-holds).
-Recheck usage, dependencies and the replacement before lifting the hold. Verify
-the catalog and affected routes after the normal production deployment.
+Report the status of the notice and [dated merge hold](../../.claude/skills/model-management/references/verification-and-prs.md#scheduled-merges-and-holds).
+Check the evidence for usage, dependencies and the replacement before recommending
+release of the hold. After deployment, review the catalog and existing route telemetry.
 
-Keep the scheduled report and draft plans in the active chat. Public notices,
-GitHub writes, registry or permission changes and deployment need separately
-authorized follow-up. Keep individual account identities out of the report.
+Keep the report and all recommendations in the scheduled chat, including any
+proposed notice, hold or route change. Keep individual account identities out
+of the report.
 Report actionable changes, upcoming deadlines and data failures. Keep an
 unchanged update to one line.

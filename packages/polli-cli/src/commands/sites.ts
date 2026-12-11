@@ -14,6 +14,7 @@ import {
     printResult,
     printSuccess,
     printTable,
+    printWarn,
 } from "../lib/output.js";
 
 type Site = {
@@ -51,7 +52,9 @@ export function collectSiteFiles(dir: string): SiteFile[] {
                 entry.name === "node_modules";
             if (skipped) continue;
             const file = join(current, entry.name);
-            if (entry.isDirectory()) walk(file);
+            if (entry.isSymbolicLink())
+                printWarn(`Skipped symlink ${relative(dir, file)}`);
+            else if (entry.isDirectory()) walk(file);
             else if (entry.isFile()) {
                 const content = readFileSync(file);
                 files.push({
@@ -254,6 +257,7 @@ const remove = new Command("delete")
                 apiKey: key,
             });
             printSuccess(`Site deleted: ${name}`);
+            if (getOutputMode() === "json") printResult({ name });
         } catch (error) {
             printError(`Failed to delete site: ${errorMessage(error)}`);
             throw new ExitSignal(1);

@@ -55,7 +55,7 @@ jobs:
 
       - name: Install screenshot dependency
         run: |
-          npm install --prefix "$RUNNER_TEMP/sharp" --no-audit --no-fund sharp@0.34.5
+          npm install --prefix "$RUNNER_TEMP/sharp" --no-audit --no-fund sharp@0.35.6
           echo "NODE_PATH=$RUNNER_TEMP/sharp/node_modules" >> "$GITHUB_ENV"
 
       - name: Revalidate approved submission

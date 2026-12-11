@@ -4,7 +4,7 @@ import {
 } from "@shared/auth/session-token.ts";
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
-import { auth } from "../middleware/auth.ts";
+import { accountRateLimit, auth } from "../middleware/auth.ts";
 
 /**
  * Exchanges the dashboard's session cookie for a short-lived bearer token, so
@@ -13,6 +13,7 @@ import { auth } from "../middleware/auth.ts";
  */
 export const sessionTokenRoutes = new Hono<Env>()
     .use(auth({ allowSessionCookie: true, allowApiKey: false }))
+    .use(accountRateLimit)
     .post("/", async (c) => {
         const user = c.var.auth.requireUser();
         const token = await signSessionToken({

@@ -153,6 +153,11 @@ export function createAuth(
 
     const oauthProviderPlugin = oauthProvider({
         loginPage: "/app/sign-in",
+        selectAccount: {
+            page: "/app/sign-in",
+            // Confirm the existing session before signing in to a dashboard.
+            shouldRedirect: () => true,
+        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -268,14 +273,28 @@ export function createAuth(
                 }
                 // GitHub stays connected once linked: quests and community
                 // models key on users.github_id.
-                if (
-                    authContext.path === "/unlink-account" &&
-                    authContext.body?.providerId === "github"
-                ) {
-                    throw new APIError("BAD_REQUEST", {
-                        code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
-                        message: "GitHub can't be disconnected once connected.",
-                    });
+                if (authContext.path === "/unlink-account") {
+                    const accountId = authContext.body?.accountId;
+                    const session = await getSessionFromCtx(authContext);
+                    if (session && typeof accountId === "string") {
+                        const [account] = await db
+                            .select({ id: accountTable.id })
+                            .from(accountTable)
+                            .where(
+                                and(
+                                    eq(accountTable.id, accountId),
+                                    eq(accountTable.userId, session.user.id),
+                                    eq(accountTable.providerId, "github"),
+                                ),
+                            )
+                            .limit(1);
+                        if (account)
+                            throw new APIError("BAD_REQUEST", {
+                                code: "GITHUB_ACCOUNT_CANNOT_BE_DISCONNECTED",
+                                message:
+                                    "GitHub can't be disconnected once connected.",
+                            });
+                    }
                 }
                 if (authContext.path !== "/delete-user") return;
 

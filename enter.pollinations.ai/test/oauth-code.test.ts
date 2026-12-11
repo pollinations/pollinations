@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, vi } from "vitest";
-import { test } from "./fixtures.ts";
+import { expireKeyCreationCooldown, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 
@@ -88,8 +88,10 @@ describe("OAuth authorization server metadata", () => {
         expect(meta.code_challenge_methods_supported).toEqual(["S256"]);
         expect(meta.token_endpoint_auth_methods_supported).toEqual(["none"]);
         expect(meta.client_id_metadata_document_supported).toBe(true);
-        // localhost has no enter. subdomain, so the gen origin is BASE over https.
-        expect(meta.service_documentation).toBe("https://localhost:3000/docs");
+        // localhost is not a known enter host, so docs point at production gen.
+        expect(meta.service_documentation).toBe(
+            "https://gen.pollinations.ai/docs",
+        );
     });
 });
 
@@ -709,6 +711,7 @@ describe("GET /api/oauth/userinfo", () => {
         expect(bare).not.toHaveProperty("email");
 
         // profile scope granted → PII included
+        await expireKeyCreationCooldown();
         const profileKey = await mint(["profile"]);
         const profileRes = await SELF.fetch(`${BASE}/api/oauth/userinfo`, {
             headers: { Authorization: `Bearer ${profileKey}` },

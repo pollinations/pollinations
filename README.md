@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 The Tower](https://benjaminkincses.github.io/towers) | A tower of AI-run companies. Each floor is one business, run by one person and four agents. Step into an office, read the day's work log, and give the team a job. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Rulebook Arcade](https://rulebook-arcade.jm716111.chatgpt.site) | Describe a puzzle and play the map Pollinations generates around your rules. Share a verified game with sliding, vaulting, or walking, and a win condition drawn from your idea. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [📚 Sing It Straight](https://tomdacatto.github.io/pollinations-sing-it-straight) | A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 | [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
@@ -30,7 +31,6 @@
 | [📚 VoiceCraft Coach](https://ericbatistasilva.github.io/voicecraft-coach) | Frontend-only vocal and public speaking coach with real-time Web Audio pitch tracking, reference piano tones, WPM & filler metrics, and AI coaching via Pollinations Pay. | [@ericbatistasilva](https://github.com/ericbatistasilva) |
 | [📚 Pitch Ladder](https://pitch-ladder.app.workbuddy.host/?sharecode=4YUTI22PSV) | Read a line and spot the exact word the model missed; sing a note and watch a needle measure your cents. Speech scored by transcript alignment, pitch by live autocorrelation on your own balance. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Polli Pitch & Speak](https://oberoiraz-svg.github.io/polli-pitch-speak) | Singing pitch tracker and speaking coach with live musical staff intonation curve, Whisper transcript, audio-native coaching, and spoken drills via Pollinations. | [@oberoiraz-svg](https://github.com/oberoiraz-svg) |
-| [🖼️ poster](https://github.com/amerra2867/poster-skill) | An Agent Skill that turns a one-line brief into a poster: Pollinations generates the artwork and real HTML/CSS sets the type, so the words are spelled right and readable. | [@amerra2867](https://github.com/amerra2867) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

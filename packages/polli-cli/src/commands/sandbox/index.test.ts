@@ -453,3 +453,58 @@ describe("sandbox list", () => {
         expect(stdout).toMatch(/sbx2\s+pollinations/);
     });
 });
+
+describe("sandbox id validation", () => {
+    async function prepare() {
+        const { setKeyOverride } = await import("../../lib/config.js");
+        setKeyOverride("sk_test");
+        let stderr = "";
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            stderr += String(value);
+            return true;
+        });
+        const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+            Response.json({ sandboxID: "sbx1" }),
+        );
+        vi.stubGlobal("fetch", fetch);
+        const { sandboxCommand } = await import("./index.js");
+        return {
+            run: (...args: string[]) =>
+                sandboxCommand.parseAsync(args, { from: "user" }),
+            fetch,
+            stderr: () => stderr,
+        };
+    }
+
+    it("rejects a sandbox id that could escape the sandbox URL path", async () => {
+        const command = await prepare();
+
+        // A traversal id must never reach fetch as an authenticated path
+        // (it would normalize to another gen route with the account's key).
+        await expect(
+            command.run("kill", "../../../account/keys"),
+        ).rejects.toMatchObject({ code: 1 });
+        await expect(command.run("pause", "sbx1?x=2")).rejects.toMatchObject({
+            code: 1,
+        });
+        await expect(command.run("logs", "sbx1#end")).rejects.toMatchObject({
+            code: 1,
+        });
+        await expect(
+            command.run("timeout", "../../../account/keys", "0"),
+        ).rejects.toMatchObject({ code: 1 });
+
+        expect(command.stderr()).toContain("Expected a sandbox id");
+
+        // The same shape ssh.ts accepts still works.
+        await expect(command.run("pause", "sbx1")).resolves.toEqual(
+            expect.anything(),
+        );
+        expect(command.fetch).toHaveBeenCalledTimes(1);
+        for (const call of command.fetch.mock.calls) {
+            expect(String(call[0])).toMatch(
+                /\/alpha\/e2b\/sandboxes\/[a-z0-9-]+(\/(connect|pause|logs))?/,
+            );
+        }
+    });
+});

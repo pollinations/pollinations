@@ -160,6 +160,13 @@ def legacy_targets(files: list[str]) -> list[str]:
             if any(file.startswith((f"{worker}.pollinations.ai/cloudflare-cache/", "shared/")) for file in files)]
 
 
+def commit_pr_number(message: str) -> int | None:
+    """The PR a commit names, for a squash or merge commit GitHub didn't link to one."""
+    subject = message.splitlines()[0] if message else ""
+    match = re.search(r"\(#(\d+)\)\s*$", subject) or re.match(r"Merge pull request #(\d+)", subject)
+    return int(match[1]) if match else None
+
+
 def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover: dict, targets) -> None:
     """Advance one branch's cursor and hold its new PRs atomically; failed sends never lose a PR."""
     since = state.get(cursor) or start
@@ -168,10 +175,24 @@ def discover(state: dict, cursor: str, base: str, head: str, start: str, cutover
             return  # the cutover is on main but hasn't reached production
         raise ValueError(f"{cursor} no longer contains the saved news cursor; inspect the rollback")
     commits = pages(f"compare/{since}...{head}", "commits") if since != head else []
-    # GitHub links every commit to the PR that brought it, whether it was squashed, rebased or
-    # merged; the base check leaves out production promotions.
-    numbers = {pr["number"] for commit in commits for pr in github(f"commits/{commit['sha']}/pulls")
-               if pr["base"]["ref"] == base and pr["merged_at"]}
+    # GitHub usually links a commit to the PR that brought it, whether it was squashed, rebased
+    # or merged; the base check leaves out production promotions. It can miss a squash commit
+    # (#20599 on master never linked), so fall back to the "(#N)" the commit names. Matching the
+    # PR's merge SHA keeps an unrelated "#N" in a message from posting another PR as this one.
+    numbers = set()
+    for commit in commits:
+        linked = [pr for pr in github(f"commits/{commit['sha']}/pulls")
+                  if pr["base"]["ref"] == base and pr["merged_at"]]
+        if linked:
+            numbers.update(pr["number"] for pr in linked)
+            continue
+        named = commit_pr_number((commit.get("commit") or {}).get("message", ""))
+        if named is None:
+            continue
+        pr = github(f"pulls/{named}")
+        if (pr["base"]["ref"] == base and pr["merged_at"]
+                and pr["merge_commit_sha"] == commit["sha"]):
+            numbers.add(named)
     for number in sorted(numbers):
         pr = github(f"pulls/{number}")
         if pr["base"]["ref"] != base or (pr["merged_at"] or "") < cutover["merged_at"]:

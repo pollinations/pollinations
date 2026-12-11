@@ -1665,6 +1665,48 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
 
+    def test_a_squash_commit_github_did_not_link_is_held_through_its_named_pr(self):
+        cutover = {"merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"}
+        api = {
+            "commits": [{"sha": "start"}],
+            "compare/start...master": {"status": "ahead", "commits": [
+                {"sha": "linked", "commit": {"message": "chore: other (#1)"}},
+                {"sha": "squash", "commit": {
+                    "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
+                {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+            ]},
+            # GitHub returns only open PRs for this commit on master, not the merged PR.
+            "commits/squash/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": None},
+                {"number": 80, "base": {"ref": "master"}, "merged_at": None},
+            ],
+            "commits/linked/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
+            ],
+            "commits/reference/pulls": [],
+            "pulls/1": {"number": 1, "base": {"ref": "master"},
+                        "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
+            "pulls/20599": {"number": 20599, "base": {"ref": "master"},
+                            "merged_at": "2026-11-25T16:00:38Z", "merge_commit_sha": "squash"},
+            # The message names another PR, but its merge sha is not this commit.
+            "pulls/999": {"number": 999, "base": {"ref": "master"},
+                          "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
+        }
+        files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
+                 "1": ("", [])}
+        state = {"held": {}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github", side_effect=lambda path, **params: api[path]), \
+             patch("deploy_posts.fetch_pr_files",
+                   side_effect=lambda repo, n, token: files[n]):
+            deploy_posts.discover(state, "master", "master", "master", "start", cutover,
+                                  deploy_posts.legacy_targets)
+        # #1 was merged before the cutover and #999's merge sha doesn't match its commit.
+        self.assertEqual(list(state["held"]), ["20599"])
+        self.assertEqual(state["held"]["20599"]["required"],
+                         [f"{deploy_posts.LEGACY}:deploy (text)"])
+
     def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",

@@ -35,6 +35,17 @@ function countParts(value: unknown, types: string[]): number {
     );
 }
 
+/**
+ * Count parts only in messages and input items, where model input lives. Tool
+ * schemas and response formats are arbitrary JSON with their own `type` keys.
+ */
+function countRequestParts(
+    request: Record<string, unknown>,
+    types: string[],
+): number {
+    return countParts([request.messages, request.input], types);
+}
+
 function requestedCompletionTokens(request: Record<string, unknown>): number {
     return Math.max(
         0,
@@ -137,7 +148,10 @@ export function textCapabilityError(
         requestedCompletionTokens(request) > definition.maxCompletionTokens
     )
         return `This model supports at most ${definition.maxCompletionTokens} output tokens`;
-    const referenceImages = countParts(request, ["image_url", "input_image"]);
+    const referenceImages = countRequestParts(request, [
+        "image_url",
+        "input_image",
+    ]);
     // Agents hand images to their own base model or code, which decides.
     const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
     const textOnly = definition.inputModalities?.includes("image") === false;
@@ -148,7 +162,7 @@ export function textCapabilityError(
         !agent &&
         textOnly &&
         definition.provider !== "openrouter" &&
-        countParts(request, ["file", "input_file"]) > 0
+        countRequestParts(request, ["file", "input_file"]) > 0
     )
         return "This model does not support PDF or file input; choose a model with image input";
     if (

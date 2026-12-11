@@ -173,32 +173,163 @@ const VEGA_KEYS = [
     "repeat",
     "spec",
 ];
+// Old Polli's chart limits and palette (chart_renderer.py, charts.py).
+const MAX_POINTS = 100;
+const MAX_LABELLED_BARS = 16;
+const MIN_SLICE = 0.02;
+const GOOD = "#0ca30c";
+const BAD = "#d03b3b";
+const TEXT = "#ffffff";
+const MUTED = "#c3c2b7";
 
-function chartFromData(data, title, kind = "bar") {
-    const rows = chartRows(data)?.filter((r) => r.value !== undefined);
-    if (!rows?.length) return undefined;
-    const multi = rows.some((r) => r.series);
+// Past 100 labels, sum neighbours into "first–last" buckets, per series.
+function bucketSum(rows) {
+    const labels = [...new Set(rows.map((r) => r.label))];
+    // The size check counts rows, so a series gets its share of the 100.
+    const series = new Set(rows.map((r) => r.series)).size;
+    const max = Math.max(1, Math.floor(MAX_POINTS / series));
+    if (labels.length <= max) return rows;
+    const size = Math.ceil(labels.length / max);
+    const bucket = new Map(
+        labels.map((l, i) => {
+            const start = i - (i % size);
+            const last = labels[Math.min(start + size, labels.length) - 1];
+            return [l, last === labels[start] ? l : `${labels[start]}–${last}`];
+        }),
+    );
+    const sums = new Map();
+    for (const { label, series, value } of rows) {
+        const key = JSON.stringify([bucket.get(label), series]);
+        const row = sums.get(key) ?? {
+            label: bucket.get(label),
+            ...(series ? { series } : {}),
+            value: 0,
+        };
+        row.value += value;
+        sums.set(key, row);
+    }
+    return [...sums.values()];
+}
+
+// Slices under 2% of the total become one "Other".
+function mergeSmallSlices(rows) {
+    const total = rows.reduce((t, r) => t + Math.max(r.value, 0), 0);
+    if (!total) return rows;
+    const small = rows.filter((r) => r.value / total < MIN_SLICE);
+    if (!small.length) return rows;
+    return [
+        ...rows.filter((r) => r.value / total >= MIN_SLICE),
+        { label: "Other", value: small.reduce((t, r) => t + r.value, 0) },
+    ];
+}
+
+const label = { field: "label", type: "nominal", sort: null };
+const value = { field: "value", type: "quantitative" };
+const textMark = (m) => ({
+    type: "text",
+    color: TEXT,
+    fontSize: 11,
+    fontWeight: "bold",
+    ...m,
+});
+const valueText = { ...value, format: ",.3~g" };
+
+// -> {mark, encoding, rows, extras} where extras are overlay layers.
+function plot(rows, multi, kind) {
     const mark = MARKS[kind] ?? "bar";
-    const label = { field: "label", type: "nominal", sort: null };
-    const value = { field: "value", type: "quantitative" };
     const color = multi ? { color: { field: "series", type: "nominal" } } : {};
-    const encoding =
-        mark === "arc"
-            ? { theta: value, color: { field: "label", type: "nominal" } }
-            : {
-                  x: label,
-                  y: value,
-                  ...color,
-                  ...(multi && mark === "bar"
-                      ? { xOffset: { field: "series" } }
-                      : {}),
-              };
-    return {
-        ...(title ? { title: String(title) } : {}),
-        data: { values: rows },
-        mark: kind === "donut" ? { type: "arc", innerRadius: 60 } : mark,
-        encoding,
+    if (kind === "histogram") {
+        const maxbins = Math.min(
+            30,
+            Math.max(8, Math.floor(Math.sqrt(rows.length))),
+        );
+        return {
+            rows,
+            mark: { type: "bar", opacity: 0.7 },
+            encoding: {
+                x: { ...value, bin: { maxbins } },
+                y: { aggregate: "count", type: "quantitative", stack: null },
+                ...color,
+            },
+            extras: [],
+        };
+    }
+    rows = bucketSum(rows);
+    if (mark === "arc") {
+        return {
+            rows: mergeSmallSlices(rows),
+            mark: kind === "donut" ? { type: "arc", innerRadius: 60 } : mark,
+            encoding: {
+                theta: value,
+                color: { field: "label", type: "nominal" },
+            },
+            extras: [],
+        };
+    }
+    const encoding = {
+        x: label,
+        y: value,
+        ...color,
+        ...(multi && mark === "bar" ? { xOffset: { field: "series" } } : {}),
     };
+    const extras = [];
+    if (mark === "bar" && !multi) {
+        // Green above zero, red below; value at each bar end.
+        encoding.color = {
+            condition: { test: "datum.value >= 0", value: GOOD },
+            value: BAD,
+        };
+        if (rows.length <= MAX_LABELLED_BARS) {
+            extras.push({
+                mark: textMark({ baseline: "bottom", dy: -4 }),
+                encoding: { x: label, y: value, text: valueText },
+            });
+        }
+    }
+    if (mark === "line" && !multi) {
+        // The last value, noted beside the line's end.
+        extras.push({
+            data: { values: rows.slice(-1) },
+            mark: textMark({ align: "left", dx: 8 }),
+            encoding: { x: label, y: value, text: valueText },
+        });
+    }
+    return { rows, mark, encoding, extras };
+}
+
+function chartFromData(data, title, kind = "bar", caption) {
+    const all = chartRows(data)?.filter((r) => r.value !== undefined);
+    if (!all?.length) return undefined;
+    const { rows, mark, encoding, extras } = plot(
+        all,
+        all.some((r) => r.series),
+        kind,
+    );
+    const head = { ...(title ? { title: String(title) } : {}) };
+    if (caption) {
+        // A footnote under the plot, in the padding below it.
+        extras.push({
+            data: { values: [{}] },
+            mark: textMark({
+                text: String(caption),
+                align: "left",
+                baseline: "top",
+                fontStyle: "italic",
+                fontWeight: "normal",
+                color: MUTED,
+                dy: 40,
+            }),
+            encoding: { x: { value: 0 }, y: { value: { expr: "height" } } },
+        });
+        head.padding = { top: 16, left: 16, right: 16, bottom: 64 };
+    }
+    return extras.length
+        ? {
+              ...head,
+              data: { values: rows },
+              layer: [{ mark, encoding }, ...extras],
+          }
+        : { ...head, data: { values: rows }, mark, encoding };
 }
 
 // Real Vega-Lite specs pass through untouched; plain data becomes a bar (or
@@ -214,11 +345,12 @@ export function coerceChartSpec(spec) {
     if (Array.isArray(spec)) return chartFromData(spec) ?? spec;
     if (!isObj(spec) || VEGA_KEYS.some((k) => k in spec)) return spec;
     if (Array.isArray(spec.data?.values) && !("labels" in spec)) return spec;
-    const { title, type, chart_type, data, ...rest } = spec;
+    const { title, type, chart_type, data, options, ...rest } = spec;
     const kind = String(type ?? chart_type ?? "bar").toLowerCase();
+    const caption = options?.caption;
     return (
-        chartFromData(data ?? rest, title, kind) ??
-        chartFromData(spec, undefined, kind) ??
+        chartFromData(data ?? rest, title, kind, caption) ??
+        chartFromData(spec, undefined, kind, caption) ??
         spec
     );
 }

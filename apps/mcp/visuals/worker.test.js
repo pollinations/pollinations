@@ -678,7 +678,7 @@ test("charts accept the plain data shapes models send", async () => {
         });
         assert.notEqual(result.isError, true, JSON.stringify(spec));
         const drawn = harness.calls.inputs[0].spec;
-        assert.equal(drawn.mark, "bar");
+        assert.equal(drawn.layer[0].mark, "bar");
         assert.deepEqual(
             drawn.data.values.map((r) => [r.label, r.value]),
             [
@@ -771,4 +771,83 @@ test("a large diagram gets a wider, taller viewport; LR flowcharts stay 800 high
     assert.ok(v.width > 1280 && v.height > 800);
     assert.equal(diagramViewport(big.replace("TD", "LR")).height, 800);
     assert.equal(diagramViewport("flowchart TD\nA-->B").width, 1100);
+});
+
+// Old Polli chart behaviours, on the plain-data path.
+async function drawnSpec(spec) {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: { spec },
+    });
+    assert.notEqual(result.isError, true, result.content?.[0]?.text);
+    return harness.calls.inputs[0].spec;
+}
+
+test("plain data past 100 points is bucket-summed per series", async () => {
+    const labels = Array.from({ length: 250 }, (_, i) => `d${i}`);
+    const drawn = await drawnSpec({
+        type: "line",
+        labels,
+        datasets: [
+            { label: "a", values: labels.map(() => 1) },
+            { label: "b", values: labels.map(() => 2) },
+        ],
+    });
+    const a = drawn.data.values.filter((r) => r.series === "a");
+    assert.equal(a.length, 50);
+    assert.deepEqual(a[0], { label: "d0–d4", series: "a", value: 5 });
+    assert.equal(
+        drawn.data.values.filter((r) => r.series === "b")[0].value,
+        10,
+    );
+});
+
+test("a histogram bins raw values automatically instead of refusing many rows", async () => {
+    const drawn = await drawnSpec({
+        type: "histogram",
+        values: Array.from({ length: 400 }, (_, i) => i % 50),
+    });
+    assert.equal(drawn.data.values.length, 400);
+    assert.equal(drawn.encoding.x.bin.maxbins, 20);
+    assert.equal(drawn.encoding.y.aggregate, "count");
+});
+
+test("pie slices under 2% merge into Other", async () => {
+    const drawn = await drawnSpec({
+        type: "pie",
+        data: { big: 90, mid: 8, a: 1, b: 0.5 },
+    });
+    assert.deepEqual(
+        drawn.data.values.map((r) => [r.label, r.value]),
+        [
+            ["big", 90],
+            ["mid", 8],
+            ["Other", 1.5],
+        ],
+    );
+});
+
+test("single-series bars are sign-coloured and value-labelled", async () => {
+    const drawn = await drawnSpec({ data: { up: 5, down: -3 } });
+    const [bars, labels] = drawn.layer;
+    assert.equal(bars.encoding.color.condition.test, "datum.value >= 0");
+    assert.equal(labels.mark.type, "text");
+    assert.equal(labels.encoding.text.field, "value");
+});
+
+test("a single line notes its last value", async () => {
+    const drawn = await drawnSpec({ type: "line", data: { a: 1, b: 2, c: 3 } });
+    const note = drawn.layer[1];
+    assert.deepEqual(note.data.values, [{ label: "c", value: 3 }]);
+    assert.equal(note.mark.type, "text");
+});
+
+test("options.caption adds a footnote layer", async () => {
+    const drawn = await drawnSpec({
+        data: { a: 1, b: 2 },
+        options: { caption: "Source: test" },
+    });
+    assert.equal(drawn.layer.at(-1).mark.text, "Source: test");
 });

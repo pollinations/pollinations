@@ -606,8 +606,8 @@ const isHeatmap = (spec) =>
     (spec.mark?.type ?? spec.mark) === "rect" ||
     (spec.layer ?? []).some((l) => (l.mark?.type ?? l.mark) === "rect");
 
-// Old Polli bucket-summed past 100 points; the model aggregates instead, so
-// the error says how.
+// Real specs past 100 points are refused and the error says how to aggregate;
+// plain data is bucket-summed in coerce.js (as old Polli did).
 export function chartSizeError(spec) {
     const rows = spec.data?.values?.length ?? 0;
     if (isHeatmap(spec)) {
@@ -615,7 +615,8 @@ export function chartSizeError(spec) {
             ? `Heatmap has ${rows} cells; it is unreadable past ${MAX_HEATMAP_CELLS}. Summarize it to at most ${MAX_HEATMAP_CELLS} rows in data.values.`
             : undefined;
     }
-    return rows > MAX_CHART_ROWS
+    // A binned histogram is aggregated by Vega-Lite, so any row count draws.
+    return rows > MAX_CHART_ROWS && !spec.encoding?.x?.bin
         ? `Chart has ${rows} rows in data.values; send at most ${MAX_CHART_ROWS} marks. Aggregate first (sum or average into buckets such as days or weeks) and send the buckets.`
         : undefined;
 }
@@ -677,7 +678,7 @@ function buildServer(env, deps, reportUsage) {
                             error: ({ input }) => chartSizeError(input),
                         })
                         .describe(
-                            'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}. Plain data is also accepted and drawn as a bar chart: {"Text":60,"Image":40}, [{"label":"Text","value":60}], {"labels":[..],"data":[..]}, a markdown/CSV table or JSON string; add "type":"line"|"area"|"pie"|"donut" to change the mark.',
+                            'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}. Plain data is also accepted and drawn as a bar chart: {"Text":60,"Image":40}, [{"label":"Text","value":60}], {"labels":[..],"data":[..]}, a markdown/CSV table or JSON string; add "type":"line"|"area"|"pie"|"donut"|"histogram" to change the mark and "options":{"caption":"..."} for a footnote.',
                         ),
                 ),
             }),

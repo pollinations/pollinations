@@ -21,6 +21,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Singcheck](https://rekty.github.io/singcheck) | Sing a note and watch your pitch in cents, or read a line aloud and let Pollinations transcription and a text model show which words slipped. Each take bills the visitor's own Pollinations balance. | [@rekty](https://github.com/rekty) |
 | [🎮 Model Arena](https://benjaminkincses.github.io/model-arena-game) | A game AI models play themselves: four Pollinations models play a rock-paper-scissors league, every move a real model call with the full game state, champion crowned live. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎮 Machine Mind](https://benjaminkincses.github.io/machine-mind) | A fake retro terminal where a Pollinations model plays the machine. Type shell commands, the model answers as the OS with a consistent state, and three quests hide inside. | [@benjaminkincses](https://github.com/benjaminkincses) |
 | [🎬 Voice Character Studio](https://rekty1988-voice-character-studio.static.hf.space) | Talk to AI characters with your own Pollen: hold the mic, Whisper transcribes, GPT-5.4-nano answers in persona, MAI-Voice-2.1 speaks it back. Duplicate the Space and go. | [@rekty](https://github.com/rekty) |
@@ -30,7 +31,6 @@
 | [📚 Sing It Straight](https://tomdacatto.github.io/pollinations-sing-it-straight) | A model writes a tiny tune, you sing it, and code measures each note in cents in your browser. A coach model explains the numbers and a speech model reads them out. Paid with your own Pollen. | [@tomdacatto](https://github.com/tomdacatto) |
 | [📚 FieldLens](https://marcus-mok-gh.github.io/fieldlens) | Point your phone at a plant, rock or bird: a Pollinations vision model identifies it, then image and speech models draw and read the answer. You pay from your own balance. | [@Marcus-Mok-GH](https://github.com/Marcus-Mok-GH) |
 | [🖼️ Pollinations Postcard](https://github.com/rekty/pollinations-postcard) | An agent skill that turns a one-line brief into four captioned images and a spoken line, then assembles one self-contained postcard. | [@rekty](https://github.com/rekty) |
-| [💼 HiveRise](https://pollen-hiverise-tower.jm716111.chatgpt.site) | Run projects across five AI company floors. Pollinations agents prepare deliverables, and a decision queue lets you approve, hold, or request revisions using your own balance. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

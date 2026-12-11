@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareOutputPath } from "./output-file.js";
+import { ExitSignal } from "./output.js";
 
 const folders: string[] = [];
 
@@ -77,5 +78,17 @@ describe("prepareOutputPath", () => {
         expect(() => prepareOutputPath("")).toThrow();
 
         expect(errors.join("")).toContain("empty output path");
+    });
+
+    it("reports a file used as a parent folder through the standard CLI error", () => {
+        const errors = captureErrors();
+        const file = join(tempFolder(), "existing-file");
+        writeFileSync(file, "not a directory");
+
+        expect(() => prepareOutputPath(join(file, "reply.txt"))).toThrow(
+            ExitSignal,
+        );
+
+        expect(errors.join("")).toContain("Cannot prepare output path");
     });
 });

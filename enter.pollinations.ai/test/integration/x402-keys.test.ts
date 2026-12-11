@@ -270,7 +270,8 @@ describe("x402 prepaid API keys", () => {
             expect(status.status).toBe(200);
             expect(await status.json()).toMatchObject({
                 id: issued.id,
-                userId: issued.userId,
+                // No owner, so media lets it upload but not list or manage.
+                userId: null,
                 pollenBudget: null,
             });
             for (const path of [

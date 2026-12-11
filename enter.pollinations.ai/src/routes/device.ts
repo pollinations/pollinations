@@ -211,7 +211,8 @@ type DeviceKeyDefaults = {
 /**
  * The key defaults /authorize takes as query parameters: `models` (comma
  * separated), `budget` (dollars) and `expiry` (days). The consent page
- * pre-fills them, clamps the budget like a link, and the user can change them.
+ * pre-fills them, clamps the budget and expiry like a link, and the user can
+ * change them.
  */
 export function parseDeviceKeyDefaults(
     body: Record<string, string>,

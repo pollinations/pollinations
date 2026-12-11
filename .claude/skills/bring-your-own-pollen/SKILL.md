@@ -69,7 +69,7 @@ https://enter.pollinations.ai/authorize
 
 Optional restrictions: `models=image,text` (or individual IDs),
 `budget=10` (spending cap in dollars, default 5, at most 10 from a link), `expiry=7` (days,
-default 7). The user can change these on the consent screen. A requested
+default 7, at most 90 from a link). The user can change these on the consent screen. A requested
 `machines` scope starts unticked there; `keys` is only offered in the device
 flow and on redirects to `http://localhost` or `http://127.0.0.1`.
 

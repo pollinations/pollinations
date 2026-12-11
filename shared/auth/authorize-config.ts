@@ -191,12 +191,9 @@ export function getAuthorizeInitialPermissions({
             0,
             Math.min(budget ?? DEFAULT_CONSENT_BUDGET, MAX_LINK_CONSENT_BUDGET),
         ),
-        expiryDays: Math.max(
-            0,
-            Math.min(
-                expiry ?? DEFAULT_CONSENT_EXPIRY_DAYS,
-                MAX_LINK_CONSENT_EXPIRY_DAYS,
-            ),
+        expiryDays: Math.min(
+            expiry ?? DEFAULT_CONSENT_EXPIRY_DAYS,
+            MAX_LINK_CONSENT_EXPIRY_DAYS,
         ),
         accountPermissions: getPreselectedConsentPermissions(permissions),
     };

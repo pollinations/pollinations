@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { codeSearchTool, syncRepo } from "./code-search.js";
-import { offered, ROLES } from "./tools.js";
+import { execute, offered, ROLES } from "./tools.js";
 
 const sh = promisify(execFile);
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
@@ -777,5 +777,36 @@ exports.CodeGraph = { open: async () => ({
     );
     await assert.rejects(helper("callers", "function:missing", "1"), (e) =>
         /No exact symbol/.test(e.stderr),
+    );
+});
+
+test("callers/callees default to 20 results, and a call without an action greps", async () => {
+    const { repoDir, appDir } = await fixture();
+    const target = node("function:one", "duplicate");
+    const nodes = Array.from({ length: 30 }, (_, i) =>
+        node(`function:c${i}`, `caller_${i}`),
+    );
+    const { run, calls } = fake((cmd, args) => {
+        if (cmd === "git") return ok(LOG);
+        if (args[0]?.endsWith("code-graph-api.cjs"))
+            return ok(JSON.stringify({ target, nodes, depth: 1 }));
+        return ok(JSON.stringify({ initialized: true }));
+    });
+    const tool = codeSearchTool({ repoDir, run, appDir });
+    for (const action of ["callers", "callees"])
+        assert.equal(
+            (await call(tool, { action, query: "function:one" })).count,
+            20,
+        );
+    // Semantic search moved to the hosted search_code: grep is the default.
+    const out = await execute(
+        [tool],
+        { name: "code_search", arguments: '{"query":"parseMentions"}' },
+        { role: ROLES.member },
+    );
+    assert.doesNotMatch(out, /action is required/);
+    assert.ok(
+        calls.some((c) => c.args.some((a) => /parseMentions/.test(a))),
+        "grep ran with the query",
     );
 });

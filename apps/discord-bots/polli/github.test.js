@@ -6,6 +6,7 @@ import {
     commentFooter,
     githubAuth,
     githubTools,
+    prCommentFooter,
 } from "./github.js";
 import { execute, offered, ROLES } from "./tools.js";
 
@@ -983,7 +984,14 @@ test("custom plain-English intent picks PRs, issues, or both with the right stat
                 pageInfo: { hasNextPage: false },
                 nodes: [],
             },
-            repository: { issues: { nodes: [] } },
+            repository: {
+                issues: { nodes: [] },
+                pullRequests: {
+                    totalCount: 321,
+                    pageInfo: { hasNextPage: true },
+                    nodes: [],
+                },
+            },
         },
     };
     const run = async (request, extra = {}) => {
@@ -995,6 +1003,7 @@ test("custom plain-English intent picks PRs, issues, or both with the right stat
         return {
             out,
             queries: fetch.calls.map((c) => c.body.variables?.query ?? ""),
+            calls: fetch.calls.map((c) => c.body),
         };
     };
     const prs = await run("PRs by author", { author: "octocat" });
@@ -1009,7 +1018,13 @@ test("custom plain-English intent picks PRs, issues, or both with the right stat
 
     const both = await run("open issues and closed PRs");
     assert.ok("issues" in both.out.data && "pull_requests" in both.out.data);
-    assert.ok(both.queries.some((q) => q.includes("is:closed")));
+    // Without an author, PRs are the repository's, most recently updated
+    // first, with the repository total, as the old Polli listed them.
+    const listed = both.calls.find((b) => b.query.includes("pullRequests("));
+    assert.deepEqual(listed.variables.states, ["CLOSED"]);
+    assert.match(listed.query, /orderBy: {field: UPDATED_AT, direction: DESC}/);
+    assert.equal(both.out.data.pull_requests.source_total, 321);
+    assert.equal(both.out.data.pull_requests.truncated, true);
 });
 
 // --- overview ---
@@ -1290,5 +1305,39 @@ test("github_custom points at the web tools for API docs", () => {
     assert.match(
         tools(fakeFetch(() => [200, {}])).github_custom.description,
         /web_search_exa or web_fetch_exa to look up GitHub API docs/,
+    );
+});
+
+test("a PR comment or posted AI review from Discord can be edited and deleted by its requester", async () => {
+    const stored = {
+        1: `## AI Code Review\n\nlgtm${prCommentFooter("ada")}`,
+        2: `theirs${prCommentFooter("bea")}`,
+    };
+    const fetch = fakeFetch((c) => {
+        const id = c.url.match(/comments\/(\d+)/)?.[1];
+        if (c.method === "GET")
+            return stored[id] ? [200, { body: stored[id] }] : [404, {}];
+        return [c.method === "DELETE" ? 204 : 200, {}];
+    });
+    const issue = tools(fetch).github_issue;
+    assert.equal(
+        (
+            await call(
+                issue,
+                { action: "edit_comment", comment_id: 1, body: "new" },
+                ctx(),
+            )
+        ).success,
+        true,
+    );
+    assert.equal(
+        (await call(issue, { action: "delete_comment", comment_id: 1 }, ctx()))
+            .success,
+        true,
+    );
+    assert.match(
+        (await call(issue, { action: "delete_comment", comment_id: 2 }, ctx()))
+            .error,
+        /only delete comments you originally requested/,
     );
 });

@@ -4,7 +4,7 @@
 // never from the model's arguments; admin actions are hidden from other roles
 // by the schema filter in tools.js and refused again here.
 
-import { buildScopedSearchQuery } from "./github.js";
+import { buildScopedSearchQuery, prCommentFooter } from "./github.js";
 import { ROLES } from "./tools.js";
 
 const API = "https://api.github.com";
@@ -109,7 +109,7 @@ const BATCH_CHAR_BUDGET = 6000;
 
 export const COMPLEXITY_MODELS = {
     low: "openai/gpt-6-luna",
-    mid: "openai/gpt-6-sol",
+    mid: "openai/gpt-6.1-terra",
     high: "openai/gpt-6-sol",
 };
 const modelFor = (complexity) => {
@@ -689,13 +689,15 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         });
         if (r.error) return r;
         let budget = MAX_TEXT_JSON_CHARS;
-        let truncated = false;
+        // Files whose patch was cut or left out, so the agent can fetch them
+        // with get_diff instead of seeing a silently empty patch.
+        const cut = [];
         const files = r.data.map((f) => {
             let patch = f.patch || null;
             if (patch) {
                 const fit = fitText(patch, budget);
                 budget -= JSON.stringify(fit.text).length;
-                truncated ||= fit.truncated;
+                if (fit.truncated) cut.push(f.filename);
                 patch = fit.text || null;
             }
             return {
@@ -710,7 +712,8 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         return {
             pr_number: n,
             files,
-            truncated,
+            truncated: cut.length > 0,
+            ...(cut.length ? { patches_truncated: cut } : {}),
             count: files.length,
             total_additions: files.reduce(
                 (s, f) => s + Number(f.additions ?? 0),
@@ -1154,7 +1157,7 @@ export function prTools({ auth, fetch, ask, config = {} }) {
         const r = await rest(`/repos/${repo}/issues/${n}/comments`, {
             method: "POST",
             body: {
-                body: `${body}\n\n---\n**From:** \`${author}\` • *via Discord*`,
+                body: `${body}${prCommentFooter(author)}`,
             },
             ok: [201],
             n,

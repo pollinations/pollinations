@@ -31,7 +31,9 @@ export function describePending(items) {
     });
 }
 
-export const FAILURE_TEXT = "I couldn't finish this request. Please try again.";
+// The one failure notice, the old Polli's wording.
+export const FAILURE_TEXT =
+    "Sorry, I had trouble processing that. Could you try again?";
 
 /**
  * Admission: one request runs per channel at a time; others queue behind it
@@ -117,12 +119,16 @@ export function createBatcher({
                     queue.unshift(...(deferred ?? []));
                 } catch (error) {
                     log(error);
-                    const mentions = [
-                        ...new Set(batch.map((r) => `<@${r.user.id}>`)),
-                    ].join(" ");
+                    const ids = [
+                        ...new Set(batch.map((r) => String(r.user.id))),
+                    ];
                     // A failed notice must not drop the rest of the queue.
+                    // The requesters are pinged, as the old Polli did.
                     await request.channel
-                        .send(`${mentions} ${FAILURE_TEXT}`)
+                        .send({
+                            content: `${ids.map((id) => `<@${id}>`).join(" ")} ${FAILURE_TEXT}`,
+                            allowedMentions: { parse: [], users: ids },
+                        })
                         .catch(log);
                 }
                 completed = true;

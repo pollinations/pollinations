@@ -34,6 +34,7 @@ export const sharedRole = (roles) =>
  *   parameters: object,
  *   minRole?: number,
  *   actions?: Record<string, number>,
+ *   defaultAction?: string,
  *   run: (args: any, ctx: any) => Promise<unknown>,
  * }} Tool
  * `actions` maps each value of the `action` argument to the role it needs;
@@ -161,7 +162,9 @@ export async function execute(tools, call, ctx, cache) {
     try {
         if (!tool) throw new Error(`Unknown tool ${call.name}`);
         const args = JSON.parse(call.arguments || "{}");
-        // No handler has a default action: name the ones this user may use.
+        if (tool.actions && args.action === undefined && tool.defaultAction)
+            args.action = tool.defaultAction;
+        // Otherwise name the actions this user may use.
         if (tool.actions && args.action === undefined)
             throw new Error(
                 `action is required: one of ${Object.keys(tool.actions)
@@ -178,6 +181,7 @@ export async function execute(tools, call, ctx, cache) {
         const key =
             read &&
             cache &&
+            CACHED_ACTIONS.has(args.action) &&
             JSON.stringify([
                 ctx.userId,
                 ctx.scope,
@@ -206,6 +210,20 @@ export async function execute(tools, call, ctx, cache) {
 
 const MAX_RESULT_CHARS = 60_000;
 
+// The reads the old Polli cached: lookups whose answer holds for a minute.
+// Live state (checks, diffs, history, grep, file reads) is always fetched.
+const CACHED_ACTIONS = new Set([
+    "get",
+    "search",
+    "list",
+    "view",
+    "find_similar",
+    "list_labels",
+    "list_milestones",
+    "get_sub_issues",
+    "get_parent",
+]);
+
 // Chat messages (text, or text plus image_url parts) as Responses input.
 export function toInput(messages) {
     return messages.map((message) => ({
@@ -231,6 +249,18 @@ export const answerText = (output) =>
         .filter((part) => part.type === "output_text")
         .map((part) => part.text)
         .join("");
+
+// Where an output's working part ends: just after its last tool call or
+// result. Text before that was written while choosing tools and is private.
+const workEnd = (output) =>
+    output.findLastIndex(
+        (item) =>
+            item.type === "function_call" ||
+            item.type === "function_call_output",
+    ) + 1;
+
+/** The answer in an output: only the text after its last tool call. */
+export const finalText = (output) => answerText(output.slice(workEnd(output)));
 
 // Gen runs the agent's own MCP tools (code and web search, scraping,
 // visuals) itself: each comes back as a `function_call` named
@@ -268,6 +298,10 @@ function hostedResult(item) {
     };
 }
 
+// The old Polli's max_iterations: the loop guard, not this cap, is what
+// stops a runaway turn.
+export const MAX_ROUNDS = 500;
+
 export const ROUND_CAP_NOTE =
     "Tool limit reached for this turn. Answer now with what you already have, and say what you could not verify.";
 
@@ -281,15 +315,20 @@ export const ROUND_CAP_NOTE =
  *
  * Optional hooks, all from the old Polli's turn loop:
  *  - replay: Responses items (earlier tool evidence) placed before `current`
- *  - guard: { nudge(calls), blocked(call), finish(calls, outputs) }
- *  - onRound(output): runs after a round that asked for tools, before they run
+ *  - guard: { nudge(calls), blocked(call), finish(calls, outputs) }. Hosted
+ *    calls already ran inside gen, so the guard sees them one by one after
+ *    the fact: a loop or a repeat of a failed call among them is pointed out
+ *    in the next round's input.
+ *  - onRound(items): the round's working items (everything written while
+ *    choosing tools, never the answer), before this bot runs its tools
  *  - ingest({ hadCalls }): chat messages that arrived mid-turn, or []; read
  *    before every ask and again when the agent is about to answer. It may
  *    change ctx.role (a second author joined), so tools are offered per round.
  *  - cache: readCache() for repeated reads
  * After `maxRounds` the agent is asked once more without bot tools.
- * Returns the answer, every call made (hosted ones included) and its result,
- * for evidence, and the images hosted tools rendered.
+ * Returns the answer (only the text after the last tool call; "" when there
+ * is none), every call made (hosted ones included) and its result, for
+ * evidence, and the images hosted tools rendered.
  */
 export async function converse({
     ask,
@@ -297,7 +336,7 @@ export async function converse({
     current = [],
     tools,
     ctx,
-    maxRounds = 20,
+    maxRounds = MAX_ROUNDS,
     replay = [],
     guard,
     onRound,
@@ -309,6 +348,10 @@ export async function converse({
     const outputs = [];
     const images = [];
     const done = (text) => ({ text, calls, outputs, input, images });
+    const note = (nudge, notes) => {
+        for (const content of [nudge, ...notes].filter(Boolean))
+            input.push({ role: "system", content });
+    };
     const take = async () => {
         const extra = (await ingest?.({ hadCalls: calls.length > 0 })) ?? [];
         input.push(...toInput(extra));
@@ -335,39 +378,55 @@ export async function converse({
         );
         for (const result of hostedResults) images.push(...result.images);
         const hostedTexts = hostedResults.map((result) => result.text);
+        // Hosted calls, in the order gen ran them: each step counts toward a
+        // loop, and a verbatim repeat of a failed call is noted.
+        const notes = [];
+        let nudge = null;
+        hosted.forEach((call, index) => {
+            const blocked = guard?.blocked(call);
+            if (blocked) notes.push(`[${call.name}] ${blocked}`);
+            nudge = guard?.nudge([call]) ?? nudge;
+            guard?.finish([call], [hostedTexts[index]]);
+        });
         calls.push(...hosted);
         outputs.push(...hostedTexts);
         if (!made.length) {
-            if (hosted.length) guard?.finish(hosted, hostedTexts);
+            if (hosted.length)
+                await onRound?.(output.slice(0, workEnd(output)));
             input.push(...output);
-            if (await take()) continue;
-            return done(answerText(output));
+            // A message that arrived meanwhile starts another round.
+            if (await take()) {
+                note(nudge, notes);
+                continue;
+            }
+            return done(finalText(output));
         }
         await onRound?.(output);
-        const nudge = guard?.nudge([...hosted, ...made]);
-        if (nudge) input.push({ role: "system", content: nudge });
+        note(guard?.nudge(made) ?? nudge, notes);
         input.push(...output);
-        const madeResults = [];
-        for (const call of made) {
-            const blocked = guard?.blocked(call);
-            const result = blocked
-                ? JSON.stringify({ error: blocked })
-                : await execute(tools, call, ctx, cache);
-            madeResults.push(result);
-            input.push({
+        // Independent calls run together, as the old Polli's gather did.
+        const madeResults = await Promise.all(
+            made.map((call) => {
+                const blocked = guard?.blocked(call);
+                return blocked
+                    ? JSON.stringify({ error: blocked })
+                    : execute(tools, call, ctx, cache);
+            }),
+        );
+        input.push(
+            ...made.map((call, index) => ({
                 type: "function_call_output",
                 call_id: call.call_id,
-                output: result,
-            });
-        }
-        guard?.finish([...hosted, ...made], [...hostedTexts, ...madeResults]);
+                output: madeResults[index],
+            })),
+        );
+        guard?.finish(made, madeResults);
         calls.push(...made);
         outputs.push(...madeResults);
     }
     // Out of rounds: one last answer from what the turn found, as the old
-    // Polli did, instead of throwing the whole turn away.
+    // Polli did, instead of throwing the whole turn away. An empty one goes
+    // to the caller's empty-answer retry.
     input.push({ role: "system", content: ROUND_CAP_NOTE });
-    const text = answerText(await ask(input, []));
-    if (!text) throw new Error(`No answer after ${maxRounds} tool rounds`);
-    return done(text);
+    return done(finalText(await ask(input, [])));
 }

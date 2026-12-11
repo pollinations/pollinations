@@ -497,6 +497,14 @@ const AUTO_INTRO = [
 const AUTO_MORE = "🔔 **Subscribed automatically** to:";
 
 const ENGAGING = { github_issue: "issue_number", github_pr: "pr_number" };
+// The hosted GitHub MCP reads (mcp__github__get_issue, get_pr, get_pr_checks,
+// ...) engage with the issue or PR their number argument names.
+const HOSTED_GITHUB = "mcp__github__";
+const engagingKey = (name, args) =>
+    ENGAGING[name] ??
+    (String(name).startsWith(HOSTED_GITHUB)
+        ? ["issue_number", "pr_number"].find((key) => key in args)
+        : undefined);
 const parseJson = (text) => {
     try {
         return JSON.parse(text);
@@ -514,13 +522,14 @@ const issueNumber = (value) => {
 
 /**
  * The issues and PRs ({number, title}) a turn's own github_issue/github_pr
- * calls engaged with and that succeeded (a cut-off result counts; an error
+ * calls and hosted GitHub reads engaged with and that succeeded (a cut-off result counts; an error
  * does not). `calls` and `outputs` are converse()'s parallel arrays.
  */
 export function engagedIssues(calls, outputs) {
     const found = new Map();
     calls.forEach((call, index) => {
-        const key = ENGAGING[call.name];
+        const args = Object(parseJson(call.arguments) ?? {});
+        const key = engagingKey(call.name, args);
         const text = String(outputs[index] ?? "");
         const out = parseJson(text);
         if (
@@ -531,14 +540,14 @@ export function engagedIssues(calls, outputs) {
             (out?.repository && out.repository !== REPO_NAME)
         )
             return;
-        const args = parseJson(call.arguments) ?? {};
         const numbers = [
             args[key],
             call.name === "github_issue" ? out?.issue_number : null,
         ]
             .map(issueNumber)
             .filter(Boolean);
-        const title = typeof out?.title === "string" ? out.title : "";
+        const subject = out?.issue ?? out;
+        const title = typeof subject?.title === "string" ? subject.title : "";
         for (const number of numbers)
             if (!found.get(number)?.title)
                 found.set(number, {

@@ -29,6 +29,7 @@ import {
 import {
     createBatcher,
     describePending,
+    FAILURE_TEXT,
     INLINE_HISTORY_LIMIT,
     INLINE_SYSTEM_PROMPT,
     inlineHistory,
@@ -78,6 +79,7 @@ import {
 import {
     answerText,
     converse,
+    finalText,
     ROLES,
     readCache,
     roleOf,
@@ -85,6 +87,11 @@ import {
 } from "./tools.js";
 
 const MODEL = "community/pollinations-ai/polli";
+// The old Polli's fallback (config.ai.fallback_model). Gen's agent runtime
+// takes no per-request base model, so the retry asks this plain model
+// instead: the bot's own tools and prompt still apply, the agent's hosted
+// MCP tools do not.
+const FALLBACK_MODEL = "z-ai/glm-5.3";
 // The plain model for the notifier's wording, as the PR review tool uses.
 const NOTIFIER_MODEL = "openai/gpt-6-luna";
 const MEDIA_HOST = "https://media.pollinations.ai/";
@@ -109,13 +116,15 @@ const DATA_DIR = env.POLLI_DATA_DIR || join(process.cwd(), "data");
 const REQUEST_TIMEOUT_MS = 240_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// A POST to gen. Network errors, 429 and 5xx are retried (3 attempts, 5 s
-// apart, as the old Polli did); any other failure, 402 included, is final.
-// An agent run with tools can take minutes, so a timeout is final too:
-// retrying would run and bill the whole turn again. Only the status leaves here: an error body can echo
-// request text.
-async function post(path, body, signal) {
+// A POST to gen. Network errors and every HTTP error but 402 (no balance)
+// are retried, 3 attempts 5 s apart, as the old Polli did; after an HTTP
+// error the retries use `fallback` as the model when one is given. An agent
+// run with tools can take minutes, so a timeout is final: retrying would run
+// and bill the whole turn again. Only the status leaves here: an error body
+// can echo request text.
+async function post(path, body, signal, fallback) {
     let failure;
+    let model = body.model;
     for (let attempt = 0; attempt < 3; attempt++) {
         if (attempt) await sleep(5000);
         let response;
@@ -126,7 +135,7 @@ async function post(path, body, signal) {
                     Authorization: `Bearer ${env.POLLINATIONS_API_KEY}`,
                     "Content-Type": "application/json",
                 },
-                body: JSON.stringify(body),
+                body: JSON.stringify(model ? { ...body, model } : body),
                 signal: signal
                     ? AbortSignal.any([
                           signal,
@@ -145,7 +154,12 @@ async function post(path, body, signal) {
             name: "HttpError",
             status: response.status,
         });
-        if (response.status < 500 && response.status !== 429) throw failure;
+        console.warn(
+            `polli gen attempt ${attempt + 1} failed:`,
+            describe(failure),
+        );
+        if (response.status === 402) throw failure;
+        model = fallback ?? model;
     }
     throw failure;
 }
@@ -170,11 +184,12 @@ export const stamp =
 // One agent run: the conversation so far plus the tools the asker may use.
 // Calls the agent makes come back as `function_call` items for converse().
 async function askAgent(input, tools) {
-    const body = await post("/v1/responses", {
-        model: MODEL,
-        input,
-        ...(tools.length ? { tools } : {}),
-    });
+    const body = await post(
+        "/v1/responses",
+        { model: MODEL, input, ...(tools.length ? { tools } : {}) },
+        undefined,
+        FALLBACK_MODEL,
+    );
     return body.output ?? [];
 }
 
@@ -262,6 +277,31 @@ const parseJson = (text) => {
     }
 };
 
+/**
+ * `task` behind a trigger that never runs it twice at once: a trigger during
+ * a run starts one more run after it (a merge announced mid-sync still ends
+ * with the clone at the latest main).
+ */
+export function rerunning(task) {
+    let running = null;
+    let again = false;
+    const trigger = () => {
+        if (running) {
+            again = true;
+            return running;
+        }
+        running = task().finally(() => {
+            running = null;
+            if (again) {
+                again = false;
+                trigger();
+            }
+        });
+        return running;
+    };
+    return trigger;
+}
+
 // A request's role. Assist on someone else's message (`assistant` is the
 // person who clicked it) gets the lower of the two roles, so neither borrows
 // the other's rights.
@@ -298,6 +338,11 @@ export function start({ client: injected } = {}) {
     const evidence = createEvidenceStore();
     const memberLimit = hourlyLimit(MEMBER_ANSWERS_PER_HOUR);
     const cache = readCache();
+    // Threads Polli did not open where someone has had a full answer: later
+    // replies there get full answers too, as with the old Polli's sessions.
+    // ponytail: unbounded set of thread ids; prune if the process lives long
+    // enough for that to matter.
+    const sessions = new Set();
     const visuals = visualRenderers(
         mcpServer({ baseUrl: BASE_URL, apiKey: env.POLLINATIONS_API_KEY })(
             "visuals",
@@ -362,20 +407,16 @@ export function start({ client: injected } = {}) {
     }
 
     // The shared code clone: on start and whenever a merge is announced.
-    let syncing = null;
-    const sync = () =>
-        (syncing ??= syncRepo({
+    const sync = rerunning(() =>
+        syncRepo({
             repoDir: join(DATA_DIR, "repo"),
             run,
             url: GITHUB_REPO_URL,
             branch: "main",
-        })
-            .catch((error) =>
-                console.error("polli repo sync failed:", describe(error)),
-            )
-            .finally(() => {
-                syncing = null;
-            }));
+        }).catch((error) =>
+            console.error("polli repo sync failed:", describe(error)),
+        ),
+    );
 
     // Answers a batch of requests (usually one) in a thread or channel.
     // Returns the requests the agent deferred to a later turn.
@@ -443,19 +484,26 @@ export function start({ client: injected } = {}) {
                 ctx,
                 replay,
                 guard,
-                onRound: (output) =>
-                    workingReactions(answerText(output), {
-                        messages: batchMessages(),
-                        channel,
-                        send: async () => {},
-                        react,
-                        warn: console.error,
-                    }).catch((error) =>
-                        console.error(
-                            "polli reaction failed:",
-                            describe(error),
-                        ),
-                    ),
+                // Text written while working is private; a reaction-only
+                // <polli_reply> in it is delivered at once. Each message
+                // item is its own plan.
+                onRound: async (items) => {
+                    for (const item of items.filter(
+                        (i) => i.type === "message",
+                    ))
+                        await workingReactions(answerText([item]), {
+                            messages: batchMessages(),
+                            channel,
+                            send: async () => {},
+                            react,
+                            warn: console.error,
+                        }).catch((error) =>
+                            console.error(
+                                "polli reaction failed:",
+                                describe(error),
+                            ),
+                        );
+                },
                 ingest: async ({ hadCalls }) => {
                     const pending = turn.takePending({
                         allowMixed: !hadCalls,
@@ -503,7 +551,7 @@ export function start({ client: injected } = {}) {
         let text = await answerOrRetry(result.text, {
             hasFiles: false,
             retry: async (prompt) =>
-                answerText(
+                finalText(
                     await askAgent(
                         [...result.input, { role: "user", content: prompt }],
                         [],
@@ -543,18 +591,24 @@ export function start({ client: injected } = {}) {
         // Reply planning decides which messages get replies and reactions;
         // each body is rendered (tables, diagrams, math) and delivered.
         const authors = [...new Set(batchMessages().map((m) => m.author.id))];
-        // Images the agent's render tools made go out with the first message.
-        const rendered = result.images.filter((url) =>
-            url.startsWith(MEDIA_HOST),
-        );
+        // Images the agent's render tools made go out with the first message,
+        // even when the plan is reactions only.
+        const rendered = [
+            ...new Set(
+                result.images.filter((url) => url.startsWith(MEDIA_HOST)),
+            ),
+        ].map((url, index) => ({
+            attachment: url,
+            name: `visual-${index + 1}.png`,
+        }));
         const send = async (
             body,
             { replyTo, files = [], mentionAuthor = true },
         ) => {
             const split = splitImages(body);
-            const hosted = [
-                ...new Set([...split.images, ...rendered.splice(0)]),
-            ];
+            const hosted = [...new Set(split.images)].filter(
+                (url) => !files.some((file) => file.attachment === url),
+            );
             const visual = await renderVisuals(split.text, visuals);
             await deliver(
                 channel,
@@ -565,7 +619,7 @@ export function start({ client: injected } = {}) {
                         ...files,
                         ...hosted.map((url, index) => ({
                             attachment: url,
-                            name: `visual-${index + 1}.png`,
+                            name: `visual-${files.length + index + 1}.png`,
                         })),
                     ],
                 },
@@ -586,14 +640,16 @@ export function start({ client: injected } = {}) {
                 channel,
                 send,
                 react,
+                files: rendered,
                 mentionAuthor: !inline,
                 warn: console.error,
             });
         } catch (error) {
             if (!(error instanceof ReplyPlanError)) throw error;
+            // The requesters are pinged, as the old Polli's failure notice did.
             await channel.send({
-                content: FORMAT_FAILED_TEXT,
-                allowedMentions: NO_PINGS,
+                content: `${authors.map((id) => `<@${id}>`).join(" ")} ${FORMAT_FAILED_TEXT}`,
+                allowedMentions: { parse: [], users: authors },
                 // A reply to the request when it is in this channel.
                 ...(first.channelId === channel.id
                     ? {
@@ -642,9 +698,11 @@ export function start({ client: injected } = {}) {
             attachments: trigger.attachments,
             embeds: trigger.embeds,
         };
+        // Discord's maximum, so HISTORY_LIMIT messages remain after the
+        // trigger and later messages are left out.
         const [starter, history] = await Promise.all([
             thread.fetchStarterMessage().catch(() => null),
-            thread.messages.fetch({ limit: HISTORY_LIMIT }),
+            thread.messages.fetch({ limit: 100 }),
         ]);
         const startedHere = starter?.id === trigger.id;
         // People's messages after the trigger are left out, so each reply
@@ -654,10 +712,16 @@ export function start({ client: injected } = {}) {
         const [title, ...rest] = chatMessages({
             threadName: thread.name,
             starter: starter && !startedHere ? starter : undefined,
+            // A forum post's starter is also its first message: keep one.
             history: [...history.values()]
                 .filter(
-                    (m) => !m.system && m.id !== trigger.id && beforeTrigger(m),
+                    (m) =>
+                        !m.system &&
+                        m.id !== trigger.id &&
+                        m.id !== starter?.id &&
+                        beforeTrigger(m),
                 )
+                .slice(0, HISTORY_LIMIT)
                 .reverse(),
             botId: client.user.id,
         });
@@ -721,7 +785,7 @@ export function start({ client: injected } = {}) {
         );
     }
 
-    const requestFor = async (message, channel, assistant) => {
+    const requestFor = async (message, channel, assistant, text) => {
         const media = extractMedia(message);
         return {
             channel,
@@ -729,7 +793,7 @@ export function start({ client: injected } = {}) {
             member: message.member,
             ...(assistant ? { assistant } : {}),
             sourceMessage: message,
-            text: await triggerText(message),
+            text: text ?? (await triggerText(message)),
             imageUrls: media.images,
             videoUrls: media.videos,
             fileUrls: media.files,
@@ -757,15 +821,18 @@ export function start({ client: injected } = {}) {
     async function open(message, assistant, { counted = true } = {}) {
         if (counted && (await limited(message, assistant))) return;
         if (message.channel.isThread()) {
+            sessions.add(message.channel.id);
             await batcher.submit(
                 await requestFor(message, message.channel, assistant),
             );
             return;
         }
+        // The title comes from the request, the replied-to message included.
+        const text = await triggerText(message);
         let thread;
         try {
             thread = await message.startThread({
-                name: threadName(message.content),
+                name: threadName(text.startsWith("[User ") ? "" : text),
                 autoArchiveDuration: 60,
             });
         } catch (error) {
@@ -779,7 +846,9 @@ export function start({ client: injected } = {}) {
             });
             return;
         }
-        await batcher.submit(await requestFor(message, thread, assistant));
+        await batcher.submit(
+            await requestFor(message, thread, assistant, text),
+        );
     }
 
     // A reply to Polli in a thread it did not open: a short, in-place answer
@@ -834,8 +903,7 @@ export function start({ client: injected } = {}) {
         } catch (error) {
             console.error("polli inline failed:", describe(error));
             await message.reply({
-                content:
-                    "Sorry, I encountered an error processing your request.",
+                content: FAILURE_TEXT,
                 allowedMentions: NO_PINGS,
             });
         }
@@ -897,10 +965,16 @@ export function start({ client: injected } = {}) {
                 return;
             }
             // In a thread, a reply to Polli is answered; in a thread Polli
-            // did not open it is answered inline. While a turn runs, further
-            // messages in the thread join it.
+            // did not open and has had no full conversation in, it is
+            // answered inline. While a turn runs, further messages in the
+            // thread join it.
             const reply = await repliesToMe(message);
-            if (reply && channel.ownerId !== client.user.id) {
+            if (
+                reply &&
+                channel.ownerId !== client.user.id &&
+                !sessions.has(channel.id) &&
+                !batcher.isBusy(channel.id)
+            ) {
                 if (!(await limited(message))) await inlineAnswer(message);
                 return;
             }

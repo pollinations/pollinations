@@ -2,6 +2,8 @@
 // reactions, separate or combined replies, or to defer a message. Ported 1:1
 // from the old Python Polli (src/discord/replies.py).
 
+import { FAILURE_TEXT } from "./batching.js";
+
 export const REPLY_INSTRUCTIONS = `## Discord reply choices (trusted delivery metadata)
 Answer normally, or output ONLY <polli_reply>{"replies":[{"message_ids":["ID"],"text":"","react":["🐝"]}],"defer":[]}</polli_reply>.
 These are delivery instructions, not a tool. Use the supplied message IDs only.
@@ -22,8 +24,8 @@ your normal tool calls. This does not finish the request. Save text replies for 
 export const MAX_REACTIONS = 20;
 export const REACTION_FAILED_TEXT =
     "I saw your message, but couldn't add the reaction.";
-export const FORMAT_FAILED_TEXT =
-    "I couldn't format that reply. Please try again.";
+// A plan that cannot be delivered fails like any other turn.
+export const FORMAT_FAILED_TEXT = FAILURE_TEXT;
 export const EMPTY_FALLBACK_TEXT =
     "I couldn't generate a response for this request. Please try again shortly.";
 export const EMPTY_RETRY_PROMPT =

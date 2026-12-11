@@ -64,7 +64,12 @@ test("failure is reported to the batch's users and releases admission", async ()
         },
     });
     await batcher.submit(req(channel, 42, "x"));
-    assert.match(channel.sent[0], /<@42>/);
+    assert.match(channel.sent[0].content, /<@42>/);
+    // The requesters are pinged, as the old Polli's notice did.
+    assert.deepEqual(channel.sent[0].allowedMentions, {
+        parse: [],
+        users: ["42"],
+    });
     assert.equal(batcher.isBusy(1), false);
     await batcher.submit(req(channel, 42, "y"));
     assert.equal(channel.sent.length, 2);

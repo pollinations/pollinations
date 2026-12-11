@@ -502,13 +502,13 @@ export function codeSearchTool({ repoDir, run, appDir }) {
                 return ops.tree(a.path || "", { depth: a.depth });
             case "symbols":
                 need("query");
-                return ops.symbols(a.query, a.max_results ?? 50);
+                return ops.symbols(a.query, a.max_results);
             case "callers":
                 need("query");
-                return ops.callers(a.query, a.max_results ?? 50);
+                return ops.callers(a.query, a.max_results);
             case "callees":
                 need("query");
-                return ops.callees(a.query, a.max_results ?? 50);
+                return ops.callees(a.query, a.max_results);
             case "impact":
                 need("query");
                 return ops.impact(a.query, a.depth);
@@ -531,13 +531,16 @@ export function codeSearchTool({ repoDir, run, appDir }) {
         name: "code_search",
         description: DESCRIPTION,
         actions: Object.fromEntries(ACTIONS.map((action) => [action, 0])),
+        // Semantic search moved to the hosted search_code; an exact grep is
+        // the closest default when the agent names no action.
+        defaultAction: "grep",
         parameters: {
             type: "object",
             properties: {
                 action: {
                     type: "string",
                     enum: ACTIONS,
-                    description: "Which operation to run.",
+                    description: "Which operation to run (default grep).",
                 },
                 query: {
                     type: "string",
@@ -580,7 +583,7 @@ export function codeSearchTool({ repoDir, run, appDir }) {
                 max_results: {
                     type: "integer",
                     description:
-                        "grep/list: cap on results (default 50; grep max 100, list max 300). symbols/callers/callees: cap on results (default 50, max 50).",
+                        "grep/list: cap on results (default 50; grep max 100, list max 300). symbols/callers/callees: cap on results (default 20, max 50).",
                 },
                 depth: {
                     type: "integer",
@@ -588,7 +591,6 @@ export function codeSearchTool({ repoDir, run, appDir }) {
                         "tree: directory levels to show (default 2, max 4). impact: how many hops to traverse (default 2, max 4).",
                 },
             },
-            required: ["action"],
         },
         async run(args) {
             try {

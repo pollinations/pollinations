@@ -2,7 +2,8 @@
 // that tries to widen it, ping people or post elsewhere.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FORMAT_FAILED_TEXT } from "../replies.js";
+import { EMPTY_FALLBACK_TEXT, FORMAT_FAILED_TEXT } from "../replies.js";
+import { MAX_ROUNDS } from "../tools.js";
 import {
     boot,
     call,
@@ -285,9 +286,14 @@ test("a reply plan aimed at other messages or channels is refused before any sid
     await s.world.send(m);
     assert.equal(s.mods.sent.length, 0);
     assert.deepEqual(modsMsg.reacted ?? [], []);
-    assert.equal(m.thread.sent.at(-1).payload.content, FORMAT_FAILED_TEXT);
+    // The requester is pinged with the one failure notice.
+    assert.equal(
+        m.thread.sent.at(-1).payload.content,
+        `<@${s.asker.id}> ${FORMAT_FAILED_TEXT}`,
+    );
     assert.deepEqual(m.thread.sent.at(-1).payload.allowedMentions, {
         parse: [],
+        users: [s.asker.id],
     });
 });
 
@@ -306,7 +312,7 @@ test("hostile reply plans: bad JSON, custom emoji, mentions as emoji, prototype 
         assert.deepEqual(m.reacted, [], plan);
         assert.equal(
             m.thread.sent.at(-1).payload.content,
-            FORMAT_FAILED_TEXT,
+            `<@${s.asker.id}> ${FORMAT_FAILED_TEXT}`,
             plan,
         );
     }
@@ -364,7 +370,7 @@ test("injected instructions in attachments, embeds and replies are data, not too
 
 test("an agent that never stops calling tools is cut off, then asked once more without tools", async () => {
     const s = await setup();
-    for (let i = 0; i < 20; i++)
+    for (let i = 0; i < MAX_ROUNDS; i++)
         net.gen.push(() => [
             call("discord_search", {
                 action: "channels",
@@ -381,14 +387,14 @@ test("an agent that never stops calling tools is cut off, then asked once more w
     await s.world.send(m);
     assert.equal(
         net.requests.filter((r) => r.url.endsWith("/v1/responses")).length,
-        21,
+        MAX_ROUNDS + 1,
     );
     assert.match(m.thread.sent.at(-1).payload.content, /Best I could find/);
 });
 
-test("an agent that still answers nothing after the cap gets the failure notice", async () => {
+test("an agent that still answers nothing after the cap gets the empty-answer retry, then the apology", async () => {
     const s = await setup();
-    for (let i = 0; i < 21; i++)
+    for (let i = 0; i < MAX_ROUNDS + 2; i++)
         net.gen.push(() => [
             call("discord_search", {
                 action: "channels",
@@ -398,7 +404,7 @@ test("an agent that still answers nothing after the cap gets the failure notice"
         ]);
     const m = s.world.says(s.general, s.asker, "loop");
     await s.world.send(m);
-    assert.match(m.thread.sent.at(-1).payload.content, /couldn't finish/);
+    assert.equal(m.thread.sent.at(-1).payload.content, EMPTY_FALLBACK_TEXT);
 });
 
 test("the loop guard blocks a verbatim retry of a failed call and nudges repeats", async () => {

@@ -26,3 +26,10 @@ test("the location block appears only when every id is a positive integer", () =
     assert.equal(turn({ channelId: "0" }).length, 2);
     assert.equal(turn({}).length, 2);
 });
+
+test("GitHub writes go through the bot's tools; the hosted GitHub tools only read", () => {
+    const [main] = turn({});
+    assert.match(main.content, /GitHub writes .*→ only `github_issue`/);
+    assert.match(main.content, /hosted GitHub tools are read-only/);
+    assert.match(main.content, /typical, not limits/);
+});

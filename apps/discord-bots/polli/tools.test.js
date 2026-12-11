@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BLOCKED_REPEAT_ERROR, loopGuard } from "./evidence.js";
 import {
     ADMIN_ROLE_IDS,
+    answerText,
     COLLABORATOR_ROLE_IDS,
     converse,
     execute,
@@ -151,7 +153,8 @@ test("the agent's calls run here and are replayed until it answers", async () =>
     ]);
 });
 
-test("an agent that never stops calling tools is cut off", async () => {
+test("an agent that never stops calling tools is cut off with an empty answer", async () => {
+    let asks = 0;
     const ask = async () => [
         {
             type: "function_call",
@@ -160,16 +163,19 @@ test("an agent that never stops calling tools is cut off", async () => {
             arguments: '{"action":"get"}',
         },
     ];
-    await assert.rejects(
-        converse({
-            ask,
-            messages: [{ role: "user", content: "x" }],
-            tools: [issue],
-            ctx: { role: ROLES.member },
-            maxRounds: 2,
-        }),
-        /No answer after 2 tool rounds/,
-    );
+    const result = await converse({
+        ask: (...args) => {
+            asks++;
+            return ask(...args);
+        },
+        messages: [{ role: "user", content: "x" }],
+        tools: [issue],
+        ctx: { role: ROLES.member },
+        maxRounds: 2,
+    });
+    // The caller's empty-answer retry takes it from here.
+    assert.equal(result.text, "");
+    assert.equal(asks, 3);
 });
 
 const call = (name, args, id = "c1") => ({
@@ -497,4 +503,144 @@ test("at the round cap the agent is asked once more without tools, and that answ
     });
     assert.deepEqual(offers, [1, 1, 0]);
     assert.equal(result.text, "Best I have.");
+});
+
+const hostedPair = (id, name, args, result) => [
+    {
+        type: "function_call",
+        call_id: id,
+        name,
+        arguments: JSON.stringify(args),
+    },
+    {
+        type: "function_call_output",
+        call_id: id,
+        output: JSON.stringify(result),
+    },
+];
+
+test("the answer is only the text after the last tool call; earlier text goes to onRound", async () => {
+    const working = [];
+    const result = await converse({
+        ask: async () => [
+            ...say("Let me look."),
+            ...hostedPair(
+                "h1",
+                "mcp__repo__grep",
+                { query: "x" },
+                {
+                    content: [{ type: "text", text: "hit" }],
+                },
+            ),
+            ...say("Found it."),
+        ],
+        messages: [{ role: "user", content: "x" }],
+        tools: [],
+        ctx: { role: ROLES.member },
+        onRound: (items) => working.push(answerText(items)),
+    });
+    assert.equal(result.text, "Found it.");
+    assert.deepEqual(working, ["Let me look."]);
+});
+
+test("hosted calls feed the loop guard: repeats are nudged and a repeated failure is noted", async () => {
+    const failed = { content: [{ type: "text", text: "boom" }], isError: true };
+    const ok = { content: [{ type: "text", text: "hit" }] };
+    let round = 0;
+    let seen;
+    await converse({
+        ask: async (input) => {
+            round++;
+            if (round === 1)
+                return [
+                    ...hostedPair(
+                        "a",
+                        "mcp__github__get_issue",
+                        { issue_number: 9 },
+                        failed,
+                    ),
+                    ...hostedPair("b", "mcp__repo__grep", { query: "q1" }, ok),
+                    ...hostedPair("c", "mcp__repo__grep", { query: "q2" }, ok),
+                    ...hostedPair("d", "mcp__repo__grep", { query: "q3" }, ok),
+                    ...hostedPair(
+                        "e",
+                        "mcp__github__get_issue",
+                        { issue_number: 9 },
+                        failed,
+                    ),
+                    call("project", {}, "p1"),
+                ];
+            seen = input
+                .filter((i) => i.role === "system")
+                .map((i) => i.content);
+            return say("done");
+        },
+        messages: [{ role: "user", content: "x" }],
+        tools: [adminOnly],
+        ctx: { role: ROLES.admin },
+        guard: loopGuard(),
+    });
+    assert.ok(seen.some((s) => /grep called 3 times in a row/.test(s)));
+    assert.ok(
+        seen.some(
+            (s) =>
+                s.startsWith("[mcp__github__get_issue]") &&
+                s.includes(BLOCKED_REPEAT_ERROR),
+        ),
+    );
+});
+
+test("bot-side calls in one round run in parallel", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const slow = {
+        name: "slow",
+        description: "",
+        parameters: { type: "object", properties: {} },
+        run: async () => {
+            most = Math.max(most, ++inFlight);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            inFlight--;
+            return "ok";
+        },
+    };
+    let round = 0;
+    await converse({
+        ask: async () =>
+            round++
+                ? say("done")
+                : [
+                      call("slow", {}, "s1"),
+                      call("slow", {}, "s2"),
+                      call("slow", {}, "s3"),
+                  ],
+        messages: [{ role: "user", content: "x" }],
+        tools: [slow],
+        ctx: { role: ROLES.member },
+    });
+    assert.equal(most, 3);
+});
+
+test("only the old Polli's lookup actions are cached; live state is always fetched", async () => {
+    const cache = readCache(60_000, () => 0);
+    let runs = 0;
+    const pr = {
+        name: "github_pr",
+        description: "",
+        parameters: {
+            type: "object",
+            properties: { action: { type: "string" } },
+        },
+        actions: { get: ROLES.member, get_checks: ROLES.member },
+        run: async () => ({ n: ++runs }),
+    };
+    const ctx = { role: ROLES.member, userId: "1", channelId: "c" };
+    const checks = { name: "github_pr", arguments: '{"action":"get_checks"}' };
+    await execute([pr], checks, ctx, cache);
+    await execute([pr], checks, ctx, cache);
+    assert.equal(runs, 2);
+    const get = { name: "github_pr", arguments: '{"action":"get"}' };
+    await execute([pr], get, ctx, cache);
+    await execute([pr], get, ctx, cache);
+    assert.equal(runs, 3);
 });

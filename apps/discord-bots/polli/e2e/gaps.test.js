@@ -18,7 +18,7 @@ import {
 } from "./harness.js";
 
 // bot.js reads its environment on import, after the harness has set it.
-const { describe: describeError, stamp } = await import("../bot.js");
+const { describe: describeError, rerunning, stamp } = await import("../bot.js");
 
 const responses = () =>
     net.requests.filter((r) => r.url.endsWith("/v1/responses"));
@@ -359,7 +359,7 @@ test("the format-failure notice replies to a request in the same thread", async 
     net.gen.push(() => [say("<polli_reply>not json</polli_reply>")]);
     await world.send(second);
     const notice = first.thread.sent.find(
-        (s) => s.payload.content === FORMAT_FAILED_TEXT,
+        (s) => s.payload.content === `<@${ada.id}> ${FORMAT_FAILED_TEXT}`,
     );
     assert.equal(notice.payload.reply.messageReference, second.id);
 });
@@ -390,4 +390,193 @@ test("log lines carry a timestamp and level", () => {
     assert.match(lines[0][0], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     assert.equal(lines[0][1], "ERROR");
     assert.equal(lines[0][2], "polli x failed:");
+});
+
+// A hosted MCP call and its result, as gen returns them in one output.
+const hosted = (id, name, args, result) => [
+    {
+        type: "function_call",
+        call_id: id,
+        name,
+        arguments: JSON.stringify(args),
+    },
+    {
+        type: "function_call_output",
+        call_id: id,
+        output: [{ type: "input_text", text: JSON.stringify(result) }],
+    },
+];
+const textResult = (value) => ({
+    content: [{ type: "text", text: JSON.stringify(value) }],
+});
+
+test("working text around hosted calls stays private; a reaction plan in it is delivered", async () => {
+    const world = await boot();
+    const ada = world.member("ada");
+    const m = world.says(world.channel("general"), ada, "is #5 open?");
+    net.gen.push(() => [
+        say(
+            `<polli_reply>{"replies":[{"message_ids":["${m.id}"],"react":["👀"]}],"defer":[]}</polli_reply>`,
+        ),
+        ...hosted(
+            "h1",
+            "mcp__github__get_issue",
+            { issue_number: 5 },
+            textResult({ issue: { number: 5, title: "An issue" } }),
+        ),
+        say("Let me check the PR too."),
+        ...hosted(
+            "h2",
+            "mcp__github__get_pr",
+            { pr_number: 6 },
+            textResult({ number: 6, title: "A fix" }),
+        ),
+        say("Issue 5 is open."),
+    ]);
+    await world.send(m);
+    assert.deepEqual(m.reacted, ["👀"]);
+    const answer = m.thread.sent.map((s) => s.payload.content ?? "").join("\n");
+    assert.match(answer, /Issue 5 is open\./);
+    assert.doesNotMatch(answer, /Let me check|polli_reply/);
+    // Hosted GitHub reads engage the asker like the bot's own reads.
+    const dm = world.client.dms.find((d) => d.id === ada.id);
+    assert.ok(dm, "auto-subscribe DM");
+    assert.match(JSON.stringify(dm.payload), /sub:off:5/);
+    assert.match(JSON.stringify(dm.payload), /sub:off:6/);
+});
+
+test("a reaction-only answer still delivers the images the render tools made", async () => {
+    const world = await boot();
+    const image = "https://media.pollinations.ai/chart9";
+    const m = world.says(
+        world.channel("general"),
+        world.member("ada"),
+        "chart",
+    );
+    net.gen.push(() => [
+        ...hosted(
+            "h1",
+            "mcp__visuals__renderChart",
+            {},
+            {
+                content: [
+                    {
+                        type: "resource_link",
+                        uri: image,
+                        name: "c",
+                        mimeType: "image/png",
+                    },
+                ],
+            },
+        ),
+        say(
+            `<polli_reply>{"replies":[{"message_ids":["${m.id}"],"react":["📊"]}],"defer":[]}</polli_reply>`,
+        ),
+    ]);
+    await world.send(m);
+    assert.deepEqual(m.reacted, ["📊"]);
+    assert.deepEqual(
+        m.thread.sent
+            .flatMap((s) => s.payload.files ?? [])
+            .map((f) => f.attachment),
+        [image],
+    );
+});
+
+test("after a full answer in a thread Polli did not open, replies there get full answers", async () => {
+    const world = await boot();
+    const ada = world.member("ada");
+    const general = world.channel("general");
+    const t = world.thread(general, "a member thread", { ownerId: ada.id });
+    const inline = (body) =>
+        body.input.some((i) => /responding inline/.test(i.content ?? ""));
+    const seen = [];
+    net.gen.push(
+        (body) => {
+            seen.push(inline(body));
+            return [say("full answer")];
+        },
+        (body) => {
+            seen.push(inline(body));
+            return [say("still full")];
+        },
+    );
+    await world.send(world.says(t, ada, "help"));
+    const answer = t.sent.at(-1);
+    t.history.push(answer);
+    await world.send(
+        world.says(t, ada, "and?", {
+            mention: false,
+            reference: { messageId: answer.id },
+        }),
+    );
+    assert.deepEqual(seen, [false, false]);
+});
+
+test("a reply-only mention names the thread after the replied-to question", async () => {
+    const world = await boot();
+    const general = world.channel("general");
+    const question = world.message(
+        general,
+        world.member("bob"),
+        "Why is flux slow today?",
+    );
+    const m = world.says(general, world.member("ada"), "", {
+        reference: { messageId: question.id },
+    });
+    net.gen.push(() => [say("busy GPUs")]);
+    await world.send(m);
+    assert.equal(m.thread.name, "Why is flux slow today?");
+});
+
+test("a forum post's opening message is sent once", async () => {
+    const world = await boot();
+    const forum = world.channel("forum", { type: 15 });
+    const ada = world.member("ada");
+    const t = world.thread(forum, "post", { ownerId: ada.id });
+    const opening = world.message(t, ada, "UNIQUE-OPENING-POST");
+    t.fetchStarterMessage = async () => opening;
+    let count;
+    net.gen.push((body) => {
+        count =
+            JSON.stringify(body.input).split("UNIQUE-OPENING-POST").length - 1;
+        return [say("ok")];
+    });
+    await world.send(world.says(t, ada, "thoughts?"));
+    assert.equal(count, 1);
+});
+
+test("a busy thread still gets 50 messages of history before the trigger", async () => {
+    const world = await boot();
+    const ada = world.member("ada");
+    const bob = world.member("bob");
+    const t = world.thread(world.channel("general"), "busy");
+    for (let i = 0; i < 55; i++) world.message(t, ada, `old ${i}`);
+    const m = world.says(t, ada, "q");
+    for (let i = 0; i < 20; i++) world.message(t, bob, `later ${i}`);
+    let history;
+    net.gen.push((body) => {
+        history = body.input.filter((i) =>
+            /old \d+/.test(JSON.stringify(i.content ?? "")),
+        ).length;
+        return [say("ok")];
+    });
+    await world.send(m);
+    assert.equal(history, 50);
+});
+
+test("a trigger during a run starts exactly one more run after it", async () => {
+    let runs = 0;
+    let release;
+    const trigger = rerunning(async () => {
+        runs++;
+        if (runs === 1) await new Promise((resolve) => (release = resolve));
+    });
+    const first = trigger();
+    trigger();
+    trigger();
+    release();
+    await first;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(runs, 2);
 });

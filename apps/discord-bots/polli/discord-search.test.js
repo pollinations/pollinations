@@ -832,3 +832,24 @@ test("non-admins are not shown admin-only wording", () => {
     assert.doesNotMatch(text(ROLES.member), /admin/i);
     assert.match(text(ROLES.admin), /include_members=true[^\n]*\[admin\]/);
 });
+
+test("at most two message searches run at once (old SEARCH_CONCURRENCY)", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const env = setup({
+        rest: async () => {
+            most = Math.max(most, ++inFlight);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            inFlight--;
+            return { messages: [] };
+        },
+    });
+    const results = await Promise.all(
+        Array.from({ length: 5 }, () =>
+            run({ action: "messages", query: "x" }, env),
+        ),
+    );
+    assert.ok(results.every((r) => r.success));
+    assert.equal(env.calls.length, 5);
+    assert.equal(most, 2);
+});

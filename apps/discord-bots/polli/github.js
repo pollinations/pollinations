@@ -312,8 +312,16 @@ const ISSUE_FIELDS = `number title body state url createdAt author { login }
 export const commentFooter = (author) =>
     `\n\n---\n**From:** \`${author}\`\n\n*Added via Discord*`;
 const withFooter = (text, author) => `${text}${commentFooter(author)}`;
+/** Footer a Discord-made PR comment (and posted AI review) ends with. */
+export const prCommentFooter = (author) =>
+    `\n\n---\n**From:** \`${author}\` • *via Discord*`;
 const ownsComment = (body, requester) =>
-    Boolean(requester && body?.endsWith(commentFooter(requester)));
+    Boolean(
+        requester &&
+            [commentFooter(requester), prCommentFooter(requester)].some(
+                (footer) => body?.endsWith(footer),
+            ),
+    );
 
 export function buildIssueBody({
     description,
@@ -1584,6 +1592,55 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         };
     }
 
+    const prItem = (pr) => ({
+        number: pr.number,
+        title: pr.title,
+        state: pr.state.toLowerCase(),
+        draft: pr.isDraft,
+        url: pr.url,
+        author: pr.author?.login ?? "unknown",
+        head: pr.headRefName,
+        base: pr.baseRefName,
+        created_at: day(pr.createdAt),
+        updated_at: day(pr.updatedAt),
+        labels: names(pr.labels),
+    });
+    const PR_STATES = {
+        open: ["OPEN"],
+        closed: ["CLOSED"],
+        merged: ["MERGED"],
+    };
+
+    // With no author, the repository's PRs, most recently updated first, and
+    // the repository total (source_total), as the old Polli listed them.
+    async function recentPrs(state, limit) {
+        const result = await repoQuery(
+            `query RecentPullRequests($owner: String!, $repo: String!, $limit: Int!, $states: [PullRequestState!]) {
+              repository(owner: $owner, name: $repo) {
+                pullRequests(first: $limit, states: $states, orderBy: {field: UPDATED_AT, direction: DESC}) {
+                  totalCount
+                  pageInfo { hasNextPage }
+                  nodes { number title state isDraft url author { login } headRefName baseRefName createdAt updatedAt labels(first: 5) { nodes { name } } }
+                }
+              }
+            }`,
+            { limit: clamp(limit, 1, 100), states: PR_STATES[state] ?? null },
+        );
+        if (result.error)
+            return { error: result.error, partial: result.partial ?? false };
+        const connection = result.data?.repository?.pullRequests ?? {};
+        const prs = (connection.nodes ?? []).filter(Boolean).map(prItem);
+        return {
+            prs,
+            count: prs.length,
+            matched_total: prs.length,
+            source_total: connection.totalCount ?? 0,
+            truncated: Boolean(connection.pageInfo?.hasNextPage),
+            state,
+            author: null,
+        };
+    }
+
     async function listPrs({
         state = "all",
         limit = 10,
@@ -1617,19 +1674,7 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
         if (result.error)
             return { error: result.error, partial: result.partial ?? false };
         const connection = result.data?.search ?? {};
-        const prs = (connection.nodes ?? []).filter(Boolean).map((pr) => ({
-            number: pr.number,
-            title: pr.title,
-            state: pr.state.toLowerCase(),
-            draft: pr.isDraft,
-            url: pr.url,
-            author: pr.author?.login ?? "unknown",
-            head: pr.headRefName,
-            base: pr.baseRefName,
-            created_at: day(pr.createdAt),
-            updated_at: day(pr.updatedAt),
-            labels: names(pr.labels),
-        }));
+        const prs = (connection.nodes ?? []).filter(Boolean).map(prItem);
         const more = Boolean(connection.pageInfo?.hasNextPage);
         return {
             prs,
@@ -1865,7 +1910,9 @@ export function githubTools({ auth, fetch: fetchFn = fetch, config = {} }) {
                   : /\bopen\b/.test(text)
                     ? "open"
                     : "all";
-            data.pull_requests = await listPrs({ state, limit: cap, author });
+            data.pull_requests = author
+                ? await listPrs({ state, limit: cap, author })
+                : await recentPrs(state, cap);
         }
         if (wants.commits) data.commits = await fetchCommits(cap);
         if (wants.stats) data.repo_stats = await fetchStats();

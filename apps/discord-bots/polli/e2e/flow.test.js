@@ -244,7 +244,7 @@ test("notifier: DM first, channel fallback pings only the subscriber", async () 
 
 // ---- suite 8: flow -----------------------------------------------------------
 
-test("gen 402 and other 4xx fail at once; the queue still drains", async () => {
+test("gen 402 fails at once; the queue still drains", async () => {
     const world = await boot();
     const ada = world.member("ada");
     const bob = world.member("bob");
@@ -277,7 +277,7 @@ test("a failure notice that cannot be posted does not drop the queued requests",
                 throw new Error("Missing Access");
             };
             world.send(world.says(first.thread, bob, "b", { mention: false }));
-            return new Response("bad request", { status: 400 });
+            return new Response("insufficient pollen", { status: 402 });
         },
         () => [say("answer for bob")],
     );
@@ -286,19 +286,31 @@ test("a failure notice that cannot be posted does not drop the queued requests",
     assert.match(lastSent(first.thread).content, /answer for bob/);
 });
 
-test("gen 400 tool-limit errors are not retried", async () => {
+test("a gen 4xx is retried on the old fallback model", {
+    timeout: 30_000,
+}, async () => {
     const world = await boot();
+    const models = [];
     net.gen.push(
-        () =>
-            new Response("Maximum 24 tools (48 with MCP) exceeded", {
+        (body) => {
+            models.push(body.model);
+            return new Response("Maximum 24 tools (48 with MCP) exceeded", {
                 status: 400,
-            }),
+            });
+        },
+        (body) => {
+            models.push(body.model);
+            return [say("fallback answer")];
+        },
     );
-    await world.send(
-        world.says(world.channel("general"), world.member("ada"), "x"),
-    );
-    assert.equal(responses().length, 1);
+    const m = world.says(world.channel("general"), world.member("ada"), "x");
+    await world.send(m);
+    assert.deepEqual(models, [
+        "community/pollinations-ai/polli",
+        "z-ai/glm-5.3",
+    ]);
     assert.ok(logs.some((l) => /HTTP 400/.test(l)));
+    assert.match(lastSent(m.thread).content, /fallback answer/);
 });
 
 test("gen 429 and 500 are retried, at most 3 attempts", {

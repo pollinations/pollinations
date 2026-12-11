@@ -45,6 +45,22 @@ const TYPE_IDS = {
 };
 const PRIVATE_THREAD = 12;
 const SEARCH_RETRIES = 3;
+// At most this many guild message searches run at once, as the old Polli
+// allowed (SEARCH_CONCURRENCY): parallel tool calls share one rate limit.
+const SEARCH_CONCURRENCY = 2;
+let searching = 0;
+const searchQueue = [];
+async function oneOfFew(run) {
+    while (searching >= SEARCH_CONCURRENCY)
+        await new Promise((resolve) => searchQueue.push(resolve));
+    searching++;
+    try {
+        return await run();
+    } finally {
+        searching--;
+        searchQueue.shift()?.();
+    }
+}
 const NOT_VERIFIED =
     "Unable to verify your Discord membership for this server.";
 
@@ -608,9 +624,11 @@ async function searchMessages({
     for (let attempt = 0; attempt < SEARCH_RETRIES; attempt++) {
         let data;
         try {
-            data = await client.rest.get(
-                `/guilds/${guild.id}/messages/search`,
-                { query: params, signal },
+            data = await oneOfFew(() =>
+                client.rest.get(`/guilds/${guild.id}/messages/search`, {
+                    query: params,
+                    signal,
+                }),
             );
         } catch (error) {
             // Cancellation of the turn is not a search failure.

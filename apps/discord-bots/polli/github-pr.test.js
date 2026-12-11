@@ -745,6 +745,14 @@ test("review: per-file calls with the complexity model, then one synthesis", asy
     asked.length = 0;
     await high.call({ action: "review", pr_number: 5 });
     assert.equal(asked[0].model, "openai/gpt-6-sol");
+    // mid is Terra, as the old Polli mapped it.
+    asked.length = 0;
+    await reviewSetup({ ask, diff: fileDiff("a.js") }).call({
+        action: "review",
+        pr_number: 5,
+        complexity: "mid",
+    });
+    assert.equal(asked[0].model, "openai/gpt-6.1-terra");
 });
 
 test("review: an all-LGTM review skips synthesis and is not posted unless asked", async () => {
@@ -907,5 +915,14 @@ test("large diffs, patches and files are cut inside the result with a flag, neve
         const result = JSON.parse(text);
         assert.equal(result.truncated, true, args.action);
         assert.ok(huge.startsWith(field(result).slice(0, 1000)), args.action);
+        // get_files names every file whose patch was cut or left out.
+        if (args.action === "get_files")
+            assert.deepEqual(result.patches_truncated, [
+                "f0",
+                "f1",
+                "f2",
+                "f3",
+                "f4",
+            ]);
     }
 });

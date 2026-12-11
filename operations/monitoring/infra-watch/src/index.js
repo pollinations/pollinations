@@ -54,11 +54,15 @@ import {
     lasted,
     legacyDown,
     lineColor,
+    lockedOut,
+    MEMORY_WORKERS,
+    memoryKills,
     modelOf,
     noteworthy,
     paymentsFailing,
     pings,
     renderCard,
+    STRANDED_HOLD_SECONDS,
     signInFailing,
     snapshot,
     step,
@@ -87,6 +91,18 @@ const AGENT_MAX_TOKENS = 6000;
 // Community listing changes are given to it once a day, from 12:00 UTC: a
 // check's listings day is its UTC date 12 hours earlier.
 const LISTINGS_DAY_STARTS_MS = 12 * 60 * 60 * 1000;
+
+// Cloudflare's Workers invocation analytics for this account, read for the
+// last 30 minutes with an Account Analytics Read token.
+const CLOUDFLARE_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql";
+const CLOUDFLARE_ACCOUNT = "b6ec751c0862027ba269faf7029b2501";
+const MEMORY_WINDOW_MS = 30 * 60 * 1000;
+// One account's holds past any normal request and still counting towards
+// its limit (HOLD_TTL_SECONDS): a lookup on wallet_hold_user_created.
+const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
+    FROM wallet_hold
+    WHERE user_id = ? AND created_at > unixepoch() - 3600
+        AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
 
 const getJson = (url) =>
     withTimeout(20_000, async (signal) => {
@@ -270,6 +286,8 @@ export class Watch extends DurableObject {
             payments,
             gpuPools,
             signIn,
+            memory,
+            lockouts,
         ] = await Promise.all([
             isUp(PUBLIC),
             isUp(UPSTREAM),
@@ -283,6 +301,8 @@ export class Watch extends DurableObject {
             this.gpuPools(),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.memory(now),
+            this.lockouts(),
         ]);
         const hosts = { public: pub, upstream: up };
         // Read data through whichever hostname answers, public first.
@@ -326,6 +346,8 @@ export class Watch extends DurableObject {
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
         if (signIn) Object.assign(found, signInFailing(signIn));
+        if (memory) Object.assign(found, memoryKills(memory));
+        if (lockouts) Object.assign(found, lockedOut(lockouts));
 
         const sweeps = await sweepDomains(
             this.env.DB,
@@ -381,6 +403,8 @@ export class Watch extends DurableObject {
             payments === null && "payments",
             gpuPools === null && "gpu:",
             signIn === null && "signin",
+            memory === null && "memory:",
+            lockouts === null && "lockout",
         ].filter(Boolean);
         for (const [key, incident] of Object.entries(open))
             if (unknown.some((prefix) => key.startsWith(prefix)))
@@ -681,6 +705,80 @@ export class Watch extends DurableObject {
             );
         } catch (error) {
             console.error(`${name}: ${error.message}`);
+            return null;
+        }
+    }
+
+    // Invocations Cloudflare ended for exceeding memory, per minute, Worker
+    // and version; null when they couldn't be read. A killed Worker reports
+    // nothing itself, so this is Cloudflare's own count.
+    async memory(now) {
+        try {
+            const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
+            if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
+                workersInvocationsAdaptive(limit: 1000, filter: {
+                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                    status: "exceededMemory",
+                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+                }) {
+                    sum { requests }
+                    dimensions { datetimeMinute scriptName scriptVersion }
+                }
+            } } }`;
+            const body = await withTimeout(20_000, async (signal) => {
+                const res = await fetch(CLOUDFLARE_GRAPHQL, {
+                    method: "POST",
+                    signal,
+                    headers: {
+                        authorization: `Bearer ${token}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({ query }),
+                });
+                if (!res.ok) {
+                    res.body?.cancel();
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                return res.json();
+            });
+            if (body.errors?.length) throw new Error(body.errors[0].message);
+            return body.data.viewer.accounts[0].workersInvocationsAdaptive.map(
+                ({ sum, dimensions }) => ({
+                    at: Date.parse(dimensions.datetimeMinute),
+                    worker: dimensions.scriptName,
+                    version: dimensions.scriptVersion,
+                    kills: sum.requests,
+                }),
+            );
+        } catch (error) {
+            console.error(`memory: ${error.message}`);
+            return null;
+        }
+    }
+
+    // The accounts refused at the paid request limit in the last 30 minutes,
+    // at most 10 from Tinybird, each with its stranded holds from D1; null
+    // when either read failed.
+    async lockouts() {
+        try {
+            const refused = await pipe(
+                "infra_watch_request_limit",
+                {},
+                { tinybirdToken: this.env.TINYBIRD_TOKEN, fetchImpl: fetch },
+            );
+            const rows = [];
+            for (const { user_id, refusals } of refused)
+                rows.push({
+                    user_id,
+                    refusals,
+                    ...(await this.env.DB.prepare(STRANDED_HOLDS_SQL)
+                        .bind(user_id)
+                        .first()),
+                });
+            return rows;
+        } catch (error) {
+            console.error(`lockouts: ${error.message}`);
             return null;
         }
     }

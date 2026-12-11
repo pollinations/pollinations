@@ -130,6 +130,22 @@ async function fake(input, init = {}) {
         return world.early
             ? Response.json({ data: world.early })
             : new Response("unavailable", { status: 503 });
+    if (url.pathname.endsWith("/infra_watch_request_limit.json"))
+        return world.refused
+            ? Response.json({ data: world.refused })
+            : new Response("unavailable", { status: 503 });
+    // Cloudflare's Workers invocation analytics.
+    if (url.hostname === "api.cloudflare.com") {
+        world.memoryQuery = JSON.parse(init.body).query;
+        if (!world.memory) return new Response("unavailable", { status: 503 });
+        return Response.json({
+            data: {
+                viewer: {
+                    accounts: [{ workersInvocationsAdaptive: world.memory }],
+                },
+            },
+        });
+    }
     if (url.pathname.endsWith("/infra_watch_signups.json"))
         return world.signups
             ? Response.json({ data: world.signups })
@@ -202,6 +218,8 @@ beforeEach(async () => {
         signIn: { returned: 40, completed: 38 },
         early: [],
         d1: [],
+        memory: [],
+        refused: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
@@ -2115,3 +2133,93 @@ it.each(["gen", "analytics"])(
         await settle(stub);
     },
 );
+
+it("opens a memory card on the first kill Cloudflare reports, keeps it while Cloudflare can't say, turns it red on repeats, and closes it once the window is clean", async () => {
+    const stub = watch();
+    const KEY = "memory:pollinations-gen-production";
+    const card = async () => (await stored(stub, "state")).open?.[KEY];
+    const kill = (minute) => ({
+        sum: { requests: 1 },
+        dimensions: {
+            datetimeMinute: `2026-12-11T16:${minute}:00Z`,
+            scriptName: "pollinations-gen-production",
+            scriptVersion: "0a1b2c3d",
+        },
+    });
+    await stub.check();
+    expect(await card()).toBeUndefined();
+    expect(world.memoryQuery).toContain('status: "exceededMemory"');
+    expect(world.memoryQuery).toContain(
+        '["pollinations-gen-production","pollinations-enter-production"]',
+    );
+    world.memory = [kill("06")];
+    await stub.check();
+    const { messageId } = await card();
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.color).toBe(0xd85a30);
+    expect(post.text).toContain("OUT OF MEMORY: gen Worker");
+    expect(post.text).toContain("pollinations-gen-production");
+    expect(post.text).toContain("0a1b2c3d");
+    world.memory = null;
+    await stub.check();
+    expect((await card()).messageId).toBe(messageId);
+    // Two more within 10 minutes: the same card, now red.
+    world.memory = [kill("06"), kill("09"), kill("11")];
+    await stub.check();
+    expect(posts(INFRA)).toHaveLength(1);
+    const red = edits(messageId).at(-1);
+    expect(red.color).toBe(0xe24b4a);
+    expect(red.text).toContain("3 invocations in 30 min");
+    world.memory = [];
+    await stub.check();
+    await settle(stub);
+    expect(await card()).toBeUndefined();
+    expect(edits(messageId).at(-1).color).toBe(GREEN);
+});
+
+it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds are gone", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('stuck', 'stuck', 's@test.example', 1, 1), ('busy', 'busy', 'b@test.example', 1, 1)",
+    ).run();
+    // Requests still running, one long one among them, and holds past the hour.
+    const hold = (user, i, age) =>
+        env.DB.prepare(
+            "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+        )
+            .bind(`${user}-${age}-${i}`, user, now - age)
+            .run();
+    for (let i = 0; i < 4; i++) await hold("busy", i, 30);
+    await hold("busy", 4, 20 * 60);
+    for (let i = 0; i < 5; i++) await hold("busy", i, 2 * 60 * 60);
+    world.refused = [
+        { user_id: "busy", refusals: 80 },
+        { user_id: "stuck", refusals: 12 },
+    ];
+    await stub.check();
+    expect(await lockout()).toBeUndefined();
+    // A killed Worker's holds, 20 minutes on.
+    for (let i = 0; i < 5; i++) await hold("stuck", i, 20 * 60);
+    await stub.check();
+    const card = await lockout();
+    expect(card.info.accounts.map((a) => a.user_id)).toEqual(["stuck"]);
+    const [post] = posts(INFRA);
+    expect(post.content).toBe(MAINTAINERS);
+    expect(post.color).toBe(0xd85a30);
+    expect(post.text).toContain("POSSIBLE LOCKOUT: paid request limit");
+    expect(post.text).toContain("12 refusals in 30 min");
+    world.refused = null;
+    await stub.check();
+    expect(await lockout()).toBeDefined();
+    world.refused = [{ user_id: "stuck", refusals: 14 }];
+    await env.DB.prepare(
+        "DELETE FROM wallet_hold WHERE user_id = 'stuck'",
+    ).run();
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
+    expect(edits(card.messageId).at(-1).color).toBe(GREEN);
+});

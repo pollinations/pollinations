@@ -72,7 +72,12 @@ export async function transcribeMai(opts: {
         throw new UpstreamError(500, {
             message: "MAI transcription provider is not configured.",
         });
-    const gateway = modelId === "microsoft/mai-transcribe-2:vercel";
+    const gateway =
+        modelId === "microsoft/mai-transcribe-2:vercel" ||
+        modelId === "microsoft/mai-transcribe-2.5:vercel";
+    const is25 =
+        modelId === "microsoft/mai-transcribe-2.5" ||
+        modelId === "microsoft/mai-transcribe-2.5:vercel";
     const url = gateway
         ? "https://ai-gateway.vercel.sh/v4/ai/transcription-model"
         : "https://myceli-prod-swedencentral.cognitiveservices.azure.com/speechtotext/transcriptions:transcribe?api-version=2025-10-15";
@@ -83,7 +88,7 @@ export async function transcribeMai(opts: {
         JSON.stringify({
             enhancedMode: {
                 enabled: true,
-                model: "MAI-Transcribe-2",
+                model: is25 ? "MAI-Transcribe-2.5" : "MAI-Transcribe-2",
                 modelOptions: { timestamps: "segment" },
             },
         }),
@@ -97,7 +102,9 @@ export async function transcribeMai(opts: {
                       "Content-Type": "application/json",
                       "ai-gateway-protocol-version": "0.0.1",
                       "ai-transcription-model-specification-version": "4",
-                      "ai-model-id": "microsoft/mai-transcribe-2",
+                      "ai-model-id": is25
+                          ? "microsoft/mai-transcribe-2.5"
+                          : "microsoft/mai-transcribe-2",
                   }
                 : { "Ocp-Apim-Subscription-Key": apiKey },
             body: gateway

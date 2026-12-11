@@ -15,7 +15,7 @@ const logServer = debug("pollinations:server");
 // only exists once this change is deployed. Keeping the key lets workers
 // register first and the routing switch land on a populated pool, with no
 // window where requests hit an empty one.
-export const VALID_TYPES = ["flux", "zimage", "sana"] as const;
+export const VALID_TYPES = ["flux", "zimage", "sana", "moss"] as const;
 export type ServerType = (typeof VALID_TYPES)[number];
 
 const REGISTRY_TTL_SECONDS = 240;

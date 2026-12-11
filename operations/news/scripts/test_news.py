@@ -1552,6 +1552,51 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
 
+    def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
+        files = [{
+            "filename": "enter.pollinations.ai/src/moved.ts",
+            "previous_filename": "gen.pollinations.ai/src/moved.ts",
+            "status": "renamed", "additions": 0, "deletions": 0,
+        }]
+        response = SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                                   json=lambda: files)
+        with patch("prs.github_api_request", return_value=response):
+            _, names = prs.fetch_pr_files("pollinations/pollinations", "9", "test")
+        self.assertEqual(names, ["enter.pollinations.ai/src/moved.ts",
+                                 "gen.pollinations.ai/src/moved.ts"])
+        targets = deploy_posts.required_targets(names)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
+
+    def test_infra_watch_filter_names_the_real_deploy_job(self):
+        workflow = "deploy-cloudflare-production.yml"
+        targets = deploy_posts.required_targets(["shared/registry/text.ts"])
+        self.assertIn(f"{workflow}:deploy-infra-watch", targets)
+        self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        deployed = deploy_posts.deployed(
+            workflow,
+            [{"name": "deploy-infra-watch", "conclusion": "success",
+              "started_at": "2026-10-01T00:00:00Z", "steps": []}],
+        )
+        self.assertIn(f"{workflow}:deploy-infra-watch", deployed)
+
+    def test_held_infra_watch_target_requires_a_successful_deploy(self):
+        workflow = "deploy-cloudflare-production.yml"
+        held = {"21662": {"merge_sha": "pr", "merged_at": "2026-12-08T16:32:48Z",
+                          "required": [f"{workflow}:deploy-infra_watch"]}}
+        job = {"name": "deploy-infra-watch", "conclusion": "skipped"}
+        run = {"id": 1, "head_sha": "production", "created_at": "2026-12-08T16:37:18Z"}
+
+        with patch("deploy_posts.pages", side_effect=lambda path, *_args, **_kwargs:
+                   [run] if path.startswith("actions/workflows/") else [job]), \
+             patch("deploy_posts.includes", return_value=True) as includes:
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            job["conclusion"] = "success"
+            includes.return_value = False
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            includes.return_value = True
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
+
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"
         targets = [f"{cf}:deploy-gen", f"{web}:deploy", f"{apps}:Deploy apps/mcp"]
@@ -1690,6 +1735,53 @@ class GithubRetryTest(unittest.TestCase):
                 deploy_posts.github("compare/a...b")
         self.assertEqual(api.call_count, 1)
         sleep.assert_not_called()
+
+
+class DeployPostFailureIsolationTest(unittest.TestCase):
+    def test_one_pr_that_cannot_prepare_does_not_stop_later_ready_posts(self):
+        state = {"held": {
+            "7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z", "required": []},
+            "8": {"merge_sha": "m8", "merged_at": "2026-10-21T11:00:00Z", "required": []},
+        }}
+
+        def pr(number):
+            return {"number": number, "merged_at": f"2026-10-21T{number:02d}:00:00Z",
+                    "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"}}
+
+        saved = []
+
+        def save_state(value, sha):
+            saved.append(copy.deepcopy(value))
+            return "sha2"
+
+        def deliver(folder, post, prepare):
+            if post == "pr-7":
+                raise RuntimeError("Dev project lookup failed")
+            return "done"
+
+        def github(path, **_params):
+            return {
+                f"pulls/{deploy_posts.CUTOVER_PR}": {
+                    "merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"},
+                "branches/master": {"commit": {"sha": "master"}},
+                "commits": [{"sha": "start"}],
+                "pulls/7": pr(7), "pulls/8": pr(8),
+            }[path]
+
+        with patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.read_news", return_value=(json.dumps(state).encode(), "sha")), \
+             patch("deploy_posts.discover"), \
+             patch("deploy_posts.waiting_for", return_value={"7": [], "8": []}), \
+             patch("deploy_posts.save_state", side_effect=save_state), \
+             patch("deploy_posts.deliver", side_effect=deliver) as sent, \
+             patch("deploy_posts.get_env", side_effect=lambda _name: "test"), \
+             patch("deploy_posts.subprocess.check_output", return_value="production"), \
+             patch("sys.argv", ["deploy_posts.py", "--production", "production"]):
+            with self.assertRaisesRegex(SystemExit, r"#7"):
+                deploy_posts.main()
+
+        self.assertEqual([call.args[1] for call in sent.call_args_list], ["pr-7", "pr-8"])
+        self.assertEqual(list(saved[-1]["held"]), ["7"])
 
 
 if __name__ == "__main__":
